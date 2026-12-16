@@ -627,6 +627,60 @@ body {
   width: 100%;
   box-sizing: border-box;
 }
+/* 問いの選択肢のカード（S3）。枠の中のどこを押しても選べるよう、枠全体を label にする */
+.chat-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+  padding: 0.5rem;
+  min-width: 0;
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  background: var(--board-card-bg);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.chat-card[data-selected="true"] {
+  border-color: var(--board-link);
+  background: var(--board-needs-human-bg);
+}
+.chat-card:has(input:focus-visible) {
+  outline: 2px solid var(--board-link);
+  outline-offset: 2px;
+}
+.chat-card-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.chat-card-title {
+  display: block;
+}
+.chat-prompt-description {
+  display: block;
+  color: var(--board-muted-fg);
+}
+.chat-card-other {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.25rem 0;
+}
+.chat-prompt-badge {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border: 1px solid var(--board-needs-human-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+.chat-recommended {
+  margin-left: 0.5rem;
+}
+.chat-q {
+  border: 0;
+  padding: 0;
+}
 .chat-prompt-options,
 .chat-session-challenges {
   list-style: none;

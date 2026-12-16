@@ -174,10 +174,15 @@ test("問いに選択肢のボタンで答えると、答えが欄に出て返�
   const panel = await send(page, "選択肢の問い を出して");
   const prompt = panel.getByTestId("chat-prompt");
   await expect(panel.getByRole("button", { name: "止める" })).toBeEnabled();
-  await expect(
-    prompt.getByRole("textbox", { name: /^選択肢に無い答え/ }),
-  ).toBeVisible();
-  await prompt.getByRole("button", { name: "再送だけ" }).click();
+  await expect(prompt.getByTestId("chat-prompt-waiting")).toHaveText(
+    "回答待ち",
+  );
+  // カードを選んだだけでは送られず、「送る」で確定する
+  const card = prompt.locator(".chat-card", { hasText: "再送だけ" });
+  await card.locator(".chat-card-title").click();
+  await expect(prompt.getByRole("radio", { name: /再送だけ/ })).toBeChecked();
+  await expect(prompt).toHaveAttribute("data-state", "pending");
+  await prompt.getByRole("button", { name: "送る" }).click();
   await expect(prompt).toContainText("回答: 再送だけ");
   await expect(prompt.getByRole("button")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "止める" })).toHaveCount(0);
@@ -340,18 +345,140 @@ test("道具の一覧の「実行中」は running の行だけに出て、複�
   ]);
 
   const prompt = panel.getByTestId("chat-prompt");
-  await expect(prompt.getByRole("checkbox")).toHaveCount(2);
-  await expect(
-    prompt.getByRole("textbox", { name: `選択肢に無い答え: ${question}` }),
-  ).toBeVisible();
+  await expect(prompt.getByRole("checkbox")).toHaveCount(3); // 2 + ほかの答えを書く
+  await expect(prompt.getByRole("textbox")).toHaveCount(0);
   const submit = prompt.getByRole("button", { name: "送る" });
   await expect(submit).toBeDisabled();
   await prompt.getByRole("checkbox", { name: "文書" }).check();
   await prompt.getByRole("checkbox", { name: "試験" }).check();
+  // 見出しは太字、説明の無いカードは見出しだけ。選んだカードは選んでいないカードと色が違う
+  const cards = prompt.locator(".chat-card");
+  await expect(cards.first().locator("b")).toHaveCSS("font-weight", "700");
+  const bg = (i: number) =>
+    cards.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg(0)).not.toBe(await bg(2));
   await submit.click();
   await expect
     .poll(() => posted)
     .toEqual([{ answers: { [question]: "試験, 文書" } }]);
+});
+
+test("S3: 問いのカードは枠で区切られ、説明は見出しの下の行に通常の太さで出て、狭い幅でも長文がはみ出さず、余白を押しても選べ、キーボードだけで答えられる", async ({
+  page,
+}) => {
+  const at = "2026-11-25T00:00:00.000Z";
+  const question = "どちらにしますか？";
+  const long = `${"とても長い説明の文".repeat(12)}${"x".repeat(60)}`;
+  const posted: unknown[] = [];
+  await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
+    const req = route.request();
+    if (new URL(req.url()).pathname.endsWith("/chat/runtime")) {
+      await route.fulfill({
+        json: { measured_at: at, models: [], rate_limits: [] },
+      });
+      return;
+    }
+    if (req.method() === "POST") {
+      posted.push(req.postDataJSON());
+      await route.fulfill({ status: 204 });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        cost_usd: 0,
+        session_id: "s-1",
+        additions: [],
+        started_at: at,
+        state: "replying",
+        messages: [
+          {
+            activity: [],
+            body: "選んでください。",
+            cost_usd: 0,
+            created_at: at,
+            id: 2,
+            role: "orchestrator",
+            state: "replying",
+            viewing: null,
+            prompts: [
+              {
+                id: 53,
+                kind: "question",
+                state: "pending",
+                tool: "AskUserQuestion",
+                target: null,
+                questions: [
+                  {
+                    question,
+                    multi_select: false,
+                    options: [
+                      { label: "案A", description: long },
+                      { label: "案B", description: "" },
+                    ],
+                  },
+                ],
+                answer: null,
+                created_at: at,
+                answered_at: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+  });
+  await page.route("**/api/v1/workspaces/*/chat/waiting", (route) =>
+    route.fulfill({ body: "null", contentType: "application/json" }),
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/?mock=chat-http");
+  const prompt = page.getByTestId("chat-panel").getByTestId("chat-prompt");
+  const cards = prompt.locator(".chat-card");
+  await expect(cards).toHaveCount(3);
+  // 枠: 各カードに境界線がある
+  for (let i = 0; i < 3; i++)
+    await expect(cards.nth(i)).toHaveCSS("border-top-width", "1px");
+  // 説明は通常の太さで、見出しより下の行にある
+  const title = cards.first().locator("b");
+  const desc = cards.first().locator(".chat-prompt-description");
+  await expect(desc).toHaveCSS("font-weight", "400");
+  const tb = await title.boundingBox();
+  const db = await desc.boundingBox();
+  expect(db && tb && db.y >= tb.y + tb.height - 1).toBe(true);
+  // 長文が枠・確認の枠からはみ出さない
+  const pb = await prompt.boundingBox();
+  for (let i = 0; i < 3; i++) {
+    const cb = await cards.nth(i).boundingBox();
+    expect(
+      cb && pb && cb.x >= pb.x - 1 && cb.x + cb.width <= pb.x + pb.width + 1,
+    ).toBe(true);
+  }
+  expect(
+    await cards.first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  // 余白（枠の端）を押しても選べる
+  await cards.nth(1).click({ position: { x: 2, y: 2 } });
+  await expect(prompt.getByRole("radio", { name: /案B/ })).toBeChecked();
+  // キーボードだけ: 選択肢を矢印で動かし、ほかの答えを選んで入力し、送る
+  await prompt.getByRole("radio", { name: /案A/ }).focus();
+  await page.keyboard.press("Space");
+  await expect(prompt.getByRole("radio", { name: /案A/ })).toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  await expect(prompt.getByRole("radio", { name: /案B/ })).toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    prompt.getByRole("radio", { name: "ほかの答えを書く" }),
+  ).toBeChecked();
+  const submit = prompt.getByRole("button", { name: "送る" });
+  await expect(submit).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expect(prompt.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("案C");
+  await page.keyboard.press("Tab");
+  await expect(submit).toBeFocused();
+  await expect(submit).toBeEnabled();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => posted).toEqual([{ answers: { [question]: "案C" } }]);
 });
 
 test("#1460: 境界で幅を調整し、折りたたみ・再読み込み・狭い画面でも操作できる", async ({

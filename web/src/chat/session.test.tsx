@@ -393,52 +393,155 @@ it("答えが 409 で断られると、その旨が確認の中に出て、読�
 
 // ---- 問い ----
 
-it("1 つだけの 1 つ選ぶ問いは、選択肢ごとのボタンを押すと、その見出しを答えとして送る", async () => {
+const sendBtn = (p: HTMLElement) =>
+  within(p).getByRole("button", { name: "送る" });
+const other = (p: HTMLElement, q: string) =>
+  within(p).getByLabelText(`ほかの答え: ${q}`);
+const ownerText = "ほかの答えを書く";
+
+it("AC-f1c92f77・AC-1d3ca01b・AC-6bba7679・AC-86a18594: 問いは選択肢ごとのカード（太字の見出し・下の行の説明）と「回答待ち」で出し、文の欄は選ぶまで出さない", async () => {
   chatBody = replyingWith({ prompts: [question([single])] });
   await open();
   const p = await findPrompt();
-  expect(p).toHaveTextContent(single.question);
-  expect(p).toHaveTextContent("小さく直す");
-  expect(button(/案A/)).toBeEnabled();
-  expect(
-    within(p).getByRole("textbox", {
-      name: `選択肢に無い答え: ${single.question}`,
-    }),
-  ).toBeInTheDocument();
-  fireEvent.click(button(/案B/));
+  expect(within(p).getByTestId("chat-prompt-waiting")).toHaveTextContent(
+    "回答待ち",
+  );
+  const cards = p.querySelectorAll(".chat-card");
+  expect(cards).toHaveLength(3); // 選択肢 2 + ほかの答えを書く
+  const first = cards[0] as HTMLElement;
+  expect(first.querySelector("b")).toHaveTextContent("案A");
+  expect(first.querySelector(".chat-prompt-description")).toHaveTextContent(
+    "小さく直す",
+  );
+  expect(cards[2]).toHaveTextContent(ownerText);
+  expect(p.querySelector('input[type="text"]')).toBeNull();
+});
+
+it("AC-86a18594: 答えた問いには「回答待ち」を付けない", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        prompts: [
+          question([single], {
+            state: "answered",
+            answer: {
+              decision: null,
+              message: null,
+              answers: { [single.question]: "案B" },
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  const p = await findPrompt();
+  expect(within(p).queryByTestId("chat-prompt-waiting")).toBeNull();
+});
+
+it("AC-0fd90944・AC-e92b1749・AC-b9bbb9b1: 1 問で 1 つ選ぶ問いは、カードを選んだ時点では 0 回、「送る」で 1 回送り、選択の状態は radio で伝わる", async () => {
+  chatBody = replyingWith({ prompts: [question([single])] });
+  await open();
+  const p = await findPrompt();
+  expect(sendBtn(p)).toBeDisabled();
+  const b = within(p).getByRole("radio", { name: /案B/ });
+  fireEvent.click(b);
+  expect(b).toBeChecked();
+  expect(answers).toEqual([]);
+  expect(sendBtn(p)).toBeEnabled();
+  fireEvent.click(sendBtn(p));
   await waitFor(() =>
     expect(answers).toEqual([[7, { answers: { [single.question]: "案B" } }]]),
   );
 });
 
-it("選択肢に無い答えは、文を書いて「送る」で送る（空では押せない）", async () => {
+it("AC-e7cf8082・AC-559360c2: カードの説明の文を押しても選ばれ、選んだカードだけ色の印（data-selected）が付く", async () => {
   chatBody = replyingWith({ prompts: [question([single])] });
   await open();
   const p = await findPrompt();
-  const send = within(p).getByRole("button", { name: "送る" });
-  expect(send).toBeDisabled();
-  fireEvent.change(
-    within(p).getByLabelText(`選択肢に無い答え: ${single.question}`),
-    { target: { value: " 案C にする " } },
+  fireEvent.click(within(p).getByText("作り直す"));
+  const cards = p.querySelectorAll(".chat-card");
+  expect(cards[1]).toHaveAttribute("data-selected", "true");
+  expect(cards[0]).toHaveAttribute("data-selected", "false");
+});
+
+it("AC-4b88c6e3・AC-b823f909: 推奨の印は見出しから外して札にし、答えは印を含む元の見出しで送る。末尾でない同じ文字はそのまま出す", async () => {
+  const rec = {
+    multi_select: false,
+    options: [
+      { label: "案A (Recommended)", description: "" },
+      { label: "(Recommended) の説明", description: "" },
+      { label: "案C（推奨）", description: "" },
+    ],
+    question: "どれ？",
+  };
+  chatBody = replyingWith({ prompts: [question([rec])] });
+  await open();
+  const p = await findPrompt();
+  const cards = p.querySelectorAll(".chat-card");
+  expect(cards[0]?.querySelector("b")?.textContent).toBe("案A");
+  expect(cards[0]?.querySelector(".chat-recommended")).toHaveTextContent(
+    "推奨",
   );
-  fireEvent.click(send);
+  expect(cards[1]?.querySelector("b")?.textContent).toBe(
+    "(Recommended) の説明",
+  );
+  expect(cards[1]?.querySelector(".chat-recommended")).toBeNull();
+  expect(cards[2]?.querySelector("b")?.textContent).toBe("案C");
+  fireEvent.click(cards[0]?.querySelector("input") as HTMLElement);
+  fireEvent.click(sendBtn(p));
   await waitFor(() =>
     expect(answers).toEqual([
-      [7, { answers: { [single.question]: "案C にする" } }],
+      [7, { answers: { "どれ？": "案A (Recommended)" } }],
     ]),
   );
 });
 
-it("複数を選べる問いは、選択肢ごとのチェックと「送る」を出し、選んだ見出しを選択肢の順に「, 」でつないで送る", async () => {
+it("AC-f9192a2e・AC-82d4b105・AC-39c0430c: 「ほかの答えを書く」を選んだ間だけ入力欄が出て、別のカードを選ぶと前のものが外れる", async () => {
+  chatBody = replyingWith({ prompts: [question([single])] });
+  await open();
+  const p = await findPrompt();
+  fireEvent.click(within(p).getByRole("radio", { name: ownerText }));
+  fireEvent.change(other(p, single.question), { target: { value: " 案C " } });
+  expect(sendBtn(p)).toBeEnabled();
+  fireEvent.click(within(p).getByRole("radio", { name: /案A/ }));
+  expect(within(p).getByRole("radio", { name: ownerText })).not.toBeChecked();
+  expect(p.querySelector('input[type="text"]')).toBeNull();
+  // 前に書いた文は答えに入らない
+  fireEvent.click(sendBtn(p));
+  await waitFor(() =>
+    expect(answers).toEqual([[7, { answers: { [single.question]: "案A" } }]]),
+  );
+});
+
+it("選択肢が 0 個の問いは「ほかの答えを書く」のカードだけを出し、文を書いて送る", async () => {
+  const none = { multi_select: false, options: [], question: "自由に？" };
+  chatBody = replyingWith({ prompts: [question([none])] });
+  await open();
+  const p = await findPrompt();
+  expect(p.querySelectorAll(".chat-card")).toHaveLength(1);
+  fireEvent.click(within(p).getByRole("radio", { name: ownerText }));
+  fireEvent.change(other(p, "自由に？"), { target: { value: "これ" } });
+  fireEvent.click(sendBtn(p));
+  await waitFor(() =>
+    expect(answers).toEqual([[7, { answers: { "自由に？": "これ" } }]]),
+  );
+});
+
+it("AC-97c26af0・AC-a19cef5a・AC-877fda8f: 複数を選べる問いはチェックで選び、選択肢の順の見出しと書いた文を「, 」でつなぐ。選んでいない「ほかの答え」の文は入れない", async () => {
   chatBody = replyingWith({ prompts: [question([multi])] });
   await open();
   const p = await findPrompt();
-  expect(within(p).getAllByRole("checkbox")).toHaveLength(3);
-  const send = within(p).getByRole("button", { name: "送る" });
-  expect(send).toBeDisabled();
+  expect(within(p).getAllByRole("checkbox")).toHaveLength(4);
+  expect(sendBtn(p)).toBeDisabled();
+  fireEvent.click(within(p).getByRole("checkbox", { name: ownerText }));
+  fireEvent.change(other(p, multi.question), { target: { value: "設定" } });
   fireEvent.click(within(p).getByRole("checkbox", { name: "画面" }));
   fireEvent.click(within(p).getByRole("checkbox", { name: "試験" }));
-  fireEvent.click(send);
+  fireEvent.click(within(p).getByRole("checkbox", { name: ownerText }));
+  expect(answers).toEqual([]);
+  fireEvent.click(sendBtn(p));
   await waitFor(() =>
     expect(answers).toEqual([
       [7, { answers: { [multi.question]: "試験, 画面" } }],
@@ -446,16 +549,14 @@ it("複数を選べる問いは、選択肢ごとのチェックと「送る」�
   );
 });
 
-it("複数を選べる問いは、チェックと選択肢に無い答えを合わせて送れる", async () => {
+it("複数を選べる問いは、チェックと「ほかの答え」を合わせて送れる", async () => {
   chatBody = replyingWith({ prompts: [question([multi])] });
   await open();
   const p = await findPrompt();
   fireEvent.click(within(p).getByRole("checkbox", { name: "文書" }));
-  fireEvent.change(
-    within(p).getByLabelText(`選択肢に無い答え: ${multi.question}`),
-    { target: { value: "設定" } },
-  );
-  fireEvent.click(within(p).getByRole("button", { name: "送る" }));
+  fireEvent.click(within(p).getByRole("checkbox", { name: ownerText }));
+  fireEvent.change(other(p, multi.question), { target: { value: "設定" } });
+  fireEvent.click(sendBtn(p));
   await waitFor(() =>
     expect(answers).toEqual([
       [7, { answers: { [multi.question]: "文書, 設定" } }],
@@ -463,31 +564,127 @@ it("複数を選べる問いは、チェックと選択肢に無い答えを合�
   );
 });
 
-it("問いが複数ある確認は、全部に答えるまで「送る」を押せず、まとめて 1 回で送る", async () => {
+it("AC-e92b1749・AC-7ec1a68b: 問いが複数ある確認は、答えた数を出し、空の「ほかの答え」は数えず、全部に答えるまで「送る」を押せない", async () => {
   chatBody = replyingWith({ prompts: [question([single, multi])] });
   await open();
   const p = await findPrompt();
-  const send = within(p).getByRole("button", { name: "送る" });
-  const other = within(p).getByLabelText(
-    `選択肢に無い答え: ${single.question}`,
-  );
-  // 文を書いた後に選択肢を押すと、押した選択肢が答えになる（逆も同じ）
-  fireEvent.change(other, { target: { value: "下書き" } });
-  fireEvent.click(button(/案A/));
-  expect(other).toHaveValue("");
-  expect(button(/案A/)).toHaveAttribute("aria-pressed", "true");
-  expect(answers).toEqual([]);
-  expect(send).toBeDisabled();
-  fireEvent.change(other, { target: { value: "案C" } });
-  expect(button(/案A/)).toHaveAttribute("aria-pressed", "false");
-  fireEvent.click(button(/案A/));
+  const progress = () => within(p).getByTestId("chat-prompt-progress");
+  expect(progress()).toHaveTextContent("2 問のうち 0 問");
+  fireEvent.click(within(p).getByRole("radio", { name: ownerText }));
+  fireEvent.change(other(p, single.question), { target: { value: "  " } });
+  expect(progress()).toHaveTextContent("0 問");
+  fireEvent.click(within(p).getByRole("radio", { name: /案A/ }));
+  expect(progress()).toHaveTextContent("1 問");
+  expect(sendBtn(p)).toBeDisabled();
+  // 複数を選べる問いで、他を選んでも「ほかの答え」が空なら答えていない
   fireEvent.click(within(p).getByRole("checkbox", { name: "文書" }));
-  fireEvent.click(send);
+  fireEvent.click(within(p).getByRole("checkbox", { name: ownerText }));
+  expect(progress()).toHaveTextContent("1 問");
+  expect(sendBtn(p)).toBeDisabled();
+  fireEvent.change(other(p, multi.question), { target: { value: "設定" } });
+  expect(sendBtn(p)).toBeEnabled();
+  fireEvent.click(sendBtn(p));
   await waitFor(() =>
     expect(answers).toEqual([
-      [7, { answers: { [single.question]: "案A", [multi.question]: "文書" } }],
+      [
+        7,
+        {
+          answers: {
+            [single.question]: "案A",
+            [multi.question]: "文書, 設定",
+          },
+        },
+      ],
     ]),
   );
+});
+
+it("AC-3c9b3816: 素早く 2 回押しても、答えは 1 回しか送られない", async () => {
+  chatBody = replyingWith({ prompts: [question([single])] });
+  await open();
+  const p = await findPrompt();
+  fireEvent.click(within(p).getByRole("radio", { name: /案A/ }));
+  const send = sendBtn(p);
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await waitFor(() => expect(answers).toHaveLength(1));
+});
+
+it("AC-c6f6b9f4・AC-69196a13: 返事の進み（ストアの変化通知）で欄が読み直されても、選びかけと書きかけは残り、答えは押した側の確認にだけ届く", async () => {
+  const other2 = { ...single, question: "もう一つ？" };
+  const mk = () =>
+    replyingWith({
+      prompts: [question([single]), question([other2], { id: 8 })],
+    });
+  chatBody = mk();
+  await open();
+  const ps = await panel().findAllByTestId("chat-prompt");
+  const p0 = ps[0] as HTMLElement;
+  fireEvent.click(within(p0).getByRole("radio", { name: ownerText }));
+  fireEvent.change(other(p0, single.question), {
+    target: { value: "書きかけ" },
+  });
+  // 読み直しで本文が変わったことを見てから確かめる
+  chatBody = replyingWith({
+    body: "進みました",
+    prompts: [question([single]), question([other2], { id: 8 })],
+  });
+  await act(async () => {
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    });
+  });
+  await panel().findByText("進みました");
+  const again = await panel().findAllByTestId("chat-prompt");
+  expect(other(again[0] as HTMLElement, single.question)).toHaveValue(
+    "書きかけ",
+  );
+  expect(
+    within(again[1] as HTMLElement).getByRole("radio", { name: ownerText }),
+  ).not.toBeChecked();
+  expect(sendBtn(again[1] as HTMLElement)).toBeDisabled();
+  fireEvent.click(sendBtn(again[0] as HTMLElement));
+  await waitFor(() =>
+    expect(answers).toEqual([
+      [7, { answers: { [single.question]: "書きかけ" } }],
+    ]),
+  );
+});
+
+it("同じ見出しの選択肢が並んでも、選んだ 1 つだけが選択になり、見出しは重複せず送られる", async () => {
+  const dup = {
+    multi_select: false,
+    options: [
+      { label: "案A", description: "一つ目" },
+      { label: "案A", description: "二つ目" },
+    ],
+    question: "どれ？",
+  };
+  chatBody = replyingWith({ prompts: [question([dup])] });
+  await open();
+  const p = await findPrompt();
+  fireEvent.click(within(p).getAllByRole("radio")[1] as HTMLElement);
+  const cards = p.querySelectorAll(".chat-card");
+  expect(cards[0]).toHaveAttribute("data-selected", "false");
+  expect(cards[1]).toHaveAttribute("data-selected", "true");
+  fireEvent.click(sendBtn(p));
+  await waitFor(() =>
+    expect(answers).toEqual([[7, { answers: { "どれ？": "案A" } }]]),
+  );
+});
+
+it("AC-787b0fd2: カード・入力欄・「送る」はキーボードで届く部品（radio・text・button）で、tabindex を外していない", async () => {
+  chatBody = replyingWith({ prompts: [question([single])] });
+  await open();
+  const p = await findPrompt();
+  fireEvent.click(within(p).getByRole("radio", { name: ownerText }));
+  for (const el of [
+    ...within(p).getAllByRole("radio"),
+    other(p, single.question),
+    sendBtn(p),
+  ])
+    expect(el).not.toHaveAttribute("tabindex", "-1");
 });
 
 // ---- 会話の一覧と続き ----
