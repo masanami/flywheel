@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { Goal } from "../../api/types.gen.ts";
 import { useChat } from "../../chat/context.ts";
@@ -10,7 +10,7 @@ import { Loading } from "../../parts/Loading.tsx";
 import { Tag } from "../../parts/Tag.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { GoalForm } from "./GoalForm.tsx";
-import { type PriorityRow, priorityBlocks } from "./priorities.ts";
+import { type PriorityRow, splitPriorities } from "./priorities.ts";
 import {
   GOALS_ADD_LABEL,
   GOALS_EFFECT_NOTE,
@@ -20,8 +20,10 @@ import {
   GOALS_NOTE,
   GOALS_TITLE,
   NO_SECTION_TEXT,
+  PRIORITIES_CHAT_NOTE,
   PRIORITIES_HEADING,
   PRIORITIES_NOTE,
+  PRIORITIES_PREFACE_HEADING,
   PRIORITIES_SOURCE,
   UNREADABLE_TEXT,
   goalsDueText,
@@ -59,6 +61,11 @@ export function GoalsScreen({
   useEffect(() => {
     if (!stillShown) setForm(null);
   }, [stillShown]);
+  const split =
+    result.state === "ready" && result.data.state === "ok"
+      ? splitPriorities(result.data.body)
+      : null;
+  const preface = split?.preface ?? "";
   const done = () => {
     close();
     reload();
@@ -70,16 +77,29 @@ export function GoalsScreen({
       data-testid="goals-screen"
     >
       <h2 id="screen-title">{GOALS_TITLE}</h2>
-      <p className="screen-lead">{GOALS_LEAD}</p>
       <section className="goals-sec" aria-labelledby="goals-priorities">
         <div className="goals-sec-head">
           <h3 id="goals-priorities">{PRIORITIES_HEADING}</h3>
-          {result.state === "ready" && result.data.state === "ok" ? (
-            <span className="hint">
-              {PRIORITIES_SOURCE}
-              <span data-testid="goals-source">{result.data.heading}</span>
-            </span>
-          ) : null}
+          <Help
+            label={`${PRIORITIES_HEADING}の説明`}
+            testId="goals-priorities-help"
+          >
+            <p>{GOALS_LEAD}</p>
+            {result.state === "ready" && result.data.state === "ok" ? (
+              <p>
+                {PRIORITIES_SOURCE}
+                <span data-testid="goals-source">{result.data.heading}</span>
+              </p>
+            ) : null}
+            <p>{PRIORITIES_NOTE}</p>
+            <p>{PRIORITIES_CHAT_NOTE}</p>
+            {preface !== "" ? (
+              <div data-testid="goals-preface">
+                <strong>{PRIORITIES_PREFACE_HEADING}</strong>
+                <Markdown text={preface} />
+              </div>
+            ) : null}
+          </Help>
         </div>
         {result.state === "loading" ? <Loading /> : null}
         {result.state === "error" ? (
@@ -87,8 +107,8 @@ export function GoalsScreen({
         ) : null}
         {result.state === "ready" && result.data.state === "ok" ? (
           <div data-testid="goals-priorities">
-            <p className="hint">{PRIORITIES_NOTE}</p>
-            {priorityBlocks(result.data.body).map((b, i) =>
+            {split?.plain != null ? <Markdown text={split.plain} /> : null}
+            {(split?.blocks ?? []).map((b, i) =>
               b.kind === "text" ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: 本文から作る並びで、順は変わらない
                 <Markdown key={i} text={b.text} />
@@ -120,6 +140,12 @@ export function GoalsScreen({
       <section className="goals-sec" aria-labelledby="goals-list-heading">
         <div className="goals-sec-head">
           <h3 id="goals-list-heading">{GOALS_HEADING}</h3>
+          <Help label={`${GOALS_HEADING}の説明`} testId="goals-help">
+            <div data-testid="goals-effect">
+              <Markdown text={GOALS_EFFECT_NOTE} />
+            </div>
+            <p data-testid="goals-note">{GOALS_NOTE}</p>
+          </Help>
           <button
             type="button"
             className="small-button"
@@ -129,9 +155,6 @@ export function GoalsScreen({
           >
             {GOALS_ADD_LABEL}
           </button>
-        </div>
-        <div className="hint" data-testid="goals-effect">
-          <Markdown text={GOALS_EFFECT_NOTE} />
         </div>
         {form !== null && form.goal === null ? (
           <GoalForm
@@ -191,9 +214,6 @@ export function GoalsScreen({
           </ol>
         ) : null}
       </section>
-      <p className="goals-note" data-testid="goals-note">
-        {GOALS_NOTE}
-      </p>
     </section>
   );
 }
@@ -236,5 +256,23 @@ function PriorityItem({
         </button>
       )}
     </li>
+  );
+}
+
+// 見出しの「?」（仕事の状態の .work-help と同じ details / summary。押すと説明が開く）。
+function Help({
+  label,
+  testId,
+  children,
+}: {
+  label: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="goals-help" data-testid={testId}>
+      <summary aria-label={label}>?</summary>
+      <div className="goals-help-body">{children}</div>
+    </details>
   );
 }
