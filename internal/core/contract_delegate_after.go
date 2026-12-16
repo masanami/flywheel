@@ -933,6 +933,7 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 		Decl: in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
 		ChallengeID: row.ChallengeID, TaskID: row.TaskID, Question: waitQuestion,
 		Questions: []ChildQuestion{{Question: text, Options: ra.Options}}, RunRecordDir: runRecordDir,
+		TargetBase: targetBaseOfWorkDir(s.workspace, in.ConnDecl, row.WorkDir),
 		// 答えを返す resume の引数を、答えを記録する前に埋める（埋められなければ、答えは記録せず失敗の記録にして上げる）。
 		Prepare: func(answers []SVAnswer) error {
 			if !resumeCarriesAnswer(connector) {

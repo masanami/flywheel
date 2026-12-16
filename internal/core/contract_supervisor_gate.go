@@ -126,6 +126,7 @@ func (s *Store) answerDelegatedGate(ctx context.Context, in ContractPollInput, r
 		ChallengeID: row.ChallengeID, TaskID: row.TaskID, Question: svQuestion,
 		Questions:    []ChildQuestion{{Question: text, Options: ra.Options}},
 		RunRecordDir: contractWaitRunRecordDir(connector, ra, rep.ExternalRunID), DelegateInputs: ra.DelegateInputs,
+		TargetBase: targetBaseOfWorkDir(s.workspace, in.ConnDecl, row.WorkDir),
 	})
 	if err != nil {
 		return nil, err
