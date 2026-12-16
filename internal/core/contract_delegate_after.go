@@ -477,7 +477,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		row.reqFacts = nil // 上げる依頼のレビュー待ちには required_facts を掛けない（満たさなかった回数も数えない）
 	}
 	var answer contractAnswer
-	var resume bool
+	var resume, rereadForCheck bool
 	inScope := cycleScopeAllows(ctx, row.ChallengeID)
 	// 上げる依頼（kind が reflect）のレビュー待ちには、差し戻しの返しをしない。課題が検証中の間は、レビュー待ちを読み直さない
 	// （読むたびに作る run が、課題の単位の確かめが読む最後の委譲の実行になり、取り込んだ成果物を隠すため）。ただし、課題の単位の
@@ -491,6 +491,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 			if awaited, err := s.promotionGateAwaited(ctx, row.ID); err != nil || !awaited {
 				return nil, err
 			}
+			rereadForCheck = true
 		}
 	}
 	if inScope && row.Kind != contractRunKindReflect && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindReview {
@@ -568,6 +569,12 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 	rep, err := s.runExistingContractCommandWith(ctx, in.Client, in.AgentDecl, workDir, row, name, command, planVersion, cycleID, stopNote, nil, row.Kind == contractRunKindReflect)
 	if err != nil {
 		return nil, err
+	}
+	if rereadForCheck && !resume && rep.Result == RunResultSucceeded && rep.State == ContractStateWaiting &&
+		contractWaitDestination(rep.RequestedAction, rep.Artifacts) == contractWaitReview {
+		if err := s.markPromotionGateReread(ctx, row.ID); err != nil {
+			return nil, err
+		}
 	}
 	skipRead := false
 	declined := row.ownerAnswerDeclined && sameRequestedAction(row, rep.RequestedAction)

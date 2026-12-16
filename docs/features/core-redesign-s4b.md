@@ -51,7 +51,7 @@ S4b は大きいので、3 つのスライスに分けて、1 回ごとに実装
 |---|---|---|---|
 | `verify_uncertain` | 完了の検証・タスクの検証が「判断できない」を返した | 完了の検証の「判断できない」の保留（`judgment_j5.go`）、タスクの検証の「判断できない」の保留（`judgment_j5_task.go`） | なし |
 | `artifact_missing` | 成果物が見つからない | 委譲の報告の照合で、成果物が見つからない保留（`delegate_reconcile.go`・`delegate_reconcile_retry.go`） | `artifact_missing` |
-| `delegate_stopped` | 委譲先の実行が失敗・中止で終わった、委譲の連続の失敗が上限に達した | 契約の実行の終わり・回収の保留（`holdContractWithReason` に `contract_stopped` を渡す所）、委譲の連続失敗の保留（`holdForFailureLimit`） | `contract_stopped`・`failure_limit` |
+| `delegate_stopped` | 委譲先の実行が失敗・中止で終わった、委譲の連続の失敗が上限に達した、上げる依頼の検査の後に PR の先頭が動いて記録が届かない（flywheel#1961） | 契約の実行の終わり・回収の保留（`holdContractWithReason` に `contract_stopped` を渡す所）、上げる依頼の検査の記録が届かない保留（`holdPromotionGateStale`）、委譲の連続失敗の保留（`holdForFailureLimit`） | `contract_stopped`・`failure_limit` |
 | `facts_unmet` | 委譲先が返す値が、宣言の求める値を満たさないレビュー待ちが 2 回続いた | レビュー待ちの受け取り（`contract_review_intake.go`） | `facts_unmet` |
 | `rework_limit` | 差し戻しが上限に達した。タスクの検証の連続の「満たしていない」が上限に達した（下の「S3b で残した点」） | 委譲の差し戻しの上限の保留（`holdForReworkLimit`・レビュー待ちへの返しの上限）、タスクの検証の連続の上限の保留（新設） | `rework_limit` |
 | `checks_failed` | 検証した中身の確かめに失敗がある | 統合先へ入れる処理（`integration_land.go`） | `checks_failed` |

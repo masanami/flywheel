@@ -1450,8 +1450,18 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	if waitURL := pendingPullRequestURL(prs); waitURL != "" {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
 	}
-	// 課題の単位の確かめは、PR の head の昇格前の検査が通った記録が届くまで、保留を立てずに次へ回す。
-	ns := promotionGateWait(ch.ID, vc.Promotion, prs)
+	// 課題の単位の確かめは、PR の head の昇格前の検査が通った記録が届くまで次へ回す。待っても届かないと確かめたら、保留にする。
+	ns, staleQuestion := promotionGateWait(ch.ID, vc.Promotion, prs)
+	if staleQuestion != "" {
+		held, err := s.holdPromotionGateStale(context.WithoutCancel(ctx), in, ch, staleQuestion)
+		if err != nil {
+			return nil, nil, err
+		}
+		if held {
+			ns.Detail += "。待っても届かないので、保留にした"
+		}
+		return nil, ns, nil
+	}
 	if err := s.markPromotionGateAwaited(ctx, vc.Promotion, ns != nil); err != nil {
 		return nil, nil, err
 	}

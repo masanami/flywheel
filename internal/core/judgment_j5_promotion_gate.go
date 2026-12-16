@@ -4,7 +4,10 @@ package core
 //
 // 上げるフローは、既定ブランチの取り込みと push の後に統合ブランチの先頭を検査し直し、検査したコミットと結果を契約の出力の
 // promotion_gate に返す（contract_run.promotion_gate）。人が PR の本文に書いた記録は、取り込みで先頭が進むと古くなるので、
-// こちらの機械の記録を根拠にさせる。PR の head の記録がまだ無い間は、J5 を起動せず、保留も立てずに、次の周へ回す。
+// こちらの機械の記録を根拠にさせる。PR の head の記録がまだ無い間は、J5 を起動せず、保留も立てずに、次のラウンドへ回す。
+// ラウンドの合間の状態の確認で上げる依頼を読み直しても、レビュー待ちのまま head の記録が届いていなければ、待っても届かない
+// （上げるフローは、答えを受けるまで検査をし直さない）。このときは main マージの操作を閉じて保留を立てる（flywheel#1961）。
+// 閉じた操作の上げる依頼は、次の状態の確認が取り消す（obsoleteContractRun）。回答の後に、上げる依頼を始め直して検査する。
 //
 // 待たない場合（通常どおり J5 を呼ぶ）。待っても次の記録が来ないか、別の経路が解くもの:
 //   - 検査のステップを持たない実行（検査を回さない定義・ほかの委譲先）
@@ -42,6 +45,26 @@ type j5PromotionRecord struct {
 	HasStep bool
 	// Record は最後の記録。無ければ（読めなければ）nil。
 	Record *ContractPromotionGate
+	// Awaited は「昇格前の検査の記録を待っている」印（contract_run.promotion_awaited）。
+	Awaited promotionAwait
+	// AtReview は、最後に読んだ状態が、レビュー待ちか。
+	AtReview bool
+}
+
+// promotionAwait は contract_run.promotion_awaited の値。
+type promotionAwait int
+
+const (
+	promotionNotAwaited promotionAwait = 0
+	// promotionAwaited は、確かめが記録を待ち始めた（その後の読み直しは、まだ）。
+	promotionAwaited promotionAwait = 1
+	// promotionAwaitedReread は、待ち始めた後に上げる依頼を読み直して、まだレビュー待ちだった。
+	promotionAwaitedReread promotionAwait = 2
+)
+
+// wontArrive は、待っても次の記録が届かないと確かめたか（待ち始めた後に読み直しても、レビュー待ちのまま）。
+func (r *j5PromotionRecord) wontArrive() bool {
+	return r.AtReview && r.Awaited == promotionAwaitedReread
 }
 
 // loadJ5PromotionRecord は、実行 runID（確かめる PR の成果物を取り込んだ実行）が結び付く上げる依頼の記録を読む。上げる依頼に
@@ -49,10 +72,11 @@ type j5PromotionRecord struct {
 func loadJ5PromotionRecord(ctx context.Context, tx *sql.Tx, runID int64) (*j5PromotionRecord, error) {
 	rec := &j5PromotionRecord{}
 	var raw sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT k.id, k.external_run_id, COALESCE(o.ref, ''), k.ended_at IS NULL, k.promotion_gate
+	err := tx.QueryRowContext(ctx, `SELECT k.id, k.external_run_id, COALESCE(o.ref, ''), k.ended_at IS NULL, k.promotion_gate, k.promotion_awaited,
+		k.state = ? AND COALESCE(k.requested_kind, '') = ?
 		FROM run r JOIN contract_run k ON k.id = r.contract_run_id LEFT JOIN operation o ON o.id = k.operation_id
-		WHERE r.id = ? AND k.kind = ?`, runID, contractRunKindReflect).
-		Scan(&rec.RowID, &rec.ExternalRunID, &rec.PRURL, &rec.Open, &raw)
+		WHERE r.id = ? AND k.kind = ?`, string(ContractStateWaiting), contractRequestedKindReview, runID, contractRunKindReflect).
+		Scan(&rec.RowID, &rec.ExternalRunID, &rec.PRURL, &rec.Open, &raw, &rec.Awaited, &rec.AtReview)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -72,22 +96,73 @@ func loadJ5PromotionRecord(ctx context.Context, tx *sql.Tx, runID int64) (*j5Pro
 	return rec, nil
 }
 
-// markPromotionGateAwaited は、上げる依頼の「昇格前の検査の記録を待っている」印を awaited にする。
+// markPromotionGateAwaited は、上げる依頼の「昇格前の検査の記録を待っている」印を、待っているなら付け（付いていればそのまま）、待っていないなら外す。
 func (s *Store) markPromotionGateAwaited(ctx context.Context, rec *j5PromotionRecord, awaited bool) error {
 	if rec == nil {
 		return nil
 	}
+	if awaited == (rec.Awaited != promotionNotAwaited) {
+		return nil
+	}
+	to := promotionNotAwaited
+	if awaited {
+		to = promotionAwaited
+	}
 	return classifyReadWriteErr(s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE contract_run SET promotion_awaited = ? WHERE id = ? AND promotion_awaited <> ?`, awaited, rec.RowID, awaited)
+		_, err := tx.ExecContext(ctx, `UPDATE contract_run SET promotion_awaited = ? WHERE id = ?`, int(to), rec.RowID)
 		return err
 	}))
+}
+
+// markPromotionGateReread は、記録を待っている上げる依頼 rowID を読み直して、まだレビュー待ちだったことを記録する。
+func (s *Store) markPromotionGateReread(ctx context.Context, rowID int64) error {
+	return classifyReadWriteErr(s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE contract_run SET promotion_awaited = ? WHERE id = ? AND promotion_awaited = ?`,
+			int(promotionAwaitedReread), rowID, int(promotionAwaited))
+		return err
+	}))
+}
+
+// holdPromotionGateStale は、上げる PR の head の昇格前の検査の記録が、待っても届かない課題を保留にする（1 つの遷移）。main マージの操作を閉じ、
+// 回答で戻る先は進行中（上げる依頼を始め直して検査する）。委譲先の実行が止まったときと同じ止まり方なので、先にスーパーバイザーが受ける。
+// 課題が検証中でないか、確かめを始めたときと版が違えば何もせず false。
+func (s *Store) holdPromotionGateStale(ctx context.Context, in J5AutoInput, ch Challenge, question string) (bool, error) {
+	actor, err := s.resolveActor()
+	if err != nil {
+		return false, err
+	}
+	_, err = s.runTransition(ctx, runTransitionParams{
+		actor: actor, channel: ChannelInvoker, verification: VerificationNone, id: ch.ID, op: OpHold, preceding: NoStatus,
+	}, func(ctx context.Context, tc *transitionCtx) error {
+		if tc.current.Status != StatusVerifying || tc.current.Version != ch.Version {
+			return errReconcileNotEligible
+		}
+		if err := closeReflectOperations(ctx, tc, tc.id, "", "昇格前の検査の後に PR の先頭が動き、新しい先頭の検査の記録が届かないため、main マージの操作を閉じた"); err != nil {
+			return err
+		}
+		opts := stopHoldOptions(StopKindDelegateStopped, in.AgentDecl)
+		opts.FallbackTitle = "昇格前の検査をやり直すか"
+		_, err := s.insertHoldWithOccurrenceIDFrom(ctx, tc, question, holdReasonContractStopped, "", StatusInProgress, opts)
+		return err
+	})
+	if errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrTerminalState) || errors.Is(err, errReconcileNotEligible) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func promotionGateStaleQuestion(pr *UpstreamPullRequestChecks, recorded, runID string) string {
+	return fmt.Sprintf("main マージ前の検査が終わった後に、PR（%s）の先頭が動いた。いまの先頭（%s）を検査した記録が無く、待っても届かない（いまの記録: %s。上げる依頼: %s）。\n",
+		pr.URL, pr.HeadSHA, recorded, runID) +
+		"課題を進行中へ戻して保留にした。main マージの操作は閉じ、上げる依頼は取り消す。回答すると、上げる依頼を始め直し、いまの先頭で検査をやり直す。" +
+		"先頭が動いた理由に心当たりが無ければ、PR に足されたコミットを確かめてから回答する。"
 }
 
 // promotionGateAwaited は、契約の実行 rowID に「昇格前の検査の記録を待っている」印があるか。
 func (s *Store) promotionGateAwaited(ctx context.Context, rowID int64) (bool, error) {
 	var awaited bool
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT promotion_awaited FROM contract_run WHERE id = ?`, rowID).Scan(&awaited)
+		return tx.QueryRowContext(ctx, `SELECT promotion_awaited <> 0 FROM contract_run WHERE id = ?`, rowID).Scan(&awaited)
 	})
 	return awaited, classifyReadWriteErr(err)
 }
@@ -120,22 +195,27 @@ func (r *j5PromotionRecord) matches(pr *UpstreamPullRequestChecks) bool {
 }
 
 // promotionGateWait は、PR の head の昇格前の検査が通った記録を待つために J5 を起動しないとき、その見送りを返す（待たないなら nil）。
-func promotionGateWait(challengeID string, rec *j5PromotionRecord, prs []UpstreamPullRequestChecks) *NotStarted {
+// 待っても記録が届かないと確かめたとき（wontArrive）は、保留の問いも返す（届きうる間は空）。
+func promotionGateWait(challengeID string, rec *j5PromotionRecord, prs []UpstreamPullRequestChecks) (ns *NotStarted, staleQuestion string) {
 	if rec == nil || !rec.Open || !rec.HasStep || rec.passThrough() || len(conflictingPullRequests(prs)) > 0 {
-		return nil
+		return nil, ""
 	}
 	pr := rec.promotionPR(prs)
 	if pr == nil || (rec.matches(pr) && rec.Record.Result == "pass") {
-		return nil
+		return nil, ""
 	}
 	recorded := "記録なし"
 	if g := rec.Record; g != nil {
 		recorded = fmt.Sprintf("%s（版: %s）", g.Result, g.CommitSHA)
 	}
-	// 上げるフローはレビュー待ちで止まっているので、サイクルの中で待っても解けない（WaitNotResolving）。
-	return &NotStarted{ChallengeID: challengeID, Reason: NotStartedWaitingExternal, WaitNotResolving: true,
-		Detail: fmt.Sprintf("%s の head（%s）で通った昇格前の検査の記録を待つ（いまの記録: %s）。上げる依頼（%s）が検査し直さないままなら、"+
-			"その実行を取り消すと、次の状態の確認で保留になり、回答の後に上げる依頼を始め直して検査する", pr.URL, pr.HeadSHA, recorded, rec.ExternalRunID)}
+	// 待ち始めたばかりの間と、上げるフローが動いている間は、サイクルのラウンドを続ける（次のラウンドの状態の確認が読み直す）。
+	// 待ち始めた後の読み直しができていないときは、ラウンドを続ける理由にしない（WaitNotResolving）。
+	ns = &NotStarted{ChallengeID: challengeID, Reason: NotStartedWaitingExternal, WaitNotResolving: rec.AtReview && rec.Awaited != promotionNotAwaited,
+		Detail: fmt.Sprintf("%s の head（%s）で通った昇格前の検査の記録を待つ（いまの記録: %s。上げる依頼: %s）", pr.URL, pr.HeadSHA, recorded, rec.ExternalRunID)}
+	if rec.wontArrive() {
+		staleQuestion = promotionGateStaleQuestion(pr, recorded, rec.ExternalRunID)
+	}
+	return ns, staleQuestion
 }
 
 // formatPromotionGateSection は区画「昇格前の検査の記録」の本文（載せる記録が無ければ空）。
