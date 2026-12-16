@@ -34,10 +34,20 @@ type derivedFrom struct {
 	CopiedAt        string `json:"copied_at"`
 }
 
-// flowMeta は flow.json の中身。書いていないものは空（DerivedFrom は nil）。
+// skillRecord は flow.json の skills の 1 件（取り込んだスキルのコピー元の記録）。ハッシュ（sha256・content_sha256）には入れない。
+type skillRecord struct {
+	Source          string `json:"source"`
+	ContentSHA256   string `json:"content_sha256"`
+	ImportedAt      string `json:"imported_at"`
+	FlywheelVersion string `json:"flywheel_version"`
+}
+
+// flowMeta は flow.json の中身。書いていないものは空（DerivedFrom は nil、Skills は nil）。
 type flowMeta struct {
 	DisplayName string
 	DerivedFrom *derivedFrom
+	// Skills はスキルの名前 → コピー元の記録。フォルダーの無い記録も入る（誤りにしない）。
+	Skills map[string]skillRecord
 }
 
 // readFlowMeta は置き場（flowsDir）のフォルダー name の flow.json を読む。無ければ空。誤りがあれば、空と誤りを返す。
@@ -89,8 +99,12 @@ func parseFlowMeta(data []byte) (flowMeta, []string) {
 			from, ms := parseDerivedFrom(top[key])
 			meta.DerivedFrom = from
 			msgs = append(msgs, ms...)
+		case "skills":
+			skills, ms := parseSkillRecords(top[key])
+			meta.Skills = skills
+			msgs = append(msgs, ms...)
 		default:
-			msgs = append(msgs, fmt.Sprintf("知らないキー %q（使えるのは display_name・derived_from）", key))
+			msgs = append(msgs, fmt.Sprintf("知らないキー %q（使えるのは display_name・derived_from・skills）", key))
 		}
 	}
 	return meta, msgs
@@ -133,6 +147,44 @@ func parseDerivedFrom(raw json.RawMessage) (*derivedFrom, []string) {
 		*dst = s
 	}
 	return from, msgs
+}
+
+// parseSkillRecords は skills（スキルの名前 → 記録）を読む。null はオブジェクトでないので誤り。
+func parseSkillRecords(raw json.RawMessage) (map[string]skillRecord, []string) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, []string{"skills はオブジェクトにする"}
+	}
+	out := map[string]skillRecord{}
+	var msgs []string
+	for _, name := range sortedRawKeys(obj) {
+		if !flowName.MatchString(name) {
+			msgs = append(msgs, fmt.Sprintf("skills のスキルの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", name))
+			continue
+		}
+		var rec map[string]json.RawMessage
+		if err := json.Unmarshal(obj[name], &rec); err != nil || rec == nil {
+			msgs = append(msgs, fmt.Sprintf("skills.%s はオブジェクトにする", name))
+			continue
+		}
+		var r skillRecord
+		fields := map[string]*string{"source": &r.Source, "content_sha256": &r.ContentSHA256, "imported_at": &r.ImportedAt, "flywheel_version": &r.FlywheelVersion}
+		for _, key := range sortedRawKeys(rec) {
+			dst, known := fields[key]
+			if !known {
+				msgs = append(msgs, fmt.Sprintf("skills.%s の知らないキー %q", name, key))
+				continue
+			}
+			v, ok := jsonString(rec[key])
+			if !ok {
+				msgs = append(msgs, fmt.Sprintf("skills.%s.%s は文字列にする", name, key))
+				continue
+			}
+			*dst = v
+		}
+		out[name] = r
+	}
+	return out, msgs
 }
 
 // jsonString は raw が JSON の文字列（null でない）なら、その値を返す。
