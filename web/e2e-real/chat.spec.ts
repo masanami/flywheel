@@ -356,6 +356,8 @@ test("S3: 閉じた会話を「続ける」で開いた後も、文・問い・�
   await openSessionList(page);
   await sessionRows(page)
     .filter({ hasText: "並びを流す" })
+    // 前の試験の同じ発言の会話も残るので、新しい順の先頭（この試験の会話）を選ぶ
+    .first()
     .getByRole("button", { name: "続ける" })
     .click();
   await expect(panel.getByTestId("chat-answer")).toBeVisible();
