@@ -1,5 +1,6 @@
 // フローの実績（GET …/flow-metrics）の偽の応答。値は架空のもの。
-// 2 つ以上のフロー・同じフローの複数のバージョン・yaml_only と unknown の版・出どころが空の版・値が null の欄を含める
+// 偽のフローの一覧（mock/flows.ts）にあるフロー（tom-standard。複数のバージョンと yaml_only・unknown の版を持つ）と、
+// 一覧に無いフロー（ticket・ticket-light。「実績」のタブの表には出ない）の両方の版を持つ。出どころが空の版・値が null の欄も含める
 // （後の画面のタスクと、mock モードでの見た目の確かめに使う）。絞り込みは flow だけを効かせ、since・until・repo は応答の filters・period に写すだけ。
 
 import type { ApiClient } from "../api/client.ts";
@@ -256,6 +257,38 @@ const VERSIONS: FlowVersion[] = [
     gate: 200,
     outcomes: [2, 0, 0],
     steps: [IMPLEMENT],
+  }),
+  version({
+    flow: "tom-standard",
+    hash: "cccccccccccc3333333333333333333333333333333333333333333333333333",
+    kind: "yaml_only",
+    source: ["workspace"],
+    first: "2026-11-10",
+    tasks: 1,
+    cost: 2,
+    seconds: 900,
+    wait: 0,
+    counts: 1,
+    work: 700,
+    gate: 100,
+    outcomes: [1, 0, 0],
+    steps: [IMPLEMENT],
+  }),
+  version({
+    flow: "tom-standard",
+    hash: null,
+    kind: "unknown",
+    source: [],
+    first: "2026-10-01",
+    tasks: 1,
+    cost: null,
+    seconds: null,
+    wait: null,
+    counts: null,
+    work: 0,
+    gate: 0,
+    outcomes: [0, 1, 0],
+    steps: [],
   }),
 ].sort(byApiOrder);
 

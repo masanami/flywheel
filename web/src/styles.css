@@ -425,7 +425,8 @@ body {
 }
 
 .chat-panel {
-  flex: 0 0 clamp(280px, var(--chat-width, 320px), calc(100% - 432px));
+  flex: 0 0
+    clamp(280px, var(--chat-width, calc((100% - 64px) / 2)), calc(100% - 432px));
   min-width: 0;
   display: flex;
   flex-direction: column;

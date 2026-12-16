@@ -350,12 +350,7 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
     "後の計画",
     "先の操作",
     "後の操作",
-    "C-6",
-    "C-5",
-    "C-4",
-    "C-4",
-    "C-4",
-    "C-4",
+    // 題名が引けず課題の番号が題名になる行は、先頭の番号だけで、題名の欄は出さない。
     "S-2",
     "S-1",
   ]);
@@ -627,7 +622,9 @@ it("あなた待ちの行は、見出しを押すと開閉し、題名はリン�
     expect(head.querySelector(".waiting-title")?.tagName).toBe("SPAN");
     expect(within(r).queryByRole("link", { name: "詳細" })).toBeNull();
   }
-  const row = rows[0] as HTMLElement;
+  const row = rows.find((r) =>
+    r.textContent?.includes("完了確認の課題"),
+  ) as HTMLElement;
   const head = headOf(row);
   expect(head).toHaveAccessibleName(/完了確認の課題/);
   fireEvent.click(head);
@@ -1360,18 +1357,19 @@ it("#1777: 閉じた行に取り込み元の Issue の番号と承認したと�
   const byTitle = (t: string) =>
     heads.find((h) => h.textContent?.includes(t)) as HTMLElement;
   const done = byTitle("完了確認の課題");
-  expect(within(done).getByTestId("issue-number")).toHaveTextContent("#1472");
+  expect(within(done).getByTestId("waiting-id")).toHaveTextContent("#1472");
   const merge = within(done).getByTestId("impact");
   expect(merge).toHaveTextContent("main マージ");
   expect(merge).toHaveAttribute("data-impact", "main_merge");
   expect(merge).toHaveAttribute("title", "承認すると main へマージする");
   const p = byTitle("計画の課題");
-  expect(within(p).getByTestId("issue-number")).toHaveTextContent("#1491");
+  expect(within(p).getByTestId("waiting-id")).toHaveTextContent("#1491");
   expect(within(p).getByTestId("impact")).toHaveTextContent(
     "費用 180 USD まで",
   );
   const none = byTitle("値の無い計画");
-  expect(within(none).queryByTestId("issue-number")).toBeNull();
+  expect(within(none).getByTestId("waiting-id")).toHaveTextContent("C-5");
+  expect(within(none).getAllByText(/#\d+|C-5/)).toHaveLength(1);
   expect(within(none).queryByTestId("impact")).toBeNull();
 });
 
@@ -2159,3 +2157,78 @@ it.each([
     check();
   },
 );
+
+it("あなた待ちは種類をまたいで新しい順に並び、開いている間は表示済みの順を動かさず、閉じると並び直す", async () => {
+  let nh = fleet([
+    {
+      id: "C-4",
+      title: "古い完了確認",
+      status: "awaiting_completion_approval",
+      wait_started_at: "2026-10-10T00:00:00Z",
+    },
+    { ...plan, wait_started_at: "2026-10-12T08:55:00Z" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const titles = () =>
+    within(screen.getByTestId("waiting-rows"))
+      .getAllByRole("listitem")
+      .map((r) => r.querySelector(".waiting-title")?.textContent);
+  // 種類の順（完了確認が先）ではなく、新しい順
+  expect(titles()).toEqual(["計画の課題", "古い完了確認"]);
+  await openRow("古い完了確認");
+  nh = fleet([
+    {
+      id: "C-4",
+      title: "古い完了確認",
+      status: "awaiting_completion_approval",
+      wait_started_at: "2026-10-12T08:59:00Z",
+    },
+    { ...plan, wait_started_at: "2026-10-12T08:55:00Z" },
+    {
+      id: "C-9",
+      title: "いま増えた承認",
+      status: "awaiting_plan_approval",
+      wait_started_at: "2026-10-12T08:58:00Z",
+    },
+  ]);
+  await act(async () =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  // 開いている間: 既存の 2 件は元の順のまま、新しい 1 件は時刻に合う位置へ
+  await waitFor(() => expect(titles()).toHaveLength(3));
+  expect(titles()).toEqual(["いま増えた承認", "計画の課題", "古い完了確認"]);
+  fireEvent.click(headOf(await openRow("古い完了確認")));
+  await waitFor(() =>
+    expect(titles()).toEqual(["古い完了確認", "いま増えた承認", "計画の課題"]),
+  );
+});
+
+it("#2109: 題名が引けず課題の番号が題名になる行でも、番号は 1 回だけ出る", async () => {
+  const nh = {
+    ...emptyStatus.needs_human,
+    budget_exhausted: [{ challenge_id: "C-6", task_id: "T-1" }],
+  };
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": {
+      workspaces: [{ name: "alpha", needs_human: nh }],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await screen.findByTestId("waiting-id");
+  expect(row).toHaveTextContent("C-6");
+  const li = row.closest("li") as HTMLElement;
+  expect(li.textContent?.match(/C-6/g)).toHaveLength(1);
+});

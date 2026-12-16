@@ -17,6 +17,7 @@ import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { Loading } from "../parts/Loading.tsx";
+import { prototypeHref } from "../prototypeHref.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { formatUsd } from "../usd.ts";
 import { ActivityList } from "./ActivityList.tsx";
@@ -130,13 +131,17 @@ function ReplyBubble({
   agentName: string;
   onAnswered: () => void;
 }) {
+  // 試作の置き場の下を指すリンクは、その会話のワークスペースの試作を配る口の URL に直す
+  const mapHref = (url: string) => prototypeHref(agentName, url);
   const note = CHAT_STATE_TEXTS[m.state];
   return (
     <li
       className="chat-message chat-orchestrator"
       data-testid="chat-message-orchestrator"
     >
-      {part.body !== "" ? <Markdown text={part.body} /> : null}
+      {part.body !== "" ? (
+        <Markdown text={part.body} mapHref={mapHref} />
+      ) : null}
       <ActivityList activity={part.activity} />
       {part.prompts.map((p) => (
         <PromptView
@@ -203,6 +208,8 @@ function MessageView({
       </>
     );
   }
+  // 試作の置き場の下を指すリンクは、その会話のワークスペースの試作を配る口の URL に直す
+  const mapHref = (url: string) => prototypeHref(agentName, url);
   const delivery =
     m.role === "owner" ? CHAT_DELIVERY_TEXTS[m.delivery] : undefined;
   return (
@@ -216,7 +223,7 @@ function MessageView({
           <span className="chat-role-label" data-testid="chat-role-label">
             flywheel
           </span>
-          <Markdown text={m.body} />
+          <Markdown text={m.body} mapHref={mapHref} />
         </>
       ) : (
         <>
@@ -261,7 +268,7 @@ export function ChatPanel({
   viewing: Viewing | null;
   // 値が変わるたびに入力の場所へフォーカスを移す（0 は未要求）。
   focusRequest: number;
-  width: number;
+  width: number | null;
   text: string;
   updateText: (update: (current: string) => string) => void;
   busy: boolean;
@@ -551,7 +558,11 @@ export function ChatPanel({
       className="chat-panel"
       data-testid="chat-panel"
       aria-label="対話の欄"
-      style={{ "--chat-width": `${width}px` } as CSSProperties}
+      style={
+        (width === null
+          ? {}
+          : { "--chat-width": `${width}px` }) as CSSProperties
+      }
     >
       <header className="chat-header">
         <button

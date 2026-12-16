@@ -7,6 +7,7 @@
 - M4.5 の機能仕様: [docs/features/m4.5-learning-and-self-improvement.md](features/m4.5-learning-and-self-improvement.md)
 - M5 の機能仕様: [docs/features/m5-tom-migration-and-switchover.md](features/m5-tom-migration-and-switchover.md)
 - フローの画面の機能仕様（一覧・系統樹・詳細・複製。試作つき）: [docs/features/flow-screen/flow-screen.md](features/flow-screen/flow-screen.md)
+- 試作を画面のリンクから開ける口（配る口・隔離・置き場の外を見せない決まり）の機能仕様: [docs/features/prototype-links.md](features/prototype-links.md)
 - 経緯: [claude-flywheel#99](https://github.com/masanami/claude-flywheel/issues/99)（方針変更と前提決定の記録）
 
 > **この文書の読み方** — 各項目には確度を付けている。

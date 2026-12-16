@@ -142,8 +142,8 @@ var judgmentPromptLimit = map[string]int{
 	// 入力の区画に「flywheel の文」の説明の 1 行（284 バイト。docs/features/chat-speaks-first.md S1）を足した本文（7185 バイト）が天井の 6912 を超えるので、7200 に上げた。
 	// 節「仮決めの確認」（docs/features/chat-speaks-first.md S2）を足した分（616 バイト）だけ上げた。
 	"chat.md": 7816,
-	// chat_requirements.md は、対話の欄の指示に chat.md の本文に続けて渡す要求づくりの手順。本文（3707 バイト）に余白 300 バイトを足した値。
-	"chat_requirements.md": 4007,
+	// chat_requirements.md は、対話の欄の指示に chat.md の本文に続けて渡す要求づくりの手順。本文に余白 300 バイトを足した値。本文は 3707 バイトだったが、試作を対話の欄のリンクで見せる形に直して（docs/features/prototype-links.md S1）4286 バイトになったので、4586 にした。
+	"chat_requirements.md": 4586,
 }
 
 // briefFixedSectionsTotalLimit は J3 ブリーフの固定の節の雛形の合計の上限

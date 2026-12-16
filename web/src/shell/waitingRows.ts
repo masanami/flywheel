@@ -42,10 +42,24 @@ export interface WaitingRow {
   proposal?: boolean;
   // 待ち始めた時刻（core が返した値。出せない種類は null）と、停滞中か（core の判定。ここでは境を持たない）。
   waitStartedAt: string | null;
+  // 並べるときだけ使う、問いの一覧が読めないときの課題の待ち始めた時刻（問いの行だけ持つ。表示には使わない）。
+  sortFallbackAt?: string | null;
   stalled: boolean;
   // 取り込み元の Issue の番号と、承認したときの影響（core が導いた値。導けない課題は持たない）。
   issueNumber?: number;
   impact?: ChallengeImpact;
+  // 行の先頭に出す課題の番号（#1491 の形。Issue の番号が無ければ課題の番号）。課題に結び付かない行は持たない。
+  idLabel?: string;
+}
+
+// 課題の番号の表記。行がすでに持つ Issue の番号を優先し、次に一覧の値、どちらも無ければ課題の番号。
+export function challengeIdLabel(
+  challengeId: string,
+  own?: number | null,
+  lookup?: (challengeId: string) => number | null | undefined,
+): string {
+  const n = own ?? lookup?.(challengeId);
+  return n != null ? `#${n}` : challengeId;
 }
 
 interface WaitingQuestion {
@@ -130,6 +144,7 @@ export function buildWaitingRows(
   nh: StatusNeedsHuman,
   questions: readonly Question[],
   titleOf: (challengeId: string) => string,
+  issueNumberOf?: (challengeId: string) => number | null | undefined,
 ): WaitingRow[] {
   const name = agent.name;
   const entries = waitingEntries(nh);
@@ -190,6 +205,7 @@ export function buildWaitingRows(
             }
           : {}),
         waitStartedAt: first?.hold.raised_at ?? null,
+        sortFallbackAt: c.wait_started_at ?? null,
         stalled: c.stalled === true,
         ...marksOf(c),
       };
@@ -275,7 +291,18 @@ export function buildWaitingRows(
       };
     }),
   };
-  return WAITING_KINDS.flatMap((k) => rows[k]);
+  return WAITING_KINDS.flatMap((k) => rows[k]).map((r) =>
+    r.challengeId === undefined
+      ? r
+      : {
+          ...r,
+          idLabel: challengeIdLabel(
+            r.challengeId,
+            r.issueNumber,
+            issueNumberOf,
+          ),
+        },
+  );
 }
 
 // 承認待ちだが、いま承認できない不可逆操作（理由つき）。承認の条件は core が判定した値で、ここは並べるだけ。
@@ -285,6 +312,7 @@ export interface BlockedOperationRow {
   title: string;
   href: string;
   reason: string;
+  idLabel: string;
 }
 
 export const APPROVAL_BLOCKED_REASON_TEXT: Record<string, string> = {
@@ -297,6 +325,7 @@ export function buildBlockedOperationRows(
   agent: Pick<Workspace, "name">,
   nh: StatusNeedsHuman,
   titleOf: (challengeId: string) => string,
+  issueNumberOf?: (challengeId: string) => number | null | undefined,
 ): BlockedOperationRow[] {
   return nh.operations
     .filter((o) => !o.approvable)
@@ -305,6 +334,7 @@ export function buildBlockedOperationRows(
       summary: o.summary,
       title: titleOf(o.challenge_id),
       href: challengeHref(agent.name, o.challenge_id),
+      idLabel: challengeIdLabel(o.challenge_id, undefined, issueNumberOf),
       reason:
         APPROVAL_BLOCKED_REASON_TEXT[o.approval_blocked_reason ?? ""] ??
         "いまは承認できません。",

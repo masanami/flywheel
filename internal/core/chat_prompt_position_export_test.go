@@ -75,7 +75,7 @@ func TestChatPromptPosition_ExportImportRoundTrip(t *testing.T) {
 	}
 }
 
-// seedLegacyChat は版 v（65〜76）のストアに、答えた問いと許可の確認のある開いた会話を置く。位置の列は無い。
+// seedLegacyChat は版 v（65〜77）のストアに、答えた問いと許可の確認のある開いた会話を置く。位置の列は無い。
 func seedLegacyChat(t *testing.T, db *store.DB) {
 	t.Helper()
 	const at = "2026-11-22T00:00:00.000Z"
@@ -100,7 +100,7 @@ func seedLegacyChat(t *testing.T, db *store.DB) {
 	}
 }
 
-// AC-aed9196b: いま読み込める前の版（65〜76）の書き出しは、この変更の後も読み込める。位置は空（null）で読み、
+// AC-aed9196b: いま読み込める前の版（65〜77）の書き出しは、この変更の後も読み込める。位置は空（null）で読み、
 // 版を上げる移行でも同じ値になる。
 func TestChatPromptPosition_LegacyExportsStillImport(t *testing.T) {
 	ctx := context.Background()
@@ -205,7 +205,7 @@ func TestChatPromptPosition_ImportRejectsMalformedRows(t *testing.T) {
 		"negative body chars": func(d map[string]any) {
 			firstQuestion(d)["position_body_chars"] = -1
 		},
-		"version 76 with a null prompt row": func(d map[string]any) {
+		"version 77 with a null prompt row": func(d map[string]any) {
 			d["schema_version"] = chatPromptPositionSchemaVersion - 1
 			rows := d["tables"].(map[string]any)["chat_prompt"].([]any)
 			for _, r := range rows {

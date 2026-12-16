@@ -545,9 +545,15 @@ export interface RequestDocument {
   created_at: string | null;
   external_key: string | null;
   kind: string;
+  prototype: RequestDocumentPrototype | null;
   requirement_id: string | null;
   sha256: string;
   url: string | null;
+}
+
+export interface RequestDocumentPrototype {
+  files: string[];
+  name: string;
 }
 
 export interface Requirement {

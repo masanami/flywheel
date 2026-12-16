@@ -20,6 +20,7 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { DetailStages } from "./DetailStages.tsx";
 import { JudgeStatus, JudgeUsed, SourceInfo } from "./Items.tsx";
 import { Body, PlanView } from "./PlanView.tsx";
+import { PrototypeLinks } from "./PrototypeLinks.tsx";
 import { Relation } from "./Relation.tsx";
 import { RequirementSection } from "./RequirementSection.tsx";
 import { SourceChildren, TreeView } from "./TreeView.tsx";
@@ -119,6 +120,7 @@ export function ChallengeDetail({
       </section>
       {show.challenge.description.trim() ||
       show.stages.figure?.trim() ||
+      show.request_document?.prototype ||
       show.requirement ||
       show.source_binding ||
       show.source_children.length ||
@@ -134,6 +136,10 @@ export function ChallengeDetail({
               <Body text={show.challenge.description} />
             </div>
           )}
+          <PrototypeLinks
+            workspace={agentName}
+            prototype={show.request_document?.prototype}
+          />
           <FigureView
             figure={show.stages.figure?.trim() ? show.stages.figure : null}
           />

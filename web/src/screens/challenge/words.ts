@@ -1,5 +1,8 @@
 // 課題の詳細だけで使う語。区分・ステップなど複数画面で使う語は labels.ts に置く。
 export const BACKGROUND_HEADING = "背景";
+// 要求の文書の試作（背景の近く）。リンクの文字と、ファイルがもう無いときの文。
+export const PROTOTYPE_OPEN_LABEL = "試作を開く";
+export const PROTOTYPE_GONE_TEXT = "試作のファイルはもうありません";
 export const EXPECTED_HEADING = "期待する結果";
 export const DONE_CRITERIA_HEADING = "完了条件";
 export const ISSUES_HEADING = "決めてほしいこと";

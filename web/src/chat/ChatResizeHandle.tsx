@@ -1,18 +1,20 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-const DEFAULT_WIDTH = 320;
 const MIN_WIDTH = 280;
 const RAIL_WIDTH = 64;
 const MAIN_WIDTH = 360;
 const HANDLE_WIDTH = 8;
 const STORAGE_KEY = "flywheel.chat.width";
 
-export function readChatWidth(): number {
+// 覚えた幅が無い・不正なときは null。そのときの幅は CSS（左の列を除いた領域の半分）が決める。
+export function readChatWidth(): number | null {
   try {
-    const value = Number(localStorage.getItem(STORAGE_KEY));
-    return Number.isFinite(value) && value >= MIN_WIDTH ? value : DEFAULT_WIDTH;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null || raw.trim() === "") return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= MIN_WIDTH ? value : null;
   } catch {
-    return DEFAULT_WIDTH;
+    return null;
   }
 }
 
@@ -21,23 +23,26 @@ export function ChatResizeHandle({
   width,
   onWidth,
 }: {
-  width: number;
+  width: number | null;
   onWidth: (width: number) => void;
 }) {
   const handle = useRef<HTMLDivElement>(null);
-  const [max, setMax] = useState(DEFAULT_WIDTH);
+  const [max, setMax] = useState(MIN_WIDTH);
+  const [shell, setShell] = useState(0);
   const drag = useRef<{ x: number; width: number } | null>(null);
 
   useLayoutEffect(() => {
     const container = handle.current?.parentElement;
     if (!container) return;
-    const measure = () =>
+    const measure = () => {
+      setShell(container.clientWidth);
       setMax(
         Math.max(
           MIN_WIDTH,
           container.clientWidth - RAIL_WIDTH - MAIN_WIDTH - HANDLE_WIDTH,
         ),
       );
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -45,7 +50,8 @@ export function ChatResizeHandle({
     return () => observer.disconnect();
   }, []);
 
-  const actual = Math.min(width, max);
+  const base = width ?? Math.round((shell - RAIL_WIDTH) / 2);
+  const actual = Math.max(MIN_WIDTH, Math.min(base, max));
   const change = (value: number) => {
     const next = Math.round(Math.max(MIN_WIDTH, Math.min(max, value)));
     onWidth(next);

@@ -3,6 +3,7 @@
 
 import type {
   PassedConflictFix,
+  RequestDocument,
   SourceBinding,
   SourceChild,
   Task,
@@ -223,6 +224,7 @@ type Extras = {
   // コンフリクトの解消の確かめ待ちの中身（fix_pending_ref）を持つ実行の ID（タスクの詳細に「確かめを待っている」旨が出る）。
   fix_pending_runs?: string[];
   dependents?: string[];
+  request_document?: RequestDocument | null;
   source_binding?: SourceBinding | null;
   source_children?: SourceChild[];
   tasks?: Task[];
@@ -328,6 +330,24 @@ export function alphaDetailExtras(id: string): Extras {
       },
     ],
     dependents: ["C-20"],
+    // 要求の文書の試作（index.html が無く、直下のファイルが 2 つの形）。1 つ目は URL で意味を持つ字を含む名前、
+    // 2 つ目は空白の無い長い名前（幅 360px の試験で、行がはみ出さないことも同じ画面で見る）。#2125
+    request_document: {
+      body: "# 夜間集計の載せ替え\n\n集計の画面の見せ方を変えたい。",
+      created_at: "2026-10-01T00:00:00.000Z",
+      external_key: null,
+      kind: "challenge",
+      prototype: {
+        files: [
+          "案 A 100%#1.html",
+          "nightly_aggregation_screen_prototype_with_an_extremely_long_file_name_without_any_spaces.html",
+        ],
+        name: "夜間集計",
+      },
+      requirement_id: null,
+      sha256: "0".repeat(64),
+      url: null,
+    },
     source_binding: {
       comments_count: 0,
       created_at: "2026-10-01T00:00:00.000Z",
