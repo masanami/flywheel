@@ -168,7 +168,10 @@ test("AC-a5a292e0・AC-aba903af・AC-e6afa1a6・AC-551234cb: 試作から、承�
     )
       reached.push(`${r.status()} ${u.pathname}`);
   });
-  await page.goto(`${base}/prototypes/${AGENT}/${NAME}/attack.html`);
+  // load の完了は待たない（遮断した枠・フォームの送信が load を長引かせうる）。結果は下の waitForFunction で待つ。
+  await page.goto(`${base}/prototypes/${AGENT}/${NAME}/attack.html`, {
+    waitUntil: "commit",
+  });
   await page.waitForFunction(
     () => document.documentElement.dataset.result !== undefined,
     undefined,
