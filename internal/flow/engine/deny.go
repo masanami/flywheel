@@ -18,6 +18,9 @@ import (
 
 const denyPRMerge = "Bash(gh pr merge:*)"
 
+// denySkillTool は、skills を書いたステップの起動に足す拒否（利用者の環境のスキルを呼ばせない。disallowedTools の値には入れず、起動の側が足す）。
+const denySkillTool = "Skill"
+
 // mayMergePR は gh pr merge を許すステップか。ステップの宣言 allow_pr_merge で決める。
 //
 // 移行の間だけ: 宣言を足す前に始めた run（記録した定義にキーが無い）と、出どころの記録が無い古い run の

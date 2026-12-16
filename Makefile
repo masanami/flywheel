@@ -9,7 +9,7 @@ BINARY := $(BUILD_DIR)/flywheel
 NPM := npm
 WEB_DIR := web
 
-.PHONY: check check-light gate gate-pr gate-pr-rerun e2e e2e-real schema-real agents-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
+.PHONY: check check-light gate gate-pr gate-pr-rerun e2e e2e-real schema-real agents-real skills-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
 
 ## check はすべての品質ゲートを順に実行する。1 つでも失敗すれば非 0 で終わる。
 ## UI の lint・テスト・ビルドを先に実行し、その成果物を埋め込んだ状態で go test・go build を行う。
@@ -78,6 +78,13 @@ schema-real:
 ## 主役のモデルの既定は sonnet（FLYWHEEL_AGENTS_REAL_CLAUDE_MODEL で変える）。
 agents-real:
 	FLYWHEEL_AGENTS_REAL_TEST=1 FLYWHEEL_AGENTS_REAL_PATH="$$PATH" go test -count=1 -v -timeout 20m -run '^TestRealAgentsArg$$' ./internal/flow/engine
+
+## skills-real: ステップの skills を claude へ渡す前提を、実物の claude で確かめる（写しの SKILL.md と参照ファイルを読んで従う・指示文に「スキルを呼ばない」とあっても従う・
+## --disallowedTools の Skill が受け付けられ環境の同じ名前のスキルが動かない・写しのスクリプトを default・acceptEdits・auto で動かせるか〔合否にしない〕）。
+## 認証と費用が要るので make check と make gate には入れない。claude を引ける PATH で回す。モードごとの結果は RESULT mode=… の行に出る。
+## 主役のモデルの既定は sonnet（FLYWHEEL_SKILLS_REAL_CLAUDE_MODEL で変える）。
+skills-real:
+	FLYWHEEL_SKILLS_REAL_TEST=1 FLYWHEEL_SKILLS_REAL_PATH="$$PATH" go test -count=1 -v -timeout 30m -run '^TestRealSkillsArg$$' ./internal/flow/engine
 
 ## ui-lint: UI の lint（Biome）。
 ui-lint: ui-install
