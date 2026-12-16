@@ -42,6 +42,8 @@ export interface WaitingRow {
   proposal?: boolean;
   // 待ち始めた時刻（core が返した値。出せない種類は null）と、停滞中か（core の判定。ここでは境を持たない）。
   waitStartedAt: string | null;
+  // 並べるときだけ使う、問いの一覧が読めないときの課題の待ち始めた時刻（問いの行だけ持つ。表示には使わない）。
+  sortFallbackAt?: string | null;
   stalled: boolean;
   // 取り込み元の Issue の番号と、承認したときの影響（core が導いた値。導けない課題は持たない）。
   issueNumber?: number;
@@ -203,6 +205,7 @@ export function buildWaitingRows(
             }
           : {}),
         waitStartedAt: first?.hold.raised_at ?? null,
+        sortFallbackAt: c.wait_started_at ?? null,
         stalled: c.stalled === true,
         ...marksOf(c),
       };
