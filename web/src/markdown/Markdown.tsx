@@ -15,40 +15,47 @@ function k(i: number, prefix: string): string {
   return `${prefix}${i}`;
 }
 
+// safeHref が通さない行き先を、呼び出し側が別の行き先に直す口（直せなければ null）。
+// 試作のリンクを出す画面だけが渡す。渡さなければ、いままでどおり safeHref だけで決まる。
+export type HrefMapper = (url: string) => string | null;
+
 function inline(
   tokens: Token[] | undefined,
   inLink: boolean,
+  mapHref?: HrefMapper,
   prefix = "i",
 ): ReactNode[] {
   return (tokens ?? []).map((t, i) => (
-    <Fragment key={k(i, prefix)}>{inlineOne(t, inLink)}</Fragment>
+    <Fragment key={k(i, prefix)}>{inlineOne(t, inLink, mapHref)}</Fragment>
   ));
 }
 
-function inlineOne(t: Token, inLink: boolean): ReactNode {
+function inlineOne(t: Token, inLink: boolean, mapHref?: HrefMapper): ReactNode {
   switch (t.type) {
     case "text": {
       const x = t as Tokens.Text;
-      return x.tokens ? inline(x.tokens, inLink) : x.text;
+      return x.tokens ? inline(x.tokens, inLink, mapHref) : x.text;
     }
     case "escape":
       return (t as Tokens.Escape).text;
     case "strong":
-      return <strong>{inline((t as Tokens.Strong).tokens, inLink)}</strong>;
+      return (
+        <strong>{inline((t as Tokens.Strong).tokens, inLink, mapHref)}</strong>
+      );
     case "em":
-      return <em>{inline((t as Tokens.Em).tokens, inLink)}</em>;
+      return <em>{inline((t as Tokens.Em).tokens, inLink, mapHref)}</em>;
     case "codespan":
       return <code>{(t as Tokens.Codespan).text}</code>;
     case "br":
       return <br />;
     case "link": {
       const l = t as Tokens.Link;
-      const href = safeHref(l.href);
+      const href = safeHref(l.href) ?? mapHref?.(l.href) ?? null;
       // 行き先が許されないリンク・リンクの中のリンクは、書いてある文字のまま出す
       if (href === null || inLink) return l.raw;
       return (
         <a href={href} target="_blank" rel="noopener noreferrer">
-          {inline(l.tokens, true)}
+          {inline(l.tokens, true, mapHref)}
         </a>
       );
     }
@@ -76,19 +83,18 @@ const TASK_MARK = /^\s*(?:[-*+]|\d+[.)])\s+(\[[ xX]\])/;
 // 箇条書きの項目の後ろへ足す部品（項目の元の文字から作る。画面が行ごとの操作を足すのに使う）
 export type ItemAction = (itemText: string) => ReactNode;
 
-function listItem(
-  item: Tokens.ListItem,
-  i: number,
-  action?: ItemAction,
-): ReactNode {
+// 組み立ての間じゅう持ち回る、呼び出し側の指定
+type Ctx = { action?: ItemAction; mapHref?: HrefMapper };
+
+function listItem(item: Tokens.ListItem, i: number, ctx: Ctx): ReactNode {
   const mark = item.task
     ? `${TASK_MARK.exec(item.raw)?.[1] ?? (item.checked ? "[x]" : "[ ]")} `
     : "";
   return (
     <li key={k(i, "li")}>
       {mark}
-      {blocks(item.tokens, "b", action)}
-      {action ? action(item.text) : null}
+      {blocks(item.tokens, "b", ctx)}
+      {ctx.action ? ctx.action(item.text) : null}
     </li>
   );
 }
@@ -96,14 +102,14 @@ function listItem(
 function blocks(
   tokens: Token[] | undefined,
   prefix = "b",
-  action?: ItemAction,
+  ctx: Ctx = {},
 ): ReactNode[] {
   return (tokens ?? []).map((t, i) => (
-    <Fragment key={k(i, prefix)}>{blockOne(t, action)}</Fragment>
+    <Fragment key={k(i, prefix)}>{blockOne(t, ctx)}</Fragment>
   ));
 }
 
-function blockOne(t: Token, action?: ItemAction): ReactNode {
+function blockOne(t: Token, ctx: Ctx): ReactNode {
   switch (t.type) {
     case "space":
     case "def":
@@ -112,14 +118,16 @@ function blockOne(t: Token, action?: ItemAction): ReactNode {
       const h = t as Tokens.Heading;
       const level = Math.min(h.depth + HEADING_OFFSET, 6);
       const Tag = `h${level}` as "h3";
-      return <Tag>{inline(h.tokens, false)}</Tag>;
+      return <Tag>{inline(h.tokens, false, ctx.mapHref)}</Tag>;
     }
     case "paragraph":
-      return <p>{inline((t as Tokens.Paragraph).tokens, false)}</p>;
+      return (
+        <p>{inline((t as Tokens.Paragraph).tokens, false, ctx.mapHref)}</p>
+      );
     case "text": {
       // 箇条書きの項目の中の文（段落にしない）
       const x = t as Tokens.Text;
-      return x.tokens ? inline(x.tokens, false) : x.text;
+      return x.tokens ? inline(x.tokens, false, ctx.mapHref) : x.text;
     }
     case "code":
       return (
@@ -130,14 +138,14 @@ function blockOne(t: Token, action?: ItemAction): ReactNode {
     case "blockquote":
       return (
         <blockquote>
-          {blocks((t as Tokens.Blockquote).tokens, "q", action)}
+          {blocks((t as Tokens.Blockquote).tokens, "q", ctx)}
         </blockquote>
       );
     case "hr":
       return <hr />;
     case "list": {
       const l = t as Tokens.List;
-      const items = l.items.map((item, i) => listItem(item, i, action));
+      const items = l.items.map((item, i) => listItem(item, i, ctx));
       return l.ordered ? (
         <ol start={typeof l.start === "number" ? l.start : undefined}>
           {items}
@@ -156,7 +164,7 @@ function blockOne(t: Token, action?: ItemAction): ReactNode {
             <tr>
               {tb.header.map((c, i) => (
                 <th key={k(i, "th")} style={align(c.align)}>
-                  {inline(c.tokens, false)}
+                  {inline(c.tokens, false, ctx.mapHref)}
                 </th>
               ))}
             </tr>
@@ -166,7 +174,7 @@ function blockOne(t: Token, action?: ItemAction): ReactNode {
               <tr key={k(r, "tr")}>
                 {row.map((c, i) => (
                   <td key={k(i, "td")} style={align(c.align)}>
-                    {inline(c.tokens, false)}
+                    {inline(c.tokens, false, ctx.mapHref)}
                   </td>
                 ))}
               </tr>
@@ -189,13 +197,15 @@ const LEXER_OPTIONS = { gfm: true, breaks: true };
 export function Markdown({
   text,
   itemAction,
+  mapHref,
 }: {
   text: string;
   itemAction?: ItemAction;
+  mapHref?: HrefMapper;
 }) {
   return (
     <div className="md">
-      {blocks(lexer(text, LEXER_OPTIONS), "b", itemAction)}
+      {blocks(lexer(text, LEXER_OPTIONS), "b", { action: itemAction, mapHref })}
     </div>
   );
 }
