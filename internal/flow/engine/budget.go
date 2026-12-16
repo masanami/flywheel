@@ -83,7 +83,7 @@ func budgetGateEvent(unit string, b *runstate.BudgetStop) runstate.Event {
 		BudgetAbort + " to fail the run"
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
 		Unit: unit, Gate: workflow.BudgetGate, Type: workflow.GateInput, Decider: workflow.DeciderAny,
-		RequestedAction: action, Inputs: []string{BudgetRaise, BudgetAbort}, Builtin: true, Budget: b,
+		RequestedAction: action, QuestionTitle: "予算の上限を引き上げるか", Inputs: []string{BudgetRaise, BudgetAbort}, Builtin: true, Budget: b,
 	}}
 }
 

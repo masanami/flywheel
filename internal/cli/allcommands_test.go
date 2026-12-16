@@ -236,6 +236,11 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"provisional confirm": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
 		return []string{"provisional", "confirm", seedProvisionalForCase(t, ws, "proceed")}
 	}},
+	"provisional correct": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		id := seedProvisionalForCase(t, ws, "proceed")
+		coretest.SetChallengeStatus(t, ws, 1, "done")
+		return []string{"provisional", "correct", id, "--text", "直し"}
+	}},
 	"goal add": {needsTTY: true, setup: func(_ *testing.T, _ string) []string {
 		return []string{"goal", "add", "--statement", "目標"}
 	}},
@@ -660,6 +665,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"goal", "edit", "G-1", "--due", "2027-01-01", "--clear-due"},                                   // --due と --clear-due の同時指定
 	{"plan", "C-1", "--file", "/nonexistent/flywheel-plan.txt"},                                     // --file が読めない
 	{"verify", "C-1", "--result", "met", "--question", "q"},                                         // met と --question の同時指定
+	{"verify", "C-1", "--result", "met", "--question-title", "title"},                               // met と --question-title の同時指定
 	{"approve", "OP-1", "--hold-release"},                                                           // 不可逆操作の ID への --hold-release
 	{"approve", "C-2", "--hold-release"},                                                            // 計画の承認待ちの課題への --hold-release
 	{"approve", "C-2", "--reopen"},                                                                  // 課題の ID への --reopen（不可逆操作の ID にだけ指定できる）

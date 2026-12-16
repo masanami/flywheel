@@ -21,12 +21,12 @@ func TestHoldTwoTaskHolds_ParentDirectReadsOnlyTheChallengeScopedHold(t *testing
 		if _, _, err := loadOpenHoldKind(context.Background(), tx, f.cid); !errors.Is(err, sql.ErrNoRows) {
 			t.Errorf("loadOpenHoldKind err = %v, want sql.ErrNoRows (both open holds stop a task)", err)
 		}
-		got, err := listParentAgentChallenges(context.Background(), tx)
+		holds, err := listOpenHolds(context.Background(), tx)
 		if err != nil {
 			return err
 		}
-		if len(got) != 0 {
-			t.Errorf("listParentAgentChallenges = %d challenges, want 0 (only task holds are open)", len(got))
+		if _, parent := holdWaitingSince(holds[f.id], true); parent {
+			t.Error("only task holds are open")
 		}
 		return nil
 	})

@@ -109,15 +109,19 @@ func operationCreatedAt(ctx context.Context, tx *sql.Tx, id string) (*time.Time,
 }
 
 // buildOverviewWaiting は Overview の各待ちの行の待ち始めた時刻と停滞中の判定を、tx の中で組み立てる。
-func buildOverviewWaiting(ctx context.Context, tx *sql.Tx, ov *Overview, now time.Time) (OverviewWaiting, error) {
+func buildOverviewWaiting(ctx context.Context, tx *sql.Tx, ov *Overview, now time.Time, agentSince map[string]*time.Time) (OverviewWaiting, error) {
 	w := OverviewWaiting{
 		Challenges: map[string]WaitTime{}, Operations: map[string]WaitTime{}, Triage: map[string]WaitTime{},
 		Discrepancies: map[string]WaitTime{}, Slots: map[string]WaitTime{}, HaltedCycles: map[string]WaitTime{},
 	}
 	for _, c := range ov.NeedsHumanChallenges {
-		since, err := challengeWaitingSince(ctx, tx, c)
-		if err != nil {
-			return w, err
+		since := agentSince[c.ID]
+		if since == nil {
+			var err error
+			since, err = challengeWaitingSince(ctx, tx, c)
+			if err != nil {
+				return w, err
+			}
 		}
 		w.Challenges[c.ID] = NewWaitTime(since, now)
 	}

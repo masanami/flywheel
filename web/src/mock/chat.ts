@@ -196,7 +196,39 @@ export function chatMock(ctx: MockContext) {
   };
   const conflict = (text: string) => new ApiError("conflict", text, 409);
 
+  const createSession = (name: string, now: string) => {
+    const s: MockSession = {
+      id: `mock-${name}-${++nextId}`,
+      started_at: now,
+      closed_at: null,
+      messages: [],
+      links: [],
+      transcript_available: true,
+    };
+    sessionsOf(name).push(s);
+    return s;
+  };
+  const notified = new Map<string, Set<string>>();
   const api: ChatApi = {
+    async chatWaiting(name, { waiting }) {
+      await ctx.wait();
+      if (!waiting) return null;
+      const previous = notified.get(name);
+      const added = waiting.filter((w) => !previous?.has(w.key));
+      const open = openOf(name);
+      if (added.length && (isReplying(open) || open?.additions?.length))
+        throw conflict("返事が進行中です");
+      notified.set(name, new Set(waiting.map((w) => w.key)));
+      if (!added.length) return null;
+      const now = new Date().toISOString();
+      const session = open ?? createSession(name, now);
+      const m = message(++nextId, now, {
+        role: "flywheel",
+        body: `あなた待ち: ${added.map((w) => w.kind_label).join("、")}`,
+      });
+      session.messages.push(m);
+      return m;
+    },
     async chat(name) {
       await ctx.wait();
       const s = openOf(name);
@@ -252,17 +284,7 @@ export function chatMock(ctx: MockContext) {
         ];
         return { addition_id: additionId, id: 0 };
       }
-      if (!s) {
-        s = {
-          id: `mock-${name}-${++nextId}`,
-          started_at: now,
-          closed_at: null,
-          messages: [],
-          links: [],
-          transcript_available: true,
-        };
-        sessionsOf(name).push(s);
-      }
+      s ??= createSession(name, now);
       if (req.settings) s.settings = req.settings;
       const id = ++nextId;
       const replyId = ++nextId;

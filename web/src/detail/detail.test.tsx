@@ -574,6 +574,20 @@ it("AC-240 #808・#1777: next_human_actions が空の課題の詳細の判断の
   ).toBeInTheDocument();
 });
 
+it("期限後の親の保留は詳細に問いと回答の案内を出す", async () => {
+  const { root } = await open(
+    show({
+      actions: ["answer_question"],
+      holds: [hold({ kind: "parent_direct", question: "親が直接やる" })],
+    }),
+  );
+  const w = within(q(root).getByTestId("detail-waiting"));
+  expect(w.getByTestId("hold-question")).toHaveTextContent("親が直接やる");
+  expect(w.getByTestId("hold-id")).toBeInTheDocument();
+  expect(w.getByText(/flywheel answer/)).toBeInTheDocument();
+  expect(q(root).queryByTestId("parent-direct")).toBeNull();
+});
+
 it("AC-241 #808: parent_direct の保留で止まっている課題の詳細に、オーナーが答える問いではない旨が出る", async () => {
   const { root } = await open(
     show({
@@ -2084,7 +2098,11 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
     "計画を却下しました。",
   );
   expect(
-    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+    JSON.parse(
+      requests.find(
+        (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/reject`,
+      )?.body ?? "",
+    ),
   ).toEqual({ version: 4, reason: "別の方針にする" });
 
   cleanup();
@@ -2142,7 +2160,11 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
     "計画を却下しました。",
   );
   expect(
-    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+    JSON.parse(
+      requests.find(
+        (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/reject`,
+      )?.body ?? "",
+    ),
   ).toEqual({ version: 4, reason: "もう要らない" });
   expect(q(root).getByLabelText("承認方法の案内").textContent).not.toContain(
     "flywheel reject",
@@ -2190,7 +2212,11 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
     "を見送りました。",
   );
   expect(
-    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+    JSON.parse(
+      requests.find(
+        (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/pass`,
+      )?.body ?? "",
+    ),
   ).toEqual({ version: 4, reason: "いまはやらない" });
 
   cleanup();

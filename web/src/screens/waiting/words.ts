@@ -10,7 +10,8 @@ export const PARENT_REASON = "親のエージェントの番";
 export const SUPERVISOR_REASON = "スーパーバイザーが確認中";
 export const SLOT_ACTION = "対話の欄で相談する";
 // 見出しの下の 1 行の説明（試作 v8 の turn.html）。並びは種類の順なので「大きい順」とは書かない。
-export const WAITING_LEAD = "行を押すと中身と推奨が出て、そこでだけ押せます。";
+export const WAITING_LEAD =
+  "行を押すと中身と推奨が出て、そこでだけ押せます。「止まったまま」の行は課題の詳細を開きます。";
 // ブラウザの通知の許可の案内（見出しの下）。
 export const NOTIFICATION_GUIDE =
   "計画の承認・完了確認・回答・main マージの承認の待ちが増えたら、OS の通知で知らせます。";
@@ -21,11 +22,12 @@ export const NOTIFICATION_UNSUPPORTED = "このブラウザでは通知を出せ
 // 開いた行の中の、課題の詳細へのリンク。
 export const DETAIL_LINK = "詳細";
 // 仕様の下書きに残った問いの保留の行で、回答のボタンの代わりに出す案内。問いの数が分かるときは数も添える。
-export const SPEC_DRAFT_LINK = "問いの詳細を見る";
-export const specDraftPointerText = (n: number | null) =>
-  n !== null && n > 0
-    ? `仕様の下書きに、決めないと進まない問いが ${n} 件残っています。課題の詳細で、問いごとの中身と推奨を読んでから答えます。`
-    : "仕様の下書きに、決めないと進まない問いが残っています。課題の詳細で、問いごとの中身と推奨を読んでから答えます。";
+export const specDraftPointerText = (n: number) =>
+  `${
+    n > 0
+      ? `仕様の下書きに、決めないと進まない問いが ${n} 件残っています。`
+      : "仕様の下書きがあります。"
+  }課題の「詳細」で個別の設問と推奨を読み、保留単位で答えてください。`;
 // 問いが複数ある行の見出しに添える、残りの問いの数。
 export const moreQuestionsText = (n: number) => `ほか ${n} 件の問い`;
 
@@ -39,6 +41,7 @@ export const DISPLAY_KINDS: readonly WaitingKind[] = [
   "triage",
   "slot",
   "halted_cycle",
+  "stuck",
 ];
 
 // 課題の出どころ（core の ChallengeSource）のうち、改修の提案。
@@ -84,6 +87,7 @@ export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
   triage: "other",
   slot: "other",
   halted_cycle: "other",
+  stuck: "other",
 };
 
 // 種類の札の塗りの色（12-08 の決定: 完了確認＝青み・問い＝人の番の橙・計画＝AI の紫・提案とその他＝無色寄り）。
@@ -111,6 +115,7 @@ export const OTHER_LABELS: Partial<Record<WaitingKind, string>> = {
   triage: "分類",
   slot: "スロットの片付け",
   halted_cycle: "止まったサイクル",
+  stuck: "止まったまま",
 };
 
 export const STALLED_LABEL = "停滞中";

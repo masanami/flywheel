@@ -309,7 +309,7 @@ type treeShared struct {
 func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Challenge, agent *AgentDeclaration, ov *Overview, now time.Time) ([]TreeChallenge, error) {
 	if ov == nil {
 		var err error
-		if ov, err = overviewTx(ctx, tx, agent, now); err != nil {
+		if ov, err = overviewTx(ctx, tx, agent, now, defaultWaitingThresholds()); err != nil {
 			return nil, err
 		}
 	}

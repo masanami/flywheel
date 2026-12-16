@@ -11,13 +11,18 @@ import {
   label,
 } from "../labels.ts";
 import { hrefOf } from "./route.ts";
-import { WAITING_KINDS, type WaitingKind, waitingEntries } from "./waiting.ts";
+import {
+  WAITING_KINDS,
+  type WaitingKind,
+  stuckTarget,
+  waitingEntries,
+} from "./waiting.ts";
 
 // 「あなたを待っている」の 1 行。種類の並びは WAITING_KINDS、同じ種類の中は API の並び。
 export interface WaitingRow {
   kind: WaitingKind;
   key: string;
-  // 行の主な文（課題の題名・問いの文・スロットの ID）
+  // 行の主な文（課題の題名・問いの見出し・スロットの ID）
   title: string;
   // 行き先（ハッシュ）。スロットの片付けは行き先が無い。
   href: string | null;
@@ -44,26 +49,36 @@ export interface WaitingRow {
 }
 
 interface WaitingQuestion {
-  key: string;
+  hold: Question;
   title: string;
   href: string;
-  raisedAt: string;
+}
+
+// Go の NormalizeQuestionTitle と同じ空白・改行・コードポイントの扱い。
+const trimSpace = (s: string) =>
+  s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+function questionTitle(q: Question) {
+  const raw = q.question_title;
+  if (typeof raw === "string" && !/[\r\n\u0085\u2028\u2029]/u.test(raw)) {
+    const title = trimSpace(raw);
+    if (title && [...title].length <= 60 && title !== trimSpace(q.question))
+      return title;
+  }
+  return q.task_id ? `タスク ${q.task_id} の問い` : "課題への問い";
 }
 
 function questionRow(q: Question): WaitingQuestion {
   return {
-    key: q.hold_id,
-    title: q.question,
-    href:
-      q.task_id !== null
-        ? hrefOf({
-            kind: "task",
-            name: q.workspace,
-            id: q.challenge_id,
-            taskId: q.task_id,
-          })
-        : challengeHref(q.workspace, q.challenge_id),
-    raisedAt: q.raised_at,
+    hold: q,
+    title: questionTitle(q),
+    href: q.task_id
+      ? hrefOf({
+          kind: "task",
+          name: q.workspace,
+          id: q.challenge_id,
+          taskId: q.task_id,
+        })
+      : challengeHref(q.workspace, q.challenge_id),
   };
 }
 
@@ -101,6 +116,12 @@ function operationHint(
   const reason = o.last_execution_detail || "理由は記録されていません";
   return `${challengeTitle}（失敗の上限で取り消した: ${reason}）`;
 }
+
+const STUCK_REASONS = {
+  verifying: "検証が進んでいない",
+  release_checks: "本番反映がチェックを待っている",
+  dependency_cycle: "依存の循環で始められない",
+};
 
 // 状況の API の needs_human と問いの一覧から、行を作る。件数・区分は core の値で、ここは並べるだけ
 // （食い違いは課題ごとに 1 行。循環だけの要素は、いまの人間待ちの数え方と同じく行にしない）。
@@ -145,39 +166,33 @@ export function buildWaitingRows(
         : {}),
       ...waitOf(o),
     })),
-    answer: entries.answer.flatMap((c): WaitingRow[] => {
+    answer: entries.answer.map((c): WaitingRow => {
       const qs = questions
-        .filter((q) => q.workspace === name && q.challenge_id === c.id)
+        .filter(
+          (q) =>
+            q.workspace === name &&
+            q.challenge_id === c.id &&
+            q.awaiting_human === true,
+        )
         .map(questionRow);
-      if (qs.length === 0) {
-        return [
-          {
-            kind: "answer",
-            key: `answer:${c.id}`,
-            title: c.title,
-            href: challengeHref(name, c.id),
-            challengeId: c.id,
-            ...waitOf(c),
-            ...marksOf(c),
-          },
-        ];
-      }
-      // 数え方の 1 件が 1 行: 問いが複数あっても、課題ごとに 1 行（行の行き先は先頭の問い、残りの問いは補足に並べる）。
-      const first = qs[0] as WaitingQuestion;
-      return [
-        {
-          kind: "answer",
-          key: `answer:${c.id}`,
-          title: first.title,
-          href: first.href,
-          challengeId: c.id,
-          questions: qs,
-          challengeTitle: c.title,
-          hint: [c.title, ...qs.slice(1).map((q) => q.title)].join(" / "),
-          ...waitOf(c),
-          ...marksOf(c),
-        },
-      ];
+      const first = qs[0];
+      return {
+        kind: "answer",
+        key: `answer:${c.id}`,
+        challengeId: c.id,
+        title: first?.title ?? c.title,
+        href: first?.href ?? challengeHref(name, c.id),
+        ...(first
+          ? {
+              questions: qs,
+              challengeTitle: c.title,
+              hint: [c.title, ...qs.slice(1).map((q) => q.title)].join(" / "),
+            }
+          : {}),
+        waitStartedAt: first?.hold.raised_at ?? null,
+        stalled: c.stalled === true,
+        ...marksOf(c),
+      };
     }),
     discrepancy: entries.discrepancy.map((d) => ({
       kind: "discrepancy",
@@ -246,6 +261,19 @@ export function buildWaitingRows(
       href: hrefOf({ kind: "agent", name, screen: "waiting" }),
       ...waitOf(h),
     })),
+    stuck: entries.stuck.map((entry) => {
+      const { key, challengeId, title } = stuckTarget(name, entry);
+      return {
+        kind: "stuck",
+        key,
+        challengeId,
+        title: title || titleOf(challengeId),
+        hint: label(STUCK_REASONS, entry.reason),
+        href: challengeHref(name, challengeId),
+        waitStartedAt: entry.wait_started_at,
+        stalled: entry.wait_started_at !== null && entry.stalled,
+      };
+    }),
   };
   return WAITING_KINDS.flatMap((k) => rows[k]);
 }

@@ -25,11 +25,16 @@ type HoldOption struct {
 // Escalation があれば、スーパーバイザーが上げた保留（supervisor_state が escalated）として作る（子の問いだけ。判断点を呼ばずに上げるときは付けない）。
 // 答えによる再開の上限に達しているときは上限が優先で、Escalation は使わない（印は NULL・対処の記録は指さない。呼び出し元は上限を確かめてから判断点を呼ぶ）。
 type HoldOptionsInput struct {
-	Options           []HoldOption
-	Required          bool
-	StopKind          StopKind
-	SupervisorEnabled bool
-	Escalation        *HoldEscalation
+	// QuestionTitle は任意欄の復号値。文字列以外でも問い自体は受け付ける。
+	QuestionTitle       any
+	ReportQuestionCount int    // 委譲報告に含まれる問いの総数
+	OriginalQuestion    string // 案内・要約を加える前の本文
+	FallbackTitle       string // 作成元が判断の種類から選ぶ代替
+	Options             []HoldOption
+	Required            bool
+	StopKind            StopKind
+	SupervisorEnabled   bool
+	Escalation          *HoldEscalation
 	// Scope は止める範囲（stop_kind と同じ渡し方で、呼び出し元が保留と一緒に渡す）。空は課題を止める保留（hold.scope は NULL）。
 	// HoldScopeTask はタスクを止める保留で、保留が結び付くタスク（hold.task_id）が要る（無ければ ErrValidation）。
 	Scope HoldScope

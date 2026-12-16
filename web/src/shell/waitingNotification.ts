@@ -6,6 +6,7 @@ import {
   WAITING_LABELS,
   type WaitingKind,
   fleetWaiting,
+  stuckTarget,
   waitingEntries,
 } from "./waiting.ts";
 
@@ -20,7 +21,7 @@ export interface NotifiedWaiting {
   kindWord: string;
   // 課題に結び付かない待ち（スロットの片付け）は null。
   challengeId: string | null;
-  // 横断のあなた待ちの課題の一覧から読めないときは null。
+  // 課題の題名（循環は全 ID）。読めないときは null。
   challengeTitle: string | null;
 }
 
@@ -71,6 +72,17 @@ function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
     ),
     ...entries.slot.map((sl) => item("slot", sl.slot_id, null)),
     ...entries.halted_cycle.map((h) => item("halted_cycle", h.cycle_id, null)),
+    ...entries.stuck.map((entry): NotifiedWaiting => {
+      const { key, challengeId, title } = stuckTarget(agent, entry);
+      return {
+        key,
+        agent,
+        kind: "stuck",
+        kindWord: WAITING_LABELS.stuck,
+        challengeId,
+        challengeTitle: title || titles.get(challengeId) || null,
+      };
+    }),
   ];
 }
 
@@ -79,7 +91,14 @@ function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
 export function compareWaiting(
   baseline: WaitingBaseline,
   live: Pick<LiveState, "needsHuman" | "fleetError">,
-): { baseline: WaitingBaseline; added: NotifiedWaiting[] } {
+): {
+  baseline: WaitingBaseline;
+  added: NotifiedWaiting[];
+  current: Map<string, NotifiedWaiting[]>;
+  changed: Set<string>;
+} {
+  const current = new Map<string, NotifiedWaiting[]>();
+  const changed = new Set<string>();
   const next = new Map(baseline);
   const added: NotifiedWaiting[] = [];
   for (const { name } of live.needsHuman?.workspaces ?? []) {
@@ -89,9 +108,17 @@ export function compareWaiting(
     const before = baseline.get(name);
     // 初めて読めたエージェントは基準にするだけ（開いた時点で在る待ちは知らせない）。
     if (before) added.push(...items.filter((i) => !before.has(i.key)));
-    next.set(name, new Set(items.map((i) => i.key)));
+    current.set(name, items);
+    const keys = new Set(items.map((i) => i.key));
+    if (
+      !before ||
+      before.size !== keys.size ||
+      items.some((i) => !before.has(i.key))
+    )
+      changed.add(name);
+    next.set(name, keys);
   }
-  return { baseline: next, added };
+  return { baseline: next, added, current, changed };
 }
 
 export interface WaitingMessage {

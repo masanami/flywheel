@@ -246,24 +246,3 @@ func raiseParentDirectHoldOnReject(ctx context.Context, tc *transitionCtx, reaso
 	_, err = insertHoldKindFrom(ctx, tc, reason, HoldKindParentDirect, fromStatus)
 	return err
 }
-
-// listParentAgentChallenges は、対応待ちで、いま開いている保留の種類が親が直接行うの課題を id 昇順で返す
-// （status の「親のエージェントが動く番」）。
-func listParentAgentChallenges(ctx context.Context, tx *sql.Tx) ([]Challenge, error) {
-	rows, err := tx.QueryContext(ctx, challengeSelectColumns+` WHERE status = ? AND
-		(SELECT h.kind FROM hold h WHERE h.challenge_id = challenge.id AND h.answer IS NULL AND h.closed_at IS NULL AND COALESCE(h.scope, '') <> 'task' ORDER BY h.id DESC LIMIT 1) = ?
-		ORDER BY id ASC`, string(StatusAwaitingHuman), string(HoldKindParentDirect))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := make([]Challenge, 0)
-	for rows.Next() {
-		c, err := scanChallengeRow(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *c)
-	}
-	return out, rows.Err()
-}

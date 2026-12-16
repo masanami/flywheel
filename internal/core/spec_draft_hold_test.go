@@ -78,12 +78,14 @@ func shOptionIDs(h Hold) []string {
 	return ids
 }
 
+// AC-09b34515
 func TestHoldSpecDraft_Question(t *testing.T) {
 	t.Parallel()
 	f, id, runID := shDrafting(t, SpecDraftStateRunning, 1)
 	f.agent.Supervisor = true
 	questions := shQuestions()
 	hold, d := shRaise(t, f, runID, id, specDraftHold{Reason: SpecDraftHoldQuestion, Questions: questions})
+	wantSourceTitle(t, f.s, "仕様の下書きに残った問いにどう答えるか")
 
 	t.Run("AC-270・AC-271・AC-272・AC-273 記録と保留", func(t *testing.T) {
 		rec := d.SpecDraft
@@ -156,6 +158,7 @@ func TestHoldSpecDraft_Question(t *testing.T) {
 	})
 }
 
+// AC-e6ada665、AC-4e7c3e6f、AC-9ce6b5fc
 func TestHoldSpecDraft_OptionsByReason(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -173,6 +176,13 @@ func TestHoldSpecDraft_OptionsByReason(t *testing.T) {
 			f, id, runID := shDrafting(t, SpecDraftStateRunning, c.attempts)
 			shWriteDraft(t, f, id)
 			hold, d := shRaise(t, f, runID, id, c.hold)
+			wantTitle := "下書きづくりの失敗後にどう進めるか"
+			if c.hold.Reason == SpecDraftHoldAttemptLimit {
+				wantTitle = "回数の上限に達した下書きをどう扱うか"
+			} else if c.want[0] == "retry" {
+				wantTitle = "下書きづくりをやり直すか"
+			}
+			wantSourceTitle(t, f.s, wantTitle)
 			if got := shOptionIDs(hold); !reflect.DeepEqual(got, c.want) {
 				t.Errorf("options = %v, want %v", got, c.want)
 			}

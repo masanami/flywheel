@@ -1238,6 +1238,9 @@ func FillAllTables(t *testing.T, workspace string) {
 			  VALUES (1, 'owner', '状況を教えて "quoted"', 'done', 0, 'C-1', 'T-1', '見ている題名', '[]', ?, ?)`, []any{at, at}},
 			{`INSERT INTO chat_message (session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at)
 			  VALUES (1, 'orchestrator', '返事', 'done', 1250000, NULL, NULL, NULL, '[{"command":"flywheel status","ok":true}]', ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_message (session_id, role, body, state, created_at, ended_at) VALUES (1, 'flywheel', '待ちと仮決め', 'done', ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_waiting_notified (waiting_key, message_id, notified_at) VALUES ('["w","plan","C-1"]', 3, ?)`, []any{at}},
+			{`INSERT INTO chat_provisional_prompt (message_id) VALUES (3)`, nil},
 			{`UPDATE chat_session SET engine_cost_total = 1250000 WHERE id = 1`, nil},
 			{`UPDATE chat_message SET charged_challenge_id = 1 WHERE id = 2`, nil},
 			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at)
@@ -1282,6 +1285,9 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
 			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction)
 			  VALUES (1, 1, 1, NULL, 'split_followup', '["条件"]', 'この条件をフォローアップへ回した', '[]', ?, 'confirmed', ?, 'cli', 'relayed', 'sess-1', '認める', NULL)`, []any{at, at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
+			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction, correction_effect, correction_challenge_id)
+			  VALUES (1, NULL, 2, 1, 'answer', '["別の問い"]', 'B', '[]', ?, 'corrected', ?, 'cli', 'relayed', 'sess-2', '違う', '正しくは C', 'new_challenge', 2)`, []any{at, at}},
 			{`UPDATE hold SET stop_kind = 'verify_uncertain', supervisor_state = 'handled', supervisor_findings = '調べたこと', supervisor_recommendation = '推奨', supervisor_action_id = 1,
 			  deferred_cycle_id = 1, deferred_count = 2 WHERE id = 1`, nil},
 			{`UPDATE challenge SET reconcile_supervisor_action_id = 1 WHERE id = 1`, nil},

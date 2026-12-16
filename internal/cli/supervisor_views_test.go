@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
@@ -23,7 +24,7 @@ func svHoldChallenge(t *testing.T, ws, state, findings, recommendation string) s
 	if state == "" {
 		kind = ""
 	}
-	coretest.InsertSupervisorHold(t, ws, n, "どうしますか？", "verifying", svRaisedAt, kind, state, findings, recommendation)
+	coretest.InsertSupervisorHold(t, ws, n, "どうしますか？", "verifying", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), kind, state, findings, recommendation)
 	coretest.SetChallengeStatus(t, ws, n, "awaiting_human")
 	return id
 }
