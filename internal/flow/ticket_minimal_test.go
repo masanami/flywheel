@@ -130,18 +130,27 @@ func TestTicketMinimalPassesCheckWithoutAWorkspaceDefinition(t *testing.T) { // 
 	f.checkPasses("impl-minimal")
 }
 
-// 入力の名前と型は ticket-v2 と同じ。
+// 入力の名前と型は impl-heavy と同じ（keep_open_issue を除く。S6 で impl-heavy に足した入力で、impl-minimal は受けない）。
 func TestTicketMinimalInputsMatchTicketV2(t *testing.T) { // AC-72d521e6
 	t.Parallel()
 	v2, minimalWF := loadSystemFlow(t, "impl-heavy"), loadSystemFlow(t, "impl-minimal")
-	if len(v2.Inputs) != len(minimalWF.Inputs) {
-		t.Fatalf("inputs: v2 has %d, minimal has %d", len(v2.Inputs), len(minimalWF.Inputs))
+	var heavy []*workflow.Input
+	for _, in := range v2.Inputs {
+		if in.Name != inputKeepOpenIssue {
+			heavy = append(heavy, in)
+		}
 	}
-	for i, in := range v2.Inputs {
+	if len(heavy) != len(minimalWF.Inputs) {
+		t.Fatalf("inputs: v2 (without %s) has %d, minimal has %d", inputKeepOpenIssue, len(heavy), len(minimalWF.Inputs))
+	}
+	for i, in := range heavy {
 		m := minimalWF.Inputs[i]
 		if in.Name != m.Name || in.Required != m.Required || *in.Type != *m.Type {
 			t.Errorf("input %d: v2 %s %v, minimal %s %v", i, in.Name, *in.Type, m.Name, *m.Type)
 		}
+	}
+	if minimalWF.Input(inputKeepOpenIssue) != nil {
+		t.Errorf("impl-minimal declares %s", inputKeepOpenIssue)
 	}
 }
 

@@ -415,8 +415,8 @@
       "run": null,
       "select_value": "",
       "subagents": [],
-      "timeout": "1h30m0s",
-      "timeout_seconds": 5400,
+      "timeout": "2h30m0s",
+      "timeout_seconds": 9000,
       "transitions": [
         {
           "exhausted": null,
@@ -675,6 +675,22 @@
           "retry": 0,
           "to": "self-review-fix-stalled",
           "to_kind": "gate"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "invalid_output",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": null,
+          "outcome": "invalid_output",
+          "reason": "",
+          "retry": 1,
+          "to": "",
+          "to_kind": "retry"
         }
       ]
     },
@@ -829,6 +845,22 @@
           "retry": 0,
           "to": "design-deviation",
           "to_kind": "gate"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "invalid_output",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": null,
+          "outcome": "invalid_output",
+          "reason": "",
+          "retry": 1,
+          "to": "",
+          "to_kind": "retry"
         }
       ]
     },
@@ -874,6 +906,22 @@
           "retry": 0,
           "to": "",
           "to_kind": "fail"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "invalid_output",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": null,
+          "outcome": "invalid_output",
+          "reason": "",
+          "retry": 1,
+          "to": "",
+          "to_kind": "retry"
         }
       ]
     },
@@ -1043,8 +1091,8 @@
       "run": "repo-quality-gate",
       "select_value": "",
       "subagents": [],
-      "timeout": "30m0s",
-      "timeout_seconds": 1800,
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
       "transitions": [
         {
           "exhausted": null,

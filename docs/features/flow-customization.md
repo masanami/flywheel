@@ -452,7 +452,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 
 「委譲を丸ごとプロンプトに任せる形」（#1826「汎用性の線」）のシステムのフロー。分析・設計・実装・試験・自分での見直し・コミットを、1 つの `llm` のステップ（委譲のステップ）の指示文に任せ、品質ゲート・PR・CI 待ち・レビュー待ち・マージは機械のステップで残す。
 
-- **入力**: `ticket-v2` と同じ名前と型（`issue`・`base`・`worktree`・`task_file`・`task_id`・`uses_integration`・`challenge_id`・`challenge_issue`・`previous_branch`）。core は `ticket-v2` と同じ形で始められる。
+- **入力**: `ticket-v2`（`impl-heavy`）と、`keep_open_issue` を除いて同じ名前と型（`issue`・`base`・`worktree`・`task_file`・`task_id`・`uses_integration`・`challenge_id`・`challenge_issue`・`previous_branch`。`keep_open_issue` は `impl-heavy` の側にだけある）。core は `keep_open_issue` を渡さない限り `ticket-v2` と同じ形で始められる。
 - **並び**: `resolve` →（統合先を使う実行だけ `integration`）→ ブランチの名前を決める機械のステップ（`branch`。新しいスクリプト `ticket-minimal-branch`。`ticket-light` の `branch` と同じく resolve の鍵から `feature/<鍵>-minimal` を返す）→ 作業場所の払い出し（`workspace`）→ 委譲のステップ（`delegate`）→ 宛先の取り込み（`sync`。衝突は `sync-resolve`）→ 品質ゲート（`quality`。`run: repo-quality-gate`）→ PR（`publish`）→ CI 待ち（`ci`。`run: pr-ci-wait`）→ レビュー待ち（`review`。`contract_kind: review` の関門）→ …。分析（`analyze`）・設計・E2E・レビューのステップ・`commit`・`linux-ci` は持たない。
 - **委譲のステップ（`delegate`）**: `kind: llm`・`session: new`・`agent` を書かない（`ticket-v2` の `implement` と同じく、`model`・`effort`・`pin_effort` で起動する）。出力の型は `schemas/ticket-v2-implement-result.json`（`pass`・`failure`・`deviation` と、PR に載せる欄・受入基準と試験の対応表）。`pass` は `sync` へ、`failure` は失敗で終わり、`deviation` は `design-deviation`（人の待ち。`follow-decision` は直すステップへ）で止まる。
 - **委譲のステップの指示文**（`prompts/ticket-minimal-delegate.md`）: flywheel の資材に持ち、claude-harness のスキル・エージェントを指さない。受入基準の試験は必須で、試験にできない基準は理由を付けて「人が確かめる」に回せる（#1826「新しい標準の並び」と同じ線）。受入基準と試験の対応表を返す。実装の中で回す試験は関係する領域だけ（full は品質ゲートのステップで 1 回）。コミットまで行い、push とブランチの切り替えはしない。
@@ -933,7 +933,7 @@ internal/flow/assets/files/workflows/scripts/
 ### 最小のフロー（S6）
 
 - [ ] システムに `ticket-minimal` があり、ワークスペースに定義を置かずに `flywheel flow check ticket-minimal` を実行すると 0 で終わる
-- [ ] `ticket-minimal` の入力の名前と型は `ticket-v2` と同じ
+- [ ] `ticket-minimal` の入力の名前と型は、`keep_open_issue` を除いて `ticket-v2` と同じ
 - [ ] `ticket-minimal` は、`analyze`・`design`・`e2e`・`self-review`・`commit`・`linux-ci` のステップを持たない
 - [ ] `ticket-minimal` の `llm` のステップのうち、レビュー待ちより前にあるのは、委譲のステップ（`delegate`）と、直すステップ（`fix`）と、取り込みの衝突を直すステップ（`sync-resolve`）だけ
 - [ ] `ticket-minimal` の作業ブランチの名前は `feature/<鍵>-minimal` になる
