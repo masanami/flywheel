@@ -24,13 +24,16 @@ inputs:
   uses_integration: { type: string }  # true | false。true なら宛先は統合ブランチ（integration/<challenge_id を小文字にしたもの>）に決まり、integration で確かめて作る（§5.6.3）
   challenge_id:     { type: string }  # uses_integration が true のとき、統合ブランチの名前の鍵（resolve だけが名前の規則を知る）。false・無しのときは受けるだけ
   challenge_issue:  { type: integer }  # 課題の取り込み元の Issue。uses_integration が true のとき、タスクの PR は Refs で書く（閉じるのは昇格の PR）
+  keep_open_issue:  { type: integer }  # 範囲が一部だけの課題の取り込み元の Issue。PR の本文で Closes を書かず Refs で参照するだけにする
   previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
 models:
   main: opus
   implementer: sonnet
+  quick: sonnet
 efforts:
   main: xhigh
   implementer: high                # 実装・直すステップの effort（定義の値で起動時に明示する）
+  quick: low                       # commit だけが使う
 limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
@@ -56,7 +59,8 @@ steps:
     run: resolve-ticket             # scripts/resolve-ticket.sh: gh issue view＋Base:・Refs:・Closes: 行の抽出＋統合ブランチの remote 存在確認
     with: { issue: $inputs.issue, base: $inputs.base, task_file: $inputs.task_file, task_id: $inputs.task_id,
             uses_integration: $inputs.uses_integration, challenge_id: $inputs.challenge_id,
-            challenge_issue: $inputs.challenge_issue }
+            challenge_issue: $inputs.challenge_issue,
+            keep_open_issue: $inputs.keep_open_issue }
     output: schemas/resolve-ticket.json
     timeout: 2m
     on:
@@ -139,7 +143,7 @@ steps:
             e2e_target: $steps.analyze.e2e_target } # yes・no。no のとき E2E のステップは走らないので、対応表で method: e2e を選ばせない
     output: schemas/ticket-v2-implement-result.json
     budget_usd: 15
-    timeout: 90m
+    timeout: 150m
     on:
       pass:      e2e-route
       failure:   { fail: quality_gate }             # 初回 failure は再委譲しない
@@ -203,6 +207,7 @@ steps:
       failure:   { fail: quality_gate }
       deviation: { gate: design-deviation, detail: $steps.self-review-fix.deviation_report }         # 逸脱は再試行しない
       step_timeout: { gate: self-review-fix-stalled }   # #1901
+      invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
 
   implement-stalled:                                 # #1901: 実装が時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
@@ -241,17 +246,21 @@ steps:
       pass:      e2e-route
       failure:   { fail: quality_gate }
       deviation: { gate: design-deviation, detail: $steps.fix.deviation_report }         # 逸脱は再試行しない
+      invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
 
   commit:
     kind: llm
     prompt: prompts/ticket-commit.md                # git で直接コミットする（E2E のテストも含む。品質ゲートは後段の quality が機械で回す）
-    model: $models.main
-    effort: $efforts.main
+    model: $models.quick
+    effort: $efforts.quick
     session: continue:implement
     output: schemas/commit-result.json
     budget_usd: 5
     timeout: 30m
-    on: { committed: sync, failure: { fail: commit } }
+    on:
+      committed: sync
+      failure: { fail: commit }
+      invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
 
   sync:                                             # 最初のレビュー待ちの前に、宛先の最新をマージのコミットで取り込む（push はしない）
     kind: pull-request
@@ -285,7 +294,7 @@ steps:
     with: { base: $steps.resolve.base }
     output: schemas/quality-gate.json
     outcome_field: result
-    timeout: 30m
+    timeout: 60m
     on:
       pass: publish
       fail: { gate: quality-failed, detail: $steps.quality.failure_excerpt }   # #1901: 失敗で終わらせず、待ちで止める（直しへ回すか、回し直すかを、答える者が選ぶ）

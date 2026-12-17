@@ -79,7 +79,7 @@ AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`co
 | CI が落ちた（`linux-ci` が起動した run） | 1 回目は機械が自分で回し直す（同じステップをもう一度。AI は呼ばない）。それでも落ちたら `linux-ci-red → fix → commit → check-where → skip-ci-mark → sync → check-route → publish → ci → linux-ci`（直しの回数の上限は `rework`） |
 | PR の push で走った CI が落ちた（`ci` の `red`） | すぐ `fix` へ（機械から回し直す口が無いので、いままでどおり） |
 | 手元の品質ゲートが落ちた | 待ち（`quality-failed`）で止まる（いままでどおり。答える者が、回し直すか直しへ回すかを選ぶ） |
-| 決まった形で返さなかった（`commit`・`self-review-fix`・`fix`・`implement-fix`） | 同じステップを 1 回だけやり直す（実装の会話の続きで、もう一度返させる）。それでも駄目なら失敗 |
+| 決まった形で返さなかった（`commit`・`self-review-fix`・`fix`・`implement-fix`） | 同じステップを 1 回だけやり直す（実装の会話の続きで、もう一度返させる）。それでも駄目なら失敗（重い実装の両方の版 `impl-heavy`・`impl-heavy-codex` も、`self-review-fix`・`fix`・`commit` に同じ形を持つ。`implement-fix` は無い） |
 | 実装の途中で設計・要件の逸脱を見つけた | 待ち（`implement-deviation`）→ 人の指示で続きを実装（`implement-fix`）→ `codex-review`（レビューを通らずに PR へは進まない） |
 | レビュー待ちで差し戻された（`respond`） | `respond → quality → publish → ci → linux-ci → review`（いままでどおり。通常の道では通らない） |
 | 入れる操作が「宛先より遅れている」を返した | `land-sync` で取り込む。衝突なしなら宣言で振り分け（`check-route`）、衝突を解いたら手元の品質ゲート（`land-sync-resolved → quality`） |
