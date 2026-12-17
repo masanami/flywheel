@@ -411,6 +411,8 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 	var answered, heldSuccess, unheldStops, landable, parked int
 	// active は両側を合わせた作業中の実行（同時に走らせる数の枠の残りを出す）。specStarts・specStalls・expand は、側によって数える段が変わる。
 	var active, specStarts, specStalls, expand int
+	// slotWaiting は、枠が埋まっているために今は始められないものが実行の側に残っているか（切る前のタスク・上げる依頼・反映の依頼）。
+	var slotWaiting bool
 	var reviewRuns []*contractRunRow
 	planVersions := map[int64]*int64{}
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -545,11 +547,13 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 			return nil, err
 		}
 		st.Release = len(releases)
+		slotWaiting = room == 0 && len(releases) > 0
 		parts, err := s.runnableDelegationParts(ctx, agent, conn, runTargets)
 		if err != nil {
 			return nil, err
 		}
 		launches := parts.launches
+		slotWaiting = slotWaiting || (room == 0 && launches > 0)
 		if launches > room {
 			launches = room
 		}
@@ -568,6 +572,7 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		if err != nil {
 			return nil, err
 		}
+		slotWaiting = slotWaiting || (room == 0 && len(reflects) > 0)
 		st.Run += parts.retries + parts.holds + launches + answered + heldSuccess + unheldStops + landable + replies + len(reflects)
 	}
 	w.Active = max(0, w.Active-parked)
@@ -583,6 +588,10 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		}
 		st = CycleWorkStages{Classify: st.Classify, Plan: st.Plan + specStarts + specStalls, Supervise: st.Supervise}
 	case CycleSideExec:
+		if slotWaiting {
+			// 計画の側の下書きだけが枠を埋めていても、枠を待つものが残る間は、別の側の作業中の実行が終わるまでサイクルを終わらせない。
+			w.Active = max(w.Active, active)
+		}
 		st = CycleWorkStages{Release: st.Release, Settle: st.Settle, Run: st.Run + expand, Verify: st.Verify, Supervise: st.Supervise}
 	default:
 		st.Plan += expand

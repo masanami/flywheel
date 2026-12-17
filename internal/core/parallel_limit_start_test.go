@@ -485,3 +485,57 @@ func TestUpRequest_ParallelLimitIsRereadAndBoundariesHold(t *testing.T) {
 		}
 	}
 }
+
+// execSideWork は実行の側の回りの終わりの数え。
+func execSideWork(t *testing.T, s *Store, agent *AgentDeclaration, conn *ConnectorsDeclaration) *RoundWork {
+	t.Helper()
+	w, err := s.CountRoundWorkForSide(context.Background(), agent, conn, CycleSideExec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// 計画の側の下書きだけが作業中の実行で、上限をその数以下へ下げて実行の側のタスクが枠を待つとき、実行の側のサイクルは終わらない。
+// 下書きが終わるか上限を上げると、そのタスクは始められるものに数えられる。枠を待つものが無いときは、これまでどおり下書きを理由に続けない。
+func TestCountRoundWork_ExecSideKeepsTheCycleOpenWhileATaskWaitsForTheSlotsHeldBySpecDrafts(t *testing.T) {
+	t.Parallel()
+	f := newSDSFixture(t)
+	f.agent.MaxParallelRuns = 8
+	pinMaxParallel(t, f.s, 3)
+	cyc := f.cycle(t, 100)
+	f.record(t, "draft", SpecDraft{})
+	f.delegateIn(t, cyc) // 下書きだけを始める（作業中 1）
+	// 枠を待つものが無い間は、下書きを理由に実行の側を続けない（これまでどおり）。
+	if w := execSideWork(t, f.s, f.agent, f.conn); w.Active != 0 || w.Startable != 0 {
+		t.Fatalf("work = %+v, want nothing active or startable on the exec side with no task waiting", *w)
+	}
+	f.newInProgress(t, "task", "P1", planSpec(nil))
+	pinMaxParallel(t, f.s, 1)
+	w := execSideWork(t, f.s, f.agent, f.conn)
+	if w.Active < 1 || w.Stages.Run != 0 {
+		t.Fatalf("work = %+v, want Active >= 1 (kept open) and the task not startable at the limit", *w)
+	}
+	pinMaxParallel(t, f.s, 2)
+	if w := execSideWork(t, f.s, f.agent, f.conn); w.Stages.Run != 1 || w.Startable != 1 {
+		t.Fatalf("work = %+v, want the waiting task startable after raising the limit", *w)
+	}
+}
+
+// 枠を待つ反映の依頼・上げる依頼でも、計画の側の下書きだけが作業中なら、実行の側のサイクルは終わらない。
+func TestCountRoundWork_ExecSideKeepsTheCycleOpenWhileAReleaseWaitsForTheSlotsHeldBySpecDrafts(t *testing.T) {
+	t.Parallel()
+	f := newReflFixture(t)
+	other := mChallenge(t, f.s, "spec-owner")
+	mexec(t, f.s, `UPDATE challenge SET status = 'classified' WHERE id = ?`, other)
+	insertOpenContractRun(t, f.s, other, "ext-spec")
+	mexec(t, f.s, `UPDATE contract_run SET kind = 'spec' WHERE external_run_id = 'ext-spec'`)
+	pinMaxParallel(t, f.s, 1)
+	w := execSideWork(t, f.s, f.agent, f.conn)
+	if w.Stages.Release+w.Stages.Run < 1 {
+		t.Fatalf("precondition: work = %+v, want the release or reflect counted", *w)
+	}
+	if w.Active < 1 {
+		t.Fatalf("work = %+v, want Active >= 1 while the release waits for a slot", *w)
+	}
+}
