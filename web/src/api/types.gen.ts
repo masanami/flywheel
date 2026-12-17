@@ -1792,6 +1792,19 @@ export interface ProvisionalDecisionsAllResponse {
   provisional_decisions: ProvisionalDecisionWithStatus[];
 }
 
+export interface ProvisionalConfirmRequest {
+  challenge_id: string;
+  provisional_ids: string[];
+}
+
+export interface ProvisionalConfirmResponse {
+  provisional_decisions: ProvisionalDecisionWithStatus[];
+}
+
+export interface ProvisionalCorrectRequest {
+  text: string;
+}
+
 export interface GoalListResponse {
   goals: Goal[];
 }

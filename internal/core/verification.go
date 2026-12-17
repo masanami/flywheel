@@ -136,8 +136,8 @@ const (
 	actionConnectorsEdit        attestedAction = "connectors_edit"     // 宣言（connectors.json）への操作の追記。画面からは受けない
 	actionPriority              attestedAction = "priority"            // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
 	actionTaskFlow              attestedAction = "task_flow"           // 未着手のタスクの操作とフローの付け替え（画面からは受けない）
-	actionProvisionalConfirm    attestedAction = "provisional_confirm" // SV の仮決めを認める（回答と同じ本人確認。画面からは受けない）
-	actionProvisionalCorrect    attestedAction = "provisional_correct" // SV の仮決めを直す（認めると同じ本人確認。画面からは受けない。承認の扱いへは強めない）
+	actionProvisionalConfirm    attestedAction = "provisional_confirm" // SV の仮決めを認める（回答と同じ本人確認。画面〔経路 ui・方式 none〕からも受ける。経路 invoker は受けない）
+	actionProvisionalCorrect    attestedAction = "provisional_correct" // SV の仮決めを直す（認めると同じ本人確認。画面〔経路 ui・方式 none〕からも受ける。承認の扱いへは強めない）
 )
 
 // actionForTransition は本人確認つきの遷移（遷移表の RequiresVerification）の
@@ -189,7 +189,7 @@ var verificationRegistry = []verificationRegistryEntry{
 	// 完了の検証の後に core が自分で完了へ進める口（completion_auto.go。flywheel#1975）と、任せるモードでスーパーバイザーが計画を承認する口
 	// （supervisor_plan_approval.go の supervisorPlanApprovalAttestation）。公開の入口（Verify）は受けない（経路 invoker を拒否する）。
 	{Channel: ChannelInvoker, Verification: VerificationNone, actions: []attestedAction{actionApproveCompletion, actionApprovePlan}},
-	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit, actionFlowCopy, actionFlowSave}},
+	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit, actionFlowCopy, actionFlowSave, actionProvisionalConfirm, actionProvisionalCorrect}},
 }
 
 // registryAllows は (ch, v) の組が登録簿にあるかを判定する。

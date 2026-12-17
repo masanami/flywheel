@@ -381,11 +381,11 @@ func TestProvisionalCorrect_RefusalsChangeNothing(t *testing.T) {
 			t.Errorf("rows changed")
 		}
 	})
-	t.Run("別の ID・画面の経路の本人確認", func(t *testing.T) {
+	t.Run("別の ID・経路 invoker の本人確認", func(t *testing.T) {
 		t.Parallel()
 		s := pdDoneStore(t, 2)
 		before := coretest.DumpTables(t, s.workspace, tables...)
-		for name, att := range map[string]Attestation{"別の ID": verifiedAttestationForTest(t, "PD-2"), "ui": uiAttestationForTest(t, "PD-1")} {
+		for name, att := range map[string]Attestation{"別の ID": verifiedAttestationForTest(t, "PD-2"), "invoker": invokerAttestationForTest("PD-1")} {
 			if _, err := s.CorrectProvisionalDecision(ctx, "PD-1", "直し", att); !errors.Is(err, ErrVerificationRejected) {
 				t.Errorf("%s: err = %v, want ErrVerificationRejected", name, err)
 			}

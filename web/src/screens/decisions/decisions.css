@@ -1,0 +1,67 @@
+/* 「任せた判断」の画面と行の部品（parts/DecisionRow.tsx）の見た目。箱（.card）・札（.tag）・補足の文（.hint）の形は styles.css。 */
+.decisions-screen .decision-groups,
+.decisions-screen .decision-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.decisions-screen .decision-group {
+  margin: 0 0 var(--space-3);
+}
+.decisions-screen .decision-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.decision-row {
+  list-style: none;
+  padding: var(--space-1) 0;
+  border-top: 1px solid var(--board-border, currentColor);
+}
+.decision-row:first-child {
+  border-top: 0;
+}
+.decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.decision-summary {
+  flex: 1 1 16em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.decision-details {
+  margin: var(--space-1) 0 0 var(--space-3);
+}
+.decision-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.decision-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.decision-form textarea {
+  width: 100%;
+  max-width: 40em;
+}
+.decision-outcome {
+  margin: var(--space-1) 0 0;
+}
+.decision-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.decisions-screen .decision-record-only {
+  margin-top: var(--space-2);
+}

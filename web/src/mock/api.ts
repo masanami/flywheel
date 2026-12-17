@@ -28,6 +28,7 @@ import { benchmarkMock } from "./benchmark.ts";
 import { chatMock } from "./chat.ts";
 import type { MockContext } from "./context.ts";
 import { cycleMock, cycleScreenExtras } from "./cycle.ts";
+import { decisionsMock } from "./decisions.ts";
 import { flowMetricsMock } from "./flowMetrics.ts";
 import { flowsMock } from "./flows.ts";
 import { alphaGoal, goalsMock } from "./goals.ts";
@@ -214,6 +215,7 @@ export function createMockApi(
     ...cycleMock(ctx),
     ...noticesMock(ctx),
     ...goalsMock(ctx),
+    ...decisionsMock(ctx),
     ...settingsMock(ctx),
     ...prioritiesMock(ctx),
     ...flowsMock(ctx),

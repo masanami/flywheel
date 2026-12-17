@@ -457,43 +457,134 @@ func (s *Store) ConfirmProvisionalDecision(ctx context.Context, id string, att A
 		if err := s.chatGate(ctx, tx, att, actionProvisionalConfirm, ""); err != nil {
 			return err
 		}
-		d, n, err := loadProvisionalDecision(ctx, tx, id)
+		d, err := confirmProvisionalInTx(ctx, tx, rec, att, id)
 		if err != nil {
 			return err
 		}
-		if d.Status != ProvisionalStatusPending {
-			return errProvisionalNotPending(d)
+		out = d
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// confirmProvisionalInTx は未確認の仮決め 1 件を、書き込みのトランザクションの中で認める（1 件の口とまとめて認める口が共有する）。
+// 状態を confirmed にし、作業ログに 1 行 provisional_confirm を書き、認めた後の要素を返す。確かめ済みなら ErrInvalidTransition、在らない ID は ErrNotFound。
+func confirmProvisionalInTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder, att Attestation, id string) (*ProvisionalDecision, error) {
+	d, n, err := loadProvisionalDecision(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if d.Status != ProvisionalStatusPending {
+		return nil, errProvisionalNotPending(d)
+	}
+	var session, quote any
+	if att.verification == VerificationRelayed {
+		session, quote = att.relayColumns()
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE provisional_decision SET status = ?, confirmed_at = ?, confirmed_route = ?, confirmed_method = ?, confirmed_session = ?, confirmed_quote = ?
+		 WHERE id = ? AND status = ?`,
+		string(ProvisionalStatusConfirmed), formatTimestamp(rec.at), string(att.channel), string(att.verification), session, quote,
+		n, string(ProvisionalStatusPending))
+	if err != nil {
+		return nil, err
+	}
+	if changed, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if changed != 1 {
+		return nil, errProvisionalNotPending(d)
+	}
+	after := map[string]any{"status": string(ProvisionalStatusConfirmed)}
+	att.addRelayTo(after)
+	if err := rec.record("provisional_decision", n, ActivityActionProvisionalConfirm, map[string]any{"status": string(ProvisionalStatusPending)}, after); err != nil {
+		return nil, err
+	}
+	list, err := queryProvisionalDecisions(ctx, tx, `WHERE p.id = ?`, n)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) != 1 {
+		return nil, errors.New("core: provisional_decision vanished")
+	}
+	return &list[0], nil
+}
+
+// ListProvisionalDecisionsForChallenge は課題 1 件の仮決めを、課題の状態に関わらず、記録した順（古い順）に返す（読み取りだけ）。
+// all の意味は ListProvisionalDecisions と同じ。仮決めが無ければ空のスライス（課題が在るかは見ない）。課題の ID の形が不正なら ErrNotFound。
+func (s *Store) ListProvisionalDecisionsForChallenge(ctx context.Context, challengeID string, all bool) ([]ProvisionalDecision, error) {
+	cid, ok := parseChallengeID(challengeID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	var out []ProvisionalDecision
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		if all {
+			out, err = queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ?`, cid)
+		} else {
+			out, err = queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ? AND `+reviewPendingCondition, cid)
 		}
-		var session, quote any
-		if att.verification == VerificationRelayed {
-			session, quote = att.relayColumns()
+		return err
+	})
+	if err = classifyReadWriteErr(err); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ConfirmChallengeProvisionalDecisions は、課題 1 件の、見せた未確認の見てほしいもの（ids）をまとめて認める。
+// 書き込みの時点のその課題の未確認の見てほしいものの組が ids の組（重複は 1 つとして数える）と違えば、ErrConflict で 1 件も変えない
+// （見せた後に増えた・先に確かめられた・見てほしいものでないものを含む、いずれも）。組が空で未確認の見てほしいものがあれば ErrConflict、どちらも空なら ErrValidation。
+// 全部を 1 つのトランザクションで書き、作業ログは 1 件ごとに 1 行。本人確認の対象は課題の ID。認めた後の要素を ID の順に返す。
+func (s *Store) ConfirmChallengeProvisionalDecisions(ctx context.Context, challengeID string, ids []string, att Attestation) ([]ProvisionalDecision, error) {
+	cid, ok := parseChallengeID(challengeID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	shown := map[int64]bool{}
+	for _, id := range ids {
+		n, ok := parseProvisionalDecisionID(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %q は仮決めの ID の形ではありません", ErrValidation, id)
 		}
-		res, err := tx.ExecContext(ctx,
-			`UPDATE provisional_decision SET status = ?, confirmed_at = ?, confirmed_route = ?, confirmed_method = ?, confirmed_session = ?, confirmed_quote = ?
-			 WHERE id = ? AND status = ?`,
-			string(ProvisionalStatusConfirmed), formatTimestamp(rec.at), string(att.channel), string(att.verification), session, quote,
-			n, string(ProvisionalStatusPending))
+		shown[n] = true
+	}
+	if !attestationPermits(att, challengeID, actionProvisionalConfirm) {
+		return nil, ErrVerificationRejected
+	}
+	var out []ProvisionalDecision
+	err := s.mutateAs(ctx, att.actor, att.channel, att.verification, func(tx *sql.Tx, rec *activityRecorder) error {
+		if err := s.chatGate(ctx, tx, att, actionProvisionalConfirm, ""); err != nil {
+			return err
+		}
+		out = nil
+		now, err := queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ? AND `+reviewPendingCondition, cid)
 		if err != nil {
 			return err
 		}
-		if changed, err := res.RowsAffected(); err != nil {
-			return err
-		} else if changed != 1 {
-			return errProvisionalNotPending(d)
+		same := len(now) == len(shown)
+		for _, d := range now {
+			n, _ := parseProvisionalDecisionID(d.ID)
+			if !shown[n] {
+				same = false
+			}
 		}
-		after := map[string]any{"status": string(ProvisionalStatusConfirmed)}
-		att.addRelayTo(after)
-		if err := rec.record("provisional_decision", n, ActivityActionProvisionalConfirm, map[string]any{"status": string(ProvisionalStatusPending)}, after); err != nil {
-			return err
+		if !same {
+			return fmt.Errorf("%w: %s の未確認の見てほしいものが、見せた後に変わりました。読み直してください（何も変えていません）", ErrConflict, challengeID)
 		}
-		list, err := queryProvisionalDecisions(ctx, tx, `WHERE p.id = ?`, n)
-		if err != nil {
-			return err
+		if len(now) == 0 {
+			return fmt.Errorf("%w: %s に認める未確認の見てほしいものがありません", ErrValidation, challengeID)
 		}
-		if len(list) != 1 {
-			return errors.New("core: provisional_decision vanished")
+		for _, d := range now {
+			c, err := confirmProvisionalInTx(ctx, tx, rec, att, d.ID)
+			if err != nil {
+				return err
+			}
+			out = append(out, *c)
 		}
-		out = &list[0]
 		return nil
 	})
 	if err != nil {

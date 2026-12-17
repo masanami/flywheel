@@ -122,14 +122,14 @@ func TestProvisionalConfirm_ChatRouteRecordsRouteChat(t *testing.T) {
 	}
 }
 
-// 本人確認が別の対象向け・画面の経路（ui）のものは断り、何も変えない。
-func TestProvisionalConfirm_AttestationForAnotherIDOrTheUIRouteIsRejected(t *testing.T) {
+// 本人確認が別の対象向け・経路 invoker のものは断り、何も変えない。
+func TestProvisionalConfirm_AttestationForAnotherIDOrTheInvokerRouteIsRejected(t *testing.T) {
 	t.Parallel()
 	s := pdStore(t, 2)
 	before := coretest.DumpTables(t, s.workspace, "provisional_decision", "activity")
 	for name, att := range map[string]Attestation{
-		"別の ID": verifiedAttestationForTest(t, "PD-2"),
-		"ui":    uiAttestationForTest(t, "PD-1"),
+		"別の ID":   verifiedAttestationForTest(t, "PD-2"),
+		"invoker": invokerAttestationForTest("PD-1"),
 	} {
 		if _, err := s.ConfirmProvisionalDecision(context.Background(), "PD-1", att); !errors.Is(err, ErrVerificationRejected) {
 			t.Errorf("%s: err = %v, want ErrVerificationRejected", name, err)
