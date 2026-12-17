@@ -186,6 +186,34 @@ it("#806: waitingItems は、食い違いを課題ごとに 1 件にし、循環
   ]);
 });
 
+it("AC-ca95af88: 「すべて」のスロットの片付けの行は、ターミナルの文を出さず、そのエージェントの「あなた待ち」へ移るリンクになる（対話のボタンは置かない）", async () => {
+  const withSlot: Agent = {
+    ...beta,
+    needsHuman: {
+      slots: [
+        {
+          path: "/s/1",
+          repo: "r",
+          run_id: null,
+          slot_id: "S-1",
+          stalled: false,
+          wait_started_at: null,
+        },
+      ],
+    },
+  };
+  await openAgents([withSlot], "#/all");
+  await waitFor(async () => expect(await rows()).toHaveLength(1));
+  const row = (await rows())[0] as HTMLElement;
+  expect(row).toHaveTextContent("S-1（r）");
+  expect(row.textContent).not.toContain("ターミナル");
+  expect(row.textContent).not.toContain("flywheel ");
+  expect(within(row).getByRole("link").getAttribute("href")).toBe(
+    "#/a/beta/waiting",
+  );
+  expect(within(row).queryByRole("button")).toBeNull();
+});
+
 it("#806: 回答の行は問いの見出しを出し、保留がタスクに付いていればタスクの詳細を指す", async () => {
   await openAgents([alpha], "#/all", {
     "/api/v1/questions": {

@@ -1,4 +1,5 @@
 import type { Question, StatusNeedsHuman } from "../api/types.gen.ts";
+import { hrefOf } from "../shell/route.ts";
 import type { WaitingKind } from "../shell/waiting.ts";
 import { buildWaitingRows } from "../shell/waitingRows.ts";
 
@@ -7,7 +8,7 @@ export interface WaitingItem {
   key: string;
   kind: WaitingKind;
   title: string;
-  // 行き先。スロットの片付けは行き先が無い。
+  // 行き先。スロットの片付けは、そのエージェントの「あなた待ち」。
   href: string | null;
   // 種類の下に添える文（スロットの片付けの案内）。
   note?: string;
@@ -32,8 +33,7 @@ export function waitingItems(
           key: r.key,
           kind: r.kind,
           title: `${r.title}（${r.hint ?? ""}）`,
-          href: null,
-          note: "片付けはターミナルで行います。",
+          href: hrefOf({ kind: "agent", name: agentName, screen: "waiting" }),
         }
       : r.kind === "operation"
         ? {

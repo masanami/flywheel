@@ -9,7 +9,13 @@ import type {
   Task,
   TreeTask,
 } from "../api/types.gen.ts";
+import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import { useChat } from "../chat/context.ts";
+import {
+  questionTitleOf,
+  taskHoldQuestionDraft,
+  taskWaitingDraft,
+} from "../chat/drafts.ts";
 import { ObservationGroupDetails } from "../detail/ObservationGroupDetails.tsx";
 import {
   CONFLICT_FIX_PENDING_TEXT,
@@ -37,8 +43,8 @@ import {
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
-import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
+import { HoldAnswer } from "../parts/HoldAnswer.tsx";
 import {
   HoldAnswerNotices,
   HoldOptions,
@@ -62,17 +68,15 @@ const REPORT_LOAD_FAILED_TEXT = "報告を読み込めませんでした。";
 const DELEGATION_KINDS = ["delegate", "contract"];
 
 // タスクの詳細の画面。課題の詳細の API の応答を、タスクの ID で結んで作る（tasks = 本文、tree.tasks = 区分・費用）。
-// 区分と費用は core が返した値をそのまま出す。画面のボタンは置かず、回答はターミナルのコマンドの案内で示す。
+// 区分と費用は core が返した値をそのまま出す。回答は選択肢のボタンと「対話の欄で伝える」で行う。
 export function TaskDetail({
   live,
   agentName,
-  workspacePath,
   id,
   taskId,
 }: {
   live: LiveState;
   agentName: string;
-  workspacePath: string;
   id: string;
   taskId: string;
 }) {
@@ -113,7 +117,7 @@ export function TaskDetail({
       task={task}
       node={node}
       agentName={agentName}
-      workspacePath={workspacePath}
+      questions={live.questions}
       reload={reload}
     />
   );
@@ -127,14 +131,14 @@ function TaskView({
   task,
   node,
   agentName,
-  workspacePath,
+  questions,
   reload,
 }: {
   show: ShowCardResponse;
   task: Task;
   node: TreeTask;
   agentName: string;
-  workspacePath: string;
+  questions: LiveState["questions"];
   reload: () => void;
 }) {
   const id = show.challenge.id;
@@ -324,29 +328,31 @@ function TaskView({
                 recommendation={h.supervisor_recommendation}
               />
               <Markdown text={h.question} />
-              {hasOptions(h) ? (
-                <HoldOptions
-                  key={`${h.hold_id}:${h.check ?? ""}`}
-                  hold={h}
-                  state={answerState}
-                />
-              ) : null}
+              <HoldAnswer
+                hold={h}
+                state={answerState}
+                showNote={false}
+                draft={taskHoldQuestionDraft(
+                  show.challenge.title,
+                  id,
+                  task.title,
+                  task.id,
+                  h.hold_id,
+                  questionTitleOf(questions, agentName, id, h.hold_id),
+                  h.question,
+                )}
+              />
             </div>
           ))}
-          {openHolds.length === 0 || openHolds.some((h) => !hasOptions(h)) ? (
-            <ApprovalGuide
-              challengeId={id}
-              actions={["answer_question"]}
-              workspacePath={workspacePath}
-              openHoldIds={openHolds
-                .filter((h) => !hasOptions(h))
-                .map((h) => h.hold_id)}
-              needsHold={
-                openHolds.length > 0 &&
-                show.holds.filter(
-                  (h) => h.answer === null && h.closed_at === null,
-                ).length >= 2
-              }
+          {openHolds.length === 0 ? (
+            <ChatTellButton
+              draft={taskWaitingDraft(
+                show.challenge.title,
+                id,
+                task.title,
+                task.id,
+              )}
+              testId="task-waiting-tell"
             />
           ) : null}
         </section>

@@ -1,13 +1,11 @@
 import type { Hold } from "../api/types.gen.ts";
-import { useChat } from "../chat/context.ts";
+import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import {
   type HoldAnswerState,
   HoldOptions,
   SupervisorNote,
   hasOptions,
 } from "./HoldOptions.tsx";
-
-export const ANSWER_IN_CHAT_TEXT = "対話の欄で答える";
 
 // 画面に出す問い 1 件ぶんの値（問いの一覧の要素・課題の詳細の保留のどちらからも渡せる）。
 export type AnswerableHold = Pick<
@@ -19,23 +17,28 @@ export type AnswerableHold = Pick<
   | "supervisor_recommendation"
 >;
 
-// 画面のボタンで選べる選択肢が 1 つでもあるか。選べるかは core が決めた option.button の値で、ここでは判定し直さない。
-export const hasButtonOption = (h: Pick<Hold, "options" | "check">): boolean =>
-  hasOptions(h) && h.options.some((o) => o.button === true);
+// すべての選択肢を画面のボタンで選べるか。選べるかは core が決めた option.button の値で、ここでは判定し直さない。
+export const allButtonOptions = (h: Pick<Hold, "options" | "check">): boolean =>
+  hasOptions(h) && h.options.every((o) => o.button === true);
 
 // 問い 1 件の答える部品。ボタンで選べる選択肢はボタン（確かめをはさんで回答の口へ）、選べないものは押せる形で出さない。
-// ボタンで選べる選択肢が無い問いは、ボタンの代わりに「対話の欄で答える」を出す。
+// 選択肢が無い問い・ボタンで選べない選択肢を含む問いは、保留ごとに 1 つ「対話の欄で伝える」を出す（draft が下書き）。
 export function HoldAnswer({
   hold,
   state,
   showNote = true,
+  draft,
+  hideTell = false,
 }: {
   hold: AnswerableHold;
+  // 「対話の欄で伝える」が入れる下書き。
+  draft: string;
+  // 呼び出し元が別の「対話の欄で伝える」を出すとき（仕様の下書きの問い）は true。
+  hideTell?: boolean;
   state: HoldAnswerState;
   // スーパーバイザーの調べたこと・推奨を、この部品の中で出すか（呼び出し元がすでに出しているときは false）。
   showNote?: boolean;
 }) {
-  const chat = useChat();
   return (
     <div data-testid="now-answer-hold" data-hold={hold.hold_id}>
       {showNote ? (
@@ -51,14 +54,12 @@ export function HoldAnswer({
           state={state}
         />
       ) : null}
-      {!hasButtonOption(hold) ? (
-        <button
-          type="button"
-          data-testid="answer-in-chat"
-          onClick={() => chat.openAndFocus()}
-        >
-          {ANSWER_IN_CHAT_TEXT}
-        </button>
+      {!hideTell && !allButtonOptions(hold) ? (
+        <ChatTellButton
+          draft={draft}
+          subject={hold.hold_id}
+          testId="answer-in-chat"
+        />
       ) : null}
     </div>
   );
