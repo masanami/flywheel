@@ -538,7 +538,7 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		return nil, err
 	}
 	// 同時に走らせる数の上限で待つタスクは数えない（作業中の実行が上限に達していれば起動できない）。
-	room := max(0, agent.MaxParallelRuns-active)
+	room := max(0, s.currentMaxParallelRuns(agent.MaxParallelRuns)-active)
 	if conn != nil && side != CycleSidePlan {
 		releases, err := s.ListExecutableReleases(ctx)
 		if err != nil {
@@ -575,6 +575,10 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 	case CycleSidePlan:
 		// 下書きづくりも枠を使う。枠が埋まっている間は始められないので数えない。
 		if room == 0 {
+			// 上限を下げて待たされた下書きが残るなら、別の側の作業中の実行が終わるまでサイクルを終わらせない（共有の枠が空けば同じサイクルで始める）。
+			if specStarts > 0 {
+				w.Active = max(w.Active, active)
+			}
 			specStarts = 0
 		}
 		st = CycleWorkStages{Classify: st.Classify, Plan: st.Plan + specStarts + specStalls, Supervise: st.Supervise}

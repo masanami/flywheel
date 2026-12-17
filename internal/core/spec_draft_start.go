@@ -352,7 +352,7 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 		if err != nil {
 			return err
 		}
-		if active >= in.AgentDecl.MaxParallelRuns {
+		if active >= s.currentMaxParallelRuns(in.AgentDecl.MaxParallelRuns) {
 			return ErrSlotUnavailable
 		}
 		repo, connector := in.ConnDecl.findConnectorRepo(d.Repo)

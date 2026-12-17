@@ -49,7 +49,8 @@ func TestContractReviewWait_IsNotCountedAsActiveWhileVerifyingOrDone(t *testing.
 	t.Parallel()
 	f := newReviewFlowFixture(t)
 	f.toVerifying(t)
-	sch := &delegationScheduler{s: f.s, maxParallel: 1, preRepo: map[string]int{}}
+	writeAgentJSONAt(t, f.s.Workspace(), `{"max_parallel_runs":1}`)
+	sch := &delegationScheduler{s: f.s, startParallel: 1, preRepo: map[string]int{}}
 	n, _ := parseChallengeID(f.cid)
 	for _, tc := range []struct {
 		st     Status

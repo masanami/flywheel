@@ -286,6 +286,7 @@ func TestS3aFix_E_TheParallelLimitIsCheckedBeforeTheWorkingDirectoryIsDecided(t 
 	f := newReflFixture(t)
 	f.conn.Repos[0].Slots = ConnectorRepoSlots{Provider: "clone"}
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	other := createAndAdvance(t, f.s, StatusInProgress)
 	insertOpenContractRun(t, f.s, mustParseChallengeID(t, other.ID), "other-1")
 	f.wantNotStarted(t, f.exec(t), NotStartedSlotUnavailable)

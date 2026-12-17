@@ -318,6 +318,7 @@ func TestReflect_AC233_AC234_AC235_AC236_AC237_AtTheParallelLimitNothingIsStarte
 	t.Parallel()
 	f := newReflFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	other := createAndAdvance(t, f.s, StatusInProgress)
 	insertOpenContractRun(t, f.s, mustParseChallengeID(t, other.ID), "other-1")
 	res := f.exec(t)
@@ -382,6 +383,7 @@ func TestReflect_AC242_ARunningReflectRequestCountsTowardTheParallelLimit(t *tes
 	t.Parallel()
 	f := newReflFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	f.started(t)
 	_, op2 := f.secondRelease(t, "https://github.com/o/r/pull/2")
 	res := f.execIDs(t, formatOperationID(op2))
