@@ -474,113 +474,146 @@ func TestObservationMerge_DeliveryAndBudgetReadsMatchTheUnmergedRows(t *testing.
 		runOnOrAfter    bool
 		implStopped     bool
 		taskImplStopped bool
+		j5LastRun       int64
+		completionRun   int64
 	}
-	for _, withBudgetRun := range []string{"none", "before", "middle", "after"} {
-		for _, pos := range positions {
-			t.Run(fmt.Sprintf("%s/%s", withBudgetRun, pos), func(t *testing.T) {
-				f := newContractFixture(t)
-				at := formatTimestamp(base.Add(pos))
-				if _, err := f.start(t); err != nil {
-					t.Fatal(err)
-				}
-				// start の run を過去にして、確認だけを比べの対象にする。
-				f.exec2(t, `UPDATE run SET started_at = ?, ended_at = ? WHERE id = 1`, formatTimestamp(base.Add(-time.Hour)), formatTimestamp(base.Add(-time.Hour)))
-				var planVersion int64
-				var taskID sql.NullInt64
-				if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
-					return tx.QueryRow(`SELECT COALESCE(plan_version, 1), task_id FROM run WHERE id = 1`).Scan(&planVersion, &taskID)
-				}); err != nil {
-					t.Fatal(err)
-				}
-				insertCheck := func(i int) int64 {
-					return f.insertRow(t, `INSERT INTO run (kind, challenge_id, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result,
-						max_budget_usd, budget_bucket, cost_usd, cost_source, observation_unchanged, contract_run_id, plan_version, task_id)
-						VALUES ('contract', 1, 1, ?, 1, 'h', ?, ?, ?, 'succeeded', 1000000, 'impl', 0, 'delta', 1, 1, ?, ?)`,
-						fmt.Sprintf("s%d", i), checkAt(i), checkAt(i), checkAt(i), planVersion, taskID)
-				}
-				insertBudgetRun := func(i int) {
-					f.insertRow(t, `INSERT INTO run (kind, challenge_id, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result,
-						max_budget_usd, budget_bucket, cost_usd, plan_version, task_id)
-						VALUES ('contract', 1, 1, 'b', 1, 'h', ?, ?, ?, 'budget_exhausted', 1000000, 'impl', 0, ?, ?)`,
-						checkAt(i), checkAt(i), checkAt(i), planVersion, taskID)
-				}
-				var ids []int64
-				for i := 1; i <= checks; i++ {
-					if (withBudgetRun == "before" && i == 1) || (withBudgetRun == "middle" && i == 3) {
-						insertBudgetRun(i)
+	// 課題の単位（run.task_id が NULL）とタスクの単位（run.task_id が非 NULL）の両方で比べる。
+	for _, scope := range []string{"challenge", "task"} {
+		for _, withBudgetRun := range []string{"none", "before", "middle", "after"} {
+			for _, pos := range positions {
+				t.Run(fmt.Sprintf("%s/%s/%s", scope, withBudgetRun, pos), func(t *testing.T) {
+					f := newContractFixture(t)
+					at := formatTimestamp(base.Add(pos))
+					if _, err := f.start(t); err != nil {
+						t.Fatal(err)
 					}
-					ids = append(ids, insertCheck(i))
-				}
-				if withBudgetRun == "after" {
-					insertBudgetRun(checks)
-				}
-				// 渡す記録（回答は最後の確認より前に答えた保留として置く）。
-				cycleID := f.count(t, `SELECT MAX(id) FROM cycle`)
-				f.insertRow(t, `INSERT INTO supervisor_action (cycle_id, challenge_id, stop_kind, findings, note, basis, result, created_at, hand)
-					VALUES (?, 1, 'k', '[]', 'NOTE', 'b', ?, ?, ?)`, cycleID, string(ActionExecuted), at, string(HandSendBack))
-				f.insertRow(t, `INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, reason) VALUES (1, 'q', 'in_progress', ?, 'ANSWER', ?, ?)`,
-					at, at, string(holdReasonFactsUnmet))
-				f.insertRow(t, `INSERT INTO approval (challenge_id, kind, decision, reason, decided_at, target_version, actor, channel, verification)
-					VALUES (1, 'completion', 'rejected', 'REASON', ?, 1, 'owner', 'terminal', 'tty')`, at)
-				read := func(cur int64) reads {
-					var r reads
+					if scope == "challenge" {
+						f.exec2(t, `UPDATE run SET task_id = NULL`) // タスクを指さない委譲（課題の単位）にする
+					}
+					// start の run を過去にして、確認だけを比べの対象にする。
+					f.exec2(t, `UPDATE run SET started_at = ?, ended_at = ? WHERE id = 1`, formatTimestamp(base.Add(-time.Hour)), formatTimestamp(base.Add(-time.Hour)))
+					var planVersion int64
+					var taskID sql.NullInt64
 					if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
-						var err error
-						if r.lastID, err = loadLastContractCommandID(context.Background(), tx, 1, nil); err != nil {
-							return err
-						}
-						if r.sendBack, err = loadUndeliveredSendBackNote(context.Background(), tx, 1, nil); err != nil {
-							return err
-						}
-						if r.rejection, err = loadCompletionRejectionAfterContract(context.Background(), tx, 1); err != nil {
-							return err
-						}
-						if r.runOnOrAfter, err = runStartedOnOrAfter(context.Background(), tx, 1, "'contract'", at); err != nil {
-							return err
-						}
-						sp, err := loadBucketSpend(context.Background(), tx, 1, planVersion)
-						if err != nil {
-							return err
-						}
-						r.implStopped = sp.ImplStopped
-						if taskID.Valid {
-							tsp, err := loadTaskBucketSpend(context.Background(), tx, taskID.Int64, planVersion)
-							if err != nil {
-								return err
-							}
-							r.taskImplStopped = tsp.ImplStopped
-						}
-						return nil
+						return tx.QueryRow(`SELECT COALESCE(plan_version, 1), task_id FROM run WHERE id = 1`).Scan(&planVersion, &taskID)
 					}); err != nil {
 						t.Fatal(err)
 					}
-					var err error
-					if r.factsUnmet, err = f.s.undeliveredFactsUnmetAnswer(context.Background(), 1, nil, formatRunID(cur)); err != nil {
+					if taskID.Valid != (scope == "task") {
+						t.Fatalf("task_id of the start run valid = %v, want %v", taskID.Valid, scope == "task")
+					}
+					var taskPtr *int64
+					if taskID.Valid {
+						taskPtr = &taskID.Int64
+					}
+					insertCheck := func(i int) int64 {
+						return f.insertRow(t, `INSERT INTO run (kind, challenge_id, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result,
+						max_budget_usd, budget_bucket, cost_usd, cost_source, observation_unchanged, contract_run_id, plan_version, task_id)
+						VALUES ('contract', 1, 1, ?, 1, 'h', ?, ?, ?, 'succeeded', 1000000, 'impl', 0, 'delta', 1, 1, ?, ?)`,
+							fmt.Sprintf("s%d", i), checkAt(i), checkAt(i), checkAt(i), planVersion, taskID)
+					}
+					insertBudgetRun := func(i int) {
+						f.insertRow(t, `INSERT INTO run (kind, challenge_id, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result,
+						max_budget_usd, budget_bucket, cost_usd, plan_version, task_id)
+						VALUES ('contract', 1, 1, 'b', 1, 'h', ?, ?, ?, 'budget_exhausted', 1000000, 'impl', 0, ?, ?)`,
+							checkAt(i), checkAt(i), checkAt(i), planVersion, taskID)
+					}
+					var ids []int64
+					for i := 1; i <= checks; i++ {
+						if (withBudgetRun == "before" && i == 1) || (withBudgetRun == "middle" && i == 3) {
+							insertBudgetRun(i)
+						}
+						ids = append(ids, insertCheck(i))
+					}
+					if withBudgetRun == "after" {
+						insertBudgetRun(checks)
+					}
+					// 渡す記録（回答は最後の確認より前に答えた保留として置く）。
+					cycleID := f.count(t, `SELECT MAX(id) FROM cycle`)
+					f.insertRow(t, `INSERT INTO supervisor_action (cycle_id, challenge_id, stop_kind, findings, note, basis, result, created_at, hand)
+					VALUES (?, 1, 'k', '[]', 'NOTE', 'b', ?, ?, ?)`, cycleID, string(ActionExecuted), at, string(HandSendBack))
+					if taskID.Valid {
+						f.exec2(t, `UPDATE supervisor_action SET task_id = ?`, taskID.Int64)
+					}
+					f.insertRow(t, `INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, reason) VALUES (1, 'q', 'in_progress', ?, 'ANSWER', ?, ?)`,
+						at, at, string(holdReasonFactsUnmet))
+					f.insertRow(t, `INSERT INTO approval (challenge_id, kind, decision, reason, decided_at, target_version, actor, channel, verification)
+					VALUES (1, 'completion', 'rejected', 'REASON', ?, 1, 'owner', 'terminal', 'tty')`, at)
+					read := func(cur int64) reads {
+						var r reads
+						if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+							var err error
+							if r.lastID, err = loadLastContractCommandID(context.Background(), tx, 1, taskPtr); err != nil {
+								return err
+							}
+							if r.sendBack, err = loadUndeliveredSendBackNote(context.Background(), tx, 1, taskPtr); err != nil {
+								return err
+							}
+							if r.rejection, err = loadCompletionRejectionAfterContract(context.Background(), tx, 1); err != nil {
+								return err
+							}
+							if r.runOnOrAfter, err = runStartedOnOrAfter(context.Background(), tx, 1, "'contract'", at); err != nil {
+								return err
+							}
+							sp, err := loadBucketSpend(context.Background(), tx, 1, planVersion)
+							if err != nil {
+								return err
+							}
+							r.implStopped = sp.ImplStopped
+							if taskID.Valid {
+								tsp, err := loadTaskBucketSpend(context.Background(), tx, taskID.Int64, planVersion)
+								if err != nil {
+									return err
+								}
+								r.taskImplStopped = tsp.ImplStopped
+							}
+							// 完了の検証が読む最後の委譲の実行（課題の単位・タスクの単位）と、引き取ったタスクの完了が成果物を付ける実行。
+							lq, largs := j5LastDelegateRunQuery(1, nil)
+							if err := tx.QueryRowContext(context.Background(), lq, largs...).Scan(&r.j5LastRun); err != nil {
+								return err
+							}
+							if taskPtr != nil {
+								lq, largs = j5LastDelegateRunQuery(1, taskPtr)
+								if err := tx.QueryRowContext(context.Background(), lq, largs...).Scan(&r.j5LastRun); err != nil {
+									return err
+								}
+								if r.completionRun, err = loadTakenOverTaskCompletionRunID(context.Background(), tx, 1, *taskPtr, "T"); err != nil {
+									return err
+								}
+							}
+							return nil
+						}); err != nil {
+							t.Fatal(err)
+						}
+						var err error
+						if r.factsUnmet, err = f.s.undeliveredFactsUnmetAnswer(context.Background(), 1, taskPtr, formatRunID(cur)); err != nil {
+							t.Fatal(err)
+						}
+						return r
+					}
+					// いまの確認は最後の行（まだ寄せていない）。それより前の確認は寄せ済みにして比べる。
+					current := ids[len(ids)-1]
+					unmerged := read(current)
+					for _, id := range ids[:len(ids)-1] {
+						if _, err := f.s.mergeObservationRun(context.Background(), id); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if merged := read(current); merged != unmerged {
+						t.Fatalf("reads after bundling = %+v, want the same as before %+v", merged, unmerged)
+					}
+					if _, err := f.s.mergeObservationRun(context.Background(), current); err != nil {
 						t.Fatal(err)
 					}
-					return r
-				}
-				// いまの確認は最後の行（まだ寄せていない）。それより前の確認は寄せ済みにして比べる。
-				current := ids[len(ids)-1]
-				unmerged := read(current)
-				for _, id := range ids[:len(ids)-1] {
-					if _, err := f.s.mergeObservationRun(context.Background(), id); err != nil {
-						t.Fatal(err)
+					// いまの確認も寄せた後（次の確認の前）。いまの確認を指す必要が無い読みだけを比べる。
+					after := read(0)
+					if after.lastID != unmerged.lastID || after.sendBack != unmerged.sendBack || after.rejection != unmerged.rejection ||
+						after.runOnOrAfter != unmerged.runOnOrAfter || after.implStopped != unmerged.implStopped || after.taskImplStopped != unmerged.taskImplStopped ||
+						after.j5LastRun != unmerged.j5LastRun || after.completionRun != unmerged.completionRun {
+						t.Fatalf("reads after the last check was bundled = %+v, want the same as before %+v", after, unmerged)
 					}
-				}
-				if merged := read(current); merged != unmerged {
-					t.Fatalf("reads after bundling = %+v, want the same as before %+v", merged, unmerged)
-				}
-				if _, err := f.s.mergeObservationRun(context.Background(), current); err != nil {
-					t.Fatal(err)
-				}
-				// いまの確認も寄せた後（次の確認の前）。いまの確認を指す必要が無い読みだけを比べる。
-				after := read(0)
-				if after.lastID != unmerged.lastID || after.sendBack != unmerged.sendBack || after.rejection != unmerged.rejection ||
-					after.runOnOrAfter != unmerged.runOnOrAfter || after.implStopped != unmerged.implStopped || after.taskImplStopped != unmerged.taskImplStopped {
-					t.Fatalf("reads after the last check was bundled = %+v, want the same as before %+v", after, unmerged)
-				}
-			})
+				})
+			}
 		}
 	}
 }
@@ -622,5 +655,81 @@ func TestObservationMerge_InterleavedDelegationsKeepOneBundleEach(t *testing.T) 
 	}
 	if counts[0] != counts[1] {
 		t.Fatalf("row counts for 10 and 300 checks = %v, want equal", counts)
+	}
+}
+
+// 完了の検証が読む最後の委譲の実行（課題の単位・タスクの単位）と、引き取ったタスクの完了が成果物を付ける実行は、変化の無い確認を
+// 束へまとめる前と後で同じ run を選ぶ。開始の行の後に確認を重ねた場合も、変化のあった行の後に確認を重ねた場合も、選ぶのは印の無い最後の行
+// （束の行や確認の行ではない）。
+func TestObservationMerge_LastDelegateSelectionMatchesBeforeAndAfterBundling(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"challenge", "task"} {
+		for _, withChange := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/change=%v", scope, withChange), func(t *testing.T) {
+				f := newContractFixture(t)
+				if _, err := f.start(t); err != nil {
+					t.Fatal(err)
+				}
+				if scope == "challenge" {
+					f.exec2(t, `UPDATE run SET task_id = NULL`)
+				}
+				var contractRunID int64
+				if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+					return tx.QueryRow(`SELECT contract_run_id FROM run WHERE id = 1`).Scan(&contractRunID)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				base := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+				var checks []int64
+				want := int64(1) // 開始の行
+				for i := 1; i <= 5; i++ {
+					if withChange && i == 3 {
+						want = f.cloneContractRun(t, 1, contractRunID, false, base.Add(time.Duration(i)*time.Minute)) // 変化のあった行（印の無い）
+						continue
+					}
+					checks = append(checks, f.cloneContractRun(t, 1, contractRunID, true, base.Add(time.Duration(i)*time.Minute)))
+				}
+				var taskPtr *int64
+				var taskID sql.NullInt64
+				if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+					return tx.QueryRow(`SELECT task_id FROM run WHERE id = 1`).Scan(&taskID)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if taskID.Valid {
+					taskPtr = &taskID.Int64
+				}
+				read := func() (j5, complete int64) {
+					if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+						q, args := j5LastDelegateRunQuery(1, taskPtr)
+						if err := tx.QueryRowContext(context.Background(), q, args...).Scan(&j5); err != nil {
+							return err
+						}
+						tid := int64(1)
+						if taskPtr != nil {
+							tid = *taskPtr
+						}
+						var err error
+						complete, err = loadTakenOverTaskCompletionRunID(context.Background(), tx, 1, tid, "T")
+						return err
+					}); err != nil {
+						t.Fatal(err)
+					}
+					return j5, complete
+				}
+				j5, complete := read()
+				if j5 != want || complete != want {
+					t.Fatalf("before bundling: j5 = %d, complete = %d, want both R-%d", j5, complete, want)
+				}
+				for _, id := range checks {
+					if _, err := f.s.mergeObservationRun(context.Background(), id); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if j5, complete = read(); j5 != want || complete != want {
+					t.Fatalf("after bundling: j5 = %d, complete = %d, want both R-%d", j5, complete, want)
+				}
+			})
+		}
 	}
 }
