@@ -7,6 +7,7 @@ import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
 import { IssueNumberTag } from "../parts/ListMarks.tsx";
 import { Loading } from "../parts/Loading.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
+import { safeHref } from "../safeHref.ts";
 import {
   BACKGROUND_HEADING,
   CRUMB_CHALLENGE,
@@ -86,11 +87,13 @@ export function ChallengeDetail({
           {crumbLabel}
         </a>{" "}
         ／ {CRUMB_CHALLENGE}{" "}
-        {show.tree.issue_number != null ? (
-          <IssueNumberTag number={show.tree.issue_number} />
-        ) : (
-          <span className="issue-tag">{show.challenge.id}</span>
-        )}
+        <span className="issue-tag" data-testid="challenge-id">
+          {show.challenge.id}
+        </span>{" "}
+        <IssueNumberTag
+          number={show.tree.issue_number}
+          href={safeHref(show.source_binding?.url)}
+        />
       </p>
       <h2 id="detail-title" data-testid="detail-title">
         {show.challenge.title}

@@ -156,7 +156,7 @@
   overflow-anchor: none;
 }
 
-/* 課題の番号（#1491 または C-12）。書式は仕事の状態の .work-id にそろえる。 */
+/* 課題の番号（C-12）。書式は仕事の状態の .work-id にそろえる。 */
 .waiting-screen .waiting-id {
   flex: 0 0 auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
