@@ -1769,8 +1769,13 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       );
     }
     if (mode === "回答後") {
-      // 答えた後に問いの読み直しが失敗したままの行は、受け付けた後の読み直しが成功するまで出さない
-      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      // 答えた後に問いの読み直しが失敗しても、答えていない問い（H-2・H-3）が残る行は出し続け、答えた問いは出さない
+      const kept = screen
+        .getByTestId("waiting-rows")
+        .querySelector(".waiting-row") as HTMLElement;
+      expect(kept.textContent).toContain(example(2).question_title);
+      expect(kept.textContent).toContain("配色をどうするか");
+      expect(kept.textContent).not.toContain(example(1).question_title);
       data.fail = false;
       data.questions = [example(2)];
       await refresh();
@@ -1778,7 +1783,8 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
         .getByTestId("waiting-rows")
         .querySelector(".waiting-row") as HTMLElement;
       expect(again).toHaveTextContent(example(2).question_title);
-      fireEvent.click(headOf(again));
+      if (headOf(again).getAttribute("aria-expanded") !== "true")
+        fireEvent.click(headOf(again));
       expect(again.textContent).toContain(example(2).question);
       expect(again.textContent).not.toContain("背景色の指定がありません。");
       expect(again.textContent).not.toContain(example(1).question);
@@ -2120,12 +2126,18 @@ it.each([200, 409])(
     // 受け付けた問いは ✓ を見せ終えるまで残る（409 は受け付けていない）
     if (status === 200) {
       await afterAccepted();
-      // 答えた後の問いの読み直しが失敗したままなので、行は次の成功まで出さず、古い一覧が遅れて届いても戻らない
-      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      // 答えた後の問いの読み直しが失敗したままでも、答えていない問い（H-2）が残る行は出し続け、古い一覧が遅れて届いても答えた問いは戻らない
+      const kept = () =>
+        screen
+          .getByTestId("waiting-rows")
+          .querySelector(".waiting-row") as HTMLElement;
+      expect(kept().textContent).toContain(example(2).question_title);
+      expect(kept().textContent).not.toContain(example(1).question_title);
       await act(async () =>
         finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
       );
-      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      expect(kept().textContent).toContain(example(2).question_title);
+      expect(kept().textContent).not.toContain(example(1).question_title);
       expect(posts()).toHaveLength(1);
       return;
     }
@@ -2244,8 +2256,12 @@ it.each([
     else await refresh();
     const check = () => {
       if (!newOK) {
-        // 後発の問いの読み直しが失敗したままなら、答えた問いの行は次の成功まで出さない
-        expect(screen.queryByTestId("waiting-rows")).toBeNull();
+        // 後発の問いの読み直しが失敗したままでも、答えていない問い（b）が残る行は出し続け、答えた問い（a）は出さない
+        const kept = screen
+          .getByTestId("waiting-rows")
+          .querySelector(".waiting-row") as HTMLElement;
+        expect(kept.textContent).toContain(b.question_title);
+        expect(kept.textContent).not.toContain(a.question_title);
         return;
       }
       expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
@@ -2270,6 +2286,45 @@ it.each([
       ),
     );
     check();
+  },
+);
+
+it.each([
+  ["2 つの問いの 1 つに答える", [example(1), example(2)], 1],
+  ["問いが 1 つだけ", [example(1)], 0],
+] as const)(
+  "答えた後に問いの読み直しだけが失敗したとき、答えていない問いが残る行だけ出し・数える（%s）",
+  async (_name, qs, remaining) => {
+    const { row, group, data } = await showQuestions([...qs]);
+    fireEvent.click(headOf(row));
+    const tabCount = () =>
+      screen.queryByTestId("top-waiting-count")?.textContent ?? "";
+    data.fail = true;
+    startFakeTimers();
+    fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
+    await act(async () => {
+      fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
+    });
+    if (remaining > 0) {
+      // ✓ の間: 答えた問いは ✓ のまま残り、答えていない問いも消えない
+      expect(row.querySelector('[data-hold="H-1"]')).not.toBeNull();
+      expect(row.querySelector('[data-hold="H-2"]')).not.toBeNull();
+    }
+    await afterAccepted();
+    if (remaining === 0) {
+      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      expect(heading()).toHaveTextContent("0 件");
+      expect(tabCount()).toBe("");
+      return;
+    }
+    const kept = screen
+      .getByTestId("waiting-rows")
+      .querySelector(".waiting-row") as HTMLElement;
+    expect(kept.querySelector('[data-hold="H-1"]')).toBeNull();
+    expect(kept.querySelector('[data-hold="H-2"]')).not.toBeNull();
+    expect(kept.textContent).not.toContain(example(1).question_title);
+    expect(heading()).toHaveTextContent("1 件");
+    expect(tabCount()).toBe("1");
   },
 );
 

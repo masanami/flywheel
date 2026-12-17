@@ -5,7 +5,7 @@ import { When } from "../parts/When.tsx";
 import { adjustWaitingCount, useJudged } from "./judged.tsx";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 import { fleetWaiting, fleetWaitingCount } from "./waiting.ts";
-import { buildWaitingRows } from "./waitingRows.ts";
+import { buildWaitingRows, questionsForRows } from "./waitingRows.ts";
 
 export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
   { screen: "waiting", label: "あなた待ち" },
@@ -53,7 +53,11 @@ export function TopBar({
         buildWaitingRows(
           { name: agent.name },
           waiting.needsHuman,
-          live.questions?.questions ?? [],
+          questionsForRows(live, (id) =>
+            judged
+              .holdStatesOf(agent.name, `answer:${id}`)
+              .some((x) => x !== "none"),
+          ),
           (id) => id,
         ),
       );

@@ -43,6 +43,8 @@ interface LiveData {
   needsHuman: NeedsHumanResponse | null;
   // 問いの一覧（全エージェント横断）。最新の取得に成功していなければ null。
   questions: QuestionsResponse | null;
+  // 最後に読めた問いの一覧。読み直しが失敗して questions が null の間も、答えていない問いが残る行を出し続けるために持つ。
+  lastQuestions: QuestionsResponse | null;
   // エージェントごとの変化の通し番号。workspace_changed の合図と 60 秒ごとの読み直しで進む。
   // 画面ごとの読み込み（useScreenData）は、そのエージェントの番号が進んだら読み直す。
   revision: Record<string, number>;
@@ -65,6 +67,7 @@ const initial: LiveData = {
   data: {},
   needsHuman: null,
   questions: null,
+  lastQuestions: null,
   revision: {},
   loadError: null,
   fleetError: null,
@@ -107,6 +110,7 @@ export function useLive(): LiveState {
       setState((s) => ({
         ...s,
         questions,
+        lastQuestions: questions ?? s.lastQuestions,
         questionsApplied: questions === null ? s.questionsApplied : token,
       }));
   }, []);

@@ -517,6 +517,31 @@ it("外した行にフォーカスがあったときは次の行の見出しへ�
   expect(document.activeElement).toBe(heading());
 });
 
+it("押したボタンにフォーカスがある状態から始めても、2 秒の後に次の行の見出しへ移る", async () => {
+  const world: World = {
+    nh: fleet([A, B]),
+    approve: { "C-2": () => okApprove("計画 A") },
+    fleetFails: false,
+    questions: [],
+  };
+  await show(world);
+  world.nh = fleet([B]);
+  const a = rowOf("計画 A");
+  if (headOf(a).getAttribute("aria-expanded") !== "true")
+    fireEvent.click(headOf(a));
+  await advance(0);
+  const btn = within(a).getByTestId("plan-panel-approve");
+  btn.focus();
+  expect(document.activeElement).toBe(btn);
+  fireEvent.click(btn);
+  await advance(0);
+  // ✓ に替わってボタンが無くなった間も、フォーカスは行の中（見出し）に保つ
+  expect(a.contains(document.activeElement)).toBe(true);
+  await advance(ACCEPTED_MS);
+  expect(rowsText()).toEqual(["計画 B"]);
+  expect(document.activeElement).toBe(headOf(rowOf("計画 B")));
+});
+
 it("外した行にフォーカスが無ければ、フォーカスを動かさない", async () => {
   const world: World = {
     nh: fleet([A, B]),

@@ -29,6 +29,7 @@ import {
   buildBlockedOperationRows,
   buildWaitingRows,
   challengeIdLabel,
+  questionsForRows,
 } from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
 import { NotificationGuide } from "./NotificationGuide.tsx";
@@ -249,6 +250,19 @@ function WaitingItem({
     },
     [],
   );
+  // 押したボタンにフォーカスがあるとき、✓ に替わってボタンが無くなっても、フォーカスを行の見出しに保つ
+  // （行が外れる時に、次の行の見出しへ移せるようにするため。操作中の行だけ）。
+  const focusInside = useRef(false);
+  const operating =
+    judged.stateOf(agentName, row.key) !== "none" ||
+    judged.holdStatesOf(agentName, row.key).some((x) => x !== "none");
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || !focusInside.current || !operating) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body)
+      el.querySelector<HTMLElement>(":scope > .waiting-head")?.focus();
+  });
   const feedbackActive = (active: boolean) =>
     active
       ? judged.api.activate(agentName, row.key)
@@ -312,6 +326,16 @@ function WaitingItem({
   return (
     <li
       ref={rootRef}
+      onFocus={() => {
+        focusInside.current = true;
+      }}
+      onBlur={(e) => {
+        if (
+          e.relatedTarget !== null &&
+          !e.currentTarget.contains(e.relatedTarget as Node)
+        )
+          focusInside.current = false;
+      }}
       className="waiting-row card"
       data-row-key={row.key}
       data-kind={row.kind}
@@ -437,7 +461,11 @@ export function WaitingScreen({
       ? buildWaitingRows(
           { name: agentName },
           waiting.needsHuman,
-          live.questions?.questions ?? [],
+          questionsForRows(live, (id) =>
+            judged
+              .holdStatesOf(agentName, `answer:${id}`)
+              .some((x) => x !== "none"),
+          ),
           (id) => titles.get(id) ?? id,
           issueNumberOf,
         )
