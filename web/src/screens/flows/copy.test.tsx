@@ -200,7 +200,7 @@ it("AC-a6ecf886: 元がカスタムのフローでも、その行の「複製」
   ]);
 });
 
-it("AC-ac4ce382・AC-2276ab23・AC-ed9b4093・AC-bd6eafbc・AC-3e9c86cf・AC-b6a89815・AC-6b0b9d05: 複製の後の知らせに、「複製しました」・新しい表示名（詳細へのリンク）・プロンプトの本数・置き場所・選ばれない注意・コマンド・対話で頼む道が出る。サブエージェントの控えは数えない", async () => {
+it("AC-ac4ce382・AC-2276ab23・AC-ed9b4093・AC-bd6eafbc・AC-3e9c86cf・AC-b6a89815・AC-6b0b9d05: 複製の後の知らせに、「複製しました」・新しい表示名（詳細へのリンク）・プロンプトの本数・置き場所・選ばれない注意・「対話の欄で伝える」が出る。サブエージェントの控えは数えない", async () => {
   await open(
     "#/a/alpha/flows",
     list([BASE], ["tool"]),
@@ -222,12 +222,11 @@ it("AC-ac4ce382・AC-2276ab23・AC-ed9b4093・AC-bd6eafbc・AC-3e9c86cf・AC-b6a
   expect(
     within(notice).getByTestId("flow-copy-not-selected"),
   ).toHaveTextContent("新しい名前の複製は、そのままではタスクで選ばれません");
-  expect(within(notice).getByTestId("flow-command").textContent).toBe(
-    "flywheel connectors add-flow-operation --connector tool --flow base-1-copy",
-  );
-  expect(within(notice).getByTestId("flow-ask-chat")).toHaveTextContent(
-    "対話で「base-1 の表示名 のコピー を計画で選べるようにして」と頼む",
-  );
+  expect(within(notice).queryByTestId("flow-command")).toBeNull();
+  expect(notice.textContent).not.toMatch(/flywheel |ターミナル/);
+  expect(
+    within(notice).getByRole("button", { name: /対話の欄で伝える/ }),
+  ).toBeInTheDocument();
 });
 
 it("AC-2276ab23: 知らせの新しい表示名を押すと、そのフローの詳細が開く", async () => {
@@ -251,28 +250,6 @@ it("AC-2276ab23: 知らせの新しい表示名を押すと、そのフローの
   expect(await screen.findByTestId("flow-detail-name")).toHaveTextContent(
     "base-1 の表示名 のコピー",
   );
-});
-
-it("AC-11a552b1・AC-aebc587b: コマンドの --connector は、form: flow の委譲先が 1 つならその ID、0 か複数なら <委譲先の ID> のまま", async () => {
-  for (const [connectors, expected] of [
-    [["only-one"], "--connector only-one "],
-    [[], "--connector <委譲先の ID> "],
-    [["a", "b"], "--connector <委譲先の ID> "],
-  ] as const) {
-    await open(
-      "#/a/alpha/flows",
-      list([BASE], [...connectors]),
-      list([COPIED, BASE], [...connectors]),
-      { [COPY_URL("base-1")]: copyResult() },
-    );
-    await screen.findByTestId("flow-group-custom");
-    fireEvent.click(within(rowOf("base-1")).getByTestId("flow-copy"));
-    const cmd = (await screen.findByTestId("flow-command")).textContent ?? "";
-    expect(cmd).toContain(expected);
-    expect(cmd.endsWith("--flow base-1-copy")).toBe(true);
-    document.body.innerHTML = "";
-    vi.unstubAllGlobals();
-  }
 });
 
 it("AC-177720ce: コミットできなかったときは、複製はできたことと、コミットできなかったことを出し、新しい行も出す", async () => {
@@ -377,7 +354,7 @@ it("AC-9d832f90: 中身を読めない定義の詳細の頭には「複製」を
   expect(screen.queryByTestId("flow-copy")).toBeNull();
 });
 
-it("AC-c9674517・AC-11a552b1: 使われ方の印の無いカスタムのフローの詳細の頭に、そのフローの内部の名前を --flow に入れたコマンドと、対話で頼む道を出す。印のあるフローとシステムのフローには出さない", async () => {
+it("AC-c9674517・AC-7ae1e7ba: 使われ方の印の無いカスタムのフローの詳細の頭に「対話の欄で伝える」を出し、押すと表示名入りの下書きが入る。印のあるフローとシステムのフローには出さない", async () => {
   const detail = (f: FlowListItem, connectors: string[]) => ({
     check: f.check,
     flow: f,
@@ -390,12 +367,13 @@ it("AC-c9674517・AC-11a552b1: 使われ方の印の無いカスタムのフロ�
     [`${LIST_URL}/mine-plain`]: detail(PLAIN, ["tool"]),
   });
   const guide = await screen.findByTestId("flow-detail-guide");
-  expect(within(guide).getByTestId("flow-command").textContent).toBe(
-    "flywheel connectors add-flow-operation --connector tool --flow mine-plain",
+  expect(guide.textContent).not.toMatch(/flywheel |ターミナル/);
+  expect(within(guide).queryByTestId("flow-command")).toBeNull();
+  fireEvent.click(
+    within(guide).getByRole("button", { name: /対話の欄で伝える/ }),
   );
-  expect(within(guide).getByTestId("flow-ask-chat")).toHaveTextContent(
-    "対話で「mine-plain の表示名 を計画で選べるようにして」と頼む",
-  );
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(box().value).toBe("「mine-plain の表示名」を計画で選べるようにして");
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
 
@@ -405,6 +383,7 @@ it("AC-c9674517・AC-11a552b1: 使われ方の印の無いカスタムのフロ�
     });
     await screen.findByTestId("flow-detail-head");
     expect(screen.queryByTestId("flow-detail-guide")).toBeNull();
+    expect(screen.queryByTestId("flow-tell-chat")).toBeNull();
     document.body.innerHTML = "";
     vi.unstubAllGlobals();
   }
@@ -449,23 +428,57 @@ it("コミットしなかった結果（除外・Git の作業ツリーではな
   }
 });
 
-it("詳細の頭で押したときの知らせの --connector は、一覧がまだ読めていなくても、詳細の応答の委譲先の ID を使う", async () => {
-  await open("#/a/alpha/flows/base-1", list([], []), list([], []), {
-    [LIST_URL]: () => new Response("{}", { status: 500 }),
-    [`${LIST_URL}/base-1`]: {
-      check: PASS,
-      flow: BASE,
-      flow_connectors: ["only-one"],
-      limits: [],
-      readable: true,
-      steps: [],
-    },
-    [COPY_URL("base-1")]: copyResult(),
+const box = () =>
+  screen.getByRole("textbox", {
+    name: "オーケストレーターへの文",
+  }) as HTMLTextAreaElement;
+const noticeButton = () =>
+  within(screen.getByTestId("flow-copy-notice")).getByRole("button", {
+    name: /対話の欄で伝える/,
   });
-  const head = await screen.findByTestId("flow-detail-head");
-  fireEvent.click(within(head).getByTestId("flow-copy"));
-  const cmd = await screen.findByTestId("flow-command");
-  expect(cmd.textContent).toBe(
-    "flywheel connectors add-flow-operation --connector only-one --flow base-1-copy",
+
+async function copiedNotice() {
+  const fakes = await open(
+    "#/a/alpha/flows",
+    list([BASE], []),
+    list([COPIED, BASE], []),
+    { [COPY_URL("base-1")]: copyResult() },
+  );
+  await screen.findByTestId("flow-group-custom");
+  fireEvent.click(within(rowOf("base-1")).getByTestId("flow-copy"));
+  await screen.findByTestId("flow-copy-done");
+  return fakes;
+}
+
+it("AC-7ae1e7ba・AC-d1cfdcab・AC-4cb35088: 複製の後の知らせの「対話の欄で伝える」を押すと、表示名入りの下書きが入力欄に入ってフォーカスが移り、何も送信されない", async () => {
+  const { requests } = await copiedNotice();
+  const before = requests.length;
+  fireEvent.click(noticeButton());
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(box().value).toBe(
+    "「base-1 の表示名 のコピー」を計画で選べるようにして",
+  );
+  // 押しただけでは、書き込み（POST など）も会話の作成も送信も起きない
+  expect(posts(requests.slice(before))).toEqual([]);
+  expect(requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
+});
+
+it("AC-8e958483・AC-2f128e60: 書きかけの文は残して改行して下書きを足し、末尾に同じ下書きがあれば重ねない", async () => {
+  await copiedNotice();
+  fireEvent.change(box(), { target: { value: "書きかけ" } });
+  fireEvent.click(noticeButton());
+  const draft = "「base-1 の表示名 のコピー」を計画で選べるようにして";
+  expect(box().value).toBe(`書きかけ\n${draft}`);
+  fireEvent.click(noticeButton());
+  expect(box().value).toBe(`書きかけ\n${draft}`);
+});
+
+it("AC-d1cfdcab: たたんだ対話の欄は、「対話の欄で伝える」で開く", async () => {
+  await copiedNotice();
+  fireEvent.click(screen.getByRole("button", { name: "対話の欄をたたむ" }));
+  fireEvent.click(noticeButton());
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(box().value).toBe(
+    "「base-1 の表示名 のコピー」を計画で選べるようにして",
   );
 });

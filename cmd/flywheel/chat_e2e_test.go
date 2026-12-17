@@ -210,12 +210,16 @@ func TestBinary_ChatFlow_InitLinkQuoteAndSpecCost(t *testing.T) {
 func TestBinary_ChatMarkRefusalsWriteNothing(t *testing.T) {
 	e := newChatE2E(t)
 	e.ok("", "init")
+	// 宣言に項目が無いと、すべての種類を欄から承認できる（既定）。外した種類の断りを見るため、release だけに絞る。
+	if err := os.WriteFile(filepath.Join(e.ws, ".flywheel", "agent.json"), []byte(`{"chat_approvable_operations": ["release"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	e.ok("", "create", "--title", "t", "--done-criteria", "ok")
 	e.ok("", "classify", "C-1", "--priority", "P1")
 	e.ok("", "plan", "C-1", "--file", e.planFile())
 	e.ok("", "op", "add", "C-1", "--kind", "external_send", "--summary", "notify")
 
-	// 宣言に無い種類の不可逆操作の承認は、返事が進行中でも断る。
+	// 宣言で外した種類の不可逆操作の承認は、返事が進行中でも断る。
 	turn := e.post("送ってください")
 	mark := turn.EngineSession
 	e.refused(mark, "approve", "OP-1")

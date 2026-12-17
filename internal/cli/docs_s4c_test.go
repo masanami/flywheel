@@ -69,15 +69,6 @@ func TestSpec_AC236_J2PromptHasTheAddRules(t *testing.T) {
 		"「やらないこと」に触れるタスクは足さない", "方針の外かどうか迷ったら ask にする", "判断や人の作業が要る点が出たら ask にする")
 }
 
-// AC-143: 案内の文（web/src/guidance.json）の回答のコマンドに、--hold の形が載っている。
-func TestSpec_AC143_GuidanceAnswerCommandHasTheHoldForm(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "web", "src", "guidance.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireAll(t, "guidance.json", string(data), `"flywheel answer <C-ID> --workspace <パス> --hold <H-ID> --answer <回答>"`)
-}
-
 // AC-146: 対話の欄の指示文に、開いている保留が 2 つ以上のときは、どの保留への回答かを確かめてから --hold を付けて記録する旨がある。
 func TestSpec_AC146_ChatPromptSaysToConfirmTheHoldBeforeRecording(t *testing.T) {
 	requireAll(t, "chat.md", promptText(t, "chat.md"),

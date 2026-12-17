@@ -164,7 +164,7 @@ S3 の背景（S1 を出荷した後の、いまの振る舞い）:
 - [ ] 設定で許した操作は尋ねずに進み、それ以外は上の許可の確認で画面へ届く（Claude Code の既定の許可の扱いに任せる。flywheel は許可の扱いを指定しない）。
 - [ ] 宣言（`.flywheel/agent.json`）から `chat_tools`・`chat_max_turns`・`chat_timeout_sec` を外す。残っている宣言は、無くした項目として読み込みを誤り（`config_invalid`。項目の名前と語 `removed` を出す。いまの無くした項目と同じ扱い）にする。
 - [ ] 欄から起動した flywheel のコマンドの一覧の検査（いまの `restricted` のときの検査）をやめる。印があるときの扱いは、いまの `full` のときと同じにする（印の検査・経路 `chat` での記録・不可逆操作の種類の絞り〔宣言 `chat_approvable_operations`〕はかける）。
-- [ ] 宣言の `chat_approvable_operations` は残す（既定は反映〔`release`〕だけ。いまと同じ）。
+- [ ] 宣言の `chat_approvable_operations` は残す（既定はすべての種類〔`release`・`delete`・`external_send`・`other`〕。[画面からコマンドの案内をなくす](no-command-guidance.md)で、反映だけから改めた）。
 - [ ] 欄の上の、道具の範囲の表示（「すべての道具を許可しています」）を外す。
 
 ### `flywheel init` が Claude Code の設定のファイルを作る
