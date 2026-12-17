@@ -206,6 +206,10 @@ func TestCycleStatus_RunningWithUnreadableDeclaration(t *testing.T) {
 	for name, content := range brokenAgentDeclarations {
 		t.Run(name, func(t *testing.T) {
 			ws, _ := runningCycleWorkspace(t, time.Second)
+			now := time.Now().UTC().Format(csTimeLayout)
+			sideID := coretest.InsertCycle(t, ws, "manual", 300_000_000, now)
+			coretest.Exec(t, ws, `UPDATE cycle SET side = 'exec' WHERE id = ?`, sideID)
+			coretest.InsertNamedLock(t, ws, "cycle_exec", sideID, 1, "host", now, now)
 			writeAgentDeclaration(t, ws, content)
 			code, out, errOut := runCLIRaw(t, "cycle", "status", "--workspace", ws)
 			if code != 0 {
@@ -229,12 +233,20 @@ func TestCycleStatus_RunningWithUnreadableDeclaration(t *testing.T) {
 			if msg, _ := r["settings_error"].(string); msg == "" || !strings.Contains(out, msg) {
 				t.Errorf("running.settings_error = %q, want the reason shown in the text too", r["settings_error"])
 			}
+			sideRunnings := 0
 			for _, side := range doc["sides"].([]any) {
 				if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
-					if v, ok := sr["max_parallel_runs"]; !ok || v != nil || sr["settings_error"] == nil {
-						t.Errorf("side running = %v, want null max_parallel_runs and settings_error", sr)
+					sideRunnings++
+					if v, ok := sr["max_parallel_runs"]; !ok || v != nil {
+						t.Errorf("side running.max_parallel_runs = %v (present=%v), want null", v, ok)
+					}
+					if msg, _ := sr["settings_error"].(string); msg == "" {
+						t.Errorf("side running.settings_error = %v, want the reason", sr["settings_error"])
 					}
 				}
+			}
+			if sideRunnings < 1 {
+				t.Fatalf("sides = %v; want at least one side's running", doc["sides"])
 			}
 
 			writeAgentDeclaration(t, ws, `{"max_parallel_runs": 3}`)
@@ -245,6 +257,21 @@ func TestCycleStatus_RunningWithUnreadableDeclaration(t *testing.T) {
 			}
 			if _, ok := r["settings_error"]; ok {
 				t.Errorf("after fixing: settings_error present: %v", r)
+			}
+			fixedSides := 0
+			for _, side := range doc["sides"].([]any) {
+				if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
+					fixedSides++
+					if sr["max_parallel_runs"] != float64(3) {
+						t.Errorf("after fixing: side max_parallel_runs = %v, want 3", sr["max_parallel_runs"])
+					}
+					if _, ok := sr["settings_error"]; ok {
+						t.Errorf("after fixing: side settings_error present: %v", sr)
+					}
+				}
+			}
+			if fixedSides != sideRunnings {
+				t.Errorf("after fixing: %d side runnings, want %d", fixedSides, sideRunnings)
 			}
 		})
 	}

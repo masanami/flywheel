@@ -621,11 +621,23 @@ func TestCycleGetRunningWithUnreadableDeclaration(t *testing.T) {
 	if err := os.WriteFile(agentPath, []byte(`{"max_parallel_runs": 3}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r, _ = get()["running"].(map[string]any)
-	if r == nil || r["max_parallel_runs"] != float64(3) {
-		t.Errorf("after fixing: running = %v, want max_parallel_runs 3", r)
+	fixed := get()
+	r, _ = fixed["running"].(map[string]any)
+	fixedRunnings := []map[string]any{r}
+	for _, side := range fixed["sides"].([]any) {
+		if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
+			fixedRunnings = append(fixedRunnings, sr)
+		}
 	}
-	if _, ok := r["settings_error"]; ok {
-		t.Errorf("after fixing: settings_error present: %v", r)
+	if r == nil || len(fixedRunnings) != len(runnings) {
+		t.Fatalf("after fixing: runnings = %v, want %d entries", fixedRunnings, len(runnings))
+	}
+	for _, rr := range fixedRunnings {
+		if rr["max_parallel_runs"] != float64(3) {
+			t.Errorf("after fixing: running = %v, want max_parallel_runs 3", rr)
+		}
+		if _, ok := rr["settings_error"]; ok {
+			t.Errorf("after fixing: settings_error present: %v", rr)
+		}
 	}
 }
