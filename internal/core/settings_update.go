@@ -133,7 +133,7 @@ func readAgentFile(base string) (data []byte, exists bool, decl *AgentDeclaratio
 	if err != nil {
 		return nil, false, nil, fmt.Errorf("%w: read %s: %w", ErrConfigInvalid, path, err)
 	}
-	decl, err = checkAgentDeclaration(data)
+	decl, err = checkAgentDeclarationIn(base, data)
 	if err != nil {
 		return nil, false, nil, fmt.Errorf("%w: parse %s: %w", ErrConfigInvalid, path, err)
 	}
@@ -246,7 +246,7 @@ func (s *Store) UpdateSettings(ctx context.Context, git WorkspaceGit, in Setting
 		if err != nil {
 			return &SettingsDeclarationFile{File: agentFileName, Err: err}
 		}
-		if _, err := checkAgentDeclaration(next); err != nil {
+		if _, err := checkAgentDeclarationIn(s.Workspace(), next); err != nil {
 			return fmt.Errorf("%w: 書き換えた後の %s が検査を通りません", ErrValidation, agentFileName)
 		}
 		att.addRelayTo(after)
