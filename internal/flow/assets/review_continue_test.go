@@ -157,8 +157,17 @@ func TestHumanGatesAreUnchangedInEveryBuiltin(t *testing.T) {
 	}
 }
 
-// AC-eba4c0f0: 8 定義で run_record_basis: true を持つゲートは review-continue だけ。人あて（decider human）のゲートと observe のゲートは持たない。
-func TestOnlyReviewContinueHasRunRecordBasisInEveryBuiltin(t *testing.T) {
+// AC-eba4c0f0（S3 で改めた）・AC-820c727e・AC-71800752・AC-ce88bd98・AC-cf8e9557・AC-fcf3a7d4: 5 定義で run_record_basis: true を持つゲートの一覧は、
+// impl・impl-codex・impl-heavy・impl-heavy-codex が review-continue・quality-failed・quality-stalled、impl-minimal が review-continue だけ。
+// ci-pending・人あて（decider human）のゲート・review・implement-stalled・self-review-fix-stalled・respond-stalled・observe のゲートは持たない（一覧に入らないことで見る）。
+func TestRunRecordBasisGatesInEveryBuiltin(t *testing.T) {
+	want := map[string][]string{
+		"impl":             {"review-continue", "quality-failed", "quality-stalled"},
+		"impl-codex":       {"review-continue", "quality-failed", "quality-stalled"},
+		"impl-heavy":       {"review-continue", "quality-failed", "quality-stalled"},
+		"impl-heavy-codex": {"review-continue", "quality-failed", "quality-stalled"},
+		"impl-minimal":     {"review-continue"},
+	}
 	for _, id := range reviewContinueFlows {
 		var marked []string
 		for _, s := range parseEmbedded(t, id).Steps {
@@ -169,8 +178,11 @@ func TestOnlyReviewContinueHasRunRecordBasisInEveryBuiltin(t *testing.T) {
 				}
 			}
 		}
-		if !slices.Equal(marked, []string{"review-continue"}) {
-			t.Errorf("%s: gates with run_record_basis = %v, want [review-continue]", id, marked)
+		slices.Sort(marked)
+		w := slices.Clone(want[id])
+		slices.Sort(w)
+		if !slices.Equal(marked, w) {
+			t.Errorf("%s: gates with run_record_basis = %v, want %v", id, marked, w)
 		}
 	}
 }

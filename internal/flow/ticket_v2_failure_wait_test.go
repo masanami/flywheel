@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -262,5 +263,54 @@ func TestTicketV2QualityFailedNoteOnFixIsReportedDelivered(t *testing.T) {
 	got := f.callStdin(5)
 	if !strings.Contains(got, `"note": "lint を直して"`) || !strings.Contains(got, "FAILED-GATE-OUTPUT-MARKER") {
 		t.Errorf("the fix step was not given the failed output and the note:\n%s", got)
+	}
+}
+
+// AC-820c727e: 品質ゲートが落ちて quality-failed で止まると、待ちは契約の requested_action に run_record_basis: true を出す（欄は JSON の上でも出る）。
+// 答える者（parent）・選択肢は印を足す前のまま。
+func TestQualityFailedWaitEmitsRunRecordBasis(t *testing.T) {
+	t.Parallel()
+	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
+	f.qualityFails(true)
+	id := f.startV2()
+	f.waitGate(id, "quality-failed")
+	a := f.status(id).RequestedAction
+	if a == nil || a.Kind != "answer" || a.Decider != "parent" || !slices.Equal(a.Options, []string{"fix", "rerun", "abort"}) {
+		t.Fatalf("requested_action = %+v, want an answer for the parent with options fix, rerun, abort", a)
+	}
+	if !a.RunRecordBasis {
+		t.Errorf("requested_action.run_record_basis = false, want true")
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"run_record_basis":true`) {
+		t.Errorf("requested_action JSON = %s", raw)
+	}
+}
+
+// AC-71800752: 品質ゲートが結果を返さずに止まって（step_error。未コミットの変更が残っている）quality-stalled で止まると、
+// 待ちは契約の requested_action に run_record_basis: true を出す。時間切れ（step_timeout）が同じ待ちへ入ることは、定義の遷移の試験（TestTicketFlowsStopAtAWaitWhenTheQualityGateDoesNotPass）が見る。
+func TestQualityStalledWaitEmitsRunRecordBasis(t *testing.T) {
+	t.Parallel()
+	f := newV2Fixture(t, analyzeV2("no", "yes"), implementOKV2(), e2ePassV2(), reviewCleanV2(), commitOK())
+	writeFile(t, filepath.Join(f.fdir, "responses", "3.run"), "mkdir -p e2e && echo test > e2e/widget.spec.txt\n", 0o644)
+	id := f.startV2()
+	f.waitGate(id, "quality-stalled")
+	f.assertPath(id, "quality:step_error→quality-stalled")
+	a := f.status(id).RequestedAction
+	if a == nil || a.Kind != "answer" || a.Decider != "parent" || !slices.Equal(a.Options, []string{"rerun", "abort"}) {
+		t.Fatalf("requested_action = %+v, want an answer for the parent with options rerun, abort", a)
+	}
+	if !a.RunRecordBasis {
+		t.Errorf("requested_action.run_record_basis = false, want true")
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"run_record_basis":true`) {
+		t.Errorf("requested_action JSON = %s", raw)
 	}
 }
