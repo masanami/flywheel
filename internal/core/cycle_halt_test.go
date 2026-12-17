@@ -385,7 +385,7 @@ func TestRunCycle_UsageLimitStopsSpecDraftStarts(t *testing.T) {
 	}}
 
 	res, err := f.s.RunCycle(context.Background(), CycleRunInput{
-		Trigger: "manual", Side: CycleSidePlan, AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
+		Trigger: "manual", Side: CycleSidePlan, AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
 		Delegate: f.deleg, Git: f.git, Reconcile: f.branches, Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
 		Contract: f.client, WorkspaceGit: &fakeWorkspaceGit{},
 	})
@@ -472,7 +472,7 @@ func TestSharedParallelRuns_ConcurrentStarts(t *testing.T) {
 				defer wg.Done()
 				<-start
 				_, errs[i] = f.s.StartContractDelegation(context.Background(), ContractStartInput{
-					ChallengeID: ids[i], ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: clients[i],
+					ChallengeID: ids[i], ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: clients[i],
 					CycleID: cycles[i], MaxBudgetUSD: 1, Reconcile: branches[i],
 				})
 			}()

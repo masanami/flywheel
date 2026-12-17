@@ -328,7 +328,7 @@ func (s *Store) holdIntegrationSucceeded(ctx context.Context, rep *ContractRunRe
 	if merged {
 		reason = holdReasonMergedUnverified
 	}
-	return true, s.holdLandedEnd(ctx, rep, cid, integrationSucceededQuestion(rep.ExternalRunID, merged, unreadable), reason, stopHoldOptions(StopKindIntakeUnverified, rs.agent()))
+	return true, s.holdLandedEnd(ctx, rep, cid, integrationSucceededQuestion(rep.ExternalRunID, merged, unreadable), reason, stopHoldOptions(StopKindIntakeUnverified, s.liveDeclaration(rs.agent())))
 }
 
 // heldSuccessWhere は、保留の間に成功していた契約の実行（k）を、検証中へ進める番の条件（SubmitHeldContractSuccesses と、回りの終わりの数え〔CountRoundWork〕が共有する）。
@@ -504,7 +504,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		case rr.Skip:
 			return nil, nil
 		case rr.HoldQuestion != "":
-			held, err := s.holdContractWithStop(ctx, rr.HoldRunID, challengeID, rr.HoldQuestion, holdReasonReworkLimit, stopHoldOptions(StopKindReworkLimit, in.AgentDecl))
+			held, err := s.holdContractWithStop(ctx, rr.HoldRunID, challengeID, rr.HoldQuestion, holdReasonReworkLimit, stopHoldOptions(StopKindReworkLimit, s.liveDeclaration(in.AgentDecl)))
 			return &ContractRunReport{ChallengeID: challengeID, ExternalRunID: row.ExternalRunID, Result: RunResultSucceeded,
 				State: row.State, Summary: row.Summary, Held: held}, err
 		default:

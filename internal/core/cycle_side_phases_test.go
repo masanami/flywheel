@@ -268,7 +268,7 @@ func TestCycleSides_ReleaseIsExecutedByTheExecSideOnly(t *testing.T) {
 	}}
 	input := func(side CycleSide) CycleRunInput {
 		return CycleRunInput{
-			Trigger: "manual", Side: side, AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg,
+			Trigger: "manual", Side: side, AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg,
 			Git: f.git, Reconcile: f.branches, Checks: f.fake, Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{}, Contract: f.client,
 			WorkspaceGit: &fakeWorkspaceGit{},
 			Wait: func(ctx context.Context, _ time.Duration) error {
@@ -390,7 +390,7 @@ func TestCycleSides_SpecDraftBelongsToThePlanSide(t *testing.T) {
 	inv := &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput { return JudgmentLaunchOutput{Result: RunResultErrored} }}
 	input := func(side CycleSide, wait func(context.Context, time.Duration) error) CycleRunInput {
 		return CycleRunInput{
-			Trigger: "manual", Side: side, AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg,
+			Trigger: "manual", Side: side, AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg,
 			Git: f.git, Reconcile: f.branches, Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{}, Contract: f.client,
 			WorkspaceGit: &fakeWorkspaceGit{}, Wait: wait,
 		}
@@ -488,7 +488,7 @@ func replannedWithRunningRun(t *testing.T) (*contractFixture, string, CycleRunIn
 	pinMaxParallel(t, f.s, 2)
 	f.agent.PositionFile = newAgentDeclForJ1Test(t, f.s, "担当範囲").PositionFile
 	in := CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
 			return JudgmentLaunchOutput{Result: RunResultErrored}
 		}},
 		Upstream: f.upstream, Delegate: f.deleg, Git: f.git, Reconcile: f.branches, Checks: newFakeChecks(), Diffs: &fakeDiffs{},
@@ -564,7 +564,7 @@ func TestCycleSides_IndividualDelegationLeavesSpecDraftsToThePlanSide(t *testing
 		t.Fatal(err)
 	}
 	if _, err := f.s.RunDelegation(context.Background(), DelegateInput{
-		AgentDecl: f.agent, ConnDecl: f.conn, Judgment: &fakeJudgmentInvoker{}, Delegate: f.deleg, Contract: f.client,
+		AgentDecl: f.pinned(), ConnDecl: f.conn, Judgment: &fakeJudgmentInvoker{}, Delegate: f.deleg, Contract: f.client,
 		Upstream: f.upstream, Git: f.git, Reconcile: f.branches, CycleID: cyc.ID,
 	}); err != nil {
 		t.Fatal(err)
@@ -584,7 +584,7 @@ func TestCycleSides_IndividualDelegationStillReportsUnstartableChallenges(t *tes
 		t.Fatal(err)
 	}
 	res, err := f.s.RunDelegation(context.Background(), DelegateInput{
-		AgentDecl: f.agent, ConnDecl: f.conn, Judgment: &fakeJudgmentInvoker{}, Delegate: f.deleg, Contract: f.client,
+		AgentDecl: f.pinned(), ConnDecl: f.conn, Judgment: &fakeJudgmentInvoker{}, Delegate: f.deleg, Contract: f.client,
 		Upstream: f.upstream, Git: f.git, Reconcile: f.branches, CycleID: cyc.ID,
 	})
 	if err != nil {

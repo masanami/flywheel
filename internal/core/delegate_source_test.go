@@ -265,7 +265,7 @@ func TestDelegateSource_ContractCancelUsesTheChildsNumber(t *testing.T) { // #77
 	t.Parallel()
 	f := newContractChildFixture(t)
 	f.client.cancelOut = contractOut(ContractStateCancelled, nil, nil)
-	if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.cid, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}); err != nil {
+	if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.cid, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}); err != nil {
 		t.Fatalf("CancelOpenContractRuns: %v", err)
 	}
 	if len(f.client.cancels) != 1 || f.client.cancels[0][len(f.client.cancels[0])-1] != "12" {

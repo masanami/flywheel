@@ -151,7 +151,7 @@ func TestSuperviseStage_RateLimitedMidStage_KeepsTheRestPendingWithoutActions(t 
 	b := f.pendingHold(t, StopKindVerifyUncertain)
 	f.inv.result = JudgmentLaunchOutput{Result: RunResultErrored, RateLimited: true}
 	jc := NewJudgmentCycle(f.cycle)
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, jc)
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, jc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestSuperviseStage_CycleBudgetExhausted_KeepsTheHoldPending(t *testing.T) {
 	f := newSVFixture(t)
 	f.cycle = f.j6Fixture.cycle(t, 0.001)
 	id := f.pendingHold(t, StopKindVerifyUncertain)
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle))
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle))
 	if err != nil {
 		t.Fatal(err)
 	}

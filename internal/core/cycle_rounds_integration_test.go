@@ -190,7 +190,7 @@ func runIntegrationCycleWith(t *testing.T, verdicts []string, flow *flowShimClie
 		return ctx.Err()
 	}
 	in := CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: rf.invoker(t), Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: rf.invoker(t), Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
 		Reconcile: f.branches, Checks: checks, Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{}, Contract: contract, Compare: newFakeCompare(),
 		WorkspaceGit: rf.wg, Wait: rf.wait,
 	}

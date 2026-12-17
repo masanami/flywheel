@@ -300,16 +300,23 @@ func (s *Store) supervisePlanApprovals(ctx context.Context, in CycleRunInput, cy
 	var targets []planApprovalTarget
 	if err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		targets, err = selectPlanApprovalTargets(ctx, tx, in.AgentDecl)
+		// 対象選びの値は、最後に読めた値（標準から任せるへ変えた後に渡るようにする）。読めないときに候補が選ばれても、
+		// 1 件ごとの直接の読み込みで止まる。
+		targets, err = selectPlanApprovalTargets(ctx, tx, s.liveDeclaration(in.AgentDecl))
 		return err
 	})); err != nil {
 		return err
 	}
 	for _, t := range targets {
-		// 判断点の呼び出しは長いので、1 件ごとに宣言を読み直し、モードが任せるでなくなっていたら（読めなくても）以降の対象は何もせずやめる。
-		if decl, err := LoadAgentDeclaration(s.Workspace()); err != nil || decl.Mode() != AutonomyDelegated {
+		// 判断点の呼び出しは長いので、1 件ごとに宣言を直接読み直し（最後に読めた値へ置き換えない）、モードが任せるでなくなっていたら
+		// （読めなくても）以降の対象は何もせずやめる。この 1 件の枠の判定と判断点の入力は、ここで読んだ 5 つの欄の写しを使う
+		// （5 つ以外の欄はサイクルの始めの値のまま。サイクルが持つ宣言は書き換えない）。
+		decl, derr := LoadAgentDeclaration(s.Workspace())
+		if derr != nil || decl.Mode() != AutonomyDelegated {
 			break
 		}
+		in := in
+		in.AgentDecl = liveSettingsOf(decl).overlay(in.AgentDecl)
 		cur, err := s.planApprovalStillPending(ctx, in.AgentDecl, t)
 		if err != nil {
 			return err
@@ -477,6 +484,12 @@ func (s *Store) approvePlan(ctx context.Context, req supervisorHandRequest, t pl
 	if reason != "" {
 		return rejected(reason)
 	}
+	// 枠は、承認の直前に読んだ宣言（decl）の大きさごとの枠に収まること。判断の間に枠を下げたら承認しない。
+	if fits, err := s.planApprovalStillFits(ctx, t, decl); err != nil {
+		return planApprovalOneResult{}, err
+	} else if !fits {
+		return rejected(RejectStateChanged)
+	}
 	id := formatChallengeID(t.ChallengeID)
 	_, _, err = s.ExecuteApproval(ctx, ApprovalRequest{
 		ChallengeID: id, ExpectedVersion: int(version), Decision: ApprovalDecisionApproved, Agent: decl,
@@ -487,7 +500,14 @@ func (s *Store) approvePlan(ctx context.Context, req supervisorHandRequest, t pl
 			}
 			// モードの確認は、書き込みの中でもう一度行う。設定の変更（UpdateSettings）は agent.json を書き込みの中で書くので、
 			// ここで読むと、その書き込みと直列になる（外で読んだ後・書く前にモードが変わった承認を残さない）。
-			if cur, e := LoadAgentDeclaration(s.Workspace()); e != nil || cur.Mode() != AutonomyDelegated {
+			cur, e := LoadAgentDeclaration(s.Workspace())
+			if e != nil || cur.Mode() != AutonomyDelegated {
+				return errSupervisorNotExecuted
+			}
+			// 大きさごとの枠も、この書き込みの中で読んだ値に収まること（外で読んだ後・書く前に枠を下げた承認を残さない）。
+			if fits, err := planApprovalStillFitsTx(ctx, tc.tx, t, cur); err != nil {
+				return err
+			} else if !fits {
 				return errSupervisorNotExecuted
 			}
 			if r, _, err := planApprovalVersionAndSize(ctx, tc.tx, t, version); err != nil || r != "" {
@@ -540,6 +560,30 @@ func (s *Store) approvePlan(ctx context.Context, req supervisorHandRequest, t pl
 		return rejected(RejectStateChanged)
 	}
 	return planApprovalOneResult{}, err
+}
+
+// planApprovalStillFits は、対象 t の計画の見込みと上限が、decl の大きさごとの枠に収まるか（承認の直前の読み込みの値で見る）。
+func (s *Store) planApprovalStillFits(ctx context.Context, t planApprovalTarget, decl *AgentDeclaration) (bool, error) {
+	var fits bool
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var e error
+		fits, e = planApprovalStillFitsTx(ctx, tx, t, decl)
+		return e
+	})
+	return fits, classifyReadWriteErr(err)
+}
+
+// planApprovalStillFitsTx は planApprovalStillFits の tx の中の分（承認の書き込みの中でも同じ判定を使う）。
+// planApprovalVersionAndSize には入れない（上げる手 escalatePlanApproval も通り、上げるのに枠の条件は要らない）。
+func planApprovalStillFitsTx(ctx context.Context, tx *sql.Tx, t planApprovalTarget, decl *AgentDeclaration) (bool, error) {
+	var spec sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT spec FROM task_plan WHERE challenge_id = ? AND version = ?`, t.ChallengeID, t.PlanVersion).Scan(&spec); err != nil {
+		return false, err
+	}
+	if !spec.Valid {
+		return false, nil
+	}
+	return planApprovalFits(ctx, tx, t.ChallengeID, t.PlanVersion, spec.String, t.Size, decl)
 }
 
 // buildPlanApprovalSections は計画の承認の出番の判断点 SV の入力（データの区画）を組み立てる。読み取りだけ。
@@ -686,9 +730,14 @@ func indentLines(text, prefix string) string {
 // startExecAfterPlanApproval は、計画の側の周で SV が計画を承認した（approve_plan を実行した）ときに、承認した課題のタスクを起動する
 // 実行の側の周を、周の排他を放した後に切り離して始める。人の承認（承認の口）は実行の側の周を始めるが、SV の承認は計画の側の周の
 // 中で書かれ、実行の側の周が止まっていると、作ったタスクが待ちのまま残るため。auto_cycle が偽・始める口が無い・始められない（走っている・
-// 進むものが無い）ときは始めない。起動の失敗は周の成否を変えない。
+// 進むものが無い）ときは始めない。auto_cycle は始めるかを決める直前に読み直した値で見る。起動の失敗は周の成否を変えない。
 func (s *Store) startExecAfterPlanApproval(ctx context.Context, in CycleRunInput, cycleID string) error {
-	if in.StartSide == nil || in.Side != CycleSidePlan || !in.AgentDecl.AutoCycle {
+	if in.StartSide == nil || in.Side != CycleSidePlan {
+		return nil
+	}
+	// 始めるかは、決める直前に読み直した値で見る。宣言を読めなければ、最後に読めた値が「する」でも始めない。
+	decl, fresh := s.startDeclaration(in.AgentDecl)
+	if !fresh || !decl.AutoCycle {
 		return nil
 	}
 	var approved bool
@@ -702,7 +751,7 @@ func (s *Store) startExecAfterPlanApproval(ctx context.Context, in CycleRunInput
 	if !approved {
 		return nil
 	}
-	reason, err := s.CheckCycleStart(ctx, in.AgentDecl, CycleSideExec)
+	reason, err := s.CheckCycleStart(ctx, decl, CycleSideExec)
 	if err != nil || reason != CycleStartStarted {
 		return err
 	}

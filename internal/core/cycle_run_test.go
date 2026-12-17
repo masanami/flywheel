@@ -138,7 +138,7 @@ func (f *cycleFixture) classified(t *testing.T, title, priority string) *Challen
 
 func (f *cycleFixture) input(inv JudgmentInvoker) CycleRunInput {
 	return CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
 		Delegate: &fakeDelegator{}, Git: newFakeSlotGit(), Reconcile: newFakeBranchSource(), Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
 		WorkspaceGit: &fakeWorkspaceGit{},
 	}
@@ -629,10 +629,10 @@ func TestAutoInputs_SharedCycleMustBelongToTheSameCycle(t *testing.T) {
 	}
 	other := NewJudgmentCycle(cyc2.ID)
 
-	if _, err := f.s.ClassifyAutoJ1(context.Background(), J1AutoInput{AgentDecl: f.agent, Invoker: inv, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
+	if _, err := f.s.ClassifyAutoJ1(context.Background(), J1AutoInput{AgentDecl: f.pinned(), Invoker: inv, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
 		t.Errorf("ClassifyAutoJ1 err = %v, want ErrValidation for a JudgmentCycle of another cycle", err)
 	}
-	if _, err := f.s.PlanAutoJ2(context.Background(), J2AutoInput{AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
+	if _, err := f.s.PlanAutoJ2(context.Background(), J2AutoInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
 		t.Errorf("PlanAutoJ2 err = %v, want ErrValidation for a JudgmentCycle of another cycle", err)
 	}
 	if got := inv.judgments(); len(got) != 0 {

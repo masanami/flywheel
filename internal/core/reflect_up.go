@@ -536,7 +536,8 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 		_, err := s.holdContractChallengeWide(ctx, rep.RunID, challengeID, reflectFailedQuestion(detail), holdReasonReflectFailed)
 		return nil, nil, err
 	}
-	rs := &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, in.AgentDecl), Checks: in.Checks, Compare: in.Compare, Agent: in.AgentDecl}
+	live := s.liveDeclaration(in.AgentDecl)
+	rs := &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, live), Checks: in.Checks, Compare: in.Compare, Agent: live}
 	if err := s.afterContractRead(ctx, rep, connector, rs); err != nil {
 		return nil, nil, err
 	}

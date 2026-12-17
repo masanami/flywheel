@@ -31,7 +31,7 @@ func newBudgetGateFixture(t *testing.T, supervisor bool, suggested float64) *con
 
 func (f *contractFixture) pollWithSupervisor(t *testing.T) {
 	t.Helper()
-	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: &fakeJudgmentInvoker{}}); err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
 	}

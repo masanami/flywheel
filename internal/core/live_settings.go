@@ -65,6 +65,24 @@ func (s *Store) liveDeclaration(start *AgentDeclaration) *AgentDeclaration {
 	return l.overlay(start)
 }
 
+// liveInput は、宣言の写し（liveDeclaration）を AgentDecl に差し替えた入力を返す。in は値渡しなので、呼び出し元の入力と
+// サイクルが持つ宣言は変わらない。
+func (s *Store) liveInput(in CycleRunInput) CycleRunInput {
+	in.AgentDecl = s.liveDeclaration(in.AgentDecl)
+	return in
+}
+
+// startDeclaration は、自動で次のサイクルを始めるかを決める直前に読み直した写しと、今回読めたかを返す。
+// 読めなければ（fresh=false）、最後に読めた値が「する」でも新しいサイクルは始めない（呼び出し側が fresh を見る）。
+// 写しの作り方は liveDeclaration と同じ（読めないときは最後に読めた値、まだ 1 度も読めていなければ start のまま）。
+func (s *Store) startDeclaration(start *AgentDeclaration) (decl *AgentDeclaration, fresh bool) {
+	l, fresh, ok := s.readLiveSettings()
+	if !ok {
+		return start, false
+	}
+	return l.overlay(start), fresh
+}
+
 // currentMaxParallelRuns は、新しい開始の判定に使う同時に動かす数を返す（docs/features/settings-apply-to-next-start.md）。
 // 読めないときの値は liveDeclaration と同じ。
 func (s *Store) currentMaxParallelRuns(start int) int {

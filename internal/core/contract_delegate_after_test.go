@@ -335,7 +335,7 @@ func TestPollContractRuns_AnswerWithUnfillableResumeKeepsTheAnswer(t *testing.T)
 	f.client.queue = []ContractLaunchOutput{waitingOut(&ContractRequestedAction{Kind: "approve", Decider: "human", Text: "承認して"}, nil)}
 	f.poll(t)
 	f.answerLatestHold(t, f.cid, "A")
-	_, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300)})
+	_, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300)})
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("err = %v, want ErrValidation when resume cannot be filled while answering", err)
 	}

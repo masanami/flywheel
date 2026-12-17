@@ -206,7 +206,7 @@ func (f *delegateFixture) newInProgress(t *testing.T, title, priority, spec stri
 }
 
 func (f *delegateFixture) input(cycleID string, id *string) DelegateInput {
-	return DelegateInput{ChallengeID: id, AgentDecl: f.agent, ConnDecl: f.conn, Judgment: f.j3, Delegate: f.deleg,
+	return DelegateInput{ChallengeID: id, AgentDecl: f.pinned(), ConnDecl: f.conn, Judgment: f.j3, Delegate: f.deleg,
 		Upstream: f.upstream, Git: f.git, Reconcile: f.branches, CycleID: cycleID}
 }
 

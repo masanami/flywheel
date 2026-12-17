@@ -131,7 +131,7 @@ func (f *j6Fixture) cycle(t *testing.T, budget float64) string {
 }
 
 func (f *j6Fixture) input(cycleID string, id *string) J6AutoInput {
-	return J6AutoInput{ChallengeID: id, AgentDecl: f.agent, Invoker: f.inv, CycleID: cycleID}
+	return J6AutoInput{ChallengeID: id, AgentDecl: f.pinned(), Invoker: f.inv, CycleID: cycleID}
 }
 
 func (f *j6Fixture) learn(t *testing.T, id *string) (*JudgmentAutoResult, error) {
