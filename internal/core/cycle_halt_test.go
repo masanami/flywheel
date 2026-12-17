@@ -402,6 +402,7 @@ func TestSharedParallelRuns_SpecDraftTakesTheSlot(t *testing.T) {
 	ctx := context.Background()
 	f := newSDSFixture(t)
 	f.agent.MaxParallelRuns = 2
+	pinMaxParallel(t, f.s, 2)
 	working := f.newInProgress(t, "working", "P1", planSpec(nil))
 	draft := f.record(t, "needs spec", SpecDraft{})
 	exec := sideCycleWith(t, f.s, CycleSideExec, "manual", 300)
@@ -451,6 +452,7 @@ func TestSharedParallelRuns_ConcurrentStarts(t *testing.T) {
 	for range 3 {
 		f := newContractFixture(t)
 		f.agent.MaxParallelRuns = 1
+		pinMaxParallel(t, f.s, 1)
 		ids := []string{f.cid, f.newInProgress(t, "second", "P2", planSpec(nil))}
 		cycles := []string{sideCycleWith(t, f.s, CycleSidePlan, "manual", 300), sideCycleWith(t, f.s, CycleSideExec, "manual", 300)}
 		clients := []*fakeContractClient{{startOut: contractOut(ContractStateRunning, nil, nil)}, {startOut: contractOut(ContractStateRunning, nil, nil)}}

@@ -303,6 +303,7 @@ func TestRunDelegation_CLIRespectsMaxParallelRuns(t *testing.T) {
 		`{"name": "other-repo", "remote": "o/s", "default_branch": "main", "connector": "tool", "slots": {"provider": "clone", "paths": ["slot-s"]}},
     {"name": "main-repo"`, 1))
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	if _, err := f.start(t); err != nil {
 		t.Fatal(err)
 	}

@@ -1167,7 +1167,7 @@ func (s *Store) beginContractRunMarked(ctx context.Context, cid int64, cycleID, 
 				if err != nil {
 					return err
 				}
-				if running >= maxParallel {
+				if running >= s.currentMaxParallelRuns(maxParallel) {
 					return ErrSlotUnavailable
 				}
 			}

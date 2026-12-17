@@ -472,7 +472,7 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 	})); err != nil {
 		return nil, nil, err
 	}
-	if active >= agent.MaxParallelRuns {
+	if active >= s.currentMaxParallelRuns(agent.MaxParallelRuns) {
 		return nil, notStarted(NotStartedSlotUnavailable, ""), nil
 	}
 	workDir, ok, err := s.repoIdleWorkDir(ctx, *decl)

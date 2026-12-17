@@ -259,6 +259,7 @@ func TestUpRequest_AC160_AtTheParallelLimitNothingIsStarted(t *testing.T) {
 	t.Parallel()
 	f, _ := newUpFixture(t, upConnectorsJSON())
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	other := f.newMulti(t, "other", "P2", true, multiTask{key: "o"})
 	ocid, _ := parseChallengeID(other)
 	insertOpenContractRun(t, f.s, ocid, "ext-9")

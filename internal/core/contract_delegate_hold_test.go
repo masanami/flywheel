@@ -659,7 +659,8 @@ func TestContractRun_StoppedButNotYetHeldCountsAsRunning(t *testing.T) {
 func TestContractRun_CountsTowardParallelDelegations(t *testing.T) {
 	t.Parallel()
 	f := newContractFixture(t)
-	sch := &delegationScheduler{s: f.s, maxParallel: 1, preRepo: map[string]int{}}
+	writeAgentJSONAt(t, f.s.Workspace(), `{"max_parallel_runs":1}`)
+	sch := &delegationScheduler{s: f.s, startParallel: 1, preRepo: map[string]int{}}
 	capOf := func() slotCapacity {
 		c, err := sch.capacity(context.Background(), ConnectorRepo{Name: "none"})
 		if err != nil {
@@ -686,7 +687,8 @@ func TestContractRun_CountsTowardParallelDelegations(t *testing.T) {
 	if _, err := f2.s.beginContractRun(context.Background(), 1, nil, nil, sid, usdToMicros(5), true); err != nil {
 		t.Fatal(err)
 	}
-	sch2 := &delegationScheduler{s: f2.s, maxParallel: 1, preRepo: map[string]int{}}
+	writeAgentJSONAt(t, f2.s.Workspace(), `{"max_parallel_runs":1}`)
+	sch2 := &delegationScheduler{s: f2.s, startParallel: 1, preRepo: map[string]int{}}
 	if c, err := sch2.capacity(context.Background(), ConnectorRepo{Name: "none"}); err != nil || c.dbTotal != 1 {
 		t.Fatalf("dbTotal = %d (err %v) during a contract start, want 1", c.dbTotal, err)
 	}
@@ -819,7 +821,8 @@ func (f *contractFixture) insertRow(t *testing.T, q string, args ...any) int64 {
 func TestContractRun_OwnerWaitIsNotCountedTowardParallelDelegations(t *testing.T) {
 	t.Parallel()
 	f := newContractFixture(t)
-	sch := &delegationScheduler{s: f.s, maxParallel: 1, preRepo: map[string]int{}}
+	writeAgentJSONAt(t, f.s.Workspace(), `{"max_parallel_runs":1}`)
+	sch := &delegationScheduler{s: f.s, startParallel: 1, preRepo: map[string]int{}}
 	n, _ := parseChallengeID(f.cid)
 	ask := waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "human", Text: "どうする"}, nil)
 	f.client.startOut = contractOut(ContractStateRunning, nil, nil)

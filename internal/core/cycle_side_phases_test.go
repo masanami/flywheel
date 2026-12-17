@@ -485,6 +485,7 @@ func replannedWithRunningRun(t *testing.T) (*contractFixture, string, CycleRunIn
 	}
 	f.sqlExec(t, `UPDATE contract_run SET state = 'running', requested_kind = NULL, requested_decider = NULL`)
 	f.agent.MaxParallelRuns = 2 // 枠は空いている（b が起動しないのは、作り直しの間だから）
+	pinMaxParallel(t, f.s, 2)
 	f.agent.PositionFile = newAgentDeclForJ1Test(t, f.s, "担当範囲").PositionFile
 	in := CycleRunInput{
 		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
