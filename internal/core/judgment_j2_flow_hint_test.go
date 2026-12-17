@@ -69,7 +69,7 @@ func TestJ2FlowHint_OperationLinesInTheJ2Input(t *testing.T) {
 	}}
 	before := f.detail(t, f.id)
 	ch := before.Challenge
-	prepared, ns, err := f.s.prepareJ2(context.Background(), ch, J2AutoInput{AgentDecl: f.agent, Upstream: f.upstream, ConnDecl: conn, Contract: client})
+	prepared, ns, err := f.s.prepareJ2(context.Background(), ch, J2AutoInput{AgentDecl: f.pinned(), Upstream: f.upstream, ConnDecl: conn, Contract: client})
 	if err != nil || ns != nil {
 		t.Fatalf("prepareJ2: ns %+v err %v", ns, err)
 	}

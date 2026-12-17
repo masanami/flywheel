@@ -86,7 +86,7 @@ func (f *seFixture) raiseHold(t *testing.T) {
 
 func (f *seFixture) cancelInput(client ContractClient) func() (ContractCancelInput, error) {
 	return func() (ContractCancelInput, error) {
-		return ContractCancelInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: client}, nil
+		return ContractCancelInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: client}, nil
 	}
 }
 
@@ -491,7 +491,7 @@ func TestSpecDraftWithdraw_CancelsTheSpecRunFirst(t *testing.T) { // AC-394
 		statusAtCancel = f.show(t).Status
 		draftAtCancel = scExists(t, filepath.Join(f.s.workspace, f.draft))
 	}}
-	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.agent, ConnDecl: f.conn, Client: client})
+	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: client})
 	if err != nil || n != 1 {
 		t.Fatalf("CancelOpenContractRuns = %d, %v", n, err)
 	}

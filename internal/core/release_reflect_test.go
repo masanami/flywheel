@@ -701,7 +701,7 @@ func TestReflect_AC139_AC140_AC141_AnotherOperationsRunningRequestIsWaitedForWit
 
 func (f *reflFixture) poll(t *testing.T) {
 	t.Helper()
-	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}); err != nil {
+	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}); err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
 	}
 }

@@ -452,7 +452,7 @@ func TestImproveJ8_ManualMappingErrorKeepsTheOriginNote(t *testing.T) {
 	git.errs = map[string]error{f.s.Workspace(): errors.New("inspect boom")}
 	_, err := f.s.ImproveJ8(context.Background(), ImproveJ8Input{
 		Manual: true, ConnDecl: &ConnectorsDeclaration{Repos: []ConnectorRepo{{Name: "r", Remote: "o/r"}}}, SlotGit: git,
-		AgentDecl: f.agent, Invoker: f.inv,
+		AgentDecl: f.pinned(), Invoker: f.inv,
 	})
 	if err == nil || !errors.Is(err, boomMap) || !strings.Contains(err.Error(), "origin unreadable") || !strings.Contains(err.Error(), "inspect boom") {
 		t.Fatalf("err = %v, want the mapping error with the origin note", err)

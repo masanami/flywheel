@@ -91,7 +91,7 @@ func TestSpecDraftWithdraw_AfterTheStartCommandReturnsCancelsTheRun(t *testing.T
 		t.Fatalf("PrepareWithdraw after start: %v", err)
 	}
 	n, err := f.s.CancelOpenContractRuns(context.Background(),
-		ContractCancelInput{ChallengeID: id, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client})
+		ContractCancelInput{ChallengeID: id, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client})
 	if err != nil || n != 1 || len(f.client.cancels) != 1 {
 		t.Fatalf("CancelOpenContractRuns = %d, %v, cancels = %v", n, err, f.client.cancels)
 	}

@@ -736,7 +736,7 @@ func TestSpecContractRun_StaysOutOfTaskAndReleasePaths(t *testing.T) {
 		t.Fatalf("statuses = %v", f.client.statuses)
 	}
 	f.client.cancelOut = contractOut(ContractStateCancelled, nil, nil)
-	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: id, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client})
+	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: id, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client})
 	if err != nil || n != 1 {
 		t.Fatalf("cancel = %d %v", n, err)
 	}

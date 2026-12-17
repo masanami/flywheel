@@ -374,6 +374,17 @@ func (s *Store) applyReconciliation(ctx context.Context, dc *delegationContext, 
 	rec *reconciliation, result RunResult, report *DelegationReport, cycleID string, j4 *childQuestionEnv) (status *string, note string, err error) {
 	runIDInt, _ := parseRunID(runIDDisplay)
 
+	// 委譲が終わった後に、止まり・子の問いを誰に渡すかは、この時点の値で決める（長い委譲の前に作った写しは使わない）。
+	// 写しはこの関数の中に閉じる（呼び出し元の dc と j4 は、終わったら元に戻す。答えた後の再開の起動は始めの写しを使い続ける）。
+	live := *dc
+	live.Agent = s.liveDeclaration(dc.Agent)
+	dc = &live
+	if j4 != nil {
+		start := j4.In.AgentDecl
+		j4.In.AgentDecl = s.liveDeclaration(start)
+		defer func() { j4.In.AgentDecl = start }()
+	}
+
 	// release の登録。委譲先のリポジトリの PR は、base が宣言の既定ブランチの PR（状態を問わない）
 	// ごとに、同じ PR の URL の release が無ければ登録する。委譲先と別のリポジトリの PR は、
 	// open で base がそのリポジトリの宣言の既定ブランチのものだけを登録する（マージ済みの PR は

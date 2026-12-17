@@ -412,7 +412,7 @@ func TestRunCycle_End_DelegationRateLimited(t *testing.T) {
 
 func delegateCycleInput(f *delegateFixture) CycleRunInput {
 	return CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
 			return JudgmentLaunchOutput{Result: RunResultErrored}
 		}}, Upstream: f.upstream, Delegate: f.deleg, Git: f.git, Reconcile: f.branches, Checks: newFakeChecks(), Diffs: &fakeDiffs{},
 		HeadGit: &noHeadGit{}, WorkspaceGit: &fakeWorkspaceGit{}, Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },

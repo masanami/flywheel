@@ -182,7 +182,7 @@ func (s *Store) holdForJudgmentFailureLimit(ctx context.Context, ch Challenge, j
 		if tc.current.Status != want || tc.current.Version != ch.Version {
 			return errReconcileNotEligible
 		}
-		_, err := s.insertHoldWithOccurrenceOptions(ctx, tc, judgmentLimitQuestion(hit), holdReasonFailureLimit, cycleID, stopHoldOptions(StopKindJudgmentFailed, decl))
+		_, err := s.insertHoldWithOccurrenceOptions(ctx, tc, judgmentLimitQuestion(hit), holdReasonFailureLimit, cycleID, stopHoldOptions(StopKindJudgmentFailed, s.liveDeclaration(decl)))
 		return err
 	})
 	if err != nil {

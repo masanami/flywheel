@@ -92,7 +92,7 @@ func TestReviewContinue_SupervisorIsCalledWithTheRunRecordLocation(t *testing.T)
 	// 判断点が呼ばれた時点で、オーナーの保留はまだ無い（呼び出しの中で確かめる）。
 	var holdsAtCall int64 = -1
 	probe := &callbackJudgment{inner: r, onSV: func() { holdsAtCall = f.count(t, `SELECT COUNT(*) FROM hold`) }}
-	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: probe})
 	if err != nil {
 		t.Fatal(err)

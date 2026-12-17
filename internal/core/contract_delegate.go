@@ -1090,11 +1090,13 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 			Workspace: s.workspace, WorkDir: s.contractWorkDir(workDir), RunDir: runDirPath(s.workspace, formatRunID(runIDInt)),
 			Command: command, TimeoutSec: in.AgentDecl.TimeoutSec.Delegate,
 		},
-		Invoke: call, MaxMicros: maxMicros, TaskIDInt: taskID, HoldSuccessEnd: usesIntegration, Agent: in.AgentDecl,
+		// 起動の結果の止まりを誰に渡すかは、決める時点（起動の呼び出しの直前に写しを作る）の値で見る。
+		Invoke: call, MaxMicros: maxMicros, TaskIDInt: taskID, HoldSuccessEnd: usesIntegration, Agent: s.liveDeclaration(in.AgentDecl),
 	})
 	if err != nil {
 		return nil, err
 	}
+	in.AgentDecl = s.liveDeclaration(in.AgentDecl)
 	if err := s.afterContractRead(ctx, rep, connector, in.releaseSource()); err != nil {
 		return nil, err
 	}
@@ -1629,7 +1631,7 @@ func (s *Store) holdForContract(ctx context.Context, c contractCall, question st
 //
 // 契約の実行の終わり・回収の保留で、止まり方は delegate_stopped（agent は宣言の supervisor を見るために渡す。nil は宣言の既定と同じ扱い）。
 func (s *Store) holdReclaimedContractStart(ctx context.Context, runID, challengeID, question string, agent *AgentDeclaration) (bool, error) {
-	return s.holdContractWithStop(ctx, runID, challengeID, question, holdReasonContractStopped, stopHoldOptions(StopKindDelegateStopped, agent))
+	return s.holdContractWithStop(ctx, runID, challengeID, question, holdReasonContractStopped, stopHoldOptions(StopKindDelegateStopped, s.liveDeclaration(agent)))
 }
 
 // holdContractWithReason は holdReclaimedContractStart と同じ保留を、理由 reason で、止まり方を渡さずに立てる。
@@ -2120,6 +2122,9 @@ func (s *Store) PollContractRuns(ctx context.Context, in ContractPollInput) ([]C
 		if busy {
 			continue
 		}
+		// 状態の確認 1 件ごとに写しを作る（止まり・子の問い・人あての関門を誰に渡すかを、この 1 件の中では同じ値で決める）。
+		in := in
+		in.AgentDecl = s.liveDeclaration(in.AgentDecl)
 		connector, err := findCLIConnector(in.ConnDecl, row.ConnectorID)
 		var rep *ContractRunReport
 		if err == nil {
@@ -2297,7 +2302,7 @@ func (s *Store) holdUnrecordedContractStops(ctx context.Context, agent *AgentDec
 	held := 0
 	var firstErr error
 	for _, t := range targets {
-		ok, err := s.holdReclaimedContractStart(ctx, formatRunID(t.runID), formatChallengeID(t.challengeID), t.question, agent)
+		ok, err := s.holdReclaimedContractStart(ctx, formatRunID(t.runID), formatChallengeID(t.challengeID), t.question, s.liveDeclaration(agent))
 		if err != nil {
 			firstErr = firstErrOr(firstErr, err)
 			continue

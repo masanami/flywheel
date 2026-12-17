@@ -69,7 +69,7 @@ func TestFinish3_WithdrawDoesNotCancelARunWhoseRecordedStateIsAnEnd(t *testing.T
 	f.heldWithTaskRun(t, "in_progress")
 	f.succeed(t)
 	f.client.cancelOut = ContractLaunchOutput{Result: RunResultErrored, ErrorSummary: "exit 1"}
-	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.cid, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client})
+	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.cid, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client})
 	if err != nil || n != 1 {
 		t.Fatalf("CancelOpenContractRuns = %d, %v, want 1, nil", n, err)
 	}
@@ -166,7 +166,7 @@ func TestFinish3_StoppedNotLandedIsOneWrite(t *testing.T) {
 	f.sql(t, `CREATE TRIGGER fail_hold BEFORE INSERT ON hold BEGIN SELECT RAISE(ABORT, 'boom'); END`)
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateCancelled, nil, func(st *ContractStatus) { st.Artifacts = landedArts })}
 	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{
-		AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare,
+		AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare,
 	})
 	if f.taskStatus(t) != "verifying" || f.ref(t, "land_ref") == "" || f.text(t, `SELECT COALESCE(ended_at, '') FROM contract_run`) != "" {
 		t.Fatalf("task = %s, land_ref = %q: a partial write remains", f.taskStatus(t), f.ref(t, "land_ref"))
