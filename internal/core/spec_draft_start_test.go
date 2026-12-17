@@ -708,6 +708,7 @@ func TestStartSpecDraft_BudgetAmount(t *testing.T) {
 			t.Parallel()
 			f := newSDSFixture(t)
 			f.flowConnector().SpecDraftBudgetUSD, f.agent.MaxRunBudgetUSD = tc.declared, tc.max
+			pinRunLimit(t, f.s, tc.max) // 起動の直前に宣言のファイルから読み直す
 			f.record(t, "x", SpecDraft{})
 			f.delegate(t, 100)
 			command := f.client.starts[0]

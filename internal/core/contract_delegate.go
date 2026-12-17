@@ -832,8 +832,12 @@ func (s *Store) contractRepoWorkDir(ctx context.Context, agent *AgentDeclaration
 	var planOK bool
 	var binding *sourceBinding
 	var doneCovers map[string]bool
+	var limitFacts planRunLimitFacts
 	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
 		if plan, planOK, err = loadApprovedPlanAnySpec(ctx, tx, cid); err != nil || !planOK {
+			return err
+		}
+		if limitFacts, err = loadPlanRunLimitFacts(ctx, tx, cid, int64(plan.Version)); err != nil {
 			return err
 		}
 		if doneCovers, err = loadDoneTaskCovers(ctx, tx, cid); err != nil {
@@ -848,12 +852,16 @@ func (s *Store) contractRepoWorkDir(ctx context.Context, agent *AgentDeclaration
 	if !planOK || conn == nil {
 		return "", false, nil
 	}
-	validated, vok := validateJ2Output([]byte(plan.Spec), j2ValidationContext{Agent: agent, Conn: conn, HasSource: binding != nil, SkipFlowReason: true, RecheckCriteria: true, DoneCovers: doneCovers})
+	validated, vok := validateJ2Output([]byte(plan.Spec), j2ValidationContext{Agent: agent, Conn: conn, HasSource: binding != nil, SkipFlowReason: true, SkipRunLimit: true, RecheckCriteria: true, DoneCovers: doneCovers})
 	if !vok {
 		return "", false, nil
 	}
 	task, ok := validated.soleTask()
 	if !ok {
+		return "", false, nil
+	}
+	// 実装の枠と 1 回の実行の上限の比べ（決められないときと同じく、作業場所を決めない）。
+	if v := decidePlanRunLimit(limitFacts, validated, s.liveDeclaration(agent)); len(v.exceeded) > 0 {
 		return "", false, nil
 	}
 	repo, _ := conn.findConnectorRepo(task.Repo)

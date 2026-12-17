@@ -356,7 +356,8 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 			return ErrSlotUnavailable
 		}
 		repo, connector := in.ConnDecl.findConnectorRepo(d.Repo)
-		maxMicros := specDraftBudgetMicros(in.AgentDecl, connector)
+		// 1 回の実行の上限は起動 1 件ごとに読み直す（docs/features/settings-apply-to-running-cycle.md）。
+		maxMicros := specDraftBudgetMicros(s.liveDeclaration(in.AgentDecl), connector)
 		if cycleIDInt != nil {
 			if err := s.evalCycleBudgetTx(ctx, tx, *cycleIDInt, maxMicros); err != nil {
 				return err

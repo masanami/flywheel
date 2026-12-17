@@ -496,7 +496,7 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 	if n, ok := parseCycleID(in.CycleID); ok {
 		cycleIDInt = &n
 	}
-	maxMicros := usdToMicros(agent.MaxRunBudgetUSD)
+	maxMicros := usdToMicros(s.liveDeclaration(agent).MaxRunBudgetUSD) // 起動 1 件ごとに読み直す
 	runIDInt, err := s.beginContractRunMarked(ctx, cid, cycleIDInt, planVersion, sessionID, maxMicros, true, nil, nil, true, budgetBucketImpl, agent.MaxParallelRuns)
 	if reason, ok := cycleRefusal(err); ok {
 		return nil, notStarted(reason, ""), nil
