@@ -153,14 +153,8 @@ func (s *Store) pendingReviewReply(ctx context.Context, row *contractRunRow, pla
 		if row.TaskID != nil {
 			h = h.forTask(formatTaskID(*row.TaskID))
 		}
-		var lastContract int64
-		contractQ, contractArgs := `SELECT COALESCE(MAX(id), 0) FROM run WHERE challenge_id = ? AND kind = 'contract' AND operation_id IS NULL`, []any{row.ChallengeID}
-		if row.TaskID != nil {
-			// 差し戻しの指摘を渡したかは、このタスクの契約の run だけで比べる（別のタスクの run を挟んでも指摘は渡す）。
-			contractQ += ` AND task_id = ?`
-			contractArgs = append(contractArgs, *row.TaskID)
-		}
-		if err := tx.QueryRowContext(ctx, contractQ, contractArgs...).Scan(&lastContract); err != nil {
+		lastContract, err := loadLastContractCommandID(ctx, tx, row.ChallengeID, row.TaskID)
+		if err != nil {
 			return err
 		}
 		// スーパーバイザーの send_back の添え書き（まだ返していないもの）。あるときは、差し戻しの上限に当たっていても、1 回だけ返す。
@@ -218,7 +212,7 @@ func (s *Store) pendingReviewReply(ctx context.Context, row *contractRunRow, pla
 // 契約のコマンドを呼んだ後は返さないので、同じ note を 2 回返さない。
 func loadUndeliveredSendBackNote(ctx context.Context, tx *sql.Tx, challengeID int64, taskID *int64) (string, error) {
 	taskCond, args := `task_id IS NULL`, []any{challengeID}
-	runQ, runArgs := `SELECT MAX(started_at) FROM run WHERE challenge_id = ? AND kind = 'contract' AND operation_id IS NULL`, []any{challengeID}
+	runQ, runArgs := `SELECT MAX(`+runLastStartedExpr+`) FROM run WHERE challenge_id = ? AND kind = 'contract' AND operation_id IS NULL`, []any{challengeID}
 	if taskID != nil {
 		taskCond = `task_id = ?`
 		args = append(args, *taskID)
@@ -257,7 +251,7 @@ func loadCompletionRejectionAfterContract(ctx context.Context, tx *sql.Tx, chall
 		return "", err
 	}
 	var lastRun sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT MAX(started_at) FROM run WHERE challenge_id = ? AND kind = 'contract' AND operation_id IS NULL`, challengeID).Scan(&lastRun); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(`+runLastStartedExpr+`) FROM run WHERE challenge_id = ? AND kind = 'contract' AND operation_id IS NULL`, challengeID).Scan(&lastRun); err != nil {
 		return "", err
 	}
 	var undelivered []CompletionRejection
@@ -269,4 +263,18 @@ func loadCompletionRejectionAfterContract(ctx context.Context, tx *sql.Tx, chall
 		undelivered = append(undelivered, r)
 	}
 	return formatCompletionRejectionsSection(undelivered), nil
+}
+
+// loadLastContractCommandID は、課題（taskID があればそのタスク）の契約のコマンドの run のうち、最後のものの内部整数 ID（無ければ 0）。
+// 差し戻しの指摘を渡したかは、この ID と J5 の run の ID を比べて決める。束の行（変化の無い確認を寄せた行）は、最後に寄せた確認の ID で数える。
+func loadLastContractCommandID(ctx context.Context, tx *sql.Tx, challengeID int64, taskID *int64) (int64, error) {
+	q, args := `SELECT COALESCE(MAX(`+runLastIDExpr+`), 0) FROM run WHERE challenge_id = ? AND kind = 'contract' AND operation_id IS NULL`, []any{challengeID}
+	if taskID != nil {
+		// 差し戻しの指摘を渡したかは、このタスクの契約の run だけで比べる（別のタスクの run を挟んでも指摘は渡す）。
+		q += ` AND task_id = ?`
+		args = append(args, *taskID)
+	}
+	var last int64
+	err := tx.QueryRowContext(ctx, q, args...).Scan(&last)
+	return last, err
 }

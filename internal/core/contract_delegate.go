@@ -566,6 +566,9 @@ type contractRunRow struct {
 	// autoObservation は DB の列ではない。真なら、この行へ呼ぶ resume は、観測の待ちから自動で呼ぶ（答えを持たない）もので、
 	// 状態確認と同じく変化の無いものを印付きにする。人・監督の回答で呼ぶ resume は偽のまま（出来事として残す）。
 	autoObservation bool
+	// observedRunID は DB の列ではない。この行へ最後に呼んだ変化の無い確認になりうる呼び出し（状態の確認、観測の待ちからの答え無しの resume）の
+	// flywheel の run（内部整数 ID。無ければ 0）。続く扱いが済んだ後に、呼び出し側が束の行へ寄せる run を決める。
+	observedRunID int64
 	// sentNote は DB の列ではない。この周の resume で、保留（sentNoteHold）への回答の添え書きを渡したときの文。resume の出力が
 	// 「添え書きはどのステップにも届かなかった」と返したら、作業ログへ残す（recordUndeliveredNote）。
 	sentNote     string
