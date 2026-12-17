@@ -212,7 +212,7 @@ func (f *delegateFixture) input(cycleID string, id *string) DelegateInput {
 
 func (f *delegateFixture) cycle(t *testing.T, budget float64) string {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: budget, Exclusive: false})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: budget, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}

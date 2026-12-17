@@ -134,7 +134,7 @@ func budgetGateStatus() ContractStatus {
 
 func (f *benchmarkRunFixture) beginCycle(t *testing.T, side CycleSide) *Cycle {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "cycle", BudgetUSD: 10, Exclusive: true, Side: side})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "cycle", BudgetUSD: 10, Exclusive: true, Side: side})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}

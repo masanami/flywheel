@@ -1172,7 +1172,7 @@ func (s *Store) beginContractRunMarked(ctx context.Context, cid int64, cycleID, 
 				}
 			}
 			if cycleID != nil {
-				if err := evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
+				if err := s.evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
 					return err
 				}
 			}

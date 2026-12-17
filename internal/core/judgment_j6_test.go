@@ -123,7 +123,7 @@ func (f *j6Fixture) occ(t *testing.T, id, kind, outcome string, cause any) strin
 
 func (f *j6Fixture) cycle(t *testing.T, budget float64) string {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: budget})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: budget})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -233,7 +233,7 @@ func (s *Store) beginReflectRun(ctx context.Context, row *operationRow, cycleID 
 			return errReflectSlotFull
 		}
 		if cycleID != nil {
-			if err := evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
+			if err := s.evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
 				return err
 			}
 		}

@@ -491,7 +491,7 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 			// （§予算ガード「起動の前に…評価し、真なら起動しない」の元の現行の
 			// 評価式）。評価式は evalCycleBudgetTx（事前検査の checkCycleBudget と
 			// 共有）。
-			if err := evalCycleBudgetTx(ctx, tx, cyid, maxBudgetMicros); err != nil {
+			if err := s.evalCycleBudgetTx(ctx, tx, cyid, maxBudgetMicros); err != nil {
 				return err
 			}
 			cycleIDInt = &cyid

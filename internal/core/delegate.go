@@ -1171,7 +1171,7 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 			return 0, errParallelRunsFull
 		}
 		if cycleIDInt != nil {
-			if err := evalCycleBudgetTx(ctx, tx, *cycleIDInt, dc.estimateMicros()); err != nil {
+			if err := s.evalCycleBudgetTx(ctx, tx, *cycleIDInt, dc.estimateMicros()); err != nil {
 				return 0, err
 			}
 		}

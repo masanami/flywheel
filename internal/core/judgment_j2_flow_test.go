@@ -87,7 +87,7 @@ func newJ2Fixture(t *testing.T) *j2Fixture {
 
 func (f *j2Fixture) beginCycle(t *testing.T, budget float64) string {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "plan --auto", BudgetUSD: budget, Exclusive: false})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "plan --auto", BudgetUSD: budget, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}

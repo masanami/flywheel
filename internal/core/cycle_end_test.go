@@ -423,7 +423,7 @@ func delegateCycleInput(f *delegateFixture) CycleRunInput {
 func TestEndCycleWithReason_RejectsUnknownReason(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "t", BudgetUSD: 10})
+	cyc, err := s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "t", BudgetUSD: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

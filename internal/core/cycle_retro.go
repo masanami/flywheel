@@ -284,7 +284,7 @@ func (s *Store) retroStartDue(ctx context.Context, agent *AgentDeclaration, fres
 	}); err != nil {
 		return false, classifyReadWriteErr(err)
 	}
-	return spent+reserved+2*usdToMicros(slices.Min(calls)) <= usdToMicros(agent.CycleBudgetUSD), nil
+	return spent+reserved+2*usdToMicros(slices.Min(calls)) <= usdToMicros(s.currentCycleBudgetUSD(agent.CycleBudgetUSD)), nil
 }
 
 // RetroDueAfterOperation は、利用者の操作 trigger が成立した後に、振り返りの側を始める番かを返す。対象の操作は、

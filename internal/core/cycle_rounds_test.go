@@ -376,7 +376,7 @@ func TestProgressFingerprint_AC11_FailedJudgmentRecordsAreNotProgress(t *testing
 	inv := &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
 		return JudgmentLaunchOutput{Result: RunResultErrored, ErrorSummary: "boom"}
 	}}
-	cyc, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "t", BudgetUSD: 10})
+	cyc, err := f.s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "t", BudgetUSD: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

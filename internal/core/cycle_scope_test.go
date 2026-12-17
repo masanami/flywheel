@@ -372,7 +372,7 @@ func TestCycleScopeExclusiveCycle(t *testing.T) {
 	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
+	if _, err := f.s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
 		t.Fatal(err)
 	}
 	inv := mineThenPlanInvoker(t)
