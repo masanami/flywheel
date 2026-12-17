@@ -98,7 +98,7 @@ func TestProvisionalList_JSONElementHasTheFixedKeys(t *testing.T) {
 	if len(got) != 4 {
 		t.Fatalf("list = %v, want 4 decisions", got)
 	}
-	wantKeys := []string{"basis", "by_recommendation", "challenge_id", "challenge_title", "decision", "id", "kind", "question_index", "questions", "recorded_at", "supervisor_action_id", "task_id"}
+	wantKeys := []string{"alternatives", "basis", "by_recommendation", "challenge_id", "challenge_status", "challenge_title", "decision", "id", "kind", "question_index", "questions", "reason", "recorded_at", "review_class", "summary", "supervisor_action_id", "task_id"}
 	kinds := []string{"answer", "proceed", "split_followup", "replan"}
 	for i, e := range got {
 		if !reflect.DeepEqual(sortedKeysOf(e), wantKeys) {
@@ -191,9 +191,9 @@ func TestProvisionalList_DefaultExcludesConfirmedAndAllIncludesIt(t *testing.T) 
 	if len(all) != 3 {
 		t.Fatalf("--all list = %v, want 3", all)
 	}
-	wantKeys := []string{"basis", "by_recommendation", "challenge_id", "challenge_title", "confirmed_at", "confirmed_method", "confirmed_quote", "confirmed_route", "confirmed_session",
+	wantKeys := []string{"alternatives", "basis", "by_recommendation", "challenge_id", "challenge_status", "challenge_title", "confirmed_at", "confirmed_method", "confirmed_quote", "confirmed_route", "confirmed_session",
 		"correction_challenge_id", "correction_effect", "correction_text",
-		"decision", "id", "kind", "question_index", "questions", "recorded_at", "status", "supervisor_action_id", "task_id"}
+		"decision", "id", "kind", "question_index", "questions", "reason", "recorded_at", "review_class", "status", "summary", "supervisor_action_id", "task_id"}
 	for _, e := range all {
 		if !reflect.DeepEqual(sortedKeysOf(e), wantKeys) {
 			t.Errorf("--all element keys = %v, want %v", sortedKeysOf(e), wantKeys)

@@ -104,8 +104,7 @@ func chatProvisionalPrompt(ctx context.Context, tx *sql.Tx) (string, error) {
 	// 未確認の件数に上限はないので、問いと根拠を読み込むのは最古の 1 件だけ。
 	var count int
 	var oldest sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT count(*), min(id) FROM provisional_decision WHERE status = ?`,
-		ProvisionalStatusPending).Scan(&count, &oldest)
+	err = tx.QueryRowContext(ctx, `SELECT count(*), min(p.id) FROM provisional_decision p WHERE `+reviewPendingCondition).Scan(&count, &oldest)
 	if err != nil || count == 0 {
 		return "", err
 	}

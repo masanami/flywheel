@@ -37,6 +37,8 @@ type specSupervision struct {
 	// byRecommendation は answers と同じ並び（null を除いた答えの並び＝最後の対処の記録の questions と同じ順）で、その答えが、任せるモードで推奨と同じ番号の
 	// 答え（根拠の件数の検査を外して受けた答え）かを持つ。仮決めの印（provisional_decision.by_recommendation）になる。
 	byRecommendation []bool
+	// declared は手 proceed のときの、出力の最上位の区分・要約・理由・ほかの案の申告（最後に通った出力のもの。proceed の仮決めの行が使う）。
+	declared SVDeclaration
 	// proceed が真なら、保留を作らずに記録を済みにする（止まり方 spec_attempt_limit の手 proceed）。
 	proceed bool
 	// notCalled は、呼び直しを呼べなかったときの理由の文（保留の問いの文に書く。空なら書かない）。
@@ -165,6 +167,7 @@ func (sv *specSupervision) apply(attempts int, questions []SpecDraftQuestion, tr
 		sv.actions = append(sv.actions, sv.input(try.runID, out.Hand, out.Findings, out.Note, out.Basis, ActionExecuted))
 		if out.Hand == HandProceed {
 			sv.proceed, sv.remaining = true, nil
+			sv.declared = out.SVDeclaration
 		}
 		return
 	}
@@ -192,7 +195,11 @@ func (sv *specSupervision) apply(attempts int, questions []SpecDraftQuestion, tr
 		}
 		sv.answers = append(sv.answers, SpecDraftAnswer{Kind: SpecDraftAnswerKindAnswer, Attempt: attempts,
 			Question: q.Question, Answer: text, By: supervisorActorName, Basis: places})
-		answered = append(answered, SupervisorQuestion{Question: q.Question, Answer: text, Basis: a.Basis})
+		options := make([]string, len(q.Options))
+		for k, o := range q.Options {
+			options[k] = o.Label
+		}
+		answered = append(answered, applyDeclaration(SupervisorQuestion{Question: q.Question, Answer: text, Basis: a.Basis}, options, a.SVDeclaration, false))
 		sv.byRecommendation = append(sv.byRecommendation, isDelegatedMode(sv.req.Decl) && specAnswerMatchesRecommendation(q, a))
 		basis = append(basis, a.Basis...)
 	}
@@ -243,7 +250,7 @@ func (s *Store) writeSpecSupervisionActions(ctx context.Context, tx *sql.Tx, sv 
 			// 答えを持つ記録は最後の 1 件だけ（呼び直しの前の記録は failed で、仮決めを書かない）。
 			byRecommendation = sv.byRecommendation
 		}
-		if err := recordProvisionalDecisions(ctx, tx, id, remaining, nil, byRecommendation); err != nil {
+		if err := recordProvisionalDecisions(ctx, tx, id, provisionalRecordOptions{Remaining: remaining, ByRecommendation: byRecommendation, Declared: sv.declared}); err != nil {
 			return err
 		}
 	}

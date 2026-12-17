@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -25,6 +26,8 @@ type SVOutput struct {
 	Options        []SVOption        `json:"options"`
 	Conditions     []int             `json:"conditions"`
 	Answers        []*SVAnswer       `json:"answers"`
+	// SVDeclaration は proceed の区分・要約・理由・ほかの案の申告（出力の最上位に置く。任意で、無い・null・型が違うときも出力は不正にならない）。
+	SVDeclaration
 }
 
 // SVAnswer は問い 1 件への答え。Answer は、選択肢がある問いでは選んだ選択肢の見出し、無い問いでは回答の文。
@@ -36,6 +39,8 @@ type SVAnswer struct {
 	Choice *int              `json:"choice,omitempty"`
 	Answer string            `json:"answer"`
 	Basis  []SupervisorBasis `json:"basis"`
+	// SVDeclaration はこの答えの区分・要約・理由・ほかの案の申告（任意）。
+	SVDeclaration
 }
 
 // SVOption はスーパーバイザーが付ける選択肢 1 つ（見出しと説明だけ。識別は core が並びの順に o1・o2… と振る）。
@@ -61,6 +66,18 @@ const (
 
 // ErrSVOutputInvalid は、スーパーバイザーの出力が形・必須の項目・閉集合の条件を満たさないことを表す。
 var ErrSVOutputInvalid = fmt.Errorf("core: invalid supervisor judgment output")
+
+// svDeclarationSchemaProperties は、区分・要約・理由・ほかの案の欄のスキーマ（出力の最上位と answers の要素に同じキーで置く。どれも任意で、required に入れない）。
+// review_class に enum を置かない（知らない値で出力全体が不正にならないよう、値は説明で伝え、core が読むときに見てほしいものへ丸める）。
+func svDeclarationSchemaProperties() map[string]any {
+	return map[string]any{
+		"review_class": map[string]any{"type": []string{"string", "null"},
+			"description": "この決定を人が後で見るべきか。review（見てほしいもの）か record_only（記録だけのもの）。迷うときは review"},
+		"summary":      map[string]any{"type": []string{"string", "null"}, "description": "何をどう決めたかの 1 行"},
+		"reason":       map[string]any{"type": []string{"string", "null"}, "description": "そう決めた理由"},
+		"alternatives": map[string]any{"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}, "description": "選ばなかった案の並び"},
+	}
+}
 
 // svOutputSchema は SV の `--json-schema` に渡すスキーマ。手の値は SupervisorHandValues から作る。
 func svOutputSchema() []byte {
@@ -130,6 +147,10 @@ func svOutputSchema() []byte {
 		"required":             []string{"hand", "findings", "note", "basis", "recommendation", "options", "conditions", "answers"},
 		"additionalProperties": false,
 	}
+	props := schema["properties"].(map[string]any)
+	maps.Copy(props, svDeclarationSchemaProperties())
+	answerProps := props["answers"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	maps.Copy(answerProps, svDeclarationSchemaProperties())
 	b, _ := json.Marshal(schema)
 	return b
 }

@@ -509,7 +509,7 @@ func (s *Store) approvePlan(ctx context.Context, req supervisorHandRequest, t pl
 				return err
 			}
 			// 仮決めの記録は対処の記録と同じトランザクションで書く（起票した課題の ID を作った順に渡す）。
-			return recordProvisionalDecisions(ctx, tc.tx, actionID, nil, &provisionalApproval{Size: t.Size, FiledChallengeIDs: filed}, nil)
+			return recordProvisionalDecisions(ctx, tc.tx, actionID, provisionalRecordOptions{Approval: &provisionalApproval{Size: t.Size, FiledChallengeIDs: filed}})
 		},
 	}, supervisorPlanApprovalAttestation(id))
 	var filingErr *planApprovalFilingError

@@ -76,7 +76,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   goal withdraw <G-ID> --reason <理由> [--relayed --session <s> --quote <q>]   （目標を取り下げる。記録は残る）
   goal link <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題に目標を付ける。取り下げた目標は付けられない）
   goal unlink <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題から目標を外す）
-  provisional list [--all]   （SV の仮決めのうち、確かめていないものを記録した順に並べる。--all は確かめ済みを含む。読み取りだけ）
+  provisional list [--all]   （SV の仮決めのうち、確かめていない見てほしいものを記録した順に並べる。--all は記録だけのものと確かめ済みも含む全部で、区分で見分ける。読み取りだけ）
   provisional confirm <PD-ID> [--relayed --session <s> --quote <q>]   （仮決めを 1 件認める。本人確認は answer と同じ。仕事の状態は変わらない）
   provisional correct <PD-ID> --text <直しの文> [--relayed --session <s> --quote <q>]   （仮決めを 1 件直す。本人確認は answer と同じ。完了した課題は直しの課題を作り、取り下げた課題は記録だけ）
   status
