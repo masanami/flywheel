@@ -21,7 +21,7 @@ import (
 
 // 設定の書き換え（画面の設定・`flywheel settings set`）。正本は宣言のファイル agent.json の 1 つだけで、ここで
 // 許可した欄（auto_cycle・費用の上限・同時に動かす数・大きさごとの枠・autonomy〔書いてあれば supervisor も〕）の値のバイト列だけを差し替える（ほかのキー・順・書式は保つ）。ストアに上書きの値は持たない。
-// 宣言は使うたびに読み直されるので、書いた値は次に読んだ時点から効く。同時に動かす数は、走っているサイクルでも次の新しい開始から効く（docs/features/settings-apply-to-next-start.md）。ほかの設定はいまのまま、走っているサイクルは古い値のまま。
+// 宣言は使うたびに読み直されるので、書いた値は次に読んだ時点から効く。走っているサイクルでも、次に始めるものと次の判断から効く。動いているタスクはそのまま続く（同時に動かす数は docs/features/settings-apply-to-next-start.md、ほかの設定は docs/features/settings-apply-to-running-cycle.md）。
 
 // SettingsAttestationTarget は設定の変更の本人確認の対象。
 const SettingsAttestationTarget = "settings"

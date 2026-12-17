@@ -52,7 +52,7 @@ func delegatedGateFixture(t *testing.T, ra ContractRequestedAction) *contractFix
 
 func (f *contractFixture) pollGate(t *testing.T, j JudgmentInvoker) []ContractRunReport {
 	t.Helper()
-	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: j})
 	if err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
@@ -284,7 +284,7 @@ func TestDelegatedGate_SupervisorCannotJudge_HoldsWithTheReason(t *testing.T) {
 	t.Run("cycle budget", func(t *testing.T) {
 		f := delegatedGateFixture(t, deviationAction("REPORT"))
 		r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(gateAnswerJSON("follow-decision", "進める", gateBasis))}}
-		reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 			CycleID: f.cycle(t, 0.01), Reconcile: f.branches, Judgment: r})
 		if err != nil {
 			t.Fatal(err)
@@ -771,7 +771,7 @@ func (f *contractFixture) startGate(t *testing.T, ra ContractRequestedAction, j 
 	t.Helper()
 	f.client.startOut = waitingOut(&ra, nil)
 	rep, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5, Reconcile: f.branches, Judgment: j,
 	})
 	if err != nil {

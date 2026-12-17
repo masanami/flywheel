@@ -175,7 +175,7 @@ func TestCycleScopeMonitorsExistingRunWithoutStartingOutside(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateSucceeded, nil, nil)}
-	reports, err := f.s.PollContractRuns(scoped, ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
+	reports, err := f.s.PollContractRuns(scoped, ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
 	if err != nil || len(reports) != 1 || reports[0].State != ContractStateSucceeded {
 		t.Fatalf("reports=%+v err=%v", reports, err)
 	}
@@ -237,7 +237,7 @@ func TestCycleScopeOutsideObservationContinues(t *testing.T) {
 	observe := waitingOut(&ContractRequestedAction{Kind: "observe", Decider: "any", Text: "observing"}, nil)
 	f.client.queue = []ContractLaunchOutput{observe, observe}
 	poll := func() []ContractRunReport {
-		r, err := f.s.PollContractRuns(scoped, ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
+		r, err := f.s.PollContractRuns(scoped, ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -372,7 +372,7 @@ func TestCycleScopeExclusiveCycle(t *testing.T) {
 	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
+	if _, err := f.s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
 		t.Fatal(err)
 	}
 	inv := mineThenPlanInvoker(t)
@@ -576,7 +576,7 @@ func TestCycleScopeOutsideObservationAnswerGoesToOwner(t *testing.T) {
 	observe := waitingOut(&ContractRequestedAction{Kind: "observe", Decider: "any", Text: "observing"}, nil)
 	f.client.queue = []ContractLaunchOutput{observe, observe}
 	f.client.resumeOut = waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "question"}, nil)
-	in := ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: router}
+	in := ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: router}
 	for i := 0; i < 2; i++ {
 		reps, err := f.s.PollContractRuns(scoped, in)
 		if err != nil || len(reps) != 1 || reps[0].Held != (i == 1) {
@@ -611,7 +611,7 @@ func TestCycleScopeOutsideObservationUnreadableGoesToOwner(t *testing.T) {
 	observe := waitingOut(&ContractRequestedAction{Kind: "observe", Decider: "any", Text: "observing"}, nil)
 	f.client.queue = []ContractLaunchOutput{observe, observe}
 	f.client.resumeOut = contractOut(ContractStateSucceeded, nil, func(st *ContractStatus) { st.Artifacts = landedArts })
-	in := ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare, Judgment: &svRouter{}}
+	in := ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare, Judgment: &svRouter{}}
 	before := len(f.client.resumes)
 	for i := 0; i < 2; i++ {
 		reps, err := f.s.PollContractRuns(scoped, in)

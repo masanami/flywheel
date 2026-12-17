@@ -182,7 +182,7 @@ S4e-1（計画の側と実行の側）の要件。次の 6 つの節に書く。
 
 ### 費用・利用上限・同時に走らせる数
 
-- 費用の上限は、宣言の `cycle_budget_usd` の 1 つのまま（オーナーの決定 2026-12-03 の 2）。起動の前の評価は、「いま開いている（終わっていない）両側の周の、使った額と予約額の合計 ＋ 評価額」が上限を超えるなら起動しない、とする。いまの評価（`evalCycleBudgetTx`）を、この式に改める。
+- 費用の上限は、宣言の `cycle_budget_usd` の 1 つのまま（オーナーの決定 2026-12-03 の 2）。起動の前の評価は、「いま開いている（終わっていない）両側の周の、使った額と予約額の合計 ＋ 評価額」が上限を超えるなら起動しない、とする。いまの評価（`evalCycleBudgetTx`）を、この式に改める。比べる上限の額は、起動を記録する書き込みの中で宣言を読み直した `cycle_budget_usd`（読めなければ最後に読めた額。動いているサイクルでも変えた直後の起動から効く。[仕様](settings-apply-to-running-cycle.md)）で、周の記録の額が違えば同じ書き込みで合わせる。
 - 評価と実行の記録の追加は、いまと同じく 1 つの書き込みの中で行う（両側が同時に予約しても、合計が上限を超えない）。
 - 片方の側がサイクルの費用の上限で起動しなかった（理由 `cycle_budget`）とき、その側は、当たった時点で、自分の周の行に止まりの印（理由 `budget` と時刻）を書く。
 - 片方の側が利用上限に当たったとき、その側は、当たった時点で、自分の周の行に止まりの印（理由 `rate_limited` と時刻）を書く。
@@ -1033,7 +1033,7 @@ S4a で足す値。
   - `watching[]` の要素: `challenge_id`・`task_id`・`title`（タスクの題名）・`state`（`working`・`verifying`・`waiting_owner`）・`run_started_at`・`spent_usd`。
   - `state` の分け: `working` は、作業中の実行に数える実行（`active_runs` は、この件数と同じ）。`waiting_owner` は、オーナーの回答か承認を待っている実行（課題が保留・完了確認待ち）。`verifying` は、そのどちらでもない、終わっていない実行（レビュー待ちで、検証か「入れてよい」を待つもの）。
   - `last_end_reason`: 最後に終わったサイクルの終わった理由。無ければ `null`。
-  - `running.spent_usd`・`running.budget_usd` は、そのサイクルの使った額と上限。`watching[].spent_usd` は、その実行が使った額。`running.stop_requested` は、止める指示を受けているか（真偽）。
+  - `running.spent_usd` は、そのサイクルの使った額。`running.budget_usd`（側ごとの `running` も同じ）は、走っている間は次の起動の判定に使う額（宣言の `cycle_budget_usd`）で、`shared_budget.limit_usd` と同じ値。宣言を読めないときは `null`（額を出さない。[仕様](settings-apply-to-running-cycle.md)）。`watching[].spent_usd` は、その実行が使った額。`running.stop_requested` は、止める指示を受けているか（真偽）。
   - 走っていないときの最後のサイクルは、いまある `last_ended_at`・`last_result` と、`last_end_reason` で出す。
 - 操作の後の 1 行（コマンドのテキストの出力と、画面の承認の後の表示で、同じ文を使う）: `started`「サイクルを始めました。」／`already_running`「走っているサイクルが、続きを進めます。」／`no_work`「いま進められるものが無いので、サイクルは始めていません。」／`disabled`「サイクルを自動で始めない設定です。」／`unavailable`「サイクルを始められませんでした。`flywheel cycle` で始められます。」。この `unavailable` の文はコマンドのテキストの出力の文で、画面では画面の操作（「その他」の画面の「サイクルを回す」）を案内する。
 - 承認の口の応答と、サイクルを始める操作のコマンドの `--json`: `cycle`（`started`・`reason`）。
@@ -2208,7 +2208,7 @@ S4a（長く走るサイクル）の受入基準。特に断らない限り、�
 - [ ] 判断点が 0.50、終わっていない実行が読み取りで 1.20 を使ったサイクルの `running.spent_usd` は、1.70 になる。
 - [ ] `running.started_at` は、そのサイクルの始まった時刻になる。
 - [ ] `running.max_parallel_runs` は、宣言の、同時に走らせる数の上限になる。宣言を読めないときは `null` になり、読めない理由が `settings_error` に入る（`flywheel cycle status` は誤りで終わらず、終了コード 0 で知らせる。側ごとの `running` も同じ。詳細は `docs/features/settings-apply-to-next-start.md` の「宣言のファイルが読めないとき」）。
-- [ ] `running.budget_usd` は、そのサイクルの費用の上限になる。
+- [ ] `running.budget_usd` は、次の起動の判定に使う費用の上限（宣言の `cycle_budget_usd`）になり、`shared_budget.limit_usd` と同じ額になる。宣言を読めないときは `null`。
 - [ ] `running.active_runs` は、作業中の実行の件数になる。
 - [ ] `running.watching` は、終わっていない実行ごとに 1 要素を持つ。
 - [ ] 要素の `challenge_id` は、その実行の課題になる。

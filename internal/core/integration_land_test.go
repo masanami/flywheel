@@ -118,7 +118,7 @@ func newIgLandFixture(t *testing.T) *igLandFixture {
 func (f *igLandFixture) pollLand(t *testing.T) {
 	t.Helper()
 	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{
-		AgentDecl: f.agent, ConnDecl: f.conn, Client: igHookClient{ContractClient: f.client, before: f.onStatus}, CycleID: f.cycle(t, 300), Reconcile: f.branches,
+		AgentDecl: f.pinned(), ConnDecl: f.conn, Client: igHookClient{ContractClient: f.client, before: f.onStatus}, CycleID: f.cycle(t, 300), Reconcile: f.branches,
 		Checks: f.checks, Compare: f.compare,
 	}); err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
@@ -847,7 +847,7 @@ func TestLandSucceeded_HoldAndEndedRecordAreWrittenTogether(t *testing.T) {
 	f.sql(t, `CREATE TRIGGER fail_end BEFORE UPDATE OF ended_at ON contract_run WHEN NEW.ended_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'boom'); END`)
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateSucceeded, nil, func(st *ContractStatus) { st.Artifacts = landedArts })}
 	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{
-		AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare,
+		AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare,
 	})
 	if n := f.count(t, `SELECT COUNT(*) FROM hold`); n != 0 {
 		t.Fatalf("holds = %d, want 0 (the ended record failed, so the hold must not remain)", n)

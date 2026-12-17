@@ -145,7 +145,7 @@ func TestStartContractDelegation_ReclaimedDuringStartHoldsTheChallenge(t *testin
 		}
 	}
 	rep, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: rc,
+		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: rc,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5,
 	})
 	if err != nil {
@@ -236,7 +236,7 @@ func TestPollContractRuns_ContinuesAfterOneReadFails(t *testing.T) {
 	cid2 := f.newInProgress(t, "T2", "P2", planSpec(nil))
 	f.client.startOut = contractOut(ContractStateRunning, nil, func(st *ContractStatus) { st.RunID = "ext-2" })
 	if _, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: cid2, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: cid2, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5,
 	}); err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestPollContractRuns_ConcurrentReadsDoNotDoubleCountCost(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: &statusOnlyClient{out: f.client.last}, CycleID: cycleID})
+			_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: &statusOnlyClient{out: f.client.last}, CycleID: cycleID})
 		}()
 	}
 	wg.Wait()
@@ -713,7 +713,7 @@ func TestPollContractRuns_SweepFailureDoesNotStopTheReads(t *testing.T) {
 	cid2 := f.newInProgress(t, "T2", "P2", planSpec(nil))
 	f.client.startOut = contractOut(ContractStateRunning, nil, func(st *ContractStatus) { st.RunID = "ext-2" })
 	if _, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: cid2, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: cid2, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5,
 	}); err != nil {
 		t.Fatal(err)
@@ -722,7 +722,7 @@ func TestPollContractRuns_SweepFailureDoesNotStopTheReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, float64Ptr(2), func(st *ContractStatus) { st.RunID = "ext-2" })}
-	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300)})
+	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300)})
 	if err == nil {
 		t.Fatal("poll returned no error, want the sweep failure reported")
 	}
@@ -742,7 +742,7 @@ func TestPollContractRuns_ValidatesTheIDBeforeTheSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := "not-an-id"
-	_, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, ChallengeID: &bad})
+	_, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, ChallengeID: &bad})
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("err = %v, want ErrValidation", err)
 	}

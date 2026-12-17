@@ -495,7 +495,7 @@ func TestSpecDraftDelegate_StartWithoutTheDraftIsRefused(t *testing.T) {
 	f := sdContractFixture(t)
 	f.cid = sdNew(t, f.delegateFixture, "direct", sdCriteria(true, ""), "main-repo", "impl", "a")
 	in := ContractStartInput{
-		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5, Reconcile: f.branches,
 	}
 	_, err := f.s.StartContractDelegation(context.Background(), in)

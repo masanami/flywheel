@@ -252,7 +252,7 @@ func TestAutoExclusion_OtherStagesReportTheExcludedChallenges(t *testing.T) {
 	}
 
 	// 分類の段（classify --auto）の結果の not_started にも出る（J1 は起動しない）。
-	res, err := f.s.ClassifyAutoJ1(context.Background(), J1AutoInput{AgentDecl: f.agent, Invoker: f.j3, CycleID: f.cycle(t, 300)})
+	res, err := f.s.ClassifyAutoJ1(context.Background(), J1AutoInput{AgentDecl: f.pinned(), Invoker: f.j3, CycleID: f.cycle(t, 300)})
 	if err != nil {
 		t.Fatal(err)
 	}

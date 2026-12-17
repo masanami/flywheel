@@ -654,7 +654,7 @@ func TestPlanApprovalSV_RateLimited_LeavesOneFailedActionWithNullHand(t *testing
 	b := f.awaiting(t, "rl-b", paSpec(nil))
 	f.inv.result = JudgmentLaunchOutput{Result: RunResultErrored, RateLimited: true}
 	jc := NewJudgmentCycle(f.cycle)
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, jc)
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, jc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -683,7 +683,7 @@ func TestPlanApprovalSV_RateLimitedVersion_IsNotCalledAfterTheLimitClears(t *tes
 	f := newPlanApprovalFixture(t)
 	id := f.awaiting(t, "rl", paSpec(nil))
 	f.inv.result = JudgmentLaunchOutput{Result: RunResultErrored, RateLimited: true}
-	if _, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle)); err != nil {
+	if _, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle)); err != nil {
 		t.Fatal(err)
 	}
 	f.approve("ok") // 利用上限が解けた
@@ -699,7 +699,7 @@ func TestPlanApprovalSV_CycleBudgetExhausted_LeavesAFailedActionWithoutApproval(
 	f := newPlanApprovalFixture(t)
 	f.cycle = f.j6Fixture.cycle(t, 0.001)
 	id := f.awaiting(t, "budget", paSpec(nil))
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle))
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1134,7 +1134,7 @@ func TestPlanApprovalSV_Processed_CountsOnlyTheTargetsWhoseJudgmentWasCalled(t *
 	f.awaiting(t, "rl-count-a", paSpec(nil))
 	f.awaiting(t, "rl-count-b", paSpec(nil))
 	f.inv.result = JudgmentLaunchOutput{Result: RunResultErrored, RateLimited: true}
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle))
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1201,7 +1201,7 @@ func TestPlanApprovalSV_ApprovedInAPlanSideCycle_StartsTheExecSide(t *testing.T)
 			}
 			f.stage(t)
 			var started []CycleSide
-			in := CycleRunInput{AgentDecl: f.agent, Side: CycleSidePlan, StartSide: func(_ context.Context, side CycleSide) error {
+			in := CycleRunInput{AgentDecl: f.pinned(), Side: CycleSidePlan, StartSide: func(_ context.Context, side CycleSide) error {
 				started = append(started, side)
 				return nil
 			}}

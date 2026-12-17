@@ -140,7 +140,7 @@ func TestProvisionalReplanJ3_DelegationAfterTheNewPlanCarriesThePreviousDelivera
 		m["repo"], m["operation"], m["size"] = "main-brief", "brief", "S"
 		m["budget_impl_usd"], m["budget_review_usd"] = 6, 1
 	}))
-	if _, err := f.s.PlanAutoJ2(ctx, J2AutoInput{ChallengeID: &id, AgentDecl: f.agent, ConnDecl: f.conn, Invoker: j2, Upstream: f.upstream, CycleID: f.cycle(t, 300)}); err != nil {
+	if _, err := f.s.PlanAutoJ2(ctx, J2AutoInput{ChallengeID: &id, AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: j2, Upstream: f.upstream, CycleID: f.cycle(t, 300)}); err != nil {
 		t.Fatalf("PlanAutoJ2: %v", err)
 	}
 	c, err := f.s.GetChallenge(ctx, id)

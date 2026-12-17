@@ -99,7 +99,7 @@ func TestTargetBase_DelegationReportQuestions(t *testing.T) {
 			dc := &delegationContext{Challenge: ch.Challenge, Repo: f.conn.Repos[0]}
 			r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON("x|" + c.basis))}}
 			route, err := f.s.routeQuestionsToSupervisor(context.Background(), dc, &DelegationReport{Questions: []DelegationQuestion{{Text: "q"}}},
-				&childQuestionEnv{In: DelegateInput{AgentDecl: f.agent, ConnDecl: f.conn, Judgment: r, CycleID: f.cycle(t, 300)}})
+				&childQuestionEnv{In: DelegateInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Judgment: r, CycleID: f.cycle(t, 300)}})
 			if err != nil {
 				t.Fatal(err)
 			}
