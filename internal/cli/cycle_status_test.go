@@ -199,3 +199,91 @@ func TestCycleStatusAndStop_DelegatedEnv_Rejected(t *testing.T) {
 		t.Errorf("stop_requested_at = %v, want NULL", v)
 	}
 }
+
+// AC-a5afc03f・AC-4cd80c8f・AC-2b9ce0b8: サイクルが動いている間に宣言を壊しても、誤りにならず終了コード 0 で、
+// 件数の代わりに読めないことと理由を出す。--json は max_parallel_runs が null で settings_error に理由が入る。宣言を直すと戻る。
+func TestCycleStatus_RunningWithUnreadableDeclaration(t *testing.T) {
+	for name, content := range brokenAgentDeclarations {
+		t.Run(name, func(t *testing.T) {
+			ws, _ := runningCycleWorkspace(t, time.Second)
+			now := time.Now().UTC().Format(csTimeLayout)
+			sideID := coretest.InsertCycle(t, ws, "manual", 300_000_000, now)
+			coretest.Exec(t, ws, `UPDATE cycle SET side = 'exec' WHERE id = ?`, sideID)
+			coretest.InsertNamedLock(t, ws, "cycle_exec", sideID, 1, "host", now, now)
+			writeAgentDeclaration(t, ws, content)
+			code, out, errOut := runCLIRaw(t, "cycle", "status", "--workspace", ws)
+			if code != 0 {
+				t.Fatalf("exit = %d (%s), want 0", code, errOut)
+			}
+			if !strings.Contains(out, "設定を読めないので、最後に読めた値で動いています") {
+				t.Errorf("output:\n%s", out)
+			}
+			if strings.Contains(out, "件 / 上限") {
+				t.Errorf("output shows a count:\n%s", out)
+			}
+			code, jout, errOut := runCLIRaw(t, "cycle", "status", "--workspace", ws, "--json")
+			if code != 0 {
+				t.Fatalf("--json exit = %d (%s)", code, errOut)
+			}
+			doc := decodeJSON(t, jout)
+			r := doc["running"].(map[string]any)
+			if v, ok := r["max_parallel_runs"]; !ok || v != nil {
+				t.Errorf("running.max_parallel_runs = %v (present=%v), want null", v, ok)
+			}
+			if msg, _ := r["settings_error"].(string); msg == "" || !strings.Contains(out, msg) {
+				t.Errorf("running.settings_error = %q, want the reason shown in the text too", r["settings_error"])
+			}
+			sideRunnings := 0
+			for _, side := range doc["sides"].([]any) {
+				if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
+					sideRunnings++
+					if v, ok := sr["max_parallel_runs"]; !ok || v != nil {
+						t.Errorf("side running.max_parallel_runs = %v (present=%v), want null", v, ok)
+					}
+					if msg, _ := sr["settings_error"].(string); msg == "" {
+						t.Errorf("side running.settings_error = %v, want the reason", sr["settings_error"])
+					}
+				}
+			}
+			if sideRunnings < 1 {
+				t.Fatalf("sides = %v; want at least one side's running", doc["sides"])
+			}
+
+			writeAgentDeclaration(t, ws, `{"max_parallel_runs": 3}`)
+			doc = runJSON(t, ws, "cycle", "status")
+			r = doc["running"].(map[string]any)
+			if r["max_parallel_runs"] != float64(3) {
+				t.Errorf("after fixing: max_parallel_runs = %v, want 3", r["max_parallel_runs"])
+			}
+			if _, ok := r["settings_error"]; ok {
+				t.Errorf("after fixing: settings_error present: %v", r)
+			}
+			fixedSides := 0
+			for _, side := range doc["sides"].([]any) {
+				if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
+					fixedSides++
+					if sr["max_parallel_runs"] != float64(3) {
+						t.Errorf("after fixing: side max_parallel_runs = %v, want 3", sr["max_parallel_runs"])
+					}
+					if _, ok := sr["settings_error"]; ok {
+						t.Errorf("after fixing: side settings_error present: %v", sr)
+					}
+				}
+			}
+			if fixedSides != sideRunnings {
+				t.Errorf("after fixing: %d side runnings, want %d", fixedSides, sideRunnings)
+			}
+		})
+	}
+}
+
+// AC-4cd80c8f: 読めない理由は、端末へ出す前に制御文字を見える形にする（ESC が端末へ届かない）。
+func TestCycleStatusText_UnreadableDeclarationReasonEscapesControlCharacters(t *testing.T) {
+	cs := &core.CycleStatus{State: core.CycleStateRunning, Running: &core.RunningCycle{
+		StartedAt: time.Now(), Trigger: "manual", ActiveRuns: 2, SettingsError: "bad\x1b[2J\nfake line",
+	}}
+	out := cycleStatusText(cs, time.Now(), 0)
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "\nfake line") || !strings.Contains(out, "最後に読めた値で動いています") || strings.Contains(out, "件 / 上限") {
+		t.Errorf("output:\n%q", out)
+	}
+}

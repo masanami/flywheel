@@ -1156,8 +1156,9 @@ export interface CycleStatus {
 export interface CycleRunning {
   active_runs: number;
   budget_usd: number;
-  max_parallel_runs: number;
+  max_parallel_runs: number | null;
   rounds: number;
+  settings_error?: string;
   spent_usd: number;
   started_at: string;
   stop_requested: boolean;

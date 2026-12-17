@@ -100,7 +100,7 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 		artifactRef = integRef.String
 	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue, KeepOpenIssue: keepOpenIssue})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue, KeepOpenIssue: keepOpenIssue, PrimaryEngine: primaryEngineArg(opts.Agent)})
 	if err != nil {
 		j.result, j.detail = ExecutionResultUnsupported, "could not fill the reflect command: "+err.Error()
 		return j, nil
