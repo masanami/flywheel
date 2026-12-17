@@ -33,6 +33,7 @@ export function CompletionApproveControl({
   reload,
   onGone,
   onActive,
+  onAccepted,
   present,
 }: {
   approval: ApprovalSummary;
@@ -43,6 +44,8 @@ export function CompletionApproveControl({
   onGone: () => void;
   // 送っている間と ✓ を見せている間を親へ知らせる（その間は読み直しで中身が消えても、写しを出し続ける）。
   onActive: (active: boolean) => void;
+  // 受け付けた時（✓ を出す前）。
+  onAccepted?: () => void;
   present: () => boolean;
 }) {
   const { report, fail } = useOperationNotices();
@@ -76,6 +79,7 @@ export function CompletionApproveControl({
     setSeen(approval.version);
     try {
       await request();
+      onAccepted?.();
       flow.accept(op);
     } catch (e) {
       flow.fail();

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { CompletionApproval } from "../../approve-completion/CompletionApproval.tsx";
 import { useChat } from "../../chat/context.ts";
 
@@ -15,6 +15,12 @@ import { ImpactTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { Tag } from "../../parts/Tag.tsx";
+import {
+  type Judged,
+  adjustWaitingCount,
+  holdUnit,
+  useJudged,
+} from "../../shell/judged.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { formatWaited } from "../../shell/waited.ts";
 import { NO_WAITING_TEXT, fleetWaiting } from "../../shell/waiting.ts";
@@ -23,9 +29,11 @@ import {
   buildBlockedOperationRows,
   buildWaitingRows,
   challengeIdLabel,
+  questionsForRows,
 } from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
 import { NotificationGuide } from "./NotificationGuide.tsx";
+import { composeRows } from "./composeRows.ts";
 import {
   AI_EMPTY,
   AI_READ_ERROR,
@@ -82,6 +90,9 @@ function QuestionBody({
   reload,
   now,
   challengeTitle,
+  live,
+  judged,
+  listedHolds,
 }: {
   row: WaitingRow;
   challengeTitle?: string;
@@ -91,14 +102,48 @@ function QuestionBody({
   now: number;
   open: boolean;
   bodyId: string;
+  live: LiveState;
+  judged: Judged;
+  // 読み直した一覧にいまある問いの保留の ID。
+  listedHolds: ReadonlySet<string>;
 }) {
   const questions = row.questions ?? [];
+  const listedRef = useRef(listedHolds);
+  listedRef.current = listedHolds;
+  const unitOf = (holdId: string) => holdUnit(row.key, holdId);
   const state = useHoldAnswer(
     agentName,
     challengeId,
     reload,
-    undefined,
+    (holdId) => {
+      // 受け付けた。受け付けた後に始めた読み直しが成功するまで、この問いの写しを隠す根拠にする。
+      judged.api.accept(agentName, unitOf(holdId), live.loads(), true);
+      void live.reloadFleet();
+    },
     challengeTitle,
+    (holdId) => listedRef.current.has(holdId),
+  );
+  // 送っている間と ✓ の間の問いを、一覧の組み立てへ知らせる（読み直しで消えても、その問いは同じ位置に出し続ける）。
+  const activeIds = state.activeIds.join("\n");
+  const reported = useRef<string[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 合図は押している問いの集まりの変化だけ
+  useLayoutEffect(() => {
+    const now = activeIds === "" ? [] : activeIds.split("\n");
+    for (const id of now)
+      if (!reported.current.includes(id))
+        judged.api.activate(agentName, unitOf(id));
+    for (const id of reported.current)
+      if (!now.includes(id)) judged.api.deactivate(agentName, unitOf(id));
+    reported.current = now;
+  }, [activeIds]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 外れるときだけ
+  useLayoutEffect(
+    () => () => {
+      for (const id of reported.current)
+        judged.api.deactivate(agentName, unitOf(id));
+      reported.current = [];
+    },
+    [],
   );
   // 行を閉じても送信中の状態は保ち、確認操作だけを破棄する。
   if (!open) return null;
@@ -174,13 +219,58 @@ function WaitingItem({
   live,
   agentName,
   challengeTitle,
+  judged,
+  listedKeys,
+  listedHolds,
+  onFocusLost,
 }: {
   row: WaitingRow;
   live: LiveState;
   agentName: string;
   challengeTitle?: string;
+  judged: Judged;
+  // 読み直した一覧にいまある行の鍵（無いときの失敗は右下の知らせに出す）。
+  listedKeys: ReadonlySet<string>;
+  listedHolds: ReadonlySet<string>;
+  // この行が外れるときにフォーカスがこの行の中にあった。
+  onFocusLost: (key: string) => void;
 }) {
   const chat = useChat();
+  const rootRef = useRef<HTMLLIElement>(null);
+  const keyRef = useRef(row.key);
+  keyRef.current = row.key;
+  const lostRef = useRef(onFocusLost);
+  lostRef.current = onFocusLost;
+  // 外れる時は、画面の部品が消える前に、フォーカスがこの行の中にあったかを見る。
+  useLayoutEffect(
+    () => () => {
+      const el = rootRef.current;
+      if (el && document.activeElement && el.contains(document.activeElement))
+        lostRef.current(keyRef.current);
+    },
+    [],
+  );
+  // 押したボタンにフォーカスがあるとき、✓ に替わってボタンが無くなっても、フォーカスを行の見出しに保つ
+  // （行が外れる時に、次の行の見出しへ移せるようにするため。操作中の行だけ）。
+  const focusInside = useRef(false);
+  const operating =
+    judged.stateOf(agentName, row.key) !== "none" ||
+    judged.holdStatesOf(agentName, row.key).some((x) => x !== "none");
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || !focusInside.current || !operating) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body)
+      el.querySelector<HTMLElement>(":scope > .waiting-head")?.focus();
+  });
+  const feedbackActive = (active: boolean) =>
+    active
+      ? judged.api.activate(agentName, row.key)
+      : judged.api.deactivate(agentName, row.key);
+  const accepted = () => {
+    judged.api.accept(agentName, row.key, live.loads(), false);
+    void live.reloadFleet();
+  };
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const category = categoryOf(row);
@@ -235,7 +325,19 @@ function WaitingItem({
   );
   return (
     <li
+      ref={rootRef}
+      onFocus={() => {
+        focusInside.current = true;
+      }}
+      onBlur={(e) => {
+        if (
+          e.relatedTarget !== null &&
+          !e.currentTarget.contains(e.relatedTarget as Node)
+        )
+          focusInside.current = false;
+      }}
       className="waiting-row card"
+      data-row-key={row.key}
       data-kind={row.kind}
       data-category={category}
       data-challenge-id={row.challengeId}
@@ -271,6 +373,9 @@ function WaitingItem({
           reload={live.reloadQuestions}
           now={now}
           challengeTitle={challengeTitle}
+          live={live}
+          judged={judged}
+          listedHolds={listedHolds}
         />
       ) : open ? (
         <div className="waiting-body" id={bodyId}>
@@ -288,6 +393,9 @@ function WaitingItem({
               agentName={agentName}
               id={row.challengeId}
               heading="h3"
+              onFeedbackActive={feedbackActive}
+              onAccepted={accepted}
+              listed={listedKeys.has(row.key)}
             />
           ) : null}
           {row.kind === "plan_approval" && row.challengeId !== undefined ? (
@@ -298,6 +406,11 @@ function WaitingItem({
               proposal={category === "proposal"}
               heading="h3"
               rejectable={rejectableOf(row)}
+              onFeedbackActive={feedbackActive}
+              onApproved={accepted}
+              onRejected={accepted}
+              onPassed={accepted}
+              listed={listedKeys.has(row.key)}
             />
           ) : null}
           {detailHref !== null ? (
@@ -316,7 +429,21 @@ export function WaitingScreen({
   live,
   agentName,
 }: { live: LiveState; agentName: string }) {
-  const waiting = fleetWaiting(live, agentName);
+  const fresh = fleetWaiting(live, agentName);
+  // 読み直しが失敗しても、押した行（送っている間・✓ の間・隠している間）は消さない。最後に読めた一覧で組み立てる。
+  const lastReady = useRef<{
+    agent: string;
+    needsHuman: Extract<typeof fresh, { state: "ready" }>["needsHuman"];
+  } | null>(null);
+  const judged = useJudged(live);
+  if (fresh.state === "ready")
+    lastReady.current = { agent: agentName, needsHuman: fresh.needsHuman };
+  const waiting =
+    fresh.state === "error" &&
+    lastReady.current?.agent === agentName &&
+    judged.hasAny(agentName)
+      ? ({ state: "ready", needsHuman: lastReady.current.needsHuman } as const)
+      : fresh;
 
   const data = live.data[agentName];
   const titles = new Map(
@@ -334,7 +461,11 @@ export function WaitingScreen({
       ? buildWaitingRows(
           { name: agentName },
           waiting.needsHuman,
-          live.questions?.questions ?? [],
+          questionsForRows(live, (id) =>
+            judged
+              .holdStatesOf(agentName, `answer:${id}`)
+              .some((x) => x !== "none"),
+          ),
           (id) => titles.get(id) ?? id,
           issueNumberOf,
         )
@@ -342,6 +473,51 @@ export function WaitingScreen({
   const sorted = DISPLAY_KINDS.flatMap((kind) =>
     rows.filter((row) => row.kind === kind),
   );
+  // 押した行は、送っている間と ✓ の間は読み直した一覧から消えても同じ位置に残し、2 秒の後は、受け付けた後の読み直しが成功するまで隠す。
+  const prevRows = useRef<{ agent: string; rows: WaitingRow[] }>({
+    agent: agentName,
+    rows: [],
+  });
+  const shownRows =
+    waiting.state === "ready"
+      ? composeRows(
+          judged,
+          agentName,
+          sorted,
+          prevRows.current.agent === agentName ? prevRows.current.rows : [],
+        )
+      : [];
+  if (waiting.state === "ready")
+    prevRows.current = { agent: agentName, rows: shownRows };
+  const listedKeys = new Set(rows.map((r) => r.key));
+  const listedHolds = new Set(
+    rows.flatMap((r) => (r.questions ?? []).map((q) => q.hold.hold_id)),
+  );
+  const count = adjustWaitingCount(judged, agentName, rows.length, rows);
+
+  // 外した行にフォーカスがあったときは、次の行の見出しへ、次の行が無ければ一覧の見出しへ移す。
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const lostFocus = useRef<string | null>(null);
+  const lastKeys = useRef<string[]>([]);
+  const keysNow = shownRows.map((r) => r.key).join("\n");
+  useLayoutEffect(() => {
+    const keys = keysNow === "" ? [] : keysNow.split("\n");
+    const lost = lostFocus.current;
+    lostFocus.current = null;
+    if (lost !== null && !keys.includes(lost)) {
+      const after = lastKeys.current.slice(lastKeys.current.indexOf(lost) + 1);
+      const next = after.find((k) => keys.includes(k));
+      const item = [...(listRef.current?.children ?? [])].find(
+        (li) => (li as HTMLElement).dataset.rowKey === next,
+      );
+      const target =
+        item?.querySelector<HTMLElement>(":scope > .waiting-head") ??
+        titleRef.current;
+      target?.focus();
+    }
+    lastKeys.current = keys;
+  }, [keysNow]);
   const seen = new Set(rows.map((row) => row.challengeId));
   // スロット行の課題 ID は横断 API に無い。カードが返した直近の run との結びを使う。
   const slots = new Set(
@@ -385,10 +561,10 @@ export function WaitingScreen({
       aria-labelledby="screen-title"
       data-testid="waiting-screen"
     >
-      <h2 id="screen-title">
+      <h2 id="screen-title" ref={titleRef} tabIndex={-1}>
         {WAITING_TITLE}
         {waiting.state === "ready" ? (
-          <span className="waiting-count"> {rows.length} 件</span>
+          <span className="waiting-count"> {count} 件</span>
         ) : null}
       </h2>
       <NotificationGuide />
@@ -411,10 +587,16 @@ export function WaitingScreen({
       ) : null}
       {waiting.state === "ready" ? (
         <>
-          {rows.length ? <p className="screen-lead">{WAITING_LEAD}</p> : null}
-          {rows.length ? (
-            <ul className="waiting-list" data-testid="waiting-rows">
-              {sorted.map((row) => (
+          {shownRows.length ? (
+            <p className="screen-lead">{WAITING_LEAD}</p>
+          ) : null}
+          {shownRows.length ? (
+            <ul
+              className="waiting-list"
+              data-testid="waiting-rows"
+              ref={listRef}
+            >
+              {shownRows.map((row) => (
                 <WaitingItem
                   key={JSON.stringify([agentName, row.key])}
                   row={row}
@@ -425,6 +607,12 @@ export function WaitingScreen({
                       ? titles.get(row.challengeId)
                       : undefined
                   }
+                  judged={judged}
+                  listedKeys={listedKeys}
+                  listedHolds={listedHolds}
+                  onFocusLost={(key) => {
+                    lostFocus.current = key;
+                  }}
                 />
               ))}
             </ul>

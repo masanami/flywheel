@@ -22,6 +22,7 @@ import { AgentRail } from "./AgentRail.tsx";
 import { NotFound } from "./NotFound.tsx";
 import { Toasts } from "./Toasts.tsx";
 import { TopBar } from "./TopBar.tsx";
+import { JudgedProvider } from "./judged.tsx";
 import { OperationNoticesProvider } from "./operationNotices.tsx";
 import { type Route, hrefOf, useHashRoute } from "./route.ts";
 import { NEW_SCREENS } from "./screens.tsx";
@@ -172,54 +173,59 @@ export function Shell({ live }: { live: LiveState }) {
   return (
     <NoticesContext.Provider value={notices}>
       <OperationNoticesProvider>
-        <ChatContext.Provider value={chatContext}>
-          <div className="shell">
-            <AgentRail live={live} current={current} />
-            <div className="shell-column">
-              <TopBar live={live} current={current} agent={agent} />
-              <div className="shell-main">
-                {live.listLoaded && live.loadError ? (
-                  <ErrorText label="読み込みに失敗" error={live.loadError} />
-                ) : null}
-                {live.fleetError ? (
-                  <ErrorText
-                    label="集約の読み込みに失敗"
-                    error={live.fleetError}
-                  />
-                ) : null}
-                <div className="shell-body">{body}</div>
-              </div>
-              {/* 本文の列の右下（対話の欄の手前）に出す。作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
-              <Toasts
-                agentName={agent?.state === "ok" ? agent.name : null}
-                waitingAdded={waitingAdded}
-              />
-            </div>
-            {chatAgent ? (
-              <>
-                {chatOpen ? (
-                  <ChatResizeHandle width={chatWidth} onWidth={setChatWidth} />
-                ) : null}
-                <ChatPanel
-                  key={chatAgent.name}
-                  waitingRevision={waitingRevision}
-                  width={chatWidth}
-                  text={drafts.get(chatAgent.name) ?? ""}
-                  updateText={(update) => updateDraft(chatAgent.name, update)}
-                  busy={chatBusy.has(chatAgent.name)}
-                  lock={() => lockChat(chatAgent.name)}
-                  unlock={() => unlockChat(chatAgent.name)}
-                  live={live}
-                  agentName={chatAgent.name}
-                  open={chatOpen}
-                  onToggle={() => setChatOpen((o) => !o)}
-                  viewing={viewing}
-                  focusRequest={focusRequest}
+        <JudgedProvider live={live}>
+          <ChatContext.Provider value={chatContext}>
+            <div className="shell">
+              <AgentRail live={live} current={current} />
+              <div className="shell-column">
+                <TopBar live={live} current={current} agent={agent} />
+                <div className="shell-main">
+                  {live.listLoaded && live.loadError ? (
+                    <ErrorText label="読み込みに失敗" error={live.loadError} />
+                  ) : null}
+                  {live.fleetError ? (
+                    <ErrorText
+                      label="集約の読み込みに失敗"
+                      error={live.fleetError}
+                    />
+                  ) : null}
+                  <div className="shell-body">{body}</div>
+                </div>
+                {/* 本文の列の右下（対話の欄の手前）に出す。作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
+                <Toasts
+                  agentName={agent?.state === "ok" ? agent.name : null}
+                  waitingAdded={waitingAdded}
                 />
-              </>
-            ) : null}
-          </div>
-        </ChatContext.Provider>
+              </div>
+              {chatAgent ? (
+                <>
+                  {chatOpen ? (
+                    <ChatResizeHandle
+                      width={chatWidth}
+                      onWidth={setChatWidth}
+                    />
+                  ) : null}
+                  <ChatPanel
+                    key={chatAgent.name}
+                    waitingRevision={waitingRevision}
+                    width={chatWidth}
+                    text={drafts.get(chatAgent.name) ?? ""}
+                    updateText={(update) => updateDraft(chatAgent.name, update)}
+                    busy={chatBusy.has(chatAgent.name)}
+                    lock={() => lockChat(chatAgent.name)}
+                    unlock={() => unlockChat(chatAgent.name)}
+                    live={live}
+                    agentName={chatAgent.name}
+                    open={chatOpen}
+                    onToggle={() => setChatOpen((o) => !o)}
+                    viewing={viewing}
+                    focusRequest={focusRequest}
+                  />
+                </>
+              ) : null}
+            </div>
+          </ChatContext.Provider>
+        </JudgedProvider>
       </OperationNoticesProvider>
     </NoticesContext.Provider>
   );

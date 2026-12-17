@@ -91,6 +91,7 @@ export function CompletionApproval({
   show: given,
   onReload,
   onFeedbackActive,
+  onAccepted,
   listed = true,
   heading: Heading = "h4",
   showBudget = true,
@@ -103,6 +104,8 @@ export function CompletionApproval({
   onReload?: () => void;
   // 送っている間と ✓ を見せている間（その間は読み直しで中身が消えても、写しを出し続ける）を親へ知らせる。
   onFeedbackActive?: (active: boolean) => void;
+  // 受け付けた時（✓ を出す前）を親へ知らせる。
+  onAccepted?: () => void;
   // 親の最新の内容にも、この待ちがあるか（無いときの失敗は右下の知らせに出す）。
   listed?: boolean;
   // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
@@ -322,6 +325,7 @@ export function CompletionApproval({
         }}
         onGone={() => setGone(true)}
         onActive={activeChanged}
+        onAccepted={onAccepted}
         present={() => presentRef.current}
       />
       {/* 使った額（試作 v8 の .v3-used）: ボタンの下に小さな灰で出す。 */}

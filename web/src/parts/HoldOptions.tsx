@@ -70,6 +70,8 @@ export function useHoldAnswer(
   onChanged: () => void,
   onAnswered?: (holdId: string, option: string) => void,
   challengeTitle?: string,
+  // 失敗が分かった時に、その問いが読み直した一覧にまだあるか（無ければ、失敗は右下の知らせに出す）。渡さなければ、画面にある問いにはその場に出す。
+  isListed?: (holdId: string) => boolean,
 ): HoldAnswerState {
   const { report, fail } = useOperationNotices();
   const locks = useRef(new Set<string>());
@@ -155,8 +157,9 @@ export function useHoldAnswer(
         if (changed) setStale((m) => ({ ...m, [holdId]: check }));
         const reason = changed ? HOLD_CHANGED_NOTE : errorMessage(e);
         if (
-          (shown.current.get(holdId) ?? 0) > 0 ||
-          (shown.current.get(NOTICES_PLACE) ?? 0) > 0
+          ((shown.current.get(holdId) ?? 0) > 0 ||
+            (shown.current.get(NOTICES_PLACE) ?? 0) > 0) &&
+          (isListed?.(holdId) ?? true)
         )
           setFailure(holdId, {
             holdId,
@@ -177,6 +180,7 @@ export function useHoldAnswer(
       challengeTitle,
       onChanged,
       onAnswered,
+      isListed,
       report,
       fail,
       setPhase,
