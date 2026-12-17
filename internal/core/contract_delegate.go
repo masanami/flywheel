@@ -1316,6 +1316,8 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 	if result != RunResultSucceeded {
 		status = nil
 	}
+	// 成功して契約の出力として読めた呼び出しか。別のプロセスが先に終えていて下で status を nil にしても、この真偽は変わらない。
+	readable := status != nil
 
 	// 費用の差分は書き込みのトランザクションの中で、その時点の累計を読み直して決める（別のプロセスが先に
 	// 同じ契約の run を読んで記録していても、二重に数えない）。
@@ -1412,9 +1414,10 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 		}
 		unchanged = artifactsSame && c.observationUnchanged(result, status, delta)
 		output := string(out.RawOutput)
-		if c.Observation && result == RunResultSucceeded && status != nil {
-			// 状態の確認の出力は、全ステップの履歴と図を含めず、状態・要約・要求・成果物と今のステップだけを残す
-			// （全ステップは contract_run_step、図は contract_run.definition_graph に保存する）。読めなければ生のまま。
+		if readable {
+			// 成功して読めた出力は、呼び出しの種類（開始・状態の確認・再開・承認・取り消し）と契約の実行の種類によらず、
+			// 状態・要約・要求・成果物と今のステップだけを残す（全ステップは contract_run_step、図は contract_run.definition_graph に
+			// 保存する）。別のプロセスが先に終えていた場合も同じ。JSON として読めなければ生のまま。
 			if slim, ok := slimObservationOutput(out.RawOutput); ok {
 				output = slim
 			}
