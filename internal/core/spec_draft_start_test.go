@@ -210,7 +210,7 @@ func TestStartSpecDraft_CommandAndRecords(t *testing.T) {
 		"--input", "brief_dir=" + runDir,
 		"--input", "repo_dir=" + filepath.Join(ws, "w1"),
 		"--input", "challenge_id=pre-" + id,
-		"--budget-usd", "15", "spec-draft"}
+		"--budget-usd", "15", "--primary-engine", "claude", "spec-draft"}
 	if !slices.Equal(f.client.starts[0], want) {
 		t.Fatalf("command =\n%q\nwant\n%q", f.client.starts[0], want)
 	}

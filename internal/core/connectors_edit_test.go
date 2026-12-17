@@ -494,7 +494,7 @@ func TestAddFlowOperation_ChecksTheFlowThroughTheContractClientCheckFlow(t *test
 	if _, err := s.AddFlowOperation(context.Background(), nil, AddFlowOperationInput{Connector: "flywheel-flow", Flow: "my-flow", Contract: recording}, connectorsEditAtt(t)); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/bin/flywheel-under-test", "flow", "check", "--workspace", s.Workspace(), "--json", "my-flow"}
+	want := []string{"/bin/flywheel-under-test", "flow", "check", "--workspace", s.Workspace(), "--json", "--primary-engine", "claude", "my-flow"}
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("flow check command = %q, want %q", got, want)
 	}
