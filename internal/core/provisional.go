@@ -97,6 +97,13 @@ type ProvisionalDecision struct {
 	ByRecommendation bool
 	RecordedAt       time.Time
 	Status           ProvisionalStatus
+	// ReviewClass は区分（記録のときに決めて行に書く。後から変えない）。Summary・Reason・Alternatives は行ごとの表示の値で、
+	// 行に書いた値か、無いときの規則（composeProvisionalDisplay）で組み立てた値（Alternatives は nil にしない）。ChallengeStatus は課題のいまの状態。
+	ReviewClass     ReviewClass
+	Summary         string
+	Reason          string
+	Alternatives    []string
+	ChallengeStatus Status
 	// ConfirmedAt 以下は確かめた後だけ値を持つ（未確認では nil）。ConfirmedSession・ConfirmedQuote は方式 relayed のときだけ。
 	ConfirmedAt      *time.Time
 	ConfirmedRoute   *string
@@ -127,14 +134,36 @@ func provisionalDecisionApprovePlan(version int64, filed []string) string {
 	return d
 }
 
-// provisionalRow は挿入する 1 行。
+// provisionalRow は挿入する 1 行。reviewClass は記録するときに決めた区分、summary・reason・alternatives は監督役が書いた値か
+// flywheel が選択肢から作ったほかの案（無ければ空・nil で、列は NULL にする）。
 type provisionalRow struct {
 	questionIndex    *int
 	kind             ProvisionalKind
 	questions        []string
 	decision         string
 	byRecommendation bool
+	reviewClass      ReviewClass
+	summary          string
+	reason           string
+	alternatives     []string
 }
+
+// provisionalRecordOptions は recordProvisionalDecisions の、手ごとの追加の入力。
+type provisionalRecordOptions struct {
+	// Remaining は proceed の行だけが使う（残っていた下書きの問いの文の全部）。
+	Remaining []string
+	// Approval は approve_plan の行だけが使う（ほかの手では nil）。
+	Approval *provisionalApproval
+	// ByRecommendation は種類 answer の行だけが使う（i 番目の問いの答えが、根拠の件数の検査を外して受けた推奨と同じ答えなら真。nil・範囲外は偽）。
+	ByRecommendation []bool
+	// Declared は監督役の出力の最上位の申告。proceed の区分と、split_followup・replan の要約・理由・ほかの案が使う
+	// （answer は答えごとの申告を対処の記録の questions から読み、approve_plan は使わない）。
+	Declared SVDeclaration
+}
+
+// reviewPendingCondition は「未確認の見てほしいもの」の SQL の条件（p は provisional_decision の別名）。件数（status・概況・対話の欄の文）と
+// 既定の一覧が同じ数え方になるよう、1 か所に置く（§12）。
+const reviewPendingCondition = `p.status = 'pending' AND p.review_class = 'review'`
 
 // withNote は決めたことの文に、添え書きが空でなければ改行を挟んで足す。
 func withNote(decision, note string) string {
@@ -148,8 +177,10 @@ func withNote(decision, note string) string {
 // 結果が executed でない記録・手が無い記録・手が対象の表に無い記録では、何も書かない。remaining は proceed の行だけが使う
 // （残っていた下書きの問いの文の全部）。approval は approve_plan の行だけが使う（ほかの手では nil を渡す）。byRecommendation は種類 answer の行だけが使う
 // （i 番目の問いの答えが、根拠の件数の検査を外して受けた推奨と同じ答えなら真。nil・範囲外は偽。ほかの種類の行は常に偽）。
+// 区分は §8 の表の順で決めて行に書く（approve_plan・split_followup・replan は flywheel の固定、answer は対処の記録の questions に持たせた区分、proceed は申告）。
 // 誤りは、呼び出し側のトランザクションを巻き戻すために返す。
-func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64, remaining []string, approval *provisionalApproval, byRecommendation []bool) error {
+func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64, opts provisionalRecordOptions) error {
+	remaining, approval, byRecommendation := opts.Remaining, opts.Approval, opts.ByRecommendation
 	list, err := querySupervisorActions(ctx, tx, `WHERE id = ?`, actionID)
 	if err != nil {
 		return err
@@ -171,25 +202,39 @@ func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64,
 		if a.PlanVersion == nil || approval == nil {
 			return fmt.Errorf("core: supervisor_action %d: approve_plan needs a plan version and an approval result", actionID)
 		}
-		rows = append(rows, provisionalRow{kind: kind,
+		// 計画の承認の代行は記録だけに固定する。要約・理由・ほかの案は行に書かず、読むときに組み立てる。
+		rows = append(rows, provisionalRow{kind: kind, reviewClass: ReviewClassRecordOnly,
 			questions: []string{fmt.Sprintf("計画の版 %d（大きさ %s）を承認してよいか", *a.PlanVersion, approval.Size)},
 			decision:  withNote(provisionalDecisionApprovePlan(*a.PlanVersion, approval.FiledChallengeIDs), a.Note)})
 	case ProvisionalKindAnswer:
 		for i, q := range a.Questions {
 			idx := i
+			// 区分・要約・理由・ほかの案は、答えたときに対処の記録の questions へ持たせた値（人あてのゲートも同じ）。区分が無い要素は見てほしいもの。
+			class := ReviewClassReview
+			if q.ReviewClass == string(ReviewClassRecordOnly) {
+				class = ReviewClassRecordOnly
+			}
 			rows = append(rows, provisionalRow{questionIndex: &idx, kind: kind, questions: []string{q.Question}, decision: q.Answer,
-				byRecommendation: i < len(byRecommendation) && byRecommendation[i]})
+				byRecommendation: i < len(byRecommendation) && byRecommendation[i],
+				reviewClass:      class, summary: q.Summary, reason: q.Reason, alternatives: q.Alternatives})
 		}
 	case ProvisionalKindProceed:
-		rows = append(rows, provisionalRow{kind: kind, questions: remaining, decision: withNote(provisionalDecisionProceed, a.Note)})
+		rows = append(rows, provisionalRow{kind: kind, questions: remaining, decision: withNote(provisionalDecisionProceed, a.Note),
+			reviewClass: opts.Declared.declaredReviewClass(), summary: collapseToOneLine(string(opts.Declared.Summary)),
+			reason: strings.TrimSpace(string(opts.Declared.Reason)), alternatives: opts.Declared.normalizedAlternatives()})
 	case ProvisionalKindSplitFollowup:
 		texts := make([]string, len(a.Conditions))
 		for i, c := range a.Conditions {
 			texts[i] = c.Text
 		}
-		rows = append(rows, provisionalRow{kind: kind, questions: texts, decision: withNote(provisionalDecisionSplitFollowup, a.Note)})
+		// 範囲や費用が変わりうるので、申告に関わらず見てほしいものに固定する（要約・理由・ほかの案は申告を使う）。
+		rows = append(rows, provisionalRow{kind: kind, questions: texts, decision: withNote(provisionalDecisionSplitFollowup, a.Note),
+			reviewClass: ReviewClassReview, summary: collapseToOneLine(string(opts.Declared.Summary)),
+			reason: strings.TrimSpace(string(opts.Declared.Reason)), alternatives: opts.Declared.normalizedAlternatives()})
 	case ProvisionalKindReplan:
-		rows = append(rows, provisionalRow{kind: kind, questions: []string{a.Findings}, decision: withNote(provisionalDecisionReplan, a.Note)})
+		rows = append(rows, provisionalRow{kind: kind, questions: []string{a.Findings}, decision: withNote(provisionalDecisionReplan, a.Note),
+			reviewClass: ReviewClassReview, summary: collapseToOneLine(string(opts.Declared.Summary)),
+			reason: strings.TrimSpace(string(opts.Declared.Reason)), alternatives: opts.Declared.normalizedAlternatives()})
 	}
 	cid, _ := parseChallengeID(a.ChallengeID)
 	var taskID any
@@ -221,10 +266,20 @@ func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64,
 		if r.questionIndex != nil {
 			idx = *r.questionIndex
 		}
+		var alternatives any
+		if len(r.alternatives) > 0 {
+			b, err := json.Marshal(r.alternatives)
+			if err != nil {
+				return err
+			}
+			alternatives = string(b)
+		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, by_recommendation, recorded_at, status)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-			cid, taskID, a.ID, idx, string(r.kind), string(questionsJSON), r.decision, string(basisJSON), r.byRecommendation, formatTimestamp(a.CreatedAt)); err != nil {
+			`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, by_recommendation, recorded_at, status,
+			     review_class, summary, reason, alternatives)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+			cid, taskID, a.ID, idx, string(r.kind), string(questionsJSON), r.decision, string(basisJSON), r.byRecommendation, formatTimestamp(a.CreatedAt),
+			string(r.reviewClass), emptyAsNull(r.summary), emptyAsNull(r.reason), alternatives); err != nil {
 			return err
 		}
 	}
@@ -233,11 +288,12 @@ func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64,
 
 const provisionalColumns = `p.id, p.challenge_id, c.title, p.task_id, p.supervisor_action_id, p.question_index, p.kind, p.questions, p.decision, p.basis, p.by_recommendation, p.recorded_at,
 	p.status, p.confirmed_at, p.confirmed_route, p.confirmed_method, p.confirmed_session, p.confirmed_quote,
-	p.correction, p.correction_effect, p.correction_challenge_id`
+	p.correction, p.correction_effect, p.correction_challenge_id,
+	p.review_class, p.summary, p.reason, p.alternatives, c.status, a.note, a.findings, a.plan_version`
 
 func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]ProvisionalDecision, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT `+provisionalColumns+` FROM provisional_decision p JOIN challenge c ON c.id = p.challenge_id `+where+` ORDER BY p.id ASC`, args...)
+		`SELECT `+provisionalColumns+` FROM provisional_decision p JOIN challenge c ON c.id = p.challenge_id JOIN supervisor_action a ON a.id = p.supervisor_action_id `+where+` ORDER BY p.id ASC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -253,9 +309,15 @@ func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, ar
 			session, quote                     sql.NullString
 			correction, effect                 sql.NullString
 			correctionChallenge                sql.NullInt64
+			class, challengeStatus             string
+			storedSummary, storedReason        sql.NullString
+			storedAlternatives                 sql.NullString
+			actionNote, actionFindings         string
+			planVersion                        sql.NullInt64
 		)
 		if err := rows.Scan(&id, &cid, &d.ChallengeTitle, &taskID, &d.SupervisorActionID, &idx, &kind, &questions, &d.Decision, &basis, &d.ByRecommendation, &at,
-			&status, &confirmedAt, &route, &method, &session, &quote, &correction, &effect, &correctionChallenge); err != nil {
+			&status, &confirmedAt, &route, &method, &session, &quote, &correction, &effect, &correctionChallenge,
+			&class, &storedSummary, &storedReason, &storedAlternatives, &challengeStatus, &actionNote, &actionFindings, &planVersion); err != nil {
 			return nil, err
 		}
 		d.ID = formatProvisionalDecisionID(id)
@@ -299,6 +361,20 @@ func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, ar
 			v := formatChallengeID(correctionChallenge.Int64)
 			d.CorrectionChallengeID = &v
 		}
+		d.ReviewClass = ReviewClass(class)
+		d.ChallengeStatus = Status(challengeStatus)
+		stored := provisionalDisplay{Summary: storedSummary.String, Reason: storedReason.String}
+		if storedAlternatives.Valid {
+			if err := json.Unmarshal([]byte(storedAlternatives.String), &stored.Alternatives); err != nil {
+				return nil, fmt.Errorf("provisional_decision.alternatives is not valid JSON: %w", err)
+			}
+		}
+		var planVersionPtr *int64
+		if planVersion.Valid {
+			planVersionPtr = &planVersion.Int64
+		}
+		shown := composeProvisionalDisplay(&d, stored, actionNote, actionFindings, planVersionPtr)
+		d.Summary, d.Reason, d.Alternatives = shown.Summary, shown.Reason, shown.Alternatives
 		out = append(out, d)
 	}
 	return out, rows.Err()
@@ -313,7 +389,7 @@ func nullStringPtr(s sql.NullString) *string {
 }
 
 // ListProvisionalDecisions は仮決めを、記録した順（古い順）にすべて返す（件数の上限は無い。読み取りだけ）。
-// all が偽なら未確認（pending）だけ、真なら確かめ済みを含める。無ければ空のスライス。
+// all が偽なら未確認（pending）の見てほしいもの（review）だけ、真なら記録だけのものと確かめ済みを含める全部（§12）。無ければ空のスライス。
 func (s *Store) ListProvisionalDecisions(ctx context.Context, all bool) ([]ProvisionalDecision, error) {
 	var out []ProvisionalDecision
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -321,7 +397,7 @@ func (s *Store) ListProvisionalDecisions(ctx context.Context, all bool) ([]Provi
 		if all {
 			out, err = queryProvisionalDecisions(ctx, tx, ``)
 		} else {
-			out, err = queryProvisionalDecisions(ctx, tx, `WHERE p.status = ?`, string(ProvisionalStatusPending))
+			out, err = queryProvisionalDecisions(ctx, tx, `WHERE `+reviewPendingCondition)
 		}
 		return err
 	})

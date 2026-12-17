@@ -380,7 +380,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜77 の書き出しは、版 78 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜78 の書き出しは、版 79 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 78 までは provisional_decision.review_class（approve_plan だけ record_only、ほかは review）・summary・reason・alternatives（NULL）が無い。
 	// 版 77 までは chat_prompt.position_body_chars・position_activity_count（NULL。位置を持たない確認）が無い。
 	// 版 76 までは request_document.prototype_name（NULL。試作の置き場を結び付けていない）が無い。
 	// 版 75 までは hold.question_title（NULL）が無い。
@@ -392,7 +393,7 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == chatPromptPositionSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
+	legacy := storeVersion == provisionalReviewClassSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
@@ -463,6 +464,27 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
 			if _, ok := row["definition_content_sha256"]; !ok && row != nil {
 				row["definition_content_sha256"] = nil
+			}
+		}
+	}
+	if legacy && p.version < provisionalReviewClassSchemaVersion {
+		for _, row := range p.tables["provisional_decision"] {
+			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
+			if row == nil {
+				continue
+			}
+			if _, ok := row["review_class"]; !ok {
+				// 移行 0079 と同じ規則: 種類 approve_plan だけ記録だけ、ほかは見てほしいもの。
+				if kind, _ := row["kind"].(string); kind == string(ProvisionalKindApprovePlan) {
+					row["review_class"] = string(ReviewClassRecordOnly)
+				} else {
+					row["review_class"] = string(ReviewClassReview)
+				}
+			}
+			for _, col := range []string{"summary", "reason", "alternatives"} {
+				if _, ok := row[col]; !ok {
+					row[col] = nil
+				}
 			}
 		}
 	}

@@ -134,6 +134,7 @@
 ### 6. 仮決めの記録（S1）
 
 - SV が任せられたゲートに答えて関門を解いたら（対処の記録の結果が `executed` になったら）、その答えを仮決めとして C-159 の表 `provisional_decision` に残す（決まっていること 3・8）。対処の記録は手 `answer`・止まり方 `child_question` なので、C-159 の書き込み口 `recordProvisionalDecisions` の決まり（手 `answer` の記録では、答えた問い 1 件につき 1 件、種類 `answer`）で、1 件記録される。
+- 仮決めの区分・要約・理由・ほかの案（S5。C-159 の決定 14）: SV の出力の答えの要素に、任意の `review_class`・`summary`・`reason`・`alternatives`（文字列の並び）を書ける。この答えの仮決めは、品質検査の待ちでない人あての待ち（選択肢が `follow-decision`・`abort` など）なので、flywheel が固定する区分は当たらず、SV の申告に従う（`record_only` と書いたときだけ記録だけ。無い・読めない・知らない値は見てほしいもの）。人あてのゲートへの答えは、関門を解いた結果が決まってから仮決めを書くので、答えたときの申告は対処の記録の `questions` の要素（同じ 4 つのキー）に持たせて引き継ぐ。ほかの案は、選択肢のある問いでは選ばなかった選択肢の見出し（ここでは `abort` など）。確かめの場所は、完了確認と「任せた判断」の一覧（見てほしいものだけ）で、記録だけのものは `flywheel provisional list --all` で読む。
 - 仮決めの中身は C-159 の決まりのまま: 「問い」は逸脱の報告の文（対処の記録の `questions` の問いの文）、「決めたこと」は選んだ入力（`follow-decision`）、「根拠」はその答えの根拠。SV が添えた指示（`note`）は、仮決めの `supervisor_action_id` が指す対処の記録の `note` で読める（`flywheel show --json` の `supervisor_actions`）。C-159 の書き込み口は変えない。
 - 結果が `rejected`・`failed` になった答え、`pending` のまま残った答えからは、仮決めは記録されない。
 
@@ -263,7 +264,7 @@ S2 の受入基準は、S2 の着手のときに `## 受入基準` へ足した�
 - [ ] `flow approve --supervisor-action` は、対処の記録を書いた時刻より後に開いた関門を解かずに終わり、run の状態は変わらない。
 - [ ] `flow approve --owner-hold` は、いまどおり、回答した者が `supervisor` の保留の回答では関門を解かない。
 - [ ] SV が任せられたゲートに答えて関門を解くと、表 `provisional_decision` に、その対処の記録を指す（`supervisor_action_id`）種類 `answer`・状態 `pending` の仮決めが 1 件記録される。
-- [ ] SV が任せられたゲートに答えて関門を解くと、その仮決めは `flywheel provisional list --json` に、`kind` が `answer`・`decision` が `follow-decision` で出る。
+- [ ] SV が任せられたゲートに答えて関門を解くと、その仮決めは `flywheel provisional list --all --json` に、`kind` が `answer`・`decision` が `follow-decision` で出る（SV が `record_only` と申告しなければ見てほしいものなので、既定の `flywheel provisional list --json` にも出る）。
 - [ ] `flow approve --supervisor-action` が関門を解かず、対処の記録の結果が `rejected` になった答えからは、仮決めは記録されない。
 - [ ] 契約のコマンドが失敗して対処の記録の結果が `failed` になった答えからは、仮決めは記録されない。
 - [ ] SV の指示文 `sv.md` は、節「## 逸脱の待ちに答えるとき」を持つ。

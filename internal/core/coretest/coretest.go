@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1280,8 +1281,10 @@ func FillAllTables(t *testing.T, workspace string) {
 			  '[{"question":"どちらか \"q\"","answer":"A","basis":[{"path":"docs/a.md","locator":"節"}]}]')`, []any{at}},
 			{`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at)
 			  VALUES (1, 2, NULL, NULL, NULL, 'rework_limit', NULL, '', '', '[]', NULL, 'rejected', 'state_changed', ?)`, []any{at}},
-			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, by_recommendation, recorded_at, status)
-			  VALUES (1, NULL, 2, 0, 'answer', '["どちらか \"q\""]', 'A', '[{"path":"docs/a.md","locator":"節"}]', 1, ?, 'pending')`, []any{at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, by_recommendation, recorded_at, status,
+			  review_class, summary, reason, alternatives)
+			  VALUES (1, NULL, 2, 0, 'answer', '["どちらか \"q\""]', 'A', '[{"path":"docs/a.md","locator":"節"}]', 1, ?, 'pending',
+			  'record_only', '要約 "q"', '理由の文', '["別の案"]')`, []any{at}},
 			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
 			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction)
 			  VALUES (1, 1, 1, NULL, 'split_followup', '["条件"]', 'この条件をフォローアップへ回した', '[]', ?, 'confirmed', ?, 'cli', 'relayed', 'sess-1', '認める', NULL)`, []any{at, at}},
@@ -1836,5 +1839,25 @@ func InsertPlanAwaitingApproval(t *testing.T, workspace string, challengeID int,
 		return err
 	}); err != nil {
 		t.Fatalf("coretest: InsertPlanAwaitingApproval(%d): %v", challengeID, err)
+	}
+}
+
+// SetProvisionalReviewClass はテスト専用のフィクスチャとして、仮決め pdID（"PD-<n>"）の区分（review・record_only）と、行ごとの表示の値
+// （要約・理由・ほかの案の JSON。空文字は NULL）を書き換える。CLI・サーバーの試験が、区分ごとの一覧と件数を作るために使う
+// （記録の経路そのもの〔区分を決める規則〕は core の試験で確かめる）。
+func SetProvisionalReviewClass(t *testing.T, workspace, pdID, class, summary, reason, alternativesJSON string) {
+	t.Helper()
+	n, err := strconv.Atoi(strings.TrimPrefix(pdID, "PD-"))
+	if err != nil {
+		t.Fatalf("coretest: SetProvisionalReviewClass(%q): %v", pdID, err)
+	}
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE provisional_decision SET review_class = ?, summary = ?, reason = ?, alternatives = ? WHERE id = ?`,
+			class, nullIfEmpty(summary), nullIfEmpty(reason), nullIfEmpty(alternativesJSON), n)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: SetProvisionalReviewClass(%s): %v", pdID, err)
 	}
 }

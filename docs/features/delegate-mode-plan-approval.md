@@ -16,7 +16,7 @@ SV に任せる計画は、S1（C-158）では大きさ S/M だけだった。S1
 - 計画が仕様で決めた範囲より狭いときは、残りを課題として起票してから承認する。起票できないときは人へ上げる。
 - 見込みと上限は、大きさ L の枠の中に限る。枠を超えるときは人へ上げる。
 - 戻せない操作（本番に届く切り替え・削除・外への送信。例: ストアの移行を含む実行ファイルの切り替え）は、これまでどおり、その操作を行う段で止める。計画の段では止めない。実行ファイルの切り替えは main マージとは別の操作で、人が行う切り替えの段で止まる。
-- SV が承認した計画は、仮決めの記録（C-159）に残し、後でオーナーが確かめる。
+- SV が承認した計画は、仮決めの記録（C-159）に残す。区分は記録だけのもの（S5）で、既定の一覧と未確認の件数には出ず、`flywheel provisional list --all` と画面の「記録だけのもの」で見える。
 
 予算の枠を超える計画・オーナーが一度手を入れた計画・大きさを決められない計画・予算の増額・設定・削除・外への送信・本番に届く切り替えは、どのモードでも人へ上げる。
 
@@ -27,7 +27,7 @@ SV に任せる計画は、S1（C-158）では大きさ S/M だけだった。S1
 - オーナー（2026-12-14）:「会社に展開する前に、モード切り替えと通知まで着手したい」。範囲は「会社に展開できる状態にできるまで」。会社への展開はこれを待つ（要求の文書）。
 - 手本は、対話のセッションで回している「就寝中の代行」のやり方: 仮決めで進める・S/M の計画と完了・PR のマージは代わりに行う・L・予算・設定・削除は聞く・戻ったときに 1 問ずつまとめて聞く（#585 の 2026-12-14 の追記）。
 - オーナー（2026-12-15。問い192 の「1」。#2046）:「大事なのは、要求を受け取る所と仕様を作る所。計画は仕様と受入基準から割り出すものなので、任せるモードでは L まで SV に任せる」。L を任せる条件は、人が見なくても落ちないようにするためのもの（下の「決まっていること」の 8）。
-- 目的: 任せるモードにしたワークスペースで、S/M/L の課題が、計画の承認を待って止まらずに「計画 → 実装 → 確かめ → main」まで進むこと。計画が仕様より狭いときに、残りが黙って落ちないこと。オーナーは、戻ったときに SV の仮決めを 1 問ずつ確かめれば足りること（確かめの口は C-159）。
+- 目的: 任せるモードにしたワークスペースで、S/M/L の課題が、計画の承認を待って止まらずに「計画 → 実装 → 確かめ → main」まで進むこと。計画が仕様より狭いときに、残りが黙って落ちないこと。オーナーは、戻ったときに SV の仮決めのうち見てほしいものだけを、完了確認と「任せた判断」の一覧でまとめて確かめれば足りること（確かめの口は C-159。計画の承認の代行は記録だけのもので、確かめなくてよい）。
 
 ### 決まっていること（要求の文書のオーナーの決定。仕様の決定として扱う）
 
@@ -74,7 +74,7 @@ SV に任せる計画は、S1（C-158）では大きさ S/M だけだった。S1
 
 - 仮決めの表 `provisional_decision`（マイグレーション `0072_provisional_decision.sql`。列 `kind` に値の制約は無い）に、対処の記録と同じトランザクションの中で、`recordProvisionalDecisions`（唯一の書き込み口）が行を書く（`internal/core/provisional.go`）。書くのは、結果が `executed` で、手が対象の手の表 `provisionalKindByHand`（`answer`・`proceed`・`split_followup`・`replan`）にある記録だけ。
 - 対象の手の表は、`approve_plan` を「任せるモードで SV が行う操作（C-158 が受け持つ）」として入れていない。C-159 の文書（`docs/features/supervisor-provisional-decisions.md` の決定 10）は、任せるモードで SV が行う操作（S/M の計画の承認を含む）の仮決めの記録を C-158 の受入基準に入れると決めているが、C-158 の S1 には入らなかった。**いま、SV が承認した計画は、仮決めの一覧（`flywheel provisional list`）に出ない。**
-- 仮決めの一覧と認める口は `flywheel provisional list`・`flywheel provisional confirm <PD-n>`。一覧の要素は `id`・`challenge_id`・`challenge_title`・`task_id`・`supervisor_action_id`・`question_index`・`kind`・`questions`・`decision`・`basis`・`recorded_at`（`--all` のときは `status` と確かめの欄も）を持つ（`internal/view/provisional.go`）。
+- 仮決めの一覧と認める口は `flywheel provisional list`・`flywheel provisional confirm <PD-n>`。一覧の要素は `id`・`challenge_id`・`challenge_title`・`task_id`・`supervisor_action_id`・`question_index`・`kind`・`questions`・`decision`・`basis`・`recorded_at`（`--all` のときは `status` と確かめの欄も）を持つ（`internal/view/provisional.go`）。S5 で、要素に `review_class`・`summary`・`reason`・`alternatives`・`challenge_status` が足され、既定の一覧は未確認の見てほしいものだけ、`--all` は記録だけのものと確かめ済みを含む全部になった。
 
 ### 計画が仕様より狭いことの、いまの表し方（2026-12-15 に確かめた）
 
@@ -144,7 +144,7 @@ C-157 の実物（2026-12-15 に確かめた。`internal/core/agent_declaration.
 
 - SV が計画を承認した・上げた・判断できなかった・断られた、はどれも、SV の対処の記録（表 `supervisor_action`）に 1 件ずつ残す。保留を作らずに呼ぶので、記録は保留を指さない（`hold_id` は null）。止まり方は新しい値 `plan_approval`。
 - 記録には、課題・計画の版・手・結果・理由（断りの理由）・調べたこと・根拠・推奨を持つ。キーの名前と型は「クリティカル設計決定」の 7 の表のとおり。
-- SV の承認（手 `approve_plan`・結果 `executed` の記録）を、未確認の仮決めとして C-159 が数えられるようにする。S1 は、`flywheel show <課題> --json` で、計画の承認が SV の仮決めであること（承認の記録の回答した者 `supervisor`・経路 `invoker`）と、その対処の記録（調べたこと・根拠）が読めるところまで。確かめた／やり直す の状態・「おかえり」での提示・やり直しの動きは C-159 が受け持つ。
+- SV の承認（手 `approve_plan`・結果 `executed` の記録）を、仮決めとして C-159 が記録できるようにする（S5 の後は区分が記録だけのもので、未確認の件数と既定の一覧には数えない。`--all` で読む）。S1 は、`flywheel show <課題> --json` で、計画の承認が SV の仮決めであること（承認の記録の回答した者 `supervisor`・経路 `invoker`）と、その対処の記録（調べたこと・根拠）が読めるところまで。確かめた／やり直す の状態・「おかえり」での提示・やり直しの動きは C-159 が受け持つ。
 - **S1b**: SV の承認を、C-159 の仮決めの表 `provisional_decision` にも 1 行ずつ書く（大きさ S・M・L のどれでも。決まっていること 8 の ④ と、`supervisor-provisional-decisions.md` の決定 10）。中身は下の 7 の「仮決めの記録」。
 
 ### 4. 計画の範囲の中の推奨の案の選択（S3）
@@ -218,7 +218,8 @@ S1 の出番（上の 2）をそのまま使い、対象の大きさに L を足
   - 大きさ S・M・L のどれでも書く。S/M の分は、C-159 の文書の決定 10 で C-158 の受け持ちと決まっていたのに S1 に入らなかったもので、S1b で入れる。
   - 1 行の中身: 課題は承認した課題、タスクは無し（`task_id` null）、`question_index` は null、何についての判断か（`questions`）は「計画の版 <n>（大きさ <S|M|L>）を承認してよいか」の 1 件、決めたこと（`decision`）は「計画の版 <n> を承認した。」に、残りを起票したときは「受け持たない受入基準 <k> 件を <C-m>・<C-p> へ起票した。」（起票した課題の ID を作った順に「・」でつなぐ。<k> は起票した件数）を続け、SV の添え書き（`note`）があれば改行を挟んで足す。根拠（`basis`）は対処の記録の根拠。
   - 上げた（`escalate`）・判断できなかった（`failed`）・断られた（`rejected`）記録からは、仮決めの行を作らない（C-159 の規則のまま）。
-  - 認める口（`flywheel provisional confirm <PD-n>`）は、種類 `approve_plan` の行も、ほかの種類と同じく認める（C-159 の S1 のまま。新しい口は作らない）。「直す」（C-159 の S2）の動きは C-159 が受け持つ。
+  - 区分は記録だけのもの（`review_class` が `record_only`。flywheel が固定する。S5・C-159 の決定 14）。要約は「計画の第 <n> 版を承認した」、理由は承認の根拠、ほかの案は空で、読むときに組み立てる。状態は `pending` のまま残る。
+  - 認める口（`flywheel provisional confirm <PD-n>`）は、種類 `approve_plan` の行も、ほかの種類と同じく ID を指定すれば認める（C-159 の S1 のまま。新しい口は作らない）。「直す」（C-159 の S2）の動きは C-159 が受け持つ。
 
 ### 文書の更新
 
@@ -319,8 +320,9 @@ S1 の出番（上の 2）をそのまま使い、対象の大きさに L を足
 - [ ] 同じく残りの起票が誤りで終わったとき、課題は `needs_human` に入る。
 - [ ] 同じく残りの起票が誤りで終わったとき、`flywheel show --json` の `supervisor_actions` に、`stop_kind` が `plan_approval`・`hand` が null・`result` が `failed` の要素が 1 件残り、`result` が `executed` の要素は増えない。
 - [ ] 同じく残りの起票が誤りで終わったとき、元の課題を `followup_of` に持つ課題は増えない。
-- [ ] SV が `size` が `L` の計画を `approve_plan` で承認すると、`flywheel provisional list --json` に、その課題の、`kind` が `approve_plan`・`supervisor_action_id` がその承認の対処の記録の ID の要素が 1 件出る。
-- [ ] SV が `size` が `S` の計画を `approve_plan` で承認したときも、`flywheel provisional list --json` に、その課題の、`kind` が `approve_plan` の要素が 1 件出る。
+- [ ] SV が `size` が `L` の計画を `approve_plan` で承認すると、`flywheel provisional list --all --json` に、その課題の、`kind` が `approve_plan`・`supervisor_action_id` がその承認の対処の記録の ID の要素が 1 件出る。
+- [ ] SV が `size` が `S` の計画を `approve_plan` で承認したときも、`flywheel provisional list --all --json` に、その課題の、`kind` が `approve_plan` の要素が 1 件出る。
+- [ ] 種類 `approve_plan` の仮決めの要素は、`review_class` が `record_only` で、既定の `flywheel provisional list --json` と `provisional_pending` には出ない（S5。C-159 の決定 14・21）。
 - [ ] 種類 `approve_plan` の仮決めの要素の `decision` は、承認した計画の版の番号を含む。
 - [ ] 受け持たない受入基準を起票した承認の、種類 `approve_plan` の仮決めの要素の `decision` は、起票したすべての課題の ID を含む。
 - [ ] 受け持たない受入基準を 2 件起票した承認の、種類 `approve_plan` の仮決めの要素の `decision` は、「受け持たない受入基準 2 件を」を含む。
@@ -328,9 +330,9 @@ S1 の出番（上の 2）をそのまま使い、対象の大きさに L を足
 - [ ] SV の手 `replan`（結果 `executed`）で書かれる仮決めの要素の `decision` は、「計画を作り直す（課題を分類済へ戻した）。」に、SV の添え書き（`note`）が空でなければ改行を挟んでその添え書きを続けた文である。
 - [ ] SV の手 `proceed`（結果 `executed`）で書かれる仮決めの要素の `decision` は、「いまの下書きのまま計画へ進めた。」に、SV の添え書き（`note`）が空でなければ改行を挟んでその添え書きを続けた文である。
 - [ ] SV の手 `answer`（結果 `executed`）で書かれる仮決めの要素の `decision` は、対処の記録の `questions` の、その要素の `question_index` 番目の答え（`answer`）の文そのものである。
-- [ ] SV が計画の承認の出番で `escalate` を返したとき、`flywheel provisional list --json` の要素は増えない。
-- [ ] 計画の承認の出番で SV が判断できなかった（結果 `failed`）とき、`flywheel provisional list --json` の要素は増えない。
-- [ ] 種類 `approve_plan` の仮決めは、`flywheel provisional confirm <PD-n>` で認められ、`flywheel provisional list --all --json` のその要素の `status` が `confirmed` になる。
+- [ ] SV が計画の承認の出番で `escalate` を返したとき、`flywheel provisional list --all --json` の要素は増えない。
+- [ ] 計画の承認の出番で SV が判断できなかった（結果 `failed`）とき、`flywheel provisional list --all --json` の要素は増えない。
+- [ ] 種類 `approve_plan` の仮決めは、`flywheel provisional confirm <PD-n>` で認められ、`flywheel provisional list --all --json` のその要素の `status` が `confirmed` になる（ID を指定すれば記録だけのものも認められる）。
 - [ ] モードが `delegated` のとき、`size` が `L` の計画を SV が承認した後のサイクルの段 `supervise` の後も、承認待ちの `delete`・`external_send`・`other` の不可逆操作は承認待ちのまま残る。
 - [ ] モードが `delegated` で、`size` が `L` の対象の計画のタスクの本文が削除・外への送信などの取り消せない操作を含むときも、SV が `approve_plan` を返すと、core は承認を断らず、課題は進行中になる。
 
@@ -515,7 +517,7 @@ S1 の出番（上の 2）をそのまま使い、対象の大きさに L を足
 ### 14. SV の計画の承認を、C-159 の仮決めの表に種類 `approve_plan` で書く（S1b）
 
 - **採用案**: C-159 の仮決めの対象の手の表 `provisionalKindByHand` に `approve_plan`（仮決めの種類 `approve_plan`）を足し、`approvePlan` が対処の記録（`executed`）を書いた直後に、同じトランザクションの中で `recordProvisionalDecisions` を呼ぶ。大きさ S・M・L のどれでも書く。1 行の中身は機能要件 7 の「仮決めの記録」のとおり。新しい表・列・マイグレーションは足さない。起票した課題の ID と件数は、`recordProvisionalDecisions` に足す引数（起票の結果）で渡す。唯一の書き込み口は保ち、その引数を使うのは種類 `approve_plan` の行だけにする。対処の記録のキーと型は変えない（決定 7）。
-- **理由**: オーナーの決定（決まっていること 8 の ④）が L の分を求め、C-159 の文書の決定 10（オーナーの決定）が S/M の分を C-158 の受け持ちとしていた。C-159 の唯一の書き込み口と、対処の記録と同じトランザクションで書く決まり（対処だけが残って仮決めが抜けることが無い）をそのまま使える。仮決めの一覧（`flywheel provisional list`）に出れば、オーナーは戻ったときに、ほかの仮決めと同じ口で確かめられる。
+- **理由**: オーナーの決定（決まっていること 8 の ④）が L の分を求め、C-159 の文書の決定 10（オーナーの決定）が S/M の分を C-158 の受け持ちとしていた。C-159 の唯一の書き込み口と、対処の記録と同じトランザクションで書く決まり（対処だけが残って仮決めが抜けることが無い）をそのまま使える。仮決めの表に書けば、オーナーは戻ったときに、ほかの仮決めと同じ口（`flywheel provisional list --all`。S5 の後は、記録だけのものとして既定の一覧には出ない）で読める。
 - **代替案**: ① L の承認だけを仮決めの表に書く（決定の文面に最も狭く合わせられるが、S/M の承認は C-159 の決定 10 に反して一覧に出ないまま残る）。② 仮決めの表に書かず、承認の記録の回答した者 `supervisor` で見分ける（S1 のまま。C-159 の一覧と認める口に出ず、確かめの口が分かれる）。起票の結果の渡し方の代替案: ③ 対処の記録に起票の結果の欄を足す（決定 7 のキーと型を変える）。④ `approve_plan` の行だけ、`recordProvisionalDecisions` を通さずに書く（書き込み口が 2 つになる）。
 - **影響範囲**: `internal/core/provisional.go`（対象の手の表・種類の値・決めたことの文・`recordProvisionalDecisions` の引数）・`recordProvisionalDecisions` を呼ぶほかの 3 か所（`applySupervisorHand`・`recordSupervisorAnswer`・`recordSpecSupervision`。起票の結果を渡さないだけで、行の中身は変えない）・`internal/core/supervisor_plan_approval.go`（呼び出し）・`docs/features/supervisor-provisional-decisions.md`（種類の表）。C-159 の S2（「直す」の動き）が、種類 `approve_plan` の直し方を決める必要がある。
 - **決めた元**: これまでの問いと答え 1-5
