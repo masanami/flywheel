@@ -46,6 +46,12 @@ type Run struct {
 	ObservationUnchanged bool
 	// ContractRunID は契約のコマンドの run が結び付く契約の実行（委譲）の内部整数 ID。契約のコマンドでない run・過去の確認の run は nil。
 	ContractRunID *int64
+	// ObservationCount は、この行が表す変化の無い確認の件数（印付きの行は 1 以上。既存の印付きの行は 1）。印の無い行は 0。
+	ObservationCount int
+	// ObservationLastRunID・ObservationLastStartedAt は、束の行が最後に寄せた確認の run の ID と始まり（印付きの行だけ。まだ寄せていない行は
+	// 行自身の ID・StartedAt。印の無い行は "" と nil）。
+	ObservationLastRunID     string
+	ObservationLastStartedAt *time.Time
 	// FixPendingRef は、この run が始めた契約の実行が持つ確かめ待ちの中身（コンフリクトの解消の確かめを待っている中身の識別）。
 	// 課題の詳細（show）だけが埋める。無ければ nil。始めた run が詳細の一覧（件数を限る）に無いときは、一覧にある、その契約の実行の
 	// 契約のコマンドの run のうち最も新しいものに載る（fillRunFixPending）。
@@ -84,7 +90,7 @@ type RunObservationRange struct {
 // docs/features/core-redesign.md「S3d で入れた要件（出荷済み）」の「タスクの詳細」）。
 const showRunsLimit = 100
 
-// ListRuns は run を新しい順（id 降順）で返す（§観測「flywheel runs」）。
+// ListRuns は run を新しい順（束の行は最後の確認の始まり、ほかは自身の始まりの降順。同じ時刻は最後の確認の ID の降順）で返す（§観測「flywheel runs」）。
 // 呼び出しのたびに ReapInterruptedRuns を先に行う（§invoker の共通の規則
 // 「次にストアを開いたflywheelのコマンドがそのrunをinterruptedで終了させる」の
 // 具体化）。
@@ -144,7 +150,8 @@ func listRunsTx(ctx context.Context, tx *sql.Tx, opt RunListOptions, cid *int64)
 	}
 	if opt.Since != nil {
 		// 保存形（UTC・ミリ秒固定）は文字列の大小が時刻の前後と一致する。ミリ秒より細かい端数の切り捨ては結果を変えない。
-		conds = append(conds, "started_at > ?")
+		// 束の行は最後の確認の始まりで比べる（寄せていない行・印の無い行は observation_last_started_at が NULL で、started_at と同じ）。
+		conds = append(conds, "COALESCE(observation_last_started_at, started_at) > ?")
 		args = append(args, formatTimestamp(*opt.Since))
 	}
 	if opt.ExcludeObservationUnchanged {
@@ -176,7 +183,12 @@ func listRunsTx(ctx context.Context, tx *sql.Tx, opt RunListOptions, cid *int64)
 	if len(conds) > 0 {
 		query += " WHERE " + strings.Join(conds, " AND ")
 	}
-	query += " ORDER BY id DESC"
+	// 束の行は最後の確認の始まり、ほかの行は自身の始まりの新しい順（同じ時刻は、最後の確認の ID が大きい方を先に）。
+	if opt.ExcludeObservationUnchanged || opt.ObservationGroup != nil {
+		query += " ORDER BY id DESC" // show の runs と束の中身は、今までの並び（ID の降順）のまま
+	} else {
+		query += " ORDER BY COALESCE(observation_last_started_at, started_at) DESC, COALESCE(observation_last_run_id, id) DESC, id DESC"
+	}
 	if opt.Limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d", opt.Limit)
 	}
@@ -231,6 +243,18 @@ func toPublicRun(r *runRow, cycleBudgetsMicros map[int64]int64) Run {
 		TaskID:               r.TaskID,
 		ObservationUnchanged: r.ObservationUnchanged,
 		ContractRunID:        r.ContractRunID,
+	}
+	if r.ObservationUnchanged {
+		pub.ObservationCount = int(max(r.ObservationCount, 1))
+		pub.ObservationLastRunID = r.ID
+		if r.ObservationLastRunID != nil {
+			pub.ObservationLastRunID = formatRunID(*r.ObservationLastRunID)
+		}
+		last := r.StartedAt
+		if r.ObservationLastStartedAt != nil {
+			last = *r.ObservationLastStartedAt
+		}
+		pub.ObservationLastStartedAt = &last
 	}
 	if r.FlywheelVersion != "" {
 		v := r.FlywheelVersion

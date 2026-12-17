@@ -274,12 +274,19 @@ type runRow struct {
 	ObservationUnchanged bool
 	// ContractRunID は契約のコマンドの run が結び付く契約の実行（委譲）の内部整数 ID（0052。nil は NULL）。
 	ContractRunID *int64
+	// ObservationCount は、この行が表す変化の無い確認の件数（0079。既定 1。印の無い行も 1）。
+	ObservationCount int64
+	// ObservationLastRunID・ObservationLastStartedAt は、最後に寄せた確認の run の内部整数 ID と始まり（0079。nil は NULL＝まだ寄せていない。
+	// 行自身の ID・StartedAt が最後の確認）。
+	ObservationLastRunID     *int64
+	ObservationLastStartedAt *time.Time
 }
 
 const runSelectColumns = `SELECT id, cycle_id, kind, judgment, challenge_id, challenge_version, plan_version,
 	session_id, session_id_mismatch, resumed_from_run_id, pid, host, heartbeat_at, started_at, ended_at,
 	result, rate_limited, max_budget_usd, budget_bucket, cost_usd, cost_source, reported_total_cost_usd,
-	output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id, engine, provider_usage, observation_unchanged, contract_run_id FROM run`
+	output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id, engine, provider_usage, observation_unchanged, contract_run_id,
+	observation_count, observation_last_run_id, observation_last_started_at FROM run`
 
 // scanRunRow は 1 行分の run を Scan して runRow へ変換する。
 func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
@@ -299,12 +306,16 @@ func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
 		sessionIDMismatch, rateLimited, obsUnchanged    bool
 		maxBudgetUSD                                    int64
 		contractRunID                                   sql.NullInt64
+		obsCount                                        int64
+		obsLastRunID                                    sql.NullInt64
+		obsLastStartedAtStr                             sql.NullString
 	)
 	if err := row.Scan(
 		&id, &cycleID, &kind, &nullString{&judgment}, &challengeID, &challengeVersion, &planVersion,
 		&nullString{&sessionID}, &sessionIDMismatch, &resumedFromRunID, &pid, &host, &heartbeatAtStr, &startedAtStr, &endedAtStr,
 		&nullString{&result}, &rateLimited, &maxBudgetUSD, &budgetBucketStr, &costUSD, &nullString{&costSourceStr}, &reportedTotalCostUSD,
 		&output, &errStr, &slotID, &nullString{&deciderStr}, &deciderRow, &nullString{&repo}, &nullString{&flywheelVersion}, &taskID, &engine, &providerUsage, &obsUnchanged, &contractRunID,
+		&obsCount, &obsLastRunID, &obsLastStartedAtStr,
 	); err != nil {
 		return nil, err
 	}
@@ -326,8 +337,18 @@ func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
 		endedAt = &t
 	}
 
+	var obsLastStartedAt *time.Time
+	if obsLastStartedAtStr.Valid {
+		t, err := parseTimestamp(obsLastStartedAtStr.String)
+		if err != nil {
+			return nil, err
+		}
+		obsLastStartedAt = &t
+	}
+
 	r := &runRow{
 		Engine: engine, ProviderUsage: providerUsage, ObservationUnchanged: obsUnchanged,
+		ObservationCount: obsCount, ObservationLastRunID: nullInt64Ptr(obsLastRunID), ObservationLastStartedAt: obsLastStartedAt,
 		ContractRunID:     nullInt64Ptr(contractRunID),
 		ID:                formatRunID(id),
 		Kind:              runKind(kind),

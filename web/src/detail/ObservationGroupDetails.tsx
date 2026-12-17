@@ -14,6 +14,11 @@ type Load =
   | { state: "error"; message: string }
   | { state: "ok"; runs: Run[] };
 
+// 束の行 1 つが表す確認の件数（既存の行・件数を持たない行は 1）。
+function countOf(r: Run): number {
+  return r.observation_count ?? 1;
+}
+
 // 束ねた状態確認の 1 件（時刻・状態・費用）。束ねた確認は状態が変わっていないので、状態は「変化なし」と書く。
 function costOf(r: Run): string {
   if (r.cost_usd === null) return NO_COST_LABEL;
@@ -59,6 +64,13 @@ export function ObservationGroupDetails({
             .map((r) => (
               <li key={r.id} data-testid="observation-group-item">
                 <When at={r.started_at} />
+                {countOf(r) >= 2 ? (
+                  <>
+                    {"〜"}
+                    <When at={r.observation_last_started_at ?? r.started_at} />
+                    {` ・ ${countOf(r)} 件`}
+                  </>
+                ) : null}
                 {" ・ 状態 変化なし ・ 費用 "}
                 {costOf(r)}
               </li>

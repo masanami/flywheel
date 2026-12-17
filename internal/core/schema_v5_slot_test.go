@@ -204,6 +204,7 @@ func TestOpenWorkspace_Version5ColumnSetIsFixed(t *testing.T) {
 		"started_at", "ended_at", "result", "rate_limited", "max_budget_usd", "budget_bucket",
 		"cost_usd", "cost_source", "reported_total_cost_usd", "output", "error",
 		"slot_id", "decider", "decider_row", "repo", "flywheel_version", "task_id", "operation_id", "reflect", "engine", "provider_usage", "observation_unchanged", "contract_run_id",
+		"observation_count", "observation_last_run_id", "observation_last_started_at",
 	}
 	if got := pragmaTableInfoColumnsForTest(t, s, "run"); !stringSlicesEqual(got, wantRun) {
 		t.Fatalf("run columns = %v, want %v", got, wantRun)
