@@ -43,6 +43,9 @@ func UnknownStatusesReferencedByTable(table []Transition, vocab []StatusVocabEnt
 		if tr.Target.IfCompletionDirect != NoStatus {
 			report(tr.Target.IfCompletionDirect, false)
 		}
+		if tr.Target.IfCorrectionsNotInPlan != NoStatus {
+			report(tr.Target.IfCorrectionsNotInPlan, false)
+		}
 	}
 	return out
 }
@@ -82,6 +85,8 @@ func UnreachableFromCreate(table []Transition, vocab []StatusVocabEntry) []Statu
 			if tr.Target.IfCompletionDirect != NoStatus {
 				reached[tr.Target.IfCompletionDirect] = true
 			}
+			// IfUsesIntegration と同じく、IfCorrectionsNotInPlan（T15 の別の戻り先）は到達性に数えない。数えると、T2 を外しても
+			// 完了の差し戻しから分類済へ着くように見え、分類済へ入る正規の道の欠落を隠してしまう。
 		}
 		if len(reached) == before {
 			break

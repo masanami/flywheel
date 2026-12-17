@@ -238,23 +238,6 @@ func TestProvisional_StaysPendingWhenTheChallengeIsWithdrawn(t *testing.T) {
 	}
 }
 
-// AC-2eee55d5: オーナーが課題の完了確認を承認しても、その課題の未確認の仮決めは pending のまま残る。
-func TestProvisional_StaysPendingWhenTheOwnerApprovesCompletion(t *testing.T) {
-	t.Parallel()
-	s := newStoreForTest(t)
-	fixedActor(t, "alice")
-	c, _, _ := setUpChallengeAwaitingCompletionWithOperations(t, s)
-	cyc := coretest.InsertCycle(t, s.workspace, "manual", 100_000_000, "2026-01-01T00:00:00.000Z")
-	cid, _ := parseChallengeID(c.ID)
-	coretest.SeedProvisionalDecision(t, s.workspace, cyc, int(cid), "answer", `["q"]`, "a", "2026-01-01T00:00:01.000Z")
-	if got, _, err := approveCompletion(t, s, c.ID, false, verifiedAttestationForTest(t, c.ID)); err != nil || got.Status != StatusDone {
-		t.Fatalf("approveCompletion = %+v, %v; want done", got, err)
-	}
-	if ids := pdPendingIDs(t, s); len(ids) != 1 {
-		t.Errorf("pending = %v, want PD-1", ids)
-	}
-}
-
 // 未確認の件数は Overview に出るが、あなた待ちの課題には数えない。
 func TestOverview_ProvisionalPendingIsCountedButNotNeedsHuman(t *testing.T) {
 	t.Parallel()

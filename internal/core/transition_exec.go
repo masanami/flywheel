@@ -288,6 +288,19 @@ func (s *Store) transitionInTx(ctx context.Context, tx *sql.Tx, rec *activityRec
 		}
 	}
 
+	// 計画にまだ入っていない直しが残る課題の完了の差し戻し（T15）は、親が直接行った完了か統合先を使うかに関わらず、最優先で
+	// 計画を作り直す道（分類済）へ送る。新しい保留は立てない（保留は行き先が対応待ちのときだけ立てる）。
+	correctionsRoute := false
+	if tr.Target.IfCorrectionsNotInPlan != NoStatus {
+		corrections, err := provisionalCorrectionsNotInPlan(ctx, tx, cid)
+		if err != nil {
+			return nil, err
+		}
+		if len(corrections) > 0 {
+			target, correctionsRoute = tr.Target.IfCorrectionsNotInPlan, true
+		}
+	}
+
 	nowStr := formatTimestamp(rec.at)
 	now, err := parseTimestamp(nowStr)
 	if err != nil {
@@ -313,6 +326,10 @@ func (s *Store) transitionInTx(ctx context.Context, tx *sql.Tx, rec *activityRec
 	if current.Status != target {
 		tc.before["status"] = string(current.Status)
 		tc.after["status"] = string(target)
+	}
+	// 直しが残る課題の差し戻しで計画を作り直す道へ送るときは、answer --replan と同じ印を残す（周の側の判定が作り直しと見る）。
+	if correctionsRoute {
+		tc.after["replan"] = true
 	}
 
 	if err := apply(ctx, tc); err != nil {

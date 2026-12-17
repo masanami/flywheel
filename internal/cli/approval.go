@@ -179,6 +179,11 @@ func runApproveChallenge(a Args, verifier core.Verifier, id string, holdRelease 
 		}
 	}
 
+	// 計画にまだ入っていない直しが残る課題の完了は承認できない（端末を開く前に断る。差し戻せば計画を作り直せる）。
+	if err := preview.CheckApprovable(); err != nil {
+		return nil, mapCoreErr(err)
+	}
+
 	// 完了確認（--hold-release なし）は、同時に承認する release の head を ① で取得し、承認の対象に
 	// できない release を外す。
 	var rds []releaseDecision
@@ -207,6 +212,8 @@ func runApproveChallenge(a Args, verifier core.Verifier, id string, holdRelease 
 		ExcludedReleaseIDs: excludedIDs(rds),
 		HeadSources:        headSources(a),
 		Agent:              agentDeclForApproval(a),
+		// 要約に載せた見てほしいものの組（完了の承認が、承認と同じ書き込みで認める）。同じ呼び出しの中の ① の組をそのまま渡す。
+		ProvisionalIDs: preview.ProvisionalIDs(),
 	}, att)
 	if err != nil {
 		return nil, mapCoreErr(err)
@@ -710,10 +717,26 @@ func buildApprovalSummary(p *core.ApprovalPreview, decision core.ApprovalDecisio
 			b.WriteString(rejectReleaseNotes(p.ReleasesToWithdraw, p.RunningReleases, true))
 		}
 	}
+	if p.Kind == core.ApprovalKindCompletion && decision == core.ApprovalDecisionApproved {
+		writeProvisionalReviews(&b, p.PendingReviews)
+	}
 	if reason != nil {
 		fmt.Fprintf(&b, "理由:        %s\n", *reason)
 	}
 	return b.String()
+}
+
+// writeProvisionalReviews は完了の承認（T13・T14）の要約へ、承認すると認めたことになる、監督役が代わりに決めた見てほしいものを
+// 要約の行で並べ、認めたことになる旨を添える。0 件なら何も足さない（差し戻しの要約には呼ばない）。
+func writeProvisionalReviews(b *strings.Builder, reviews []core.ProvisionalDecision) {
+	if len(reviews) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "この課題で代わりに決めたこと: %d 件\n", len(reviews))
+	for _, d := range reviews {
+		fmt.Fprintf(b, "  - %s %s\n", d.ID, escapeControl(d.Summary))
+	}
+	fmt.Fprintf(b, "完了を承認すると、上の %d 件も認めたことになります。\n", len(reviews))
 }
 
 // writeDirectCompletionSummary は完了確認の要約へ、親が直接行った完了の記録の成果物の参照と説明を、完了条件の
