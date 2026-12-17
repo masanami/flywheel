@@ -312,6 +312,19 @@ func runFlowCopy(a Args) (any, error) {
 	return rawExit{flow.Copy(env, o)}, nil
 }
 
+// runFlowSkillImport は取り込みの口。--name は空の値でも指定されたものとして渡す（省いたときはフォルダーの名前）。
+func runFlowSkillImport(a Args) (any, error) {
+	env, cerr := flowEnv(a)
+	if cerr != nil {
+		return nil, cerr
+	}
+	o := flow.SkillImportOptions{Flow: a.Positional[0], Dir: a.Positional[1], JSON: a.Bools["json"]}
+	if v, ok := a.Values["name"]; ok {
+		o.Name = &v
+	}
+	return rawExit{flow.SkillImport(env, o)}, nil
+}
+
 // runFlowSave は保存の口。標準入力から JSON 1 つ（バージョン・ステップごとの直し・limits の直し）を読む。
 func runFlowSave(a Args) (any, error) {
 	env, cerr := flowEnv(a)
@@ -422,6 +435,11 @@ func flowCommands() []Command {
 			Path: []string{"flow", "copy"}, MinPositional: 1, MaxPositional: 1,
 			Flags: []flagDef{{Name: "name", HasValue: true}, {Name: "display-name", HasValue: true}},
 			Run:   runFlowCopy,
+		},
+		{
+			Path: []string{"flow", "skill-import"}, MinPositional: 2, MaxPositional: 2,
+			Flags: []flagDef{{Name: "name", HasValue: true}},
+			Run:   runFlowSkillImport,
 		},
 		{Path: []string{"flow", "save"}, MinPositional: 1, MaxPositional: 1, Run: runFlowSave},
 		{Path: []string{"flow", "check"}, MinPositional: 0, MaxPositional: UnlimitedPositional, Run: runFlowCheck},

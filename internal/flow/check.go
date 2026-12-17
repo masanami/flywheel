@@ -229,6 +229,7 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 		agents := checkAgents(def, workspace, builtinDir)
 		cd.Problems = append(cd.Problems, agents.Problems...)
 		cd.Notices = append(cd.Notices, agents.Notices...)
+		cd.Notices = append(cd.Notices, checkSkillNotices(def)...)
 	}
 	if def.ok() && len(cd.Problems) == 0 {
 		cd.OK, cd.SHA256, cd.Description = true, def.SHA256, def.WF.Description

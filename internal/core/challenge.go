@@ -1234,6 +1234,8 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 	}
 	detail.Runs = runs
 	detail.ObservationGroups = groups
+	// 試作のファイルの有無は、読み取りのトランザクションの外で、読むたびに確かめる（ストアには書かない）。
+	detail.RequestDocument.fillPrototype(s.Workspace())
 	return &detail, nil
 }
 

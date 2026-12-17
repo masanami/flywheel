@@ -61,7 +61,8 @@ func TestChatSessionMigration(t *testing.T) {
 	}
 	wantColumns := map[string]map[string]bool{ // 列名 → NOT NULL か（id は主キー）
 		"chat_prompt": {"id": false, "message_id": true, "request_id": true, "kind": true, "tool": true, "target": true,
-			"questions": false, "state": true, "answer": false, "created_at": true, "answered_at": false},
+			"questions": false, "state": true, "answer": false, "created_at": true, "answered_at": false,
+			"position_body_chars": false, "position_activity_count": false},
 		"chat_link": {"id": false, "session_id": true, "challenge_id": true, "action": true, "message_id": true, "created_at": true},
 	}
 	for table, want := range wantColumns {

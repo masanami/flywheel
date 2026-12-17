@@ -130,7 +130,12 @@ func definitionFiles(wf *workflow.Workflow, scriptsDir string) ([]contentFile, e
 			files = append(files, contentFile{Path: rel, Data: data})
 		}
 	}
-	return files, nil
+	// ステップが指すスキルの全ファイル（スキルを使わない定義には材料を足さない）。
+	skills, err := definitionSkillFiles(wf)
+	if err != nil {
+		return nil, err
+	}
+	return append(files, skills...), nil
 }
 
 // definitionContentHash は定義 wf の版のハッシュ。

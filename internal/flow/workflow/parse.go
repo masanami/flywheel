@@ -44,19 +44,20 @@ func (ps Problems) Error() string {
 }
 
 var (
-	reIdent    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`) // inputs・edge・出力フィールドの名前
-	reStepID   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)        // ステップ id・ワークフロー id
-	reArgName  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // command の with の名前（--<名前> になる）
-	reName     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)        // limits の名前・fail/done の理由
-	reOutcome  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // outcome の値
-	reAction   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // pull-request・workspace の action の値（ensure-base のようにハイフンを含みうる）
-	reScript   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)     // command の run（スクリプト名）
-	reSlot     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)     // slot（枠の名前。#1968）
-	reToolName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`) // llm の tools の道具の名前
-	reRefInput = regexp.MustCompile(`^\$inputs\.([A-Za-z_][A-Za-z0-9_]*)$`)
-	reRefStep  = regexp.MustCompile(`^\$steps\.([a-z][a-z0-9-]*)((?:\.[A-Za-z_][A-Za-z0-9_]*)+)$`)
-	reRefEdge  = regexp.MustCompile(`^\$edge\.([A-Za-z_][A-Za-z0-9_]*)$`)
-	reAgent    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$`) // <プラグイン>:<エージェント>
+	reIdent     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`) // inputs・edge・出力フィールドの名前
+	reStepID    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)        // ステップ id・ワークフロー id
+	reArgName   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // command の with の名前（--<名前> になる）
+	reName      = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)        // limits の名前・fail/done の理由
+	reOutcome   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // outcome の値
+	reAction    = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // pull-request・workspace の action の値（ensure-base のようにハイフンを含みうる）
+	reScript    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)     // command の run（スクリプト名）
+	reSlot      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)     // slot（枠の名前。#1968）
+	reToolName  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`) // llm の tools の道具の名前
+	reSkillName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)        // llm の skills のスキルの名前（フローの名前と同じ規則）
+	reRefInput  = regexp.MustCompile(`^\$inputs\.([A-Za-z_][A-Za-z0-9_]*)$`)
+	reRefStep   = regexp.MustCompile(`^\$steps\.([a-z][a-z0-9-]*)((?:\.[A-Za-z_][A-Za-z0-9_]*)+)$`)
+	reRefEdge   = regexp.MustCompile(`^\$edge\.([A-Za-z_][A-Za-z0-9_]*)$`)
+	reAgent     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$`) // <プラグイン>:<エージェント>
 )
 
 // exprKeys は条件・繰り返し・評価を思わせるキー。文法に無いキーはすべて拒否されるが、
@@ -77,7 +78,7 @@ type kindSpec struct {
 // 種類を足すときは、ここと engine の実行器の両方に足す。
 var kinds = map[string]kindSpec{
 	"command": {keys: []string{"kind", "description", "run", "with", "output", "outcome_field", "exit", "timeout", "slot", "on"}},
-	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "pin_effort", "allow_pr_merge", "read_only", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "slot", "on"}},
+	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "pin_effort", "allow_pr_merge", "read_only", "session", "add_dirs", "tools", "skills", "with", "output", "budget_usd", "timeout", "slot", "on"}},
 	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "question_title", "inputs", "observe", "contract_kind", "refresh", "run_record_basis", "delegate_inputs", "with", "on"}},
 	// select は参照 1 つの enum 値をそのまま outcome にする（副作用なし）。with・output は持たない。
 	"select": {keys: []string{"kind", "description", "value", "on"}},
@@ -636,11 +637,11 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 		return nil
 	}
 	for _, f := range fields {
-		if (f.key == "model" || f.key == "effort" || f.key == "pin_effort" || f.key == "allow_pr_merge" || f.key == "read_only") && s.Kind != "llm" {
+		if (f.key == "model" || f.key == "effort" || f.key == "pin_effort" || f.key == "allow_pr_merge" || f.key == "read_only" || f.key == "skills") && s.Kind != "llm" {
 			p.errf(f.knode, "%s: %s is only allowed on an llm step (kind is %s)", what, f.key, s.Kind)
 		}
 	}
-	p.allowKeys(withoutKey(withoutKey(withoutKey(withoutKey(withoutKey(fields, "model", s.Kind != "llm"), "effort", s.Kind != "llm"), "pin_effort", s.Kind != "llm"), "allow_pr_merge", s.Kind != "llm"), "read_only", s.Kind != "llm"), what, spec.keys...)
+	p.allowKeys(withoutKey(withoutKey(withoutKey(withoutKey(withoutKey(withoutKey(fields, "model", s.Kind != "llm"), "effort", s.Kind != "llm"), "pin_effort", s.Kind != "llm"), "allow_pr_merge", s.Kind != "llm"), "read_only", s.Kind != "llm"), "skills", s.Kind != "llm"), what, spec.keys...)
 	var onNode *yaml.Node
 	for _, f := range fields {
 		fw := what + "." + f.key
@@ -697,6 +698,10 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 		case "tools":
 			if s.Kind == "llm" {
 				s.Tools = p.toolList(f.val, fw)
+			}
+		case "skills":
+			if s.Kind == "llm" {
+				s.Skills = p.skillList(f.val, fw)
 			}
 		case "session":
 			if str, ok := p.str(f.val, fw); ok {
@@ -819,6 +824,36 @@ func (p *parser) toolList(n *yaml.Node, what string) []string {
 			continue
 		}
 		v, ok := p.matched(it, what+" item", reToolName)
+		if !ok {
+			continue
+		}
+		if seen[v] {
+			p.errf(it, "%s: duplicate value %q", what, v)
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+// skillList は llm ステップの skills（スキルの名前の並び。1 件以上）を読む。名前はフローのフォルダーの skills/<名前>/ を指すので、
+// フローの名前と同じ規則に合わないもの（../x・大文字・区切り）と、同じ名前の 2 回の記述は誤りにする。
+func (p *parser) skillList(n *yaml.Node, what string) []string {
+	if !p.plain(n, what) {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode || len(n.Content) == 0 {
+		p.errf(n, "%s must be a non-empty list of skill names", what)
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, it := range n.Content {
+		if !p.plain(it, what) {
+			continue
+		}
+		v, ok := p.matched(it, what+" item", reSkillName)
 		if !ok {
 			continue
 		}

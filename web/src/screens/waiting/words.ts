@@ -9,7 +9,7 @@ export const AI_READ_ERROR = "AI が対応中の課題を読めませんでし�
 export const PARENT_REASON = "親のエージェントの番";
 export const SUPERVISOR_REASON = "スーパーバイザーが確認中";
 export const SLOT_ACTION = "対話の欄で相談する";
-// 見出しの下の 1 行の説明（試作 v8 の turn.html）。並びは種類の順なので「大きい順」とは書かない。
+// 見出しの下の 1 行の説明（試作 v8 の turn.html）。並びは待ち始めた時刻の新しい順なので「大きい順」とは書かない。
 export const WAITING_LEAD =
   "行を押すと中身と推奨が出て、そこでだけ押せます。「止まったまま」の行は課題の詳細を開きます。";
 // ブラウザの通知の許可の案内（見出しの下）。
@@ -30,19 +30,6 @@ export const specDraftPointerText = (n: number) =>
   }課題の「詳細」で個別の設問と推奨を読み、保留単位で答えてください。`;
 // 問いが複数ある行の見出しに添える、残りの問いの数。
 export const moreQuestionsText = (n: number) => `ほか ${n} 件の問い`;
-
-export const DISPLAY_KINDS: readonly WaitingKind[] = [
-  "completion_approval",
-  "answer",
-  "plan_approval",
-  "operation",
-  "discrepancy",
-  "budget",
-  "triage",
-  "slot",
-  "halted_cycle",
-  "stuck",
-];
 
 // 課題の出どころ（core の ChallengeSource）のうち、改修の提案。
 const IMPROVEMENT_SOURCE = "improvement";

@@ -72,7 +72,7 @@ func TestStructFieldsAreInKeyOrder(t *testing.T) {
 		view.MarkReadResponse{}, view.BudgetResponse{}, view.ExportBody{}, view.ExportResponse{}, view.ImportBody{}, view.ImportResponse{},
 		view.ApprovalPlan{}, view.ApprovalRelease{}, view.ApprovalOtherOperation{}, view.ApprovalSummary{}, view.ApprovalSummaryResponse{}, view.DirectCompletion{}, view.ChallengeDirectCompletionResponse{}, view.StatusParentAgent{}, view.ShowCardResponse{}, view.ApprovedCardResponse{},
 		view.VersionResponse{}, view.ChallengeSpecResponse{},
-		view.ChatWaitingItem{}, view.ChatWaitingRequest{}, view.ChatActivity{}, view.ChatMessage{}, view.ChatResponse{}, view.ChatQuestionOption{}, view.ChatQuestion{}, view.ChatPromptAnswer{}, view.ChatPrompt{},
+		view.ChatWaitingItem{}, view.ChatWaitingRequest{}, view.ChatActivity{}, view.ChatMessage{}, view.ChatResponse{}, view.ChatQuestionOption{}, view.ChatQuestion{}, view.ChatPromptAnswer{}, view.ChatPromptPosition{}, view.ChatPrompt{},
 		view.ChatPromptAnswerRequest{}, view.ChatSessionChallenge{}, view.ChatSessionSummary{}, view.ChatSessionsResponse{},
 		view.ChallengeChatSession{}, view.ChatTranscriptEntry{}, view.ChatTranscriptResponse{}, view.ShowChallenge{}, view.Question{},
 		view.FlowMetricsResponse{}, view.FlowMetricsFilters{}, view.FlowVersion{}, view.FlowVersionMetrics{}, view.FlowCost{}, view.FlowDuration{}, view.FlowHumanWait{},

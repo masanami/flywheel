@@ -30,8 +30,7 @@ test("#1582: あなた待ちの行で計画を開くと、見込み・上限の�
   await page.goto("/?mock=moved#/a/alpha/waiting");
   const row = page
     .getByTestId("waiting-rows")
-    .locator('[data-kind="plan_approval"]')
-    .first();
+    .locator('[data-kind="plan_approval"][data-challenge-id="C-3"]');
   await row.locator(".waiting-head").click();
   const panel = row.getByTestId("plan-panel");
   await expect(panel).toContainText("費用の見込み 12");

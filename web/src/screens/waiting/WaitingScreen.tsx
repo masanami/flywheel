@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { CompletionApproval } from "../../approve-completion/CompletionApproval.tsx";
 import { useChat } from "../../chat/context.ts";
 
@@ -34,6 +34,8 @@ import {
 import { WaitingGreeting } from "./Greeting.tsx";
 import { NotificationGuide } from "./NotificationGuide.tsx";
 import { composeRows } from "./composeRows.ts";
+import { type ShownOrder, mergeShownOrder, sortWaitingRows } from "./order.ts";
+import { useReadingPosition } from "./useReadingPosition.ts";
 import {
   AI_EMPTY,
   AI_READ_ERROR,
@@ -43,7 +45,6 @@ import {
   CATEGORY_TONES,
   CI_REASON,
   DETAIL_LINK,
-  DISPLAY_KINDS,
   OTHER_LABELS,
   PARENT_REASON,
   SLOT_ACTION,
@@ -218,6 +219,8 @@ function WaitingItem({
   row,
   live,
   agentName,
+  open,
+  onToggle,
   challengeTitle,
   judged,
   listedKeys,
@@ -227,6 +230,8 @@ function WaitingItem({
   row: WaitingRow;
   live: LiveState;
   agentName: string;
+  open: boolean;
+  onToggle: () => void;
   challengeTitle?: string;
   judged: Judged;
   // 読み直した一覧にいまある行の鍵（無いときの失敗は右下の知らせに出す）。
@@ -271,7 +276,6 @@ function WaitingItem({
     judged.api.accept(agentName, row.key, live.loads(), false);
     void live.reloadFleet();
   };
-  const [open, setOpen] = useState(false);
   const bodyId = useId();
   const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
@@ -358,7 +362,7 @@ function WaitingItem({
           data-testid={
             row.kind === "completion_approval" ? "completion-toggle" : undefined
           }
-          onClick={() => setOpen((o) => !o)}
+          onClick={onToggle}
         >
           {heading}
         </button>
@@ -424,6 +428,22 @@ function WaitingItem({
   );
 }
 
+interface ViewState {
+  agent: string | null;
+  open: ReadonlySet<string>;
+  last: string | null;
+  token: number;
+  // 閉じる操作のたびに増える。閉じたときはスクロールを補正しないため。
+  closes: number;
+}
+const EMPTY_VIEW: ViewState = {
+  agent: null,
+  open: new Set(),
+  last: null,
+  token: 0,
+  closes: 0,
+};
+
 // 判断待ちの区分は横断 API、AI の区分は状況 API の値を使う。
 export function WaitingScreen({
   live,
@@ -444,6 +464,11 @@ export function WaitingScreen({
     judged.hasAny(agentName)
       ? ({ state: "ready", needsHuman: lastReady.current.needsHuman } as const)
       : fresh;
+  // 開いている項目・最後に開いた項目・固定した並びの時刻。エージェントを切り替えたら引き継がない。
+  const [viewState, setViewState] = useState<ViewState>(EMPTY_VIEW);
+  const listRef = useRef<HTMLUListElement>(null);
+  // 開いている間に固定した並び（行の順と時刻）。
+  const shown = useRef<{ agent: string; order: ShownOrder } | null>(null);
 
   const data = live.data[agentName];
   const titles = new Map(
@@ -470,25 +495,52 @@ export function WaitingScreen({
           issueNumberOf,
         )
       : [];
-  const sorted = DISPLAY_KINDS.flatMap((kind) =>
-    rows.filter((row) => row.kind === kind),
-  );
-  // 押した行は、送っている間と ✓ の間は読み直した一覧から消えても同じ位置に残し、2 秒の後は、受け付けた後の読み直しが成功するまで隠す。
+  // 押した行は、送っている間と ✓ の間は読み直した一覧から消えても残し、2 秒の後は、受け付けた後の読み直しが成功するまで隠す。
   const prevRows = useRef<{ agent: string; rows: WaitingRow[] }>({
     agent: agentName,
     rows: [],
   });
-  const shownRows =
-    waiting.state === "ready"
-      ? composeRows(
-          judged,
-          agentName,
-          sorted,
-          prevRows.current.agent === agentName ? prevRows.current.rows : [],
-        )
-      : [];
-  if (waiting.state === "ready")
-    prevRows.current = { agent: agentName, rows: shownRows };
+  const ready = waiting.state === "ready";
+  const composed = ready
+    ? composeRows(
+        judged,
+        agentName,
+        sortWaitingRows(rows),
+        prevRows.current.agent === agentName ? prevRows.current.rows : [],
+      )
+    : [];
+  // 開いている間は、表示済みの項目どうしの順を入れ替えない（固定した時刻で並べる）。
+  const view0 = viewState.agent === agentName ? viewState : EMPTY_VIEW;
+  // 画面から外れた行の開閉は捨てる（同じ課題が再び出ても勝手に開かない）。✓ を見せている間の行は、一覧から消えても開いたまま残す。
+  const rowKeys = new Set(composed.map((r) => r.key));
+  const openNow = ready
+    ? new Set([...view0.open].filter((k) => rowKeys.has(k)))
+    : view0.open;
+  const view = {
+    ...view0,
+    open: openNow,
+    last: view0.last && openNow.has(view0.last) ? view0.last : null,
+  };
+  // 送っている間と ✓ の間の行があるときも、閉じた行を含めて同じ位置に残すため、順を固定する。
+  const operating = composed.some((r) =>
+    [
+      judged.stateOf(agentName, r.key),
+      ...judged.holdStatesOf(agentName, r.key),
+    ].some((x) => x === "sending" || x === "accepted"),
+  );
+  let shownRows: WaitingRow[];
+  if (ready && (openNow.size > 0 || operating)) {
+    const merged = mergeShownOrder(
+      shown.current?.agent === agentName ? shown.current.order : null,
+      composed,
+    );
+    shown.current = { agent: agentName, order: merged.shown };
+    shownRows = merged.rows;
+  } else {
+    if (ready) shown.current = null;
+    shownRows = sortWaitingRows(composed);
+  }
+  if (ready) prevRows.current = { agent: agentName, rows: shownRows };
   const listedKeys = new Set(rows.map((r) => r.key));
   const listedHolds = new Set(
     rows.flatMap((r) => (r.questions ?? []).map((q) => q.hold.hold_id)),
@@ -497,7 +549,6 @@ export function WaitingScreen({
 
   // 外した行にフォーカスがあったときは、次の行の見出しへ、次の行が無ければ一覧の見出しへ移す。
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
   const lostFocus = useRef<string | null>(null);
   const lastKeys = useRef<string[]>([]);
   const keysNow = shownRows.map((r) => r.key).join("\n");
@@ -555,9 +606,51 @@ export function WaitingScreen({
     return true;
   });
 
+  const toggle = (key: string) =>
+    setViewState((cur) => {
+      const v =
+        cur.agent === agentName ? cur : { ...EMPTY_VIEW, agent: agentName };
+      const open = new Set(v.open);
+      if (open.has(key)) {
+        open.delete(key);
+        return {
+          ...v,
+          open,
+          last: v.last === key ? null : v.last,
+          closes: v.closes + 1,
+        };
+      }
+      open.add(key);
+      return {
+        ...v,
+        open,
+        last: key,
+        token: v.token + 1,
+      };
+    });
+  // 消えた行の開閉を状態からも外す。
+  useEffect(() => {
+    if (!ready) return;
+    setViewState((cur) =>
+      [...cur.open].every((k) => rowKeys.has(k))
+        ? cur
+        : {
+            ...cur,
+            open: new Set([...cur.open].filter((k) => rowKeys.has(k))),
+            last: cur.last && rowKeys.has(cur.last) ? cur.last : null,
+          },
+    );
+  });
+  useReadingPosition(listRef, view.open, {
+    key: view.last,
+    token: view.token,
+    closes: view.closes,
+  });
+
   return (
     <section
       className="waiting-screen"
+      data-has-open={view.open.size > 0 ? "true" : undefined}
       aria-labelledby="screen-title"
       data-testid="waiting-screen"
     >
@@ -602,6 +695,8 @@ export function WaitingScreen({
                   row={row}
                   live={live}
                   agentName={agentName}
+                  open={view.open.has(row.key)}
+                  onToggle={() => toggle(row.key)}
                   challengeTitle={
                     row.challengeId !== undefined
                       ? titles.get(row.challengeId)

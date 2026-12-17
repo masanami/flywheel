@@ -633,6 +633,60 @@ body {
   width: 100%;
   box-sizing: border-box;
 }
+/* 問いの選択肢のカード（S3）。枠の中のどこを押しても選べるよう、枠全体を label にする */
+.chat-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+  padding: 0.5rem;
+  min-width: 0;
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  background: var(--board-card-bg);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.chat-card[data-selected="true"] {
+  border-color: var(--board-link);
+  background: var(--board-needs-human-bg);
+}
+.chat-card:has(input:focus-visible) {
+  outline: 2px solid var(--board-link);
+  outline-offset: 2px;
+}
+.chat-card-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.chat-card-title {
+  display: block;
+}
+.chat-prompt-description {
+  display: block;
+  color: var(--board-muted-fg);
+}
+.chat-card-other {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.25rem 0;
+}
+.chat-prompt-badge {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border: 1px solid var(--board-needs-human-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+.chat-recommended {
+  margin-left: 0.5rem;
+}
+.chat-q {
+  border: 0;
+  padding: 0;
+}
 .chat-prompt-options,
 .chat-session-challenges {
   list-style: none;
@@ -1509,4 +1563,44 @@ div.hint {
   gap: 0.75em;
   font-size: 0.8rem;
   color: var(--board-fg);
+}
+/* 答えた問い（回答済みの問いの 1 行）と、回答の吹き出しの引用（S3） */
+.chat-answered summary {
+  cursor: pointer;
+}
+.chat-answered-options {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
+}
+.chat-answered-options li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin: 0.25rem 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.chat-answered-options li[data-selected="true"] {
+  border-color: var(--board-link);
+  background: var(--board-needs-human-bg);
+}
+.chat-answer-pair + .chat-answer-pair {
+  margin-top: 0.5rem;
+}
+.chat-quote {
+  display: block;
+  max-width: 100%;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--board-muted-fg);
+  background: transparent;
+  border: 0;
+  border-left: 3px solid var(--board-border);
+  border-radius: 0;
+  padding: 0 0 0 0.5rem;
+  margin-bottom: 0.25rem;
 }

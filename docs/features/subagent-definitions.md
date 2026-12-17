@@ -130,7 +130,7 @@ Claude を主体にするフローだけが対象。Codex 主体・混合のフ�
   - `code-reviewer`・`design-reviewer`（レビュー役）・`finding-verifier`（指摘を疑う役）・`design-deviation-verifier`・`attestation-verifier`（実装のステップが呼ぶ懐疑的な確かめの役）。
 - 直すこと:
   - claude-harness のスキル（`/cross-repo-verify`・`/self-review`・`/quality-check`・`/pr-merge`・`/promote-verify` など）と、プラグインの名前（`claude-harness:<名前>`）に頼る文を外すか、flywheel の呼ばれ方（`ticket-v2` のステップの指示文から `@名前` で呼ばれる）に書き換える。claude-harness の文字列を残さない。
-  - frontmatter の `skills` を外し、`tools` から `Skill` を外す（スキルという単位は使わない決定のため）。`code-reviewer` が `skills` で先に読み込んでいた汎用の観点（バグ・正確性、品質・セキュリティ、簡潔化・再利用・効率）は、本文の手順に書く。`/cross-repo-verify` に頼っていた他リポジトリの仮定の確かめは、本文に手順（依存先の実コードを `gh api` などで取り、`リポジトリ@ref/ファイル:行` の形で根拠を確かめる。確かめられなければ「未確証の仮定」として指摘する）を書く。
+  - frontmatter の `skills` を外し、`tools` から `Skill` を外す（flywheel に付いてくるフローとそのサブエージェントの定義はスキルという単位を使わない決定のため。利用者が自分のフローへ取り込むスキルは、この決定の例外で、ステップの主役だけが使う: `docs/features/flow-skills.md`）。`code-reviewer` が `skills` で先に読み込んでいた汎用の観点（バグ・正確性、品質・セキュリティ、簡潔化・再利用・効率）は、本文の手順に書く。`/cross-repo-verify` に頼っていた他リポジトリの仮定の確かめは、本文に手順（依存先の実コードを `gh api` などで取り、`リポジトリ@ref/ファイル:行` の形で根拠を確かめる。確かめられなければ「未確証の仮定」として指摘する）を書く。
   - レビュー役（`code-reviewer`・`design-reviewer`）の本文に、呼び出し元が受入基準と試験の対応表（`criteria_tests`）を渡したときの観点（基準を本当に確かめる試験か・試験にできるのに人が確かめるへ回していないか）と、差分に含まれる E2E のテストのコードもレビューの対象にすること（実物を動かす確かめになっているか・作ったものを片付けているか）を足す。
   - `model`・`effort`・`tools`（`Skill` を除く）・`description` の値は、写した元のまま。
 - 写した元の版と、直した点の一覧は `internal/flow/README.md` に書く（いまの「写した元」の節と同じ扱い）。
@@ -360,7 +360,7 @@ Codex のレビューを並べて呼ぶ部分を、プラグインのコマン�
 ### 渡す欄を決まった一覧に絞る
 
 - **採用案**: `--agents` の値へ写すのは `description`・`prompt`（本文）・`tools`・`disallowedTools`・`model`・`effort` だけ。ほかの frontmatter の鍵（`skills` など）は渡さず、検査の知らせに出す。
-- **理由**: 利用者が書いた未知の鍵をそのまま渡すと、claude の CLI がその鍵をどう扱うか（拒むか・黙って捨てるか）に振る舞いが頼る。スキルという単位は使わない決定なので、`skills` は渡さない。渡さないことは知らせで利用者に見える。
+- **理由**: 利用者が書いた未知の鍵をそのまま渡すと、claude の CLI がその鍵をどう扱うか（拒むか・黙って捨てるか）に振る舞いが頼る。サブエージェントの定義にはスキルという単位を使わない決定なので、`skills` は渡さない（スキルを渡すのはステップの主役だけ。`docs/features/flow-skills.md`）。渡さないことは知らせで利用者に見える。
 - **代替案**: frontmatter の鍵を全部そのまま渡す — claude の CLI の版によって起動が拒まれるおそれがあり、検査で前もって分からない。
 - **影響範囲**: `internal/flow/workflow`（定義の読み取り）・`internal/flow/engine`。
 

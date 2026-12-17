@@ -61,8 +61,29 @@ while IFS= read -r line; do
     *許可を求める*)
       printf '%s\n' '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build","description":"d"}}}'
       answered ;;
+    *並びを流す*)
+      # 文 1 → 道具 a → 問い → 回答 → 文 2 → 道具 b → 許可の確認 → 文 3（問いの前後の並びを見る場面）
+      speech "文1"
+      printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"ta'$m'","name":"Read","input":{"file_path":"docs/a.md"}}]}}'
+      printf '%s\n' '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"ta'$m'","content":"ok"}]}}'
+      printf '%s\n' '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[{"question":"どちらにする？","header":"h","options":[{"label":"案A","description":"a"},{"label":"案B (Recommended)","description":"b"}],"multiSelect":false}]}}}'
+      IFS= read -r reply || exit 0
+      printf '%s\n' "$reply" >> "$FAKE_CLAUDE_LOG/start.$n/answers"
+      speech "文2"
+      printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tb'$m'","name":"Grep","input":{"pattern":"b"}}]}}'
+      printf '%s\n' '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tb'$m'","content":"ok"}]}}'
+      printf '%s\n' '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build","description":"d"}}}'
+      IFS= read -r reply || exit 0
+      printf '%s\n' "$reply" >> "$FAKE_CLAUDE_LOG/start.$n/answers"
+      speech "文3"
+      total=$((total+1))
+      printf '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.%s}\n' "$total" ;;
+    *試作のリンクを見せる*)
+      speech '[リンクの試作](.flywheel/request-inbox/prototypes/linkdemo/)'
+      total=$((total+1))
+      printf '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.%s}\n' "$total" ;;
     *問いを出す*)
-      printf '%s\n' '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[{"question":"どちらにする？","header":"h","options":[{"label":"案A","description":"a"},{"label":"案B","description":"b"}],"multiSelect":false}]}}}'
+      printf '%s\n' '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[{"question":"どちらにする？","header":"h","options":[{"label":"案A","description":"a"},{"label":"案B (Recommended)","description":"b"}],"multiSelect":false}]}}}'
       answered ;;
     *)
       printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t'$m'","name":"Bash","input":{"command":"flywheel status"}}]}}'

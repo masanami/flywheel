@@ -545,9 +545,15 @@ export interface RequestDocument {
   created_at: string | null;
   external_key: string | null;
   kind: string;
+  prototype: RequestDocumentPrototype | null;
   requirement_id: string | null;
   sha256: string;
   url: string | null;
+}
+
+export interface RequestDocumentPrototype {
+  files: string[];
+  name: string;
 }
 
 export interface Requirement {
@@ -1454,6 +1460,7 @@ export interface ChatPrompt {
   created_at: string;
   id: number;
   kind: string;
+  position: ChatPromptPosition | null;
   questions: ChatQuestion[];
   state: string;
   target: string | null;
@@ -1464,6 +1471,11 @@ export interface ChatPromptAnswer {
   answers: Record<string, string> | null;
   decision: string | null;
   message: string | null;
+}
+
+export interface ChatPromptPosition {
+  activity_count: number;
+  body_chars: number;
 }
 
 export interface ChatQuestion {

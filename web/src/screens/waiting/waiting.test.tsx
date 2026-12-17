@@ -638,7 +638,9 @@ it("あなた待ちの行は、見出しを押すと開閉し、題名はリン�
     expect(head.querySelector(".waiting-title")?.tagName).toBe("SPAN");
     expect(within(r).queryByRole("link", { name: "詳細" })).toBeNull();
   }
-  const row = rows[0] as HTMLElement;
+  const row = rows.find((r) =>
+    r.textContent?.includes("完了確認の課題"),
+  ) as HTMLElement;
   const head = headOf(row);
   expect(head).toHaveAccessibleName(/完了確認の課題/);
   fireEvent.click(head);
@@ -2327,6 +2329,60 @@ it.each([
     expect(tabCount()).toBe("1");
   },
 );
+
+it("あなた待ちは種類をまたいで新しい順に並び、開いている間は表示済みの順を動かさず、閉じると並び直す", async () => {
+  let nh = fleet([
+    {
+      id: "C-4",
+      title: "古い完了確認",
+      status: "awaiting_completion_approval",
+      wait_started_at: "2026-10-10T00:00:00Z",
+    },
+    { ...plan, wait_started_at: "2026-10-12T08:55:00Z" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const titles = () =>
+    within(screen.getByTestId("waiting-rows"))
+      .getAllByRole("listitem")
+      .map((r) => r.querySelector(".waiting-title")?.textContent);
+  // 種類の順（完了確認が先）ではなく、新しい順
+  expect(titles()).toEqual(["計画の課題", "古い完了確認"]);
+  await openRow("古い完了確認");
+  nh = fleet([
+    {
+      id: "C-4",
+      title: "古い完了確認",
+      status: "awaiting_completion_approval",
+      wait_started_at: "2026-10-12T08:59:00Z",
+    },
+    { ...plan, wait_started_at: "2026-10-12T08:55:00Z" },
+    {
+      id: "C-9",
+      title: "いま増えた承認",
+      status: "awaiting_plan_approval",
+      wait_started_at: "2026-10-12T08:58:00Z",
+    },
+  ]);
+  await act(async () =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  // 開いている間: 既存の 2 件は元の順のまま、新しい 1 件は時刻に合う位置へ
+  await waitFor(() => expect(titles()).toHaveLength(3));
+  expect(titles()).toEqual(["いま増えた承認", "計画の課題", "古い完了確認"]);
+  fireEvent.click(headOf(await openRow("古い完了確認")));
+  await waitFor(() =>
+    expect(titles()).toEqual(["古い完了確認", "いま増えた承認", "計画の課題"]),
+  );
+});
 
 it("#2109: 題名が引けず課題の番号が題名になる行でも、番号は 1 回だけ出る", async () => {
   const nh = {

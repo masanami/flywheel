@@ -154,7 +154,7 @@ it("AC-c9d3cd25 AC-49b3f6c1 AC-5c59a7ec AC-a0bb3133: 頭の 2 つの文と、「
   expect(bench.textContent).not.toContain("ワークスペース");
 });
 
-it("AC-7d71cfa6: 「比較」のタブは、ベンチマークのタブを足しても実績が無ければ「まだありません」の文を出す", async () => {
+it("AC-7d71cfa6: 「実績」のタブは、ベンチマークのタブを足しても実績が無ければ「まだありません」の文を出す", async () => {
   window.location.hash = "#/a/alpha/flows?tab=compare";
   installFakes({
     ...fixtures(),
