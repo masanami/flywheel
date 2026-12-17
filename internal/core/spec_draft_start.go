@@ -395,7 +395,7 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 
 // prepareSpecDraftStart は、文面のファイルと始める前の元のクローンの一覧を実行の記録の置き場に書き、開始のコマンドの引数と
 // 作業ディレクトリを組み立てる。誤りは開始の失敗として扱う（開始のコマンドは呼ばない）。
-func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *specDraftStartContext, challengeID, workDir string, codex bool) ([]string, error) {
+func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *specDraftStartContext, challengeID, workDir string, codex bool, primaryEngine string) ([]string, error) {
 	if sc.repo == nil || sc.connector == nil || !slices.Contains(specDraftTargetRepos(&ConnectorsDeclaration{
 		Repos: []ConnectorRepo{*sc.repo}, Connectors: []Connector{*sc.connector}}), sc.repo.Name) {
 		return nil, fmt.Errorf("the repository %q cannot be used for spec drafting in the connectors declaration", sc.draft.Repo)
@@ -448,7 +448,7 @@ func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *spec
 	return s.contractCommandArgs(sc.connector, contractCmdSpec, contractFill{ChallengeID: challengeID, Spec: &specContractFill{
 		DraftFile: filepath.Base(sc.draft.Path), BriefFile: briefFile, BriefDir: runDir, RepoDir: repoDir,
 		BasePath: basePath, BudgetMicros: sc.maxMicros,
-	}})
+	}, PrimaryEngine: primaryEngine})
 }
 
 // startSpecDraft は課題 cid の下書きづくりを 1 回始める。始まらなかった（上限・対象外・開始の失敗）ときは item は nil。
@@ -466,7 +466,7 @@ func (s *Store) startSpecDraft(ctx context.Context, in DelegateInput, cid int64)
 	}
 	challengeID := formatChallengeID(cid)
 	workDir := filepath.Join(s.workspace, filepath.FromSlash(specDraftDir))
-	command, prepErr := s.prepareSpecDraftStart(ctx, in.Git, sc, challengeID, workDir, in.AgentDecl.PrimaryEngine == "codex")
+	command, prepErr := s.prepareSpecDraftStart(ctx, in.Git, sc, challengeID, workDir, in.AgentDecl.PrimaryEngine == "codex", primaryEngineArg(in.AgentDecl))
 	connectorID := ""
 	if sc.connector != nil {
 		connectorID = sc.connector.ID

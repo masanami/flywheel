@@ -56,11 +56,16 @@ type FlowCheckOutput struct {
 }
 
 // flowCheckCommand は、workspace のフロー name を確かめるコマンドの引数の配列（契約のコマンドと同じ実行ファイル）。
-func (s *Store) flowCheckCommand(workspace, name string) ([]string, error) {
+// primaryEngine が空でなければ、宣言を読めないときの値として `--primary-engine` で渡す。
+func (s *Store) flowCheckCommand(workspace, name, primaryEngine string) ([]string, error) {
 	if s.flowExecutable == "" {
 		return nil, fmt.Errorf("%w: the executable path for form flow connectors is not set", ErrValidation)
 	}
-	return []string{s.flowExecutable, "flow", "check", "--workspace", workspace, "--json", name}, nil
+	args := []string{s.flowExecutable, "flow", "check", "--workspace", workspace, "--json"}
+	if primaryEngine != "" {
+		args = append(args, "--primary-engine", primaryEngine)
+	}
+	return append(args, name), nil
 }
 
 // flowCheckVerdict は確かめの結論。Definition は確かめた定義（読めたとき）。Unavailable が真なら確かめられなかった
@@ -79,12 +84,12 @@ func (s *Store) checkFlowDefinition(ctx context.Context, client ContractClient, 
 	if agent != nil {
 		timeout = agent.TimeoutSec.Delegate
 	}
-	return s.checkFlowDefinitionIn(ctx, client, s.workspace, timeout, name)
+	return s.checkFlowDefinitionIn(ctx, client, s.workspace, timeout, name, primaryEngineArg(agent))
 }
 
 // checkFlowDefinitionIn は workspace から見たフロー name の定義を確かめる。timeoutSec が 0 なら起動する側の既定。
-func (s *Store) checkFlowDefinitionIn(ctx context.Context, checker BenchmarkFlowChecker, workspace string, timeoutSec int, name string) flowCheckVerdict {
-	command, err := s.flowCheckCommand(workspace, name)
+func (s *Store) checkFlowDefinitionIn(ctx context.Context, checker BenchmarkFlowChecker, workspace string, timeoutSec int, name, primaryEngine string) flowCheckVerdict {
+	command, err := s.flowCheckCommand(workspace, name, primaryEngine)
 	if err != nil {
 		return flowCheckVerdict{Unavailable: true, Result: RunResultLaunchFailed, Error: err.Error()}
 	}

@@ -253,6 +253,10 @@ func TestFlowLaunch_AC74_StartDelegatedRunIsTheRunOfTheCommand(t *testing.T) {
 	if got := cmd[len(cmd)-1]; got != "ticket" {
 		t.Errorf("last arg = %q, want the flow of the operation", got)
 	}
+	// AC-8adf38a1: タスクの委譲の開始は、サイクルの始めに読んだ主の AI を渡す。
+	if got := argAfter(t, cmd, "--primary-engine"); got != "claude" {
+		t.Errorf("--primary-engine = %q, want claude", got)
+	}
 	if !containsPair(cmd, "--input", "challenge_id=tom-"+f.cid) {
 		t.Errorf("start = %q, want challenge_id with the prefix", cmd)
 	}
@@ -524,7 +528,7 @@ func TestFlowLaunch_AC87_ReflectStartsOnceAfterBothTasksAreDone(t *testing.T) {
 	r := reflects[0]
 	runID := f.queryString(t, `SELECT 'R-' || start_run_id FROM contract_run WHERE kind = 'reflect'`).String
 	want := []string{flowTestExe, "flow", "start", "--workspace", f.s.Workspace(), "--permission-mode", "auto", "--delegated-run", runID,
-		"--input", "artifact_ref=" + upIntegRef, "--input", "challenge_id=" + id, "merge-to-default"}
+		"--input", "artifact_ref=" + upIntegRef, "--input", "challenge_id=" + id, "--primary-engine", "claude", "merge-to-default"}
 	if !reflect.DeepEqual(r, want) {
 		t.Fatalf("reflect = %q\nwant      %q", r, want)
 	}

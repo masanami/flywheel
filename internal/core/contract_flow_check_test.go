@@ -39,7 +39,7 @@ func TestFlowCheck_RunsTheCheckWithTheSameExecutableBeforeStart(t *testing.T) {
 	t.Parallel()
 	f := newFlowContractFixture(t, "")
 	f.runDelegationStage(t, nil)
-	want := []string{flowTestExe, "flow", "check", "--workspace", f.s.Workspace(), "--json", "ticket"}
+	want := []string{flowTestExe, "flow", "check", "--workspace", f.s.Workspace(), "--json", "--primary-engine", "claude", "ticket"}
 	if len(f.client.checks) != 1 || !reflect.DeepEqual(f.client.checks[0], want) {
 		t.Fatalf("checks = %q, want %q", f.client.checks, want)
 	}

@@ -116,6 +116,32 @@ func flowBudgetFlag(a Args) (float64, *Error) {
 	return v, nil
 }
 
+// flowPrimaryEngineFlag は --primary-engine（core が渡す、サイクルの始めに読んだ主の AI）を検査して返す（無ければ空）。
+// 宣言が受け付ける値（claude・codex）以外は使い方の誤り。
+func flowPrimaryEngineFlag(a Args) (string, *Error) {
+	v, ok := a.Values["primary-engine"]
+	if !ok {
+		return "", nil
+	}
+	if v != "claude" && v != "codex" {
+		return "", NewError(CodeUsageError, fmt.Sprintf("--primary-engine は claude か codex を指定してください: %q", v))
+	}
+	return v, nil
+}
+
+// flowPrimaryEngine は主の AI を宣言から読む。宣言を読めない（config_invalid）ときだけ、渡された値 fallback があればそれを使う。
+// fallback が無ければ、いまどおり config_invalid の誤りを返す。
+func flowPrimaryEngine(workspace, fallback string) (string, error) {
+	decl, err := core.LoadAgentDeclaration(workspace)
+	if err != nil {
+		if fallback != "" && errors.Is(err, core.ErrConfigInvalid) {
+			return fallback, nil
+		}
+		return "", mapCoreErr(err)
+	}
+	return decl.Engine(), nil
+}
+
 // flowStart は flow.Start（試験が引数の写しを確かめるために差し替える）。
 var flowStart = flow.Start
 
@@ -132,15 +158,19 @@ func runFlowStart(a Args) (any, error) {
 	if uerr != nil {
 		return nil, uerr
 	}
+	fallback, uerr := flowPrimaryEngineFlag(a)
+	if uerr != nil {
+		return nil, uerr
+	}
 	env, cerr := flowEnv(a)
 	if cerr != nil {
 		return nil, cerr
 	}
-	decl, err := core.LoadAgentDeclaration(env.Workspace)
+	engine, err := flowPrimaryEngine(env.Workspace, fallback)
 	if err != nil {
-		return nil, mapCoreErr(err)
+		return nil, err
 	}
-	env.PrimaryEngine = decl.Engine()
+	env.PrimaryEngine = engine
 	return rawExit{flowStart(env, flow.StartOptions{Name: a.Positional[0], Inputs: a.Multi["input"], PermissionMode: mode, DelegatedRun: delegated, BudgetUSD: budget, BudgetCapUSD: budgetCap, StopBeforePullRequest: a.Bools["stop-before-pull-request"]})}, nil
 }
 
@@ -340,15 +370,19 @@ func runFlowSave(a Args) (any, error) {
 }
 
 func runFlowCheck(a Args) (any, error) {
+	fallback, uerr := flowPrimaryEngineFlag(a)
+	if uerr != nil {
+		return nil, uerr
+	}
 	env, cerr := flowEnv(a)
 	if cerr != nil {
 		return nil, cerr
 	}
-	decl, err := core.LoadAgentDeclaration(env.Workspace)
+	engine, err := flowPrimaryEngine(env.Workspace, fallback)
 	if err != nil {
-		return nil, mapCoreErr(err)
+		return nil, err
 	}
-	env.PrimaryEngine = decl.Engine()
+	env.PrimaryEngine = engine
 	return rawExit{flow.Check(env, flow.CheckOptions{Names: a.Positional, JSON: a.Bools["json"]})}, nil
 }
 
@@ -407,6 +441,8 @@ func flowCommands() []Command {
 				{Name: "budget-cap-usd", HasValue: true},
 				// 最初に入ろうとする pull-request のステップの前で実行を終える（ベンチマークの試行が付ける）。
 				{Name: "stop-before-pull-request", HasValue: false},
+				// core がサイクルの始めに読んだ主の AI。宣言を読めないときだけ使う（宣言を読めるときは宣言の値）。
+				{Name: "primary-engine", HasValue: true},
 			},
 			Run: runFlowStart,
 		},
@@ -442,7 +478,11 @@ func flowCommands() []Command {
 			Run:   runFlowSkillImport,
 		},
 		{Path: []string{"flow", "save"}, MinPositional: 1, MaxPositional: 1, Run: runFlowSave},
-		{Path: []string{"flow", "check"}, MinPositional: 0, MaxPositional: UnlimitedPositional, Run: runFlowCheck},
+		{
+			Path: []string{"flow", "check"}, MinPositional: 0, MaxPositional: UnlimitedPositional,
+			Flags: []flagDef{{Name: "primary-engine", HasValue: true}},
+			Run:   runFlowCheck,
+		},
 		// 読み取りの口。ストアを開かず、ワークスペースに何も書かない。
 		{Path: []string{"flow", "list"}, MinPositional: 0, MaxPositional: 0, Run: runFlowList},
 		{Path: []string{"flow", "show"}, MinPositional: 1, MaxPositional: 1, Run: runFlowShow},

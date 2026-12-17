@@ -179,7 +179,7 @@ func (s *Store) RunBenchmark(ctx context.Context, deps BenchmarkRunDeps, id stri
 	place := s.benchmarkPlace(runID)
 	definitions := map[string]FlowCheckDefinition{} // フローの名前 → 写しの定義
 	for _, name := range run.Flows {
-		v := s.checkFlowDefinitionIn(ctx, deps.Flows, place, 0, name)
+		v := s.checkFlowDefinitionIn(ctx, deps.Flows, place, 0, name, "")
 		if !v.OK {
 			return fmt.Errorf("%w: the copy of the flow %q does not pass the check: %s", ErrValidation, name, v.Error)
 		}

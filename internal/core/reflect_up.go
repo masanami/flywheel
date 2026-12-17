@@ -459,7 +459,7 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 		return nil, nil, err
 	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl), KeepOpenIssue: keepOpen})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl), KeepOpenIssue: keepOpen, PrimaryEngine: primaryEngineArg(in.AgentDecl)})
 	if err != nil {
 		return nil, nil, holdFailed("宣言の commands.reflect の引数を埋められなかった（" + err.Error() + "）。")
 	}
