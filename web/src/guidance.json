@@ -1,6 +1,4 @@
 {
-  "outside_note": "本人確認が要る操作です。ターミナルで行うときは、Claude Code の外のターミナルで次のコマンドを実行してください。",
-  "conversation_note": "Claude Code との対話で伝えれば、LLM が記録します（ターミナルのコマンドの代わりに使えます）。",
   "completion_button_note": "このボタンは、完了を承認し、同時に main マージ（main に入る PR）のうち「同時に承認されます」と示したものも承認します。",
   "cycle_start_notes": {
     "started": "サイクルを始めました。",
@@ -9,71 +7,5 @@
     "disabled": "サイクルを自動で始めない設定です。",
     "unavailable": "サイクルを始められませんでした。「その他」の画面の「サイクルを回す」から始められます。"
   },
-  "completion_approved_note": "完了確認を記録しました。「同時に承認されます」と示した main マージ（main に入る PR）も同時に承認しました。",
-  "conversation_actions": [
-    "approve_plan",
-    "approve_completion",
-    "answer_question",
-    "approve_operation",
-    "increase_budget"
-  ],
-  "templates": [
-    {
-      "id": "reject",
-      "when": { "actions": ["approve_plan", "approve_completion"] },
-      "command": ["reject"],
-      "flags": ["workspace", "reason"],
-      "template": "flywheel reject <C-ID> --workspace <パス> --reason <理由>"
-    },
-    {
-      "id": "approve-with-release",
-      "when": { "actions": ["approve_completion"] },
-      "command": ["approve"],
-      "flags": ["workspace"],
-      "template": "flywheel approve <C-ID> --workspace <パス>",
-      "note": "main マージ（release）も同時に承認します"
-    },
-    {
-      "id": "answer",
-      "when": { "actions": ["answer_question"], "needs_hold": false },
-      "command": ["answer"],
-      "flags": ["workspace", "answer"],
-      "template": "flywheel answer <C-ID> --workspace <パス> --answer <回答>"
-    },
-    {
-      "id": "answer-hold",
-      "when": { "actions": ["answer_question"], "needs_hold": true },
-      "command": ["answer"],
-      "flags": ["workspace", "hold", "answer"],
-      "template": "flywheel answer <C-ID> --workspace <パス> --hold <H-ID> --answer <回答>"
-    },
-    {
-      "id": "answer-spec-choice",
-      "when": { "context": "spec_question" },
-      "command": ["answer"],
-      "flags": ["workspace", "option", "choice"],
-      "template": "flywheel answer <C-ID> --workspace <パス> --option answer --choice <問いの番号>=<選択肢の番号>"
-    },
-    {
-      "id": "approve-operation",
-      "when": { "actions": ["approve_operation"] },
-      "command": ["approve"],
-      "flags": ["workspace"],
-      "template": "flywheel approve <OP-ID> --workspace <パス>"
-    },
-    {
-      "id": "budget",
-      "when": { "actions": ["increase_budget"] },
-      "command": ["budget"],
-      "flags": ["workspace", "impl-usd"],
-      "template": "flywheel budget <C-ID> --workspace <パス> --impl-usd <額>"
-    },
-    {
-      "id": "cycle",
-      "when": { "context": "cycle" },
-      "command": ["cycle"],
-      "flags": ["workspace"],
-      "template": "flywheel cycle --workspace <パス>"
-    }
-  ]
+  "completion_approved_note": "完了確認を記録しました。「同時に承認されます」と示した main マージ（main に入る PR）も同時に承認しました。"
 }

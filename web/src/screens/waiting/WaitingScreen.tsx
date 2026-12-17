@@ -5,7 +5,12 @@ import {
   type ApprovedResult,
   CompletionApproval,
 } from "../../approve-completion/CompletionApproval.tsx";
-import { useChat } from "../../chat/context.ts";
+import { ChatTellButton } from "../../chat/ChatTellButton.tsx";
+import {
+  holdQuestionDraft,
+  slotDraft,
+  taskHoldQuestionDraft,
+} from "../../chat/drafts.ts";
 import { BUTTON_LABELS, PROPOSAL_ACTION } from "../../labels.ts";
 
 import type { LiveState } from "../../live/useLive.ts";
@@ -47,7 +52,6 @@ import {
   DETAIL_LINK,
   OTHER_LABELS,
   PARENT_REASON,
-  SLOT_ACTION,
   STALLED_LABEL,
   SUPERVISOR_REASON,
   WAITING_LEAD,
@@ -55,6 +59,7 @@ import {
   WAITING_TITLE,
   categoryOf,
   moreQuestionsText,
+  rejectInChatOf,
   rejectableOf,
   specDraftPointerText,
 } from "./words.ts";
@@ -163,7 +168,29 @@ function QuestionBody({
                       </p>
                     </>
                   ) : (
-                    <HoldAnswer hold={h} state={state} />
+                    <HoldAnswer
+                      hold={h}
+                      state={state}
+                      draft={
+                        h.task_id
+                          ? taskHoldQuestionDraft(
+                              row.challengeTitle,
+                              challengeId,
+                              null,
+                              h.task_id,
+                              h.hold_id,
+                              h.question_title,
+                              h.question,
+                            )
+                          : holdQuestionDraft(
+                              row.challengeTitle,
+                              challengeId,
+                              h.hold_id,
+                              h.question_title,
+                              h.question,
+                            )
+                      }
+                    />
                   )}
                   {h.task_id ? (
                     <a href={q.href}>タスク {h.task_id} の詳細</a>
@@ -211,7 +238,6 @@ function WaitingItem({
   onDone: (d: Done | null) => void;
   onResult: (title: string, result: ApprovedResult) => void;
 }) {
-  const chat = useChat();
   const bodyId = useId();
   const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
@@ -309,9 +335,7 @@ function WaitingItem({
             <p className="hint">{row.hint}</p>
           ) : null}
           {row.kind === "slot" ? (
-            <button type="button" onClick={() => chat.openAndFocus()}>
-              {SLOT_ACTION}
-            </button>
+            <ChatTellButton draft={slotDraft(row.title)} testId="slot-tell" />
           ) : null}
           {row.kind === "completion_approval" && row.challengeId ? (
             <CompletionApproval
@@ -330,6 +354,7 @@ function WaitingItem({
               proposal={category === "proposal"}
               heading="h3"
               rejectable={rejectableOf(row)}
+              rejectInChat={rejectInChatOf(row)}
               onStart={() => onDone(null)}
               onRejected={(title, cycle) =>
                 onDone({ text: `「${title}」の計画を却下しました。`, cycle })

@@ -8,7 +8,6 @@ export const AI_EMPTY = "AI が対応中の課題はありません。";
 export const AI_READ_ERROR = "AI が対応中の課題を読めませんでした。";
 export const PARENT_REASON = "親のエージェントの番";
 export const SUPERVISOR_REASON = "スーパーバイザーが確認中";
-export const SLOT_ACTION = "対話の欄で相談する";
 // 見出しの下の 1 行の説明（試作 v8 の turn.html）。並びは待ち始めた時刻の新しい順なので「大きい順」とは書かない。
 export const WAITING_LEAD =
   "行を押すと中身と推奨が出て、そこでだけ押せます。「止まったまま」の行は課題の詳細を開きます。";
@@ -62,6 +61,20 @@ export function rejectableOf(row: {
   const category = categoryOf(row);
   if (category === "plan") return true;
   return category === "proposal" && row.source === IMPROVEMENT_SOURCE;
+}
+
+// 画面に却下のボタンが無い提案に「対話の欄で伝える」を出すか。出どころを読めた提案だけ（読めていない間は出さない）。
+export function rejectInChatOf(row: {
+  kind: WaitingKind;
+  proposal?: boolean;
+  source?: string | null;
+}): boolean {
+  return (
+    categoryOf(row) === "proposal" &&
+    row.source !== undefined &&
+    row.source !== null &&
+    row.source !== IMPROVEMENT_SOURCE
+  );
 }
 
 export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {

@@ -35,11 +35,13 @@ test("AC-432 #810: 幅 360px で、タスクの詳細の画面は、ページ全
     await expect(page.getByTestId("task-runs")).toBeVisible();
     await expectNoPageOverflow(page);
   }
-  // 答え待ちのタスクには、問いとターミナルのコマンドの案内が出て、ボタンは無い
+  // 答え待ちのタスクには、問いと「対話の欄で伝える」だけが出る（コマンドの案内は出ない）
   await expect(page.getByTestId("task-waiting")).toBeVisible();
-  await expect(page.getByTestId("task-detail").getByRole("button")).toHaveCount(
-    0,
-  );
+  await expect(page.getByTestId("task-detail")).not.toContainText("flywheel ");
+  await expect(page.getByTestId("task-detail")).not.toContainText("ターミナル");
+  const buttons = page.getByTestId("task-detail").getByRole("button");
+  for (const b of await buttons.all())
+    await expect(b).toHaveText("対話の欄で伝える");
 });
 
 test("AC-108 #810: その課題に無いタスクを指す URL では、「見つかりません」と「あなた待ち」へのリンクが出る", async ({
