@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
 import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
-import { useChat } from "../chat/context.ts";
+import { ChatTellButton } from "../chat/ChatTellButton.tsx";
+import { planQuestionDraft, proposalRejectDraft } from "../chat/drafts.ts";
 import {
   BUDGET_UNSET_TEXT,
   BUTTON_LABELS,
@@ -15,7 +16,6 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
 import { formatUsd } from "../usd.ts";
 import { ErrorText } from "./ErrorText.tsx";
-import { ANSWER_IN_CHAT_TEXT } from "./HoldAnswer.tsx";
 import { Loading } from "./Loading.tsx";
 import { PlanTaskFlows } from "./PlanTaskFlows.tsx";
 import { PlanTopicView } from "./PlanTopicView.tsx";
@@ -44,13 +44,14 @@ export const PANEL_NOT_AWAITING_TEXT =
 
 // 計画の承認・却下・提案の採用と見送りの部品。「あなた待ち」の行と課題の詳細の頭で同じものを使う。
 // 要約の API の版を見せた中身と一緒に承認の口へ送る。提案の行では同じ操作を「採用」の語で出す。
-// 計画の論点への答えは画面から受けられないので、問いがあるときは「対話の欄で答える」を出す。
+// 計画の論点への答えは画面から受けられないので、問いがあるときは「対話の欄で伝える」を出す。
 export function PlanApprovalPanel({
   live,
   agentName,
   id,
   proposal,
   rejectable,
+  rejectInChat = false,
   onStart,
   onApproved,
   onRejected,
@@ -65,6 +66,8 @@ export function PlanApprovalPanel({
   proposal: boolean;
   // 却下を出すか。Issue から来た提案の行（と、提案かどうかが分からない間）は出さない。改修の提案の行は出す。
   rejectable: boolean;
+  // 画面に却下のボタンが無い提案（出どころが読めていて、改修の提案でないもの）に「対話の欄で伝える」を出すか。
+  rejectInChat?: boolean;
   onStart?: () => void;
   onApproved?: (
     title: string,
@@ -97,11 +100,17 @@ export function PlanApprovalPanel({
     summary: ApprovalSummary;
     proposal: boolean;
     rejectable: boolean;
+    rejectInChat: boolean;
   } | null>(null);
   const livePresent =
     result.state === "ready" && result.data.approval.kind === "plan";
   if (!active && livePresent && result.state === "ready")
-    kept.current = { summary: result.data.approval, proposal, rejectable };
+    kept.current = {
+      summary: result.data.approval,
+      proposal,
+      rejectable,
+      rejectInChat,
+    };
   const presentRef = useRef(true);
   presentRef.current = livePresent && listed;
   const activeChanged = (a: boolean) => {
@@ -117,6 +126,7 @@ export function PlanApprovalPanel({
         id={id}
         proposal={kept.current.proposal}
         rejectable={kept.current.rejectable}
+        rejectInChat={kept.current.rejectInChat}
         present={() => presentRef.current}
         onRejected={onRejected}
         onPassed={onPassed}
@@ -151,6 +161,7 @@ export function PlanApprovalPanel({
       id={id}
       proposal={proposal}
       rejectable={rejectable}
+      rejectInChat={rejectInChat}
       present={() => presentRef.current}
       onRejected={onRejected}
       onPassed={onPassed}
@@ -173,6 +184,7 @@ function PanelBody({
   id,
   proposal,
   rejectable,
+  rejectInChat,
   present,
   onRejected,
   onPassed,
@@ -188,6 +200,7 @@ function PanelBody({
   id: string;
   proposal: boolean;
   rejectable: boolean;
+  rejectInChat: boolean;
   present: () => boolean;
   onRejected?: (title: string, cycle: string) => void;
   onPassed?: (title: string) => void;
@@ -201,7 +214,6 @@ function PanelBody({
   ) => void;
   onActive: (active: boolean) => void;
 }) {
-  const chat = useChat();
   const { busy, phase, notice, gone, approve, reject, pass } = usePlanApprove({
     agentName,
     id,
@@ -336,13 +348,10 @@ function PanelBody({
                   : BUTTON_LABELS.plan.approve}
             </button>{" "}
             {questionCount > 0 ? (
-              <button
-                type="button"
-                data-testid="answer-in-chat"
-                onClick={() => chat.openAndFocus()}
-              >
-                {ANSWER_IN_CHAT_TEXT}
-              </button>
+              <ChatTellButton
+                draft={planQuestionDraft(summary.title, id)}
+                testId="answer-in-chat"
+              />
             ) : null}{" "}
             <a
               href={hrefOf({
@@ -362,6 +371,13 @@ function PanelBody({
               busy={busy}
               sending={sending === "plan_reject"}
               onReject={(reason) => void reject(reason)}
+            />
+          ) : null}
+          {rejectInChat ? (
+            <ChatTellButton
+              draft={proposalRejectDraft(summary.title, id)}
+              subject="この提案"
+              testId="reject-in-chat"
             />
           ) : null}
           {proposal ? (

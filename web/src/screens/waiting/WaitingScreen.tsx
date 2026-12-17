@@ -1,6 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { CompletionApproval } from "../../approve-completion/CompletionApproval.tsx";
-import { useChat } from "../../chat/context.ts";
+import { ChatTellButton } from "../../chat/ChatTellButton.tsx";
+import {
+  holdQuestionDraft,
+  slotDraft,
+  taskHoldQuestionDraft,
+} from "../../chat/drafts.ts";
 
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
@@ -47,7 +52,6 @@ import {
   DETAIL_LINK,
   OTHER_LABELS,
   PARENT_REASON,
-  SLOT_ACTION,
   STALLED_LABEL,
   SUPERVISOR_REASON,
   WAITING_LEAD,
@@ -55,6 +59,7 @@ import {
   WAITING_TITLE,
   categoryOf,
   moreQuestionsText,
+  rejectInChatOf,
   rejectableOf,
   specDraftPointerText,
 } from "./words.ts";
@@ -184,7 +189,29 @@ function QuestionBody({
                       </p>
                     </>
                   ) : (
-                    <HoldAnswer hold={h} state={state} />
+                    <HoldAnswer
+                      hold={h}
+                      state={state}
+                      draft={
+                        h.task_id
+                          ? taskHoldQuestionDraft(
+                              row.challengeTitle,
+                              challengeId,
+                              null,
+                              h.task_id,
+                              h.hold_id,
+                              h.question_title,
+                              h.question,
+                            )
+                          : holdQuestionDraft(
+                              row.challengeTitle,
+                              challengeId,
+                              h.hold_id,
+                              h.question_title,
+                              h.question,
+                            )
+                      }
+                    />
                   )}
                   {h.task_id ? (
                     <a href={q.href}>タスク {h.task_id} の詳細</a>
@@ -240,7 +267,6 @@ function WaitingItem({
   // この行が外れるときにフォーカスがこの行の中にあった。
   onFocusLost: (key: string) => void;
 }) {
-  const chat = useChat();
   const rootRef = useRef<HTMLLIElement>(null);
   const keyRef = useRef(row.key);
   keyRef.current = row.key;
@@ -387,9 +413,7 @@ function WaitingItem({
             <p className="hint">{row.hint}</p>
           ) : null}
           {row.kind === "slot" ? (
-            <button type="button" onClick={() => chat.openAndFocus()}>
-              {SLOT_ACTION}
-            </button>
+            <ChatTellButton draft={slotDraft(row.title)} testId="slot-tell" />
           ) : null}
           {row.kind === "completion_approval" && row.challengeId ? (
             <CompletionApproval
@@ -410,6 +434,7 @@ function WaitingItem({
               proposal={category === "proposal"}
               heading="h3"
               rejectable={rejectableOf(row)}
+              rejectInChat={rejectInChatOf(row)}
               onFeedbackActive={feedbackActive}
               onApproved={accepted}
               onRejected={accepted}

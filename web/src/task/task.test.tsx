@@ -400,16 +400,36 @@ const waitingShow = () =>
     holds: [hold({ question: "表が既にあるときは作り直しますか" })],
   });
 
-it("AC-293 #810: phase が waiting のタスクの詳細に、保留の問いの文と、ターミナルのコマンドの案内（flywheel answer）が出る", async () => {
+const CHAT_BOX = "オーケストレーターへの文";
+const chatValue = () =>
+  (screen.getByRole("textbox", { name: CHAT_BOX }) as HTMLTextAreaElement)
+    .value;
+const noCommand = (root: HTMLElement) => {
+  expect(within(root).queryByLabelText("承認方法の案内")).toBeNull();
+  expect(root.textContent).not.toContain("flywheel ");
+  expect(root.textContent).not.toContain("ターミナル");
+};
+
+it("AC-293 #810: phase が waiting のタスクの詳細に、保留の問いの文と「対話の欄で伝える」が出て、コマンドの案内は出ない。押すと題名・タスク・問い・保留の ID の下書きが入る", async () => {
   const { root } = await open(waitingShow());
   const w = within(within(root).getByTestId("task-waiting"));
   expect(w.getByText("表が既にあるときは作り直しますか")).toBeTruthy();
-  expect(w.getByText(/flywheel answer C-1/)).toBeTruthy();
+  noCommand(root);
+  fireEvent.click(w.getByTestId("answer-in-chat"));
+  const hid = w.getByTestId("task-hold-id").textContent?.replace("保留: ", "");
+  await waitFor(() =>
+    expect(chatValue()).toBe(
+      `「請求の集計を直す」のタスク「題名 T-2」の問い「表が既にあるときは作り直しますか」（${hid}）に答えます。\n答え: `,
+    ),
+  );
 });
 
-it("AC-294 #810: phase が waiting のタスクの詳細に、ボタンは無い", async () => {
+it("AC-294 #810: phase が waiting のタスクの詳細のボタンは、「対話の欄で伝える」だけ", async () => {
   const { root } = await open(waitingShow());
-  expect(within(root).queryAllByRole("button")).toHaveLength(0);
+  const names = within(root)
+    .queryAllByRole("button")
+    .map((b) => b.textContent);
+  expect(names).toEqual(["対話の欄で伝える"]);
 });
 
 // #814 掃除 6: 「あなたを待っているもの」は、答えていないオーナー宛ての保留があるとき出す（区分が waiting でなくても）。
@@ -424,11 +444,18 @@ it("#814: 区分が waiting でなくても、答えていないオーナー宛�
   expect(w.getByText("走りながら上げた問い")).toBeTruthy();
 });
 
-it("#814: 区分が waiting なら、保留が見つからなくても案内は出す", async () => {
+it("#814: 区分が waiting なら、保留が見つからなくても「あなたを待っているもの」と「対話の欄で伝える」を 1 つ出す", async () => {
   const { root } = await open(
     show({ nodes: [N("T-2", { phase: "waiting" })], holds: [] }),
   );
   expect(within(root).getByTestId("task-waiting")).toBeTruthy();
+  noCommand(root);
+  fireEvent.click(within(root).getByTestId("task-waiting-tell"));
+  await waitFor(() =>
+    expect(chatValue()).toBe(
+      "「請求の集計を直す」のタスク「題名 T-2」の回答待ちについて伝えます。\n内容: ",
+    ),
+  );
 });
 
 it("#814: 区分が waiting でなく、保留も答え済みなら「あなたを待っているもの」は出さない", async () => {
@@ -1019,7 +1046,7 @@ it("AC-127 S4c-3: タスクの詳細の待ちと問いと回答に、保留の I
   ).toBeTruthy();
 });
 
-it("AC-126 S4c-3: 開いている保留が 2 つの課題のタスクの詳細は、案内のコマンドに --hold とこのタスクの保留の ID を含む", async () => {
+it("AC-126 S4c-3: 開いている保留が 2 つの課題のタスクの詳細は、「対話の欄で伝える」の下書きに、このタスクの保留の ID だけを含む", async () => {
   const { root } = await open(
     show({
       nodes: [N("T-2", { phase: "waiting" })],
@@ -1035,8 +1062,11 @@ it("AC-126 S4c-3: 開いている保留が 2 つの課題のタスクの詳細�
     }),
   );
   const w = within(within(root).getByTestId("task-waiting"));
-  expect(w.getByText(/flywheel answer C-1 .*--hold H-7 /)).toBeTruthy();
-  expect(w.queryByText(/--hold H-8/)).toBeNull();
+  noCommand(root);
+  expect(w.getAllByTestId("answer-in-chat")).toHaveLength(1);
+  fireEvent.click(w.getByTestId("answer-in-chat"));
+  await waitFor(() => expect(chatValue()).toContain("（H-7）に答えます。"));
+  expect(chatValue()).not.toContain("H-8");
 });
 
 // 画面のボタンで選ぶだけの回答（区切り S4d-2 の T5）。
@@ -1074,7 +1104,7 @@ it("AC-95・AC-98 #1182: 待っている問いに、ボタンで選べる選択�
   expect(item.textContent).toContain("対話で伝えてください");
 });
 
-it("AC-99 #1182: 選択肢を持たない問いには、ボタンが出ず、いまの案内（ターミナルのコマンド）が出る", async () => {
+it("AC-99 #1182: 選択肢を持たない問いには、ボタンが出ず、「対話の欄で伝える」が出る", async () => {
   const { root } = await open(
     show({
       holds: [hold({ hold_id: "H-51" })],
@@ -1083,7 +1113,8 @@ it("AC-99 #1182: 選択肢を持たない問いには、ボタンが出ず、い
   );
   const waiting = within(root).getByTestId("task-waiting");
   expect(within(waiting).queryByTestId("hold-option-button")).toBeNull();
-  expect(within(waiting).getByLabelText("承認方法の案内")).toBeTruthy();
+  expect(within(waiting).getByTestId("answer-in-chat")).toBeTruthy();
+  noCommand(root);
 });
 
 it("AC-100・AC-101 #1182: ボタンを押すと確かめが出て、確かめる前には送らず、確かめた後に保留の ID・選択肢・照合の値を送る", async () => {
@@ -1141,6 +1172,78 @@ it("AC-102 #1182: 確かめて送った直後から、応答が返るまで、�
   expect(first().disabled).toBe(true);
   await waitFor(() => expect(first().disabled).toBe(false));
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+});
+
+it("AC-103 #1182: 409 で断られたら、問いが変わった旨を出し、問いを読み直す", async () => {
+  const h = hold({ hold_id: "H-55", options: opts2, check: "old" });
+  const { root, requests } = await open(
+    show({ holds: [h], nodes: [N("T-2", { phase: "waiting" })] }),
+    {
+      extra: {
+        [answerUrl("H-55")]: () =>
+          new Response(
+            JSON.stringify({
+              error: { code: "conflict", message: "変わった" },
+            }),
+            { status: 409 },
+          ),
+      },
+    },
+  );
+  const gets = () =>
+    requests.filter(
+      (r) => r.method === "GET" && r.url === `${BASE}/challenges/C-1`,
+    ).length;
+  const before = gets();
+  fireEvent.click(
+    within(root).getAllByTestId("hold-option-button")[0] as HTMLElement,
+  );
+  fireEvent.click(within(root).getByTestId("hold-confirm-send"));
+  expect(
+    (await within(root).findByTestId("hold-changed")).textContent,
+  ).toContain("問いか選択肢が変わっていました");
+  await waitFor(() => expect(gets()).toBeGreaterThan(before));
+});
+
+it("AC-147・AC-148 #1182: スーパーバイザーが上げた問いには、調べたことと推奨が出る。関わっていない問いには出ない", async () => {
+  const sv = hold({
+    hold_id: "H-56",
+    question: "SV の問い",
+    supervisor_findings: "ログを調べた",
+    supervisor_recommendation: "作り直す",
+    options: opts2,
+    check: "k",
+  });
+  const plain = hold({
+    hold_id: "H-57",
+    question: "ふつうの問い",
+    task_id: "T-2",
+  });
+  const { root } = await open(
+    show({ holds: [sv, plain], nodes: [N("T-2", { phase: "waiting" })] }),
+  );
+  const notes = within(root).getAllByTestId("hold-supervisor");
+  expect(notes).toHaveLength(1);
+  expect(notes[0]?.textContent).toContain("スーパーバイザーが調べたこと");
+  expect(notes[0]?.textContent).toContain("ログを調べた");
+  expect(notes[0]?.textContent).toContain("推奨");
+});
+
+it("AC-d9617c78: すべての選択肢をボタンで選べる問いには「対話の欄で伝える」が出ず、1 つでも選べないものがあれば保留に 1 つ出る", async () => {
+  const allButtons = opts2.map((o) => ({ ...o, button: true }));
+  const h = hold({ hold_id: "H-70", options: allButtons, check: "k" });
+  const { root } = await open(
+    show({ holds: [h], nodes: [N("T-2", { phase: "waiting" })] }),
+  );
+  expect(within(root).queryByLabelText("承認方法の案内")).toBeNull();
+  expect(within(root).getAllByTestId("hold-option-button")).toHaveLength(3);
+  expect(within(root).queryByTestId("answer-in-chat")).toBeNull();
+  cleanup();
+  const mixed = hold({ hold_id: "H-72", options: opts2, check: "k" });
+  const again = await open(
+    show({ holds: [mixed], nodes: [N("T-2", { phase: "waiting" })] }),
+  );
+  expect(within(again.root).getAllByTestId("answer-in-chat")).toHaveLength(1);
 });
 
 it("AC-103 #1182: 409 で断られたら、問いが変わった旨を出し、問いを読み直す", async () => {

@@ -261,9 +261,6 @@ function AgentBody({
         <ChallengeDetail
           live={live}
           agentName={agentName}
-          workspacePath={
-            live.workspaces.find((w) => w.name === agentName)?.path ?? ""
-          }
           id={route.id}
           view={route.view}
         />
@@ -281,9 +278,6 @@ function AgentBody({
         <TaskDetail
           live={live}
           agentName={agentName}
-          workspacePath={
-            live.workspaces.find((w) => w.name === agentName)?.path ?? ""
-          }
           id={route.id}
           taskId={route.taskId}
         />

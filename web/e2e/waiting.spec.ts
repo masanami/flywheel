@@ -94,12 +94,14 @@ test("#1551: 新しい順の並び、件数、複数の問いの経過時間と�
   await expect(slotRow).toContainText("example/repo");
   const panel = page.getByTestId("chat-panel");
   await panel.getByRole("button", { name: "たたむ" }).click();
-  await slotRow.getByRole("button", { name: "対話の欄で相談する" }).click();
+  await slotRow.getByRole("button", { name: "対話の欄で伝える" }).click();
   const input = panel.getByRole("textbox", {
     name: "オーケストレーターへの文",
   });
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue("");
+  await expect(input).toHaveValue(
+    /の作業場所の片付けについて伝えます。\n内容: $/,
+  );
   await expect(panel.getByRole("heading", { name: /alpha/ })).toBeVisible();
   await expect(rows).toHaveCount(9);
   // 読み直して、全部の行が閉じた形で数える
@@ -464,7 +466,7 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   ).toHaveText("8");
 });
 
-test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答えられ、選べないものはボタンにならず、答えが無ければ「対話の欄で答える」が出る", async ({
+test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答えられ、選べないものはボタンにならず、答えが無ければ「対話の欄で伝える」が出る", async ({
   page,
 }) => {
   await page.goto(url);
@@ -473,7 +475,7 @@ test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答え�
   const answer = byId(page, "C-28").getByTestId("now-answer");
   await expect(answer).toBeVisible();
   const buttons = answer.getByTestId("hold-option-button");
-  const chat = answer.getByRole("button", { name: "対話の欄で答える" });
+  const chat = answer.getByRole("button", { name: "対話の欄で伝える" });
   // 選べない選択肢はボタンにならず（ボタンの数は選択肢の数以下）、ボタンで選べる選択肢が無い問いには対話の欄へのつなぎが出る
   const optionCount = await answer
     .getByTestId("hold-options")
@@ -755,7 +757,7 @@ test("#1791: 仕様の下書きの問いの行には回答ボタンが出ず、�
   );
   await expect(row.getByTestId("hold-option-button")).toHaveCount(0);
   await expect(
-    row.getByRole("button", { name: "対話の欄で答える" }),
+    row.getByRole("button", { name: "対話の欄で伝える" }),
   ).toHaveCount(0);
   // 「詳細」のリンクと二重にならない
   await expect(

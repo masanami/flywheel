@@ -205,11 +205,12 @@ func TestChatLink_ApproveAndReject(t *testing.T) {
 	}
 }
 
-// 受入基準: 不可逆操作の承認・差し戻しも、その操作の課題に紐づく。宣言に無い種類の承認は断られ、紐づかない。
+// 受入基準: 不可逆操作の承認・差し戻しも、その操作の課題に紐づく。宣言で外した種類の承認は断られ、紐づかない。
 func TestChatLink_OperationApproval(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	fixedActor(t, "alice")
+	writeChatDecl(t, s, `{"chat_approvable_operations": ["release"]}`)
 	c := createAndAdvance(t, s, StatusUnclassified)
 	ext := createPendingOperation(t, s, c.ID, "external_send")
 	f := newChatFix(t, s)

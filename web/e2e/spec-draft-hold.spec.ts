@@ -22,9 +22,12 @@ test("AC-374〜AC-380・AC-384・AC-386・AC-389 #1357: 課題の詳細の保留
     "推奨の理由: 課題の説明が、すぐ止めたいと書いているため",
   );
   await expect(questions.locator("input, select, textarea")).toHaveCount(0);
-  await expect(frame.getByTestId("spec-answer-guide")).toContainText(
-    "--option answer --choice <問いの番号>=<選択肢の番号>",
-  );
+  const guide = frame.getByTestId("spec-answer-guide");
+  await expect(guide).not.toContainText("flywheel ");
+  await guide.getByRole("button", { name: /対話の欄で伝える/ }).click();
+  await expect(
+    page.getByRole("textbox", { name: "オーケストレーターへの文" }),
+  ).toHaveValue(/の仕様の下書きの問い（H-.+）に、次のとおり答えます。\nQ1: /);
   await expect(frame.getByTestId("hold-option-button")).toHaveText([
     "推奨のまま進める",
     "いまの下書きで計画へ進む",

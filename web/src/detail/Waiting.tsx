@@ -5,21 +5,29 @@ import type {
   ShowCardResponse,
 } from "../api/types.gen.ts";
 import { CompletionApproval } from "../approve-completion/CompletionApproval.tsx";
+import { ChatTellButton } from "../chat/ChatTellButton.tsx";
+import {
+  budgetDraft,
+  holdQuestionDraft,
+  operationDraft,
+  questionTitleOf,
+  taskHoldQuestionDraft,
+} from "../chat/drafts.ts";
 import {
   BUTTON_LABELS,
   HOLD_KIND_PARENT_DIRECT,
+  OPERATION_KIND_LABELS,
   PARENT_DIRECT_HOLD_NOTE,
   PROPOSAL_ACTION,
+  label,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
-import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { HoldAnswer } from "../parts/HoldAnswer.tsx";
 import {
   HoldAnswerNotices,
   SupervisorNote,
-  hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
 import { ImpactTag } from "../parts/ListMarks.tsx";
@@ -33,6 +41,7 @@ import {
   CATEGORY_LABELS,
   CATEGORY_TONES,
   categoryOf,
+  rejectInChatOf,
   rejectableOf,
 } from "../screens/waiting/words.ts";
 import { hrefOf } from "../shell/route.ts";
@@ -48,6 +57,7 @@ function OpenPlanPanel({
   id,
   proposal,
   rejectable,
+  rejectInChat,
   onApproved,
   onRejected,
   onPassed,
@@ -59,6 +69,7 @@ function OpenPlanPanel({
   id: string;
   proposal: boolean;
   rejectable: boolean;
+  rejectInChat: boolean;
   onRejected: () => void;
   onPassed: () => void;
   onApproved: () => void;
@@ -81,6 +92,7 @@ function OpenPlanPanel({
           id={id}
           proposal={proposal}
           rejectable={rejectable}
+          rejectInChat={rejectInChat}
           onApproved={onApproved}
           onRejected={onRejected}
           onPassed={onPassed}
@@ -120,6 +132,9 @@ const openQuestionHolds = (show: ShowCardResponse): Hold[] =>
         show.card.next_human_actions.includes("answer_question")),
   );
 
+// 保留の理由の値（core の閉集合のうち、仕様の下書きの問いを出し分ける値）。
+const HOLD_REASON_QUESTION = "spec_question";
+
 // この区画が下書きづくりの保留の所を出すか。出すなら、仕様の文書を開く口はその所に置く。
 export function showsSpecDraftHold(show: ShowCardResponse): boolean {
   const holdId = show.challenge.spec_draft?.hold_id ?? null;
@@ -131,12 +146,11 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
 }
 
 // あなたを待っているもの。next_human_actions ごとに出す。課題の詳細の頭の判断の箱（ChallengeDetail）の中に置き、自分では箱を持たない。
-// 計画の承認は、この場で開いて承認・採用できる。完了確認は、「あなた待ち」の行と同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す（この画面で却下・差し戻しできるときは、差し戻しのコマンドを出さない）。
+// 計画の承認は、この場で開いて承認・採用できる。完了確認は、「あなた待ち」の行と同じ承認の部品をここに置く。問いには選択肢のボタンと、ボタンで答えきれない問いの「対話の欄で伝える」を出す。予算の増額・不可逆操作の承認も「対話の欄で伝える」で渡す（コマンドの案内は出さない）。
 export function Waiting({
   live,
   show,
   agentName,
-  workspacePath,
   reload,
   impact,
 }: {
@@ -145,7 +159,6 @@ export function Waiting({
   impact?: ChallengeImpact | null;
   show: ShowCardResponse;
   agentName: string;
-  workspacePath: string;
   reload: () => void;
 }) {
   const id = show.challenge.id;
@@ -193,11 +206,12 @@ export function Waiting({
   const parentDirect =
     !actions.includes("answer_question") &&
     openHolds.some((h) => h.kind === HOLD_KIND_PARENT_DIRECT);
-  // 開いている問いがすべてボタンで答えられるなら、ターミナルの回答の案内は出さない（タスクの詳細と同じ）。
-  const guideActions =
-    questions.length > 0 && questions.every((h) => hasOptions(h))
-      ? actions.filter((a) => a !== "answer_question")
-      : actions;
+  const challengeTitle = show.challenge.title;
+  const titleOf = (holdId: string) =>
+    questionTitleOf(live.questions, agentName, id, holdId);
+  const pendingOperations = show.operations.filter(
+    (o) => o.state === "pending" && o.approvable,
+  );
   const taskTitle = (taskId: string): string =>
     show.tasks.find((t) => t.id === taskId)?.title ??
     show.tree.tasks.find((t) => t.id === taskId)?.title ??
@@ -228,6 +242,11 @@ export function Waiting({
                   id={id}
                   proposal={proposal}
                   rejectable={rejectable}
+                  rejectInChat={rejectInChatOf({
+                    kind: "plan_approval",
+                    proposal: entry?.proposal,
+                    source: entry?.source,
+                  })}
                   onRejected={reload}
                   onPassed={reload}
                   onApproved={reload}
@@ -284,7 +303,8 @@ export function Waiting({
                       <SpecDraftHold
                         draft={specDraft}
                         challengeId={id}
-                        workspacePath={workspacePath}
+                        challengeTitle={challengeTitle}
+                        holdId={h.hold_id}
                         specDocument={
                           canOpenSpec(show.challenge) ? (
                             <SpecDocument
@@ -299,27 +319,76 @@ export function Waiting({
                     {show.slice_split?.hold_id === h.hold_id ? (
                       <SliceSplitHold split={show.slice_split} />
                     ) : null}
-                    <HoldAnswer hold={h} state={answerState} showNote={false} />
+                    <HoldAnswer
+                      hold={h}
+                      state={answerState}
+                      showNote={false}
+                      draft={
+                        h.task_id !== null
+                          ? taskHoldQuestionDraft(
+                              challengeTitle,
+                              id,
+                              show.tasks.find((t) => t.id === h.task_id)
+                                ?.title ??
+                                show.tree.tasks.find((t) => t.id === h.task_id)
+                                  ?.title,
+                              h.task_id,
+                              h.hold_id,
+                              titleOf(h.hold_id),
+                              h.question,
+                            )
+                          : holdQuestionDraft(
+                              challengeTitle,
+                              id,
+                              h.hold_id,
+                              titleOf(h.hold_id),
+                              h.question,
+                            )
+                      }
+                      hideTell={
+                        specDraft !== null &&
+                        specDraft.hold_id === h.hold_id &&
+                        specDraft.hold_reason === HOLD_REASON_QUESTION
+                      }
+                    />
                   </div>
                 ))
               : null}
+            {a === "approve_operation"
+              ? pendingOperations.map((o) => (
+                  <div
+                    key={o.id}
+                    className="detail-operation"
+                    data-testid="detail-operation"
+                    data-operation={o.id}
+                  >
+                    <p>
+                      {label(OPERATION_KIND_LABELS, o.kind)}:{" "}
+                      <ClampedText text={o.summary} />
+                    </p>
+                    <ChatTellButton
+                      draft={operationDraft(
+                        challengeTitle,
+                        id,
+                        o.summary,
+                        o.id,
+                      )}
+                      subject={o.id}
+                      testId="operation-tell"
+                    />
+                  </div>
+                ))
+              : null}
+            {a === "increase_budget" ? (
+              <ChatTellButton
+                draft={budgetDraft(challengeTitle, id)}
+                testId="budget-tell"
+              />
+            ) : null}
           </li>
         ))}
       </ul>
       <HoldAnswerNotices state={answerState} />
-      <ApprovalGuide
-        challengeId={id}
-        actions={guideActions}
-        workspacePath={workspacePath}
-        openHoldIds={questions
-          .filter((h) => !hasOptions(h))
-          .map((h) => h.hold_id)}
-        needsHold={openHolds.length >= 2}
-        rejectOnScreen={
-          actions.includes("approve_completion") ||
-          (actions.includes("approve_plan") && rejectable)
-        }
-      />
     </section>
   );
 }

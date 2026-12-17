@@ -58,10 +58,8 @@ export function FlowsScreen({
     () => api.flows(agentName),
     true,
   );
-  const { control, notice } = useFlowCopy(
-    agentName,
-    result.state === "ready" ? result.data.flow_connectors : [],
-    () => setReloads((n) => n + 1),
+  const { control, notice } = useFlowCopy(agentName, () =>
+    setReloads((n) => n + 1),
   );
   const tab = tabOf(flow, query);
   const view: FlowView = query?.view === "tree" ? "tree" : "table";

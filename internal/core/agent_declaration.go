@@ -54,10 +54,10 @@ const (
 	defaultMemoryWriteBytes = 8192
 )
 
-// defaultChatApprovableOperations は chat_approvable_operations の既定（反映だけ）。呼び出しごとに新しい
-// 切り片を返し、既定の値を共有して書き換えられないようにする。
+// defaultChatApprovableOperations は chat_approvable_operations の既定（main マージ・削除・外への送信・その他の
+// すべて。絞るのは宣言）。呼び出しごとに新しい切り片を返し、既定の値を共有して書き換えられないようにする。
 func defaultChatApprovableOperations() []OperationKind {
-	return []OperationKind{OperationKindRelease}
+	return []OperationKind{OperationKindRelease, OperationKindDelete, OperationKindExternalSend, OperationKindOther}
 }
 
 var defaultSizeBudgetsUSD = SizeBudgetsUSD{
@@ -143,7 +143,7 @@ type AgentDeclaration struct {
 	MemoryDirDeclared bool
 
 	// ChatApprovableOperations は chat_approvable_operations（欄から承認できる不可逆操作の種類。
-	// 項目が無いときは反映〔release〕だけ。空の一覧は「どの種類も承認できない」で、項目が無いこととは別）。
+	// 項目が無いときはすべての種類〔release・delete・external_send・other〕。空の一覧は「どの種類も承認できない」で、項目が無いこととは別）。
 	ChatApprovableOperations []OperationKind
 
 	// DefaultsUsed は、agent.json 自体が無かった、または position_file を除く

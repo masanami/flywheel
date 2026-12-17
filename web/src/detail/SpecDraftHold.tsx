@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SpecDraft, SpecDraftQuestion } from "../api/types.gen.ts";
-import { guidesForContext } from "../guidance.ts";
+import { ChatTellButton } from "../chat/ChatTellButton.tsx";
+import { specDraftQuestionsDraft } from "../chat/drafts.ts";
 import { PlanQuestionView } from "../parts/PlanQuestionView.tsx";
 import { SpecAnswerList } from "../parts/SpecAnswers.tsx";
 
@@ -8,7 +9,7 @@ import { SpecAnswerList } from "../parts/SpecAnswers.tsx";
 const HOLD_REASON_QUESTION = "spec_question";
 
 export const SPEC_ANSWER_GUIDE_TEXT =
-  "推奨と違う答えにしたいときは、Claude Code との対話で伝えるか、ターミナルで次のコマンドを実行します。";
+  "推奨と違う答えにしたいときは、下書きの推奨を書き直して送ります。";
 
 // 下書きづくりの保留の所に足す中身: 下書きの場所・仕様の文書を開く口（specDocument）・
 // スーパーバイザーがこの回の実行の問いに答えた分・残った問い（どちらも表示だけ）・推奨と違う答えの案内。
@@ -16,12 +17,14 @@ export const SPEC_ANSWER_GUIDE_TEXT =
 export function SpecDraftHold({
   draft,
   challengeId,
-  workspacePath,
+  challengeTitle,
+  holdId,
   specDocument,
 }: {
   draft: SpecDraft;
   challengeId: string;
-  workspacePath: string;
+  challengeTitle: string;
+  holdId: string;
   specDocument: ReactNode;
 }) {
   // この回の実行の問いに答えた分。前の回の分・オーナーの答え・添え書きは出さない。
@@ -31,12 +34,7 @@ export function SpecDraftHold({
       a.by === "supervisor" &&
       a.attempt === draft.attempts,
   );
-  const guide =
-    draft.hold_reason === HOLD_REASON_QUESTION
-      ? guidesForContext(HOLD_REASON_QUESTION, workspacePath).find(
-          (g) => g.id === "answer-spec-choice",
-        )
-      : undefined;
+  const asksQuestion = draft.hold_reason === HOLD_REASON_QUESTION;
   return (
     <>
       <p>下書き: {draft.path}</p>
@@ -59,12 +57,19 @@ export function SpecDraftHold({
           ))}
         </div>
       )}
-      {guide && (
+      {asksQuestion && (
         <div data-testid="spec-answer-guide">
           <p>{SPEC_ANSWER_GUIDE_TEXT}</p>
-          <pre data-guide={guide.id}>
-            <code>{guide.command.replaceAll("<C-ID>", () => challengeId)}</code>
-          </pre>
+          <ChatTellButton
+            draft={specDraftQuestionsDraft(
+              challengeTitle,
+              challengeId,
+              holdId,
+              draft.questions,
+            )}
+            subject="仕様の下書きの問い"
+            testId="spec-draft-tell"
+          />
         </div>
       )}
     </>

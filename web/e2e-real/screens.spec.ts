@@ -552,9 +552,12 @@ test("フロー: 本物の serve で、デフォルトのフローの「複製�
     await expect(page.getByTestId("flow-copy-done")).toContainText(
       `置き場所: カスタム（${AGENT}）`,
     );
-    await expect(page.getByTestId("flow-command")).toContainText(
-      `--flow ${name}`,
-    );
+    await expect(
+      page
+        .getByTestId("flow-copy-notice")
+        .getByRole("button", { name: /対話の欄で伝える/ }),
+    ).toBeVisible();
+    await expect(page.getByTestId("flow-command")).toHaveCount(0);
     await expect(
       page
         .getByTestId("flow-group-custom")

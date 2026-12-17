@@ -377,16 +377,19 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   expect(screen.getByRole("region", { name: /AI が対応中/ })).toHaveTextContent(
     "0 件",
   );
-  // スロットの片付けの行は行き先が無いので、開いた中は相談のボタンだけ（リンクは無い）。
+  // スロットの片付けの行は行き先が無いので、開いた中は「対話の欄で伝える」だけ（リンクは無い）。
   const slot = await openRow("S-2");
   expect(within(slot).queryByRole("link")).toBeNull();
   fireEvent.click(
-    within(slot).getByRole("button", { name: "対話の欄で相談する" }),
+    within(slot).getByRole("button", { name: "対話の欄で伝える" }),
   );
-  // 片付けの行のボタンは対話の欄を開くだけで、クリックのイベントを書き出し文として渡さない。
-  expect(
-    screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
-  ).toHaveValue("");
+  // 行の題名の入った下書きが入る（送信はしない）。
+  const slotBox = screen.getByRole("textbox", {
+    name: "オーケストレーターへの文",
+  }) as HTMLTextAreaElement;
+  expect(slotBox.value).toMatch(
+    /^「.*S-2.*」の作業場所の片付けについて伝えます。\n内容: $/,
+  );
   expect(requests.filter(isAction)).toEqual([]);
 });
 
@@ -501,13 +504,13 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
     within(panel).getByRole("button", { name: "承認" }),
   ).toBeInTheDocument();
   expect(within(panel).queryByRole("button", { name: "採用" })).toBeNull();
-  // 計画の論点への答えは画面から受けられないので、対話の欄へつなぐ
+  // 計画の論点への答えは画面から受けられないので、対話の欄へつなぐ（課題の題名と計画の問いへの答えの下書き）
   fireEvent.click(
-    within(panel).getByRole("button", { name: "対話の欄で答える" }),
+    within(panel).getByRole("button", { name: "対話の欄で伝える" }),
   );
   expect(
     screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
-  ).toBeInTheDocument();
+  ).toHaveValue("「計画の課題」の計画の問いに答えます。\n答え: ");
   fireEvent.click(within(panel).getByRole("button", { name: "承認" }));
   await screen.findByTestId("operation-text");
   expect(screen.getByTestId("operation-text")).toHaveTextContent(
@@ -817,7 +820,7 @@ it("照合が古くて回答が 409 のときは記録せず、読み直しを�
   expect(screen.queryByTestId("operation-text")).toBeNull();
 });
 
-it("ボタンで選べる選択肢が無い問いには、ボタンの代わりに「対話の欄で答える」が出て、押すと入力欄へ移る", async () => {
+it("ボタンで選べる選択肢が無い問いには、ボタンの代わりに「対話の欄で伝える」が出て、押すと入力欄へ移る", async () => {
   const nh = fleet([answer]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -838,17 +841,21 @@ it("ボタンで選べる選択肢が無い問いには、ボタンの代わり�
   const row = await openRow("回答待ちの課題");
   expect(within(row).queryByTestId("hold-option-button")).toBeNull();
   const chatButtons = within(row).getAllByRole("button", {
-    name: "対話の欄で答える",
+    name: /^対話の欄で伝える/,
   });
   expect(chatButtons).toHaveLength(2);
   fireEvent.click(chatButtons[0] as HTMLElement);
   expect(
-    screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
-  ).toBeInTheDocument();
+    (
+      screen.getByRole("textbox", {
+        name: "オーケストレーターへの文",
+      }) as HTMLTextAreaElement
+    ).value,
+  ).toContain("（H-1）に答えます。\n答え: ");
   expect(requests.filter(isAction)).toEqual([]);
 });
 
-it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で答える」も出ず、「詳細」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
+it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で伝える」も出ず、「詳細」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
   const nh = fleet([answer]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -2036,7 +2043,7 @@ it.each([
       expect(row.textContent?.split(line)).toHaveLength(2);
     expect(group("H-1").queryByTestId("hold-supervisor")).toBeNull();
     expect(group("H-1").getByRole("button")).toHaveTextContent(
-      "対話の欄で答える",
+      "対話の欄で伝える",
     );
     expect(
       group("H-1").getByRole("link", { name: "タスク T-7 の詳細" }),
@@ -2046,6 +2053,19 @@ it.each([
       expect(
         screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
       ).toHaveFocus(),
+    );
+    // 見出し（question_title）があるので、問いの呼び名はその見出し。タスクの問いの形で、保留の ID が入る。
+    const heading = question.startsWith("要約")
+      ? "表示時間を決めるか（ほか1問）"
+      : "この課題を複数の課題に分けるか";
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "オーケストレーターへの文",
+        }) as HTMLTextAreaElement
+      ).value,
+    ).toContain(
+      `のタスク「T-7」の問い「${heading}」（H-1）に答えます。\n答え: `,
     );
   },
 );

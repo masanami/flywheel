@@ -33,13 +33,11 @@ import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
 export function ChallengeDetail({
   live,
   agentName,
-  workspacePath,
   id,
   view,
 }: {
   live: LiveState;
   agentName: string;
-  workspacePath: string;
   id: string;
   view: ChallengeView;
 }) {
@@ -113,7 +111,6 @@ export function ChallengeDetail({
           live={live}
           show={show}
           agentName={agentName}
-          workspacePath={workspacePath}
           reload={reload}
         />
         <JudgeUsed show={show} />
