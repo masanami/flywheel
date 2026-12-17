@@ -43,6 +43,7 @@ type WorkspaceSettings struct {
 	MaxRunBudgetUSD     float64
 	MaxRunBudgetDefault bool
 	SizeBudgets         []SettingsSizeBudget
+	MaxParallelRuns     int
 	AutoCycle           bool
 	AutoCycleDefault    bool
 	// ProposalLimit は計画の承認待ちに同時に並べる提案の数。
@@ -101,6 +102,7 @@ func (s *Store) ReadSettings() (WorkspaceSettings, error) {
 
 	out.CycleBudgetUSD, out.CycleBudgetDefault = agent.CycleBudgetUSD, !declared.top["cycle_budget_usd"]
 	out.MaxRunBudgetUSD, out.MaxRunBudgetDefault = agent.MaxRunBudgetUSD, !declared.top["max_run_budget_usd"]
+	out.MaxParallelRuns = agent.MaxParallelRuns
 	out.AutoCycle, out.AutoCycleDefault = agent.AutoCycle, !declared.top["auto_cycle"]
 	out.Autonomy, out.AutonomyDefault = agent.Mode(), agent.AutonomyIsDefault()
 	out.ProposalLimit, out.ProposalLimitDefault = agent.ProposalLimit, !declared.top["proposal_limit"]

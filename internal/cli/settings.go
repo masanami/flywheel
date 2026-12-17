@@ -43,6 +43,9 @@ func runSettingsSet(a Args) (any, error) {
 	if v := in.MaxRunBudgetUSD; v != nil {
 		fmt.Fprintf(&b, "  1 回の実行の上限（USD）: %v → %v\n", cur.MaxRunBudgetUSD, *v)
 	}
+	if v := in.MaxParallelRuns; v != nil {
+		fmt.Fprintf(&b, "  同時に動かす数: %d → %d\n", cur.MaxParallelRuns, *v)
+	}
 	if v := in.Autonomy; v != nil {
 		fmt.Fprintf(&b, "  自走のモード: %s → %s\n", autonomyWord(cur.Autonomy), autonomyWord(*v))
 	}
@@ -85,6 +88,13 @@ func settingsUpdateFromArgs(a Args) (core.SettingsUpdate, error) {
 		}
 		*f.dst = &n
 	}
+	if v, ok := a.Values["max-parallel-runs"]; ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return in, NewError(CodeValidationFailed, "--max-parallel-runs は 1 以上の整数で指定してください")
+		}
+		in.MaxParallelRuns = &n
+	}
 	for _, v := range a.Multi["size-budget"] {
 		e, err := parseSizeBudget(v)
 		if err != nil {
@@ -99,8 +109,8 @@ func settingsUpdateFromArgs(a Args) (core.SettingsUpdate, error) {
 		m := core.AutonomyMode(v)
 		in.Autonomy = &m
 	}
-	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && in.Autonomy == nil && len(in.SizeBudgets) == 0 {
-		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--size-budget・--autonomy のどれかを指定してください")
+	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && in.MaxParallelRuns == nil && in.Autonomy == nil && len(in.SizeBudgets) == 0 {
+		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--max-parallel-runs・--size-budget・--autonomy のどれかを指定してください")
 	}
 	return in, nil
 }

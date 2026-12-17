@@ -92,6 +92,7 @@ func TestDelegationRecordingSection_ContractAdmissionDuringPluginRecording(t *te
 				t.Fatalf("form = %s, want plugin", conn.Form)
 			}
 			f.agent.MaxParallelRuns = tc.maxParallel
+			pinMaxParallel(t, f.s, tc.maxParallel)
 
 			recorded, section, child := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			leaveSection := sync.OnceFunc(func() { close(section) })
@@ -181,6 +182,7 @@ func TestDelegationRecordingSection_SlotWaitIsOutsideTheSection(t *testing.T) {
 	switchStateAt(f.git, holderPath, "feat/w", false)
 
 	f.agent.MaxParallelRuns = 3
+	pinMaxParallel(t, f.s, 3)
 	git := &inspectSignalGit{SlotGit: f.git, path: originalPath, nth: 3, reached: make(chan struct{})}
 	in := f.input(f.cycle(t, 300), &id)
 	in.Git = git
@@ -245,6 +247,7 @@ func TestAssignSlot_NothingRecordedKeepsTheAdmissionCount(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	pinMaxParallel(t, s, 2)
 	sch := newDelegationScheduler(s, DelegateInput{AgentDecl: &AgentDeclaration{MaxParallelRuns: 2}})
 	adm, err := sch.admit(ctx, sch.newWaiter(repo, planCandidate{Seq: 1}), false)
 	if err != nil {

@@ -94,15 +94,19 @@ type WatchedRun struct {
 
 // RunningCycle は走っているサイクルの様子。
 type RunningCycle struct {
-	StartedAt       time.Time
-	Trigger         string
-	Rounds          int
-	ActiveRuns      int
+	StartedAt  time.Time
+	Trigger    string
+	Rounds     int
+	ActiveRuns int
+	// MaxParallelRuns は宣言の同時に動かす数。宣言を読めないとき（SettingsError が空でない）は 0 で、意味を持たない。
 	MaxParallelRuns int
-	SpentUSD        float64
-	BudgetUSD       float64
-	Watching        []WatchedRun
-	StopRequested   bool
+	// SettingsError は宣言を読めない理由（読めるときは空）。サイクルは最後に読めた値で動き続けるが、
+	// このコマンドは別のプロセスでその値を知らないので、件数は出さない。
+	SettingsError string
+	SpentUSD      float64
+	BudgetUSD     float64
+	Watching      []WatchedRun
+	StopRequested bool
 }
 
 // notIndividualOpFilter は個別の操作（run・classify --auto・plan --auto・verify --auto・improve・learn・op exec）の周を
@@ -161,10 +165,14 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 			if state != CycleStateRunning {
 				return state, nil, nil
 			}
-			if declErr != nil {
-				return "", nil, declErr
+			maxParallel := 0
+			if declErr == nil {
+				maxParallel = decl.MaxParallelRuns
 			}
-			r, err := readRunningCycle(ctx, tx, live[0].Holder, decl.MaxParallelRuns)
+			r, err := readRunningCycle(ctx, tx, live[0].Holder, maxParallel)
+			if r != nil && declErr != nil {
+				r.SettingsError = declErr.Error()
+			}
 			return state, r, err
 		}
 		locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)

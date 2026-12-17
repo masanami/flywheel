@@ -668,6 +668,9 @@ type contractFill struct {
 	GateOpenedAt string
 	// Spec は下書きづくりの開始（contractCmdSpec）の値。ほかのコマンドでは nil。
 	Spec *specContractFill
+	// PrimaryEngine は form: flow の start・reflect・spec の `--primary-engine` の値（サイクルの始めに読んだ主の AI）。
+	// 子のコマンドは宣言を読めないときだけ使う。空なら引数を足さない。
+	PrimaryEngine string
 }
 
 // fillContractArgs は契約のコマンドの引数の差し込みを、取り込み元が無いときに空の文字列で埋めない形で埋める
@@ -986,6 +989,7 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 	startFill := contractFill{
 		ChallengeID: in.ChallengeID, Source: taskSource, EmptySource: startTakesTaskFile(connector),
 		TaskFile: "", TaskID: task.ID, UsesIntegration: usesIntegration, Flow: taskStartFlow(connector, task),
+		PrimaryEngine: primaryEngineArg(in.AgentDecl),
 	}
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		prev, err := loadPreviousWork(ctx, tx, cid, taskIntID(&task))
@@ -1163,7 +1167,7 @@ func (s *Store) beginContractRunMarked(ctx context.Context, cid int64, cycleID, 
 				if err != nil {
 					return err
 				}
-				if running >= maxParallel {
+				if running >= s.currentMaxParallelRuns(maxParallel) {
 					return ErrSlotUnavailable
 				}
 			}

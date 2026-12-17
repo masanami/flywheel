@@ -210,7 +210,7 @@ func TestStartSpecDraft_CommandAndRecords(t *testing.T) {
 		"--input", "brief_dir=" + runDir,
 		"--input", "repo_dir=" + filepath.Join(ws, "w1"),
 		"--input", "challenge_id=pre-" + id,
-		"--budget-usd", "15", "spec-draft"}
+		"--budget-usd", "15", "--primary-engine", "claude", "spec-draft"}
 	if !slices.Equal(f.client.starts[0], want) {
 		t.Fatalf("command =\n%q\nwant\n%q", f.client.starts[0], want)
 	}
@@ -406,6 +406,7 @@ func TestStartSpecDraft_ParallelLimit(t *testing.T) {
 	t.Parallel()
 	f := newSDSFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	first := f.record(t, "first", SpecDraft{})
 	second := f.record(t, "second", SpecDraft{})
 	res := f.delegate(t, 100)
@@ -442,6 +443,7 @@ func TestStartSpecDraft_NotStartedWithChallengeID(t *testing.T) {
 			t.Parallel()
 			f := newSDSFixture(t)
 			f.agent.MaxParallelRuns = c.parallel
+			pinMaxParallel(t, f.s, c.parallel)
 			if c.want == NotStartedSlotUnavailable {
 				f.record(t, "running", SpecDraft{})
 				f.delegate(t, 100)
@@ -487,6 +489,7 @@ func TestStartSpecDraft_RunningSpecDraftFillsTheParallelLimit(t *testing.T) {
 	t.Parallel()
 	f := newSDSFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	f.record(t, "spec", SpecDraft{})
 	f.delegate(t, 100)
 	task := f.newInProgress(t, "task", "P1", planSpec(nil))
@@ -784,5 +787,58 @@ func TestLoadConnectorsDeclaration_SpecDraftKeys(t *testing.T) {
 		if _, err := LoadConnectorsDeclaration(writeConnectorsJSON(t, declWith(connector, repo))); !errors.Is(err, ErrConfigInvalid) {
 			t.Errorf("%s: err = %v, want ErrConfigInvalid", name, err)
 		}
+	}
+}
+
+// 同時に動かす数は、サイクルの始めの値ではなく、新しい開始のたびに読み直した宣言の値で判定する。
+// 上げれば始まり、作業中の数が新しい上限と同じ間は始まらず、宣言が壊れても最後に読めた値で続き、直せば新しい値で判定する。
+func TestStartSpecDraft_ParallelLimitIsRereadFromTheDeclaration(t *testing.T) {
+	t.Parallel()
+	f := newSDSFixture(t)
+	f.agent.MaxParallelRuns = 1 // サイクルの始めの値
+	pinMaxParallel(t, f.s, 3)   // 上げた後
+	ids := []string{f.record(t, "a", SpecDraft{}), f.record(t, "b", SpecDraft{}), f.record(t, "c", SpecDraft{}), f.record(t, "d", SpecDraft{})}
+	f.delegate(t, 100)
+	if len(f.client.starts) != 3 {
+		t.Fatalf("starts after raising to 3 = %v, want 3", f.client.starts)
+	}
+	f.requireRecord(t, ids[3], SpecDraftStatePending, 0)
+	// 作業中の数（3）と同じ値へ下げた間も、壊した後も、始まらない。動いている実行は止めない。
+	pinMaxParallel(t, f.s, 3)
+	writeAgentJSONAt(t, f.s.Workspace(), `{"max_parallel_runs": `) // 壊れた宣言
+	res := f.delegate(t, 100)
+	if !slices.Contains(res.NotStarted, NotStarted{ChallengeID: ids[3], Reason: NotStartedSlotUnavailable}) {
+		t.Fatalf("not started = %+v, want %s slot_unavailable", res.NotStarted, ids[3])
+	}
+	if len(f.client.starts) != 3 {
+		t.Fatalf("starts while the declaration is unreadable = %v, want 3", f.client.starts)
+	}
+	// 直して 1 つ上げると、次の新しい開始から効く。
+	pinMaxParallel(t, f.s, 4)
+	f.delegate(t, 100)
+	if len(f.client.starts) != 4 {
+		t.Fatalf("starts after fixing to 4 = %v, want 4", f.client.starts)
+	}
+}
+
+// 始めの値 1 → 3 に変えて読ませる → 宣言を壊す、の順で、壊れた後も最後に読めた値 3 まで始まり、4 件目は始まらない。
+func TestStartSpecDraft_BrokenDeclarationKeepsStartingUpToTheLastReadableLimit(t *testing.T) {
+	t.Parallel()
+	f := newSDSFixture(t)
+	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 3)
+	f.record(t, "a", SpecDraft{})
+	f.delegate(t, 100) // 3 を読ませる。作業中 1
+	writeAgentJSONAt(t, f.s.Workspace(), `{"max_parallel_runs": `)
+	f.record(t, "b", SpecDraft{})
+	f.record(t, "c", SpecDraft{})
+	f.delegate(t, 100)
+	if len(f.client.starts) != 3 {
+		t.Fatalf("starts = %v, want 3 (the last readable limit, not the start value 1 or the default 2)", f.client.starts)
+	}
+	d := f.record(t, "d", SpecDraft{})
+	res := f.delegate(t, 100)
+	if !slices.Contains(res.NotStarted, NotStarted{ChallengeID: d, Reason: NotStartedSlotUnavailable}) || len(f.client.starts) != 3 {
+		t.Fatalf("4th start: not started = %+v, starts = %v", res.NotStarted, f.client.starts)
 	}
 }

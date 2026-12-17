@@ -1029,7 +1029,7 @@ S3a（反映を委譲先に任せる）で入れた要件。S3b は、統合先�
 S4a で足す値。
 
 - サイクルの API（`GET …/cycle`）と `flywheel cycle status --json`:
-  - `running`: 走っているサイクルの様子。走っていなければ `null`。`started_at`・`trigger`・`rounds`・`active_runs`（作業中の件数）・`max_parallel_runs`・`spent_usd`・`budget_usd`・`watching[]`。
+  - `running`: 走っているサイクルの様子。走っていなければ `null`。`started_at`・`trigger`・`rounds`・`active_runs`（作業中の件数）・`max_parallel_runs`（宣言を読めないときは `null`。読めない理由が `settings_error` に入り、読めるときは `settings_error` を出さない。側ごとの `running` も同じ）・`spent_usd`・`budget_usd`・`watching[]`。
   - `watching[]` の要素: `challenge_id`・`task_id`・`title`（タスクの題名）・`state`（`working`・`verifying`・`waiting_owner`）・`run_started_at`・`spent_usd`。
   - `state` の分け: `working` は、作業中の実行に数える実行（`active_runs` は、この件数と同じ）。`waiting_owner` は、オーナーの回答か承認を待っている実行（課題が保留・完了確認待ち）。`verifying` は、そのどちらでもない、終わっていない実行（レビュー待ちで、検証か「入れてよい」を待つもの）。
   - `last_end_reason`: 最後に終わったサイクルの終わった理由。無ければ `null`。
@@ -2207,7 +2207,7 @@ S4a（長く走るサイクル）の受入基準。特に断らない限り、�
 - [ ] `running.rounds` は、通したラウンドの数になる。
 - [ ] 判断点が 0.50、終わっていない実行が読み取りで 1.20 を使ったサイクルの `running.spent_usd` は、1.70 になる。
 - [ ] `running.started_at` は、そのサイクルの始まった時刻になる。
-- [ ] `running.max_parallel_runs` は、宣言の、同時に走らせる数の上限になる。
+- [ ] `running.max_parallel_runs` は、宣言の、同時に走らせる数の上限になる。宣言を読めないときは `null` になり、読めない理由が `settings_error` に入る（`flywheel cycle status` は誤りで終わらず、終了コード 0 で知らせる。側ごとの `running` も同じ。詳細は `docs/features/settings-apply-to-next-start.md` の「宣言のファイルが読めないとき」）。
 - [ ] `running.budget_usd` は、そのサイクルの費用の上限になる。
 - [ ] `running.active_runs` は、作業中の実行の件数になる。
 - [ ] `running.watching` は、終わっていない実行ごとに 1 要素を持つ。
