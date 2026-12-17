@@ -446,6 +446,14 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   await expect(page.getByTestId("operation-text")).toContainText(
     "の提案を採用しました。",
   );
+  // 受け付けた行は、✓ を見せてから外す。見せている間も件数は受け付けた分を数えない
+  await expect(rows.nth(3).getByTestId("decision-accepted")).toHaveText(
+    "✓ 採用しました",
+  );
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 8 件" }),
+  ).toBeVisible();
+  await page.clock.fastForward(2_000);
   await expect(
     page.getByTestId("waiting-rows").locator(":scope > li"),
   ).toHaveCount(8);

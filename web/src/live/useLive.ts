@@ -20,6 +20,16 @@ export interface WorkspaceData {
 
 export interface LiveState extends LiveData {
   reloadQuestions: () => Promise<void>;
+  // 横断の待ちと問いの一覧を読み直す。
+  reloadFleet: () => Promise<void>;
+  // いままでに始めた、横断の待ちと問いの一覧の読み直しの通し番号。判断を受け付けた時に控えて、
+  // 「受け付けた後に始めた読み直しが成功したか」を fleetApplied・questionsApplied と比べて知るのに使う。
+  loads: () => LoadCounts;
+}
+
+export interface LoadCounts {
+  fleet: number;
+  questions: number;
 }
 
 interface LiveData {
@@ -38,6 +48,9 @@ interface LiveData {
   revision: Record<string, number>;
   loadError: string | null;
   fleetError: string | null;
+  // 画面に反映した、横断の待ち・問いの一覧の最新の読み直しの通し番号（成功したものだけ。始める前は 0）。
+  fleetApplied: number;
+  questionsApplied: number;
 }
 
 export const RECONNECT_MS = 3000;
@@ -55,6 +68,8 @@ const initial: LiveData = {
   revision: {},
   loadError: null,
   fleetError: null,
+  fleetApplied: 0,
+  questionsApplied: 0,
 };
 
 async function loadWorkspace(name: string): Promise<WorkspaceData> {
@@ -88,7 +103,12 @@ export function useLive(): LiveState {
   const reloadQuestions = useCallback(async () => {
     const token = ++gen.current.questions;
     const questions = await api.questions().catch(() => null);
-    if (token === gen.current.questions) setState((s) => ({ ...s, questions }));
+    if (token === gen.current.questions)
+      setState((s) => ({
+        ...s,
+        questions,
+        questionsApplied: questions === null ? s.questionsApplied : token,
+      }));
   }, []);
 
   const refreshFleet = useCallback(async () => {
@@ -102,6 +122,7 @@ export function useLive(): LiveState {
           needsHuman,
           lastUpdated: new Date(),
           fleetError: null,
+          fleetApplied: token,
         }));
     } catch (e) {
       if (token === gen.current.fleet)
@@ -262,5 +283,9 @@ export function useLive(): LiveState {
     };
   }, [loadAll, loadChanged]);
 
-  return { ...state, reloadQuestions };
+  const loads = useCallback(
+    () => ({ fleet: gen.current.fleet, questions: gen.current.questions }),
+    [],
+  );
+  return { ...state, reloadQuestions, reloadFleet: refreshFleet, loads };
 }

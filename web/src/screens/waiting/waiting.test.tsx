@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type { StatusNeedsHuman } from "../../api/types.gen.ts";
+import { ACCEPTED_MS } from "../../parts/decision.ts";
 import { buildWaitingRows } from "../../shell/waitingRows.ts";
 import {
   FakeEventSource,
@@ -30,6 +31,7 @@ beforeEach(() => {
   document.head.append(m);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   for (const m of document.head.querySelectorAll("meta[name=flywheel-csrf]"))
     m.remove();
@@ -68,6 +70,9 @@ const count = () =>
     { name: /alpha/ },
   );
 const heading = () => screen.getByRole("heading", { name: /^あなた待ち/ });
+// 受け付けた ✓ を見せ終えるまで、偽のタイマーを進める（偽のタイマーは、その試験が使う間だけ。待ち合わせは実時間でも進む）。
+const startFakeTimers = () => vi.useFakeTimers({ shouldAdvanceTime: true });
+const afterAccepted = () => act(() => vi.advanceTimersByTimeAsync(ACCEPTED_MS));
 // 行の見出し（行そのもの）。押すと開閉するボタンで、題名はリンクではない（#1770）。
 const headOf = (row: HTMLElement) =>
   row.querySelector(":scope > .waiting-head") as HTMLElement;
@@ -747,6 +752,7 @@ it("問いの行を開くと、ボタンで選べる選択肢だけがボタン�
   expect(within(row).getAllByTestId("hold-option-conversation")).toHaveLength(
     2,
   );
+  startFakeTimers();
   fireEvent.click(
     within(row).getAllByRole("button", { name: "案A" })[0] as HTMLElement,
   );
@@ -755,7 +761,10 @@ it("問いの行を開くと、ボタンで選べる選択肢だけがボタン�
   expect(requests.find((r) => r.url.endsWith("H-1/answer"))?.body).toBe(
     '{"option":"a","check":"chk-H-1"}',
   );
-  // 残りの問いは行に出続ける
+  // 答えた問いは ✓ を 2 秒見せ、その間も残りの問いに続けて答えられる。2 秒の後に、答えた問いだけが外れる
+  expect(within(row).getByTestId("decision-accepted")).toBeVisible();
+  expect(within(row).getByText("問い H-1")).toBeVisible();
+  await afterAccepted();
   await waitFor(() =>
     expect(within(row).getAllByTestId("hold-option-button")).toHaveLength(1),
   );
@@ -766,13 +775,15 @@ it("問いの行を開くと、ボタンで選べる選択肢だけがボタン�
   await waitFor(() =>
     expect(requests.some((r) => r.url.endsWith("H-2/answer"))).toBe(true),
   );
-  // 全部答え終わって次の読み直しが来たときだけ、行が消える
+  // 全部答え終わって、✓ を見せ終えたときだけ、行が消える
   await act(async () =>
     FakeEventSource.latest.send({
       type: "workspace_changed",
       workspace: "alpha",
     }),
   );
+  expect(screen.getByTestId("waiting-rows")).toContainElement(row);
+  await afterAccepted();
   await waitFor(() => expect(screen.queryByTestId("waiting-rows")).toBeNull());
   expect(screen.getAllByTestId("operation-text")).toHaveLength(2);
   expect(screen.getAllByTestId("operation-text")[1]).toHaveTextContent(
@@ -1667,6 +1678,7 @@ it.each([
     expect(posts()).toHaveLength(0);
     data.questions = [id === "H-1" ? b : a];
     const send = g.getByTestId("hold-confirm-send");
+    startFakeTimers();
     await act(async () => {
       fireEvent.click(send);
     });
@@ -1676,6 +1688,10 @@ it.each([
     expect(screen.getByTestId("operation-text")).toHaveTextContent(
       "の問いに「",
     );
+    // 答えた問いは ✓ を見せている間、同じ場所に残る。2 秒の後に、答えた問いだけが外れる
+    expect(row.querySelector(`[data-hold="${id}"]`)).not.toBeNull();
+    expect(within(row).getByTestId("decision-accepted")).toBeVisible();
+    await afterAccepted();
     expect(headOf(row)).not.toHaveTextContent("ほか");
     expect(headOf(row)).toHaveTextContent(
       id === "H-1" ? b.question_title : a.question_title,
@@ -1738,10 +1754,12 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       mode === "空" ? [] : qs.map((h) => ({ ...h, awaiting_human: false }));
     if (mode === "回答後" || mode === "409") {
       data.status = mode === "409" ? 409 : 200;
+      startFakeTimers();
       fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
       await act(async () => {
         fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
       });
+      if (mode === "回答後") await afterAccepted();
     } else await refresh();
     if (finishOld) {
       expect(row.querySelector(".waiting-questions")).toBeNull();
@@ -1749,6 +1767,22 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       await act(async () =>
         finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
       );
+    }
+    if (mode === "回答後") {
+      // 答えた後に問いの読み直しが失敗したままの行は、受け付けた後の読み直しが成功するまで出さない
+      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      data.fail = false;
+      data.questions = [example(2)];
+      await refresh();
+      const again = screen
+        .getByTestId("waiting-rows")
+        .querySelector(".waiting-row") as HTMLElement;
+      expect(again).toHaveTextContent(example(2).question_title);
+      fireEvent.click(headOf(again));
+      expect(again.textContent).toContain(example(2).question);
+      expect(again.textContent).not.toContain("背景色の指定がありません。");
+      expect(again.textContent).not.toContain(example(1).question);
+      return;
     }
     expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
       challenge.title,
@@ -2060,6 +2094,7 @@ it.each([200, 409])(
     data.posting = new Promise((resolve) => {
       reply = resolve;
     });
+    startFakeTimers();
     fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
     const send = screen.getByTestId("hold-confirm-send");
     act(() => {
@@ -2082,6 +2117,18 @@ it.each([200, 409])(
         ),
       ),
     );
+    // 受け付けた問いは ✓ を見せ終えるまで残る（409 は受け付けていない）
+    if (status === 200) {
+      await afterAccepted();
+      // 答えた後の問いの読み直しが失敗したままなので、行は次の成功まで出さず、古い一覧が遅れて届いても戻らない
+      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      await act(async () =>
+        finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
+      );
+      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      expect(posts()).toHaveLength(1);
+      return;
+    }
     expect(headOf(row)).toHaveTextContent(challenge.title);
     expect(row.querySelector(".waiting-questions")).toBeNull();
     await act(async () =>
@@ -2133,7 +2180,9 @@ it("問いだけを読み直した後でも、進行中の課題一覧から外�
   installFakes({
     ...fixtures(),
     "/api/v1/needs-human": () =>
-      initial ? Response.json(fleet([challenge])) : pending,
+      initial
+        ? Response.json(fleet([challenge]))
+        : pending.then((r) => r.clone()),
     "/api/v1/questions": { questions: [example(1)], unreadable_workspaces: [] },
     [`POST ${endpoint("H-1")}`]: {
       hold: {},
@@ -2151,10 +2200,12 @@ it("問いだけを読み直した後でも、進行中の課題一覧から外�
       workspace: "alpha",
     }),
   );
+  startFakeTimers();
   fireEvent.click(within(row).getByRole("button", { name: "はい" }));
   fireEvent.click(screen.getByTestId("hold-confirm-send"));
   await screen.findByTestId("operation-text");
   await act(async () => resolve(Response.json(fleet([]))));
+  await afterAccepted();
   expect(screen.queryByTestId("waiting-rows")).toBeNull();
   expect(heading()).toHaveTextContent("0 件");
 });
@@ -2173,10 +2224,12 @@ it.each([
     const { row, group, data, refresh } = await showQuestions([a, b]);
     fireEvent.click(headOf(row));
     const answerFirst = async () => {
+      startFakeTimers();
       fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
       await act(async () => {
         fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
       });
+      await afterAccepted();
     };
     let finish!: (r: Response) => void;
     data.pending = new Promise((resolve) => {
@@ -2190,6 +2243,11 @@ it.each([
     if (first.startsWith("全体")) await answerFirst();
     else await refresh();
     const check = () => {
+      if (!newOK) {
+        // 後発の問いの読み直しが失敗したままなら、答えた問いの行は次の成功まで出さない
+        expect(screen.queryByTestId("waiting-rows")).toBeNull();
+        return;
+      }
       expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
         newOK ? b.question_title : challenge.title,
       );
