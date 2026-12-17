@@ -43,7 +43,7 @@ func svResult(v map[string]any) JudgmentLaunchOutput {
 
 func (f *svFixture) stage(t *testing.T) CyclePhaseResult {
 	t.Helper()
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, nil)
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, nil)
 	if err != nil {
 		t.Fatalf("superviseStage: %v", err)
 	}

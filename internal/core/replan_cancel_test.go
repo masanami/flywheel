@@ -450,7 +450,7 @@ func TestWithdraw_AC218_TheReflectRequestIsCancelled(t *testing.T) {
 	f, id := newUpFixture(t, upConnectorsJSON())
 	f.openReflectRun(t)
 	f.client.cancelOut = contractOut(ContractStateCancelled, nil, nil)
-	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: id, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client})
+	n, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: id, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client})
 	if err != nil || n != 1 || len(f.client.cancels) != 1 {
 		t.Fatalf("cancelled %d (err %v), cancels = %v, want one commands.cancel", n, err, f.client.cancels)
 	}
@@ -469,7 +469,7 @@ func TestWithdraw_AC217_BothTaskRunsAreCancelled(t *testing.T) {
 	if got := f.openContractRunIDs(t, id); len(got) != 2 {
 		t.Fatalf("open runs = %v, want 2", got)
 	}
-	in := ContractCancelInput{ChallengeID: id, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}
+	in := ContractCancelInput{ChallengeID: id, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}
 	f.client.cancelOut = ContractLaunchOutput{Result: RunResultErrored}
 	if _, err := f.s.CancelOpenContractRuns(context.Background(), in); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict when a cancel fails", err)
@@ -502,7 +502,7 @@ func TestWithdraw_TheCancelledRunsDoNotHoldTheChallenge(t *testing.T) {
 	id := f.newMulti(t, "two", "P1", true, multiTask{key: "a"}, multiTask{key: "b"})
 	f.runDelegationStage(t, nil)
 	f.client.cancelOut = contractOut(ContractStateCancelled, nil, nil)
-	if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: id, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}); err != nil {
+	if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: id, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.statusOf(t, id); got != StatusInProgress {

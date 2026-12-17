@@ -156,12 +156,16 @@ it("編集できるのは費用の上限 2 つ・自動サイクル・自走の�
 
 it("保存すると、変えた欄だけを読んだ版つきで送り、効く時点を編集中に示す", async () => {
   await open(settings(), saved());
-  const block = await screen.findByTestId("settings-block-budgets");
-  fireEvent.click(within(block).getByRole("button", { name: "編集" }));
-  expect(screen.getByTestId("settings-block-budgets")).toHaveTextContent(
-    "走っているサイクルは、前の値のまま終わります。",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+  const note =
+    "保存した値は、走っているサイクルでも、次に始めるものと次の判断から効きます。動いているタスクはそのまま続きます。";
+  for (const name of ["budgets", "auto", "autonomy"]) {
+    const target = await screen.findByTestId(`settings-block-${name}`);
+    fireEvent.click(within(target).getByRole("button", { name: "編集" }));
+    const editing = screen.getByTestId(`settings-block-${name}`);
+    expect(editing).toHaveTextContent(note);
+    expect(editing.textContent).not.toContain("前の値のまま終わります");
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+  }
   await editBudgets("250");
   expect(posts().map((r) => JSON.parse(r.body ?? ""))).toEqual([
     { cycle_budget_usd: 250, expected_version: "v1" },

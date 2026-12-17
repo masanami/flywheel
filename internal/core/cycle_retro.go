@@ -284,7 +284,7 @@ func (s *Store) retroStartDue(ctx context.Context, agent *AgentDeclaration, fres
 	}); err != nil {
 		return false, classifyReadWriteErr(err)
 	}
-	return spent+reserved+2*usdToMicros(slices.Min(calls)) <= usdToMicros(agent.CycleBudgetUSD), nil
+	return spent+reserved+2*usdToMicros(slices.Min(calls)) <= usdToMicros(s.currentCycleBudgetUSD(agent.CycleBudgetUSD)), nil
 }
 
 // RetroDueAfterOperation は、利用者の操作 trigger が成立した後に、振り返りの側を始める番かを返す。対象の操作は、
@@ -301,7 +301,12 @@ func (s *Store) startRetroIfDue(ctx context.Context, in CycleRunInput, roundEnd 
 	if in.StartSide == nil || (in.Side != CycleSidePlan && in.Side != CycleSideExec) {
 		return nil
 	}
-	due, err := s.retroStartDue(ctx, in.AgentDecl, roundEnd)
+	// 始めるかは、決める直前に読み直した値で見る。宣言を読めなければ、最後に読めた値が「する」でも始めない。
+	decl, fresh := s.startDeclaration(in.AgentDecl)
+	if !fresh {
+		return nil
+	}
+	due, err := s.retroStartDue(ctx, decl, roundEnd)
 	if err != nil || !due {
 		return err
 	}
@@ -310,7 +315,12 @@ func (s *Store) startRetroIfDue(ctx context.Context, in CycleRunInput, roundEnd 
 
 // startPlanAfterRetro は、振り返りの側の周が起票した（項目を足した）課題があり、計画の側に進めるものがあれば、計画の側を始める。
 func (s *Store) startPlanAfterRetro(ctx context.Context, in CycleRunInput, cycleID string) error {
-	if in.StartSide == nil || !in.AgentDecl.AutoCycle {
+	if in.StartSide == nil {
+		return nil
+	}
+	// 始めるかは、決める直前に読み直した値で見る。宣言を読めなければ、最後に読めた値が「する」でも始めない。
+	decl, fresh := s.startDeclaration(in.AgentDecl)
+	if !fresh || !decl.AutoCycle {
 		return nil
 	}
 	var filed bool
@@ -325,7 +335,7 @@ func (s *Store) startPlanAfterRetro(ctx context.Context, in CycleRunInput, cycle
 	if !filed {
 		return nil
 	}
-	reason, err := s.CheckCycleStart(ctx, in.AgentDecl, CycleSidePlan)
+	reason, err := s.CheckCycleStart(ctx, decl, CycleSidePlan)
 	if err != nil || reason != CycleStartStarted {
 		return err
 	}

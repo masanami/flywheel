@@ -118,10 +118,11 @@ type Store struct {
 	// 概念（サイクルの排他ロックの heartbeat・stale の回収）のため、値は同じ
 	// 既定でも独立したフィールドとして持つ。
 	lockHeartbeatInterval time.Duration
-	// parallelMu・lastParallel・lastParallelOK は、最後に宣言を読めたときの同時に動かす数（動いているサイクルのメモリにだけ持つ）。
-	parallelMu     sync.Mutex
-	lastParallel   int
-	lastParallelOK bool
+	// parallelMu・lastLive・lastLiveOK は、最後に宣言を読めたときの、動いているサイクルへ効かせる欄の値（live_settings.go。
+	// 動いているサイクルのメモリにだけ持つ）。
+	parallelMu sync.Mutex
+	lastLive   liveSettings
+	lastLiveOK bool
 	// namedLockPoll は順番を決める排他（backup・base_sync）の空きを待つ間隔（0 なら defaultNamedLockPoll。テストが差し替える）。
 	namedLockPoll time.Duration
 	// backupInterruptedWait は中断された周が書き出しの順番を待つ長さ（0 なら backupTimeout。テストが差し替える）。

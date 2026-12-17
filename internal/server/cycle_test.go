@@ -545,6 +545,10 @@ func TestCycleGetRunningAndLastEndReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
+	// 走っている間に出す上限は、宣言の額（周の記録の額ではない）。
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "agent.json"), []byte(`{"cycle_budget_usd":10}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cyc, err := st.BeginCycle(context.Background(), core.BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true})
 	if err != nil {
 		t.Fatal(err)
@@ -552,6 +556,27 @@ func TestCycleGetRunningAndLastEndReason(t *testing.T) {
 	r, ok := get()["running"].(map[string]any)
 	if !ok || r["trigger"] != "cron" || r["budget_usd"] != 10.0 || r["stop_requested"] != false || r["max_parallel_runs"] != float64(2) {
 		t.Fatalf("running = %v", r)
+	}
+	// 走っている間に上限を変えると、周の記録の額（10）ではなく宣言の額が running と shared_budget の両方に出る。読めない間は null。
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "agent.json"), []byte(`{"cycle_budget_usd":33}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m := get(); m["running"].(map[string]any)["budget_usd"] != 33.0 || m["shared_budget"].(map[string]any)["limit_usd"] != 33.0 {
+		t.Errorf("after the change: running=%v shared_budget=%v, want both 33", m["running"], m["shared_budget"])
+	}
+	// 次の起動の後（周の記録の額が宣言の額に合わせて 33 になった後）も、同じ額。
+	coretest.Exec(t, ws, `UPDATE cycle SET budget_usd = 33000000`)
+	if m := get(); m["running"].(map[string]any)["budget_usd"] != 33.0 || m["shared_budget"].(map[string]any)["limit_usd"] != 33.0 {
+		t.Errorf("after the launch: running=%v shared_budget=%v, want both 33", m["running"], m["shared_budget"])
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "agent.json"), []byte(`{"cycle_budget_usd":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m := get(); m["running"].(map[string]any)["budget_usd"] != nil || m["shared_budget"].(map[string]any)["limit_usd"] != nil {
+		t.Errorf("unreadable: running=%v shared_budget=%v, want no amount", m["running"], m["shared_budget"])
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "agent.json"), []byte(`{"cycle_budget_usd":10}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if res, err := st.RequestCycleStop(context.Background(), core.CycleSideNone); err != nil || !res.Requested {
 		t.Fatalf("RequestCycleStop = %+v, %v", res, err)

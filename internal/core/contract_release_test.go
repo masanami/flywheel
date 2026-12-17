@@ -84,7 +84,7 @@ func TestPollContractRuns_ReviewWaitWithPRLookupFailureDoesNotVerifyAndIsRetried
 	}
 	f.branches.pullErrs[releaseKey(1)] = context.DeadlineExceeded
 	f.client.queue = []ContractLaunchOutput{reviewWaitOut()}
-	f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches}) //nolint:errcheck
+	f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches}) //nolint:errcheck
 	if got := f.status(t, f.cid); got != StatusInProgress {
 		t.Fatalf("status = %s, want in_progress when the PR lookup failed", got)
 	}

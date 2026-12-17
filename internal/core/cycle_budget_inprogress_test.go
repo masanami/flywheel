@@ -14,7 +14,7 @@ func TestRunJudgment_CycleBudgetGuard_ActiveRunTakesPrecedenceOverBudget(t *test
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}

@@ -290,7 +290,7 @@ func TestQuestionTitleSupervisor(t *testing.T) {
 		}
 		wantLastHoldStop(t, f.s, "verify_uncertain/pending")
 		before := wantSourceTitle(t, f.s, "実機の結果を合格とするか")
-		_, err := f.s.superviseStage(t.Context(), CycleRunInput{AgentDecl: f.agent, Invoker: &fakeJudgmentInvoker{result: svResult(nil)}}, f.cycle(t, 300), nil)
+		_, err := f.s.superviseStage(t.Context(), CycleRunInput{AgentDecl: f.pinned(), Invoker: &fakeJudgmentInvoker{result: svResult(nil)}}, f.cycle(t, 300), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

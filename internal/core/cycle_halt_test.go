@@ -20,7 +20,7 @@ func sideCycle(t *testing.T, s *Store, side CycleSide, trigger string) string {
 
 func sideCycleWith(t *testing.T, s *Store, side CycleSide, trigger string, budget float64) string {
 	t.Helper()
-	c, err := s.BeginCycle(context.Background(), BeginCycleInput{Trigger: trigger, BudgetUSD: budget, Exclusive: true, Side: side})
+	c, err := s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: trigger, BudgetUSD: budget, Exclusive: true, Side: side})
 	if err != nil {
 		t.Fatalf("BeginCycle(%s): %v", side, err)
 	}
@@ -272,7 +272,13 @@ func TestHaltMarker_UsageLimitIsRecordedAndOutranksBudget(t *testing.T) {
 	s := newStoreForTest(t)
 	plan := sideCycle(t, s, CycleSidePlan, "manual")
 	callJudgment(t, s, plan, 11, 0, false)
-	callJudgment(t, s, plan, 1, 0, true)
+	// 費用の上限の印の後、そのサイクルは新しく起動しない。利用上限は、走り続けていた実行が後から当たる形で記録する。
+	cyid, _ := parseCycleID(plan)
+	if err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		return s.haltCycleTx(context.Background(), tx, cyid, CycleEndRateLimited)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if got := haltReasonOf(t, s, plan); got != "rate_limited" {
 		t.Fatalf("halt_reason = %q, want rate_limited", got)
 	}
@@ -379,7 +385,7 @@ func TestRunCycle_UsageLimitStopsSpecDraftStarts(t *testing.T) {
 	}}
 
 	res, err := f.s.RunCycle(context.Background(), CycleRunInput{
-		Trigger: "manual", Side: CycleSidePlan, AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
+		Trigger: "manual", Side: CycleSidePlan, AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
 		Delegate: f.deleg, Git: f.git, Reconcile: f.branches, Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
 		Contract: f.client, WorkspaceGit: &fakeWorkspaceGit{},
 	})
@@ -466,7 +472,7 @@ func TestSharedParallelRuns_ConcurrentStarts(t *testing.T) {
 				defer wg.Done()
 				<-start
 				_, errs[i] = f.s.StartContractDelegation(context.Background(), ContractStartInput{
-					ChallengeID: ids[i], ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: clients[i],
+					ChallengeID: ids[i], ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: clients[i],
 					CycleID: cycles[i], MaxBudgetUSD: 1, Reconcile: branches[i],
 				})
 			}()
