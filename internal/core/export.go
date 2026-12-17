@@ -380,7 +380,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜77 の書き出しは、版 78 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜78 の書き出しは、版 79 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 78 までは run.observation_count（1。件数 1 の束の行）・observation_last_run_id・observation_last_started_at（NULL。まだ寄せていない）が無い。
 	// 版 77 までは chat_prompt.position_body_chars・position_activity_count（NULL。位置を持たない確認）が無い。
 	// 版 76 までは request_document.prototype_name（NULL。試作の置き場を結び付けていない）が無い。
 	// 版 75 までは hold.question_title（NULL）が無い。
@@ -392,7 +393,7 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == chatPromptPositionSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
+	legacy := storeVersion == observationBundleSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
@@ -463,6 +464,22 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
 			if _, ok := row["definition_content_sha256"]; !ok && row != nil {
 				row["definition_content_sha256"] = nil
+			}
+		}
+	}
+	if legacy && p.version < observationBundleSchemaVersion {
+		for _, row := range p.tables["run"] {
+			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
+			if row == nil {
+				continue
+			}
+			if _, ok := row["observation_count"]; !ok {
+				row["observation_count"] = json.Number("1")
+			}
+			for _, col := range []string{"observation_last_run_id", "observation_last_started_at"} {
+				if _, ok := row[col]; !ok {
+					row[col] = nil
+				}
 			}
 		}
 	}

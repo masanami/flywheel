@@ -600,6 +600,7 @@ it("#1482: 実行の記録に、そのタスクの変化の無かった状態確
     first_at: "2026-11-01T09:40:00Z",
     first_run_id,
     last_at,
+    last_observation_run_id: "R-99",
     last_run_id: "R-99",
     task_id,
   });

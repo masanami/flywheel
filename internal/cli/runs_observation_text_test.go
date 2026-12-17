@@ -83,3 +83,27 @@ func TestRuns_UnchangedObservationsAreBundledOnlyInText(t *testing.T) {
 		t.Errorf("json runs = %d, want 3", got)
 	}
 }
+
+// 束の行 1 つが 120 件を表すときは「R-1（120 件）」と最初〜最後の時刻を 1 行で出す。束の行が 2 つ以上なら「R-1 … R-9（121 件）」の形にし、
+// 束の行 2 つ以上を表す 1 行は最後の束の行の位置に置く（AC-48036d48）。
+func TestRunsText_BundleRowsShowCountsAndTimeRanges(t *testing.T) {
+	t.Parallel()
+	bundle := func(n, count int, lastMin int) core.Run {
+		r := obsRun(n, 1, true)
+		last := time.Date(2026, 12, 3, 0, lastMin, 0, 0, time.UTC)
+		r.ObservationCount, r.ObservationLastRunID, r.ObservationLastStartedAt = count, "R-"+strconv.Itoa(n+100), &last
+		return r
+	}
+	got := runsText([]core.Run{bundle(1, 120, 30)})
+	want := "R-1（120 件） contract 状態の確認（変化なし） challenge=C-1 2026-12-03T00:01:00Z〜2026-12-03T00:30:00Z\n"
+	if got != want {
+		t.Errorf("one bundle row =\n%s\nwant\n%s", got, want)
+	}
+	// 新しい順（最後の確認の始まり）: 別の委譲の変化 R-5 は束を切らず、束の最後の確認より後に出る。束の行 R-9（1 件）と R-1（120 件）は 1 つの表示の束で、R-9 の位置に出る。
+	got = runsText([]core.Run{obsRun(5, 2, false), bundle(9, 1, 9), bundle(1, 120, 3)})
+	want = "R-5 contract  challenge=C-1 result=succeeded rate_limited=false\n" +
+		"R-1 … R-9（121 件） contract 状態の確認（変化なし） challenge=C-1 2026-12-03T00:01:00Z〜2026-12-03T00:09:00Z\n"
+	if got != want {
+		t.Errorf("two bundle rows =\n%s\nwant\n%s", got, want)
+	}
+}

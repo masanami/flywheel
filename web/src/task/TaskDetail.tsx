@@ -834,12 +834,25 @@ function RunsView({
 
   // 実行の記録と確認の束を、新しい順の 1 本にする（束は最後の確認の時刻で並べる）。
   const entries: (
-    | { at: string; run: ShowCardResponse["runs"][number]; group?: undefined }
-    | { at: string; group: ShowCardResponse["observation_groups"][number] }
+    | {
+        at: string;
+        n: number;
+        run: ShowCardResponse["runs"][number];
+        group?: undefined;
+      }
+    | {
+        at: string;
+        n: number;
+        group: ShowCardResponse["observation_groups"][number];
+      }
   )[] = [
-    ...runs.map((run) => ({ at: run.started_at, run })),
-    ...observationGroups.map((group) => ({ at: group.last_at, group })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+    ...runs.map((run) => ({ at: run.started_at, run, n: runNumber(run.id) })),
+    ...observationGroups.map((group) => ({
+      at: group.last_at,
+      group,
+      n: runNumber(group.last_observation_run_id),
+    })),
+  ].sort((a, b) => b.at.localeCompare(a.at) || b.n - a.n);
   return (
     <section aria-label="実行の記録" data-testid="task-runs">
       <h3>実行の記録</h3>
@@ -923,4 +936,10 @@ function RunItem({ r }: { r: ShowCardResponse["runs"][number] }) {
       ) : null}
     </li>
   );
+}
+
+// "R-<n>" の n（同じ時刻の並びの決着に使う）。読めなければ 0。
+function runNumber(id: string): number {
+  const n = Number(id.replace(/^R-/, ""));
+  return Number.isNaN(n) ? 0 : n;
 }

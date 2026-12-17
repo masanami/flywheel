@@ -525,6 +525,9 @@ type Run struct {
 	Kind            string  `json:"kind"`
 	MaxBudgetUSD    float64 `json:"max_budget_usd"`
 
+	// ObservationCount・ObservationLastStartedAt は束の行（observation_unchanged が真）だけが出す、束ねた確認の件数と最後の確認の始まり。
+	ObservationCount         *int    `json:"observation_count,omitempty"`
+	ObservationLastStartedAt *string `json:"observation_last_started_at,omitempty"`
 	// ObservationUnchanged は変化の無かった状態確認の印。
 	ObservationUnchanged bool    `json:"observation_unchanged,omitempty"`
 	ProviderUsage        string  `json:"provider_usage,omitempty"`
@@ -538,6 +541,20 @@ type Run struct {
 
 // FromRun は core.Run を Run へ変換する。
 func FromRun(r core.Run) Run {
+	out := fromRun(r)
+	if r.ObservationUnchanged {
+		count := max(r.ObservationCount, 1)
+		out.ObservationCount = &count
+		last := r.StartedAt
+		if r.ObservationLastStartedAt != nil {
+			last = *r.ObservationLastStartedAt
+		}
+		out.ObservationLastStartedAt = ts(&last)
+	}
+	return out
+}
+
+func fromRun(r core.Run) Run {
 	return Run{
 		Engine: r.Engine, ProviderUsage: r.ProviderUsage, ObservationUnchanged: r.ObservationUnchanged,
 		ChallengeID:     strOrNil(r.ChallengeID),
@@ -882,12 +899,14 @@ type WorkspaceChanged struct {
 type RunObservationGroup struct {
 	// ContractRunID は束が属する契約の実行（委譲）の識別。結び付きの記録が無い過去の行の束は null。
 	ContractRunID *int64 `json:"contract_run_id"`
-	// Count は束ねた確認の件数。
+	// Count は束ねた確認の件数（束の行の件数の合計）。FirstAt は最初の確認の始まり、LastAt は最後の確認の始まり。
 	Count      int    `json:"count"`
 	FirstAt    string `json:"first_at"`
 	FirstRunID string `json:"first_run_id"`
 	LastAt     string `json:"last_at"`
-	LastRunID  string `json:"last_run_id"`
+	// LastObservationRunID は最後の確認の run の ID（実在するとは限らない。同じ時刻の並びの決着に使う）。
+	LastObservationRunID string `json:"last_observation_run_id"`
+	LastRunID            string `json:"last_run_id"`
 	// TaskID は結び付くタスク（"T-<n>"）。課題の単位の実行は null。
 	TaskID *string `json:"task_id"`
 }
@@ -898,7 +917,7 @@ func FromRunObservationGroups(gs []core.RunObservationGroup) []RunObservationGro
 	for _, g := range gs {
 		out = append(out, RunObservationGroup{
 			ContractRunID: g.ContractRunID, Count: g.Count, FirstAt: FormatTimestamp(g.FirstAt), FirstRunID: g.FirstRunID,
-			LastAt: FormatTimestamp(g.LastAt), LastRunID: g.LastRunID, TaskID: g.TaskID,
+			LastAt: FormatTimestamp(g.LastAt), LastObservationRunID: g.LastObservationRunID, LastRunID: g.LastRunID, TaskID: g.TaskID,
 		})
 	}
 	return out

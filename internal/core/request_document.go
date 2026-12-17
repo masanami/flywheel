@@ -55,6 +55,10 @@ const requestDocumentPrototypeSchemaVersion = 77
 // chatPromptPositionSchemaVersion は chat_prompt.position_body_chars・position_activity_count（問いが返事のどこで出たか）を追加した版（0078）。
 const chatPromptPositionSchemaVersion = 78
 
+// observationBundleSchemaVersion は run.observation_count・observation_last_run_id・observation_last_started_at（変化の無い確認を
+// 1 行へまとめて表す列）を追加した版（0079）。
+const observationBundleSchemaVersion = 79
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 
