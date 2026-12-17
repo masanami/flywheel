@@ -9,8 +9,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ApprovalSummary, Hold } from "../api/types.gen.ts";
-import { RELOAD_TEXT } from "../labels.ts";
+import { CompletionApproveControl } from "../approve-completion/CompletionApproveControl.tsx";
+import { CLOSE_LABEL, RELOAD_TEXT } from "../labels.ts";
+import { Toasts } from "../shell/Toasts.tsx";
 import {
+  OPERATION_TOAST_MS,
   OperationNoticesProvider,
   useOperationNotices,
 } from "../shell/operationNotices.tsx";
@@ -324,9 +327,19 @@ const hold = (id: string, check: string): Hold =>
 const answerUrl = (id: string) =>
   `POST ${BASE}/challenges/C-1/holds/${id}/answer`;
 
-function Holds({ ids, present = true }: { ids: string[]; present?: boolean }) {
+function Holds({
+  ids,
+  present = true,
+  challenge = "C-1",
+}: { ids: string[]; present?: boolean; challenge?: string }) {
   const reload = vi.fn();
-  const state = useHoldAnswer("alpha", "C-1", reload, undefined, "通知の再送");
+  const state = useHoldAnswer(
+    "alpha",
+    challenge,
+    reload,
+    undefined,
+    "通知の再送",
+  );
   const shown = useKeptList(
     ids.map((i) => hold(i, `c-${i}`)),
     (h) => h.hold_id,
@@ -632,4 +645,216 @@ it("複数の問いが失敗したら、それぞれの問いの場所に理由�
     );
   }
   expect(screen.getAllByTestId("hold-answer-error")).toHaveLength(2);
+});
+
+// ---- 操作の結果は読み上げの領域に 1 つだけ（本物の Toasts を描く。AC-e12ff5a3）----
+// 右下は本物の Toasts（aria-live="polite" の一覧）。入れ子の領域（一覧の中の role="alert" の項目）は外側の 1 つだけを数える。
+
+// 前の試験で送ったまま止めた判断の鍵（課題ごと・モジュール内）を引き継がないよう、この節は別の課題（C-7）を使う。
+const APPROVAL7 = `${BASE}/challenges/C-7/approval`;
+const APPROVE7 = `POST ${BASE}/challenges/C-7/approve`;
+const answerUrl7 = (id: string) =>
+  `POST ${BASE}/challenges/C-7/holds/${id}/answer`;
+
+const LIVE = "[aria-live], [role=status], [role=alert]";
+const outerRegions = () =>
+  [...document.querySelectorAll(LIVE)].filter(
+    (e) => e.parentElement?.closest(LIVE) == null,
+  );
+// 外側の読み上げの領域の中に、その文が何回出ているか。
+const announced = (text: string) =>
+  outerRegions().reduce(
+    (n, r) => n + ((r.textContent ?? "").split(text).length - 1),
+    0,
+  );
+const inLiveRegion = (el: Element) => el.closest(LIVE) !== null;
+
+const completionApproval = {
+  version: 7,
+  title: "通知の再送",
+  releases: [],
+} as unknown as ApprovalSummary;
+
+type Place = "plan" | "completion" | "answer";
+const placeTree = (place: Place, show = true) => (
+  <OperationNoticesProvider>
+    {show && place === "plan" ? (
+      <PlanApprovalPanel
+        live={{ revision: { alpha: 1 } } as never}
+        agentName="alpha"
+        id="C-7"
+        proposal={false}
+        rejectable
+      />
+    ) : null}
+    {show && place === "completion" ? (
+      <CompletionApproveControl
+        approval={completionApproval}
+        agentName="alpha"
+        id="C-7"
+        reload={() => {}}
+        onGone={() => {}}
+        onActive={() => {}}
+        present={() => show}
+      />
+    ) : null}
+    {place === "answer" ? (
+      <Holds ids={["H-1"]} present={show} challenge="C-7" />
+    ) : null}
+    <Toasts agentName={null} waitingAdded={null} />
+  </OperationNoticesProvider>
+);
+const placeApi = (place: Place) =>
+  place === "answer" ? answerUrl7("H-1") : APPROVE7;
+const press = async (place: Place) => {
+  if (place === "plan") {
+    fireEvent.click(await screen.findByTestId("plan-panel-approve"));
+  } else if (place === "completion") {
+    fireEvent.click(await screen.findByRole("button", { name: "承認" }));
+  } else {
+    fireEvent.click(
+      screen.getAllByTestId("hold-option-button")[1] as HTMLElement,
+    );
+    fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  }
+};
+const ACCEPTED_NOTICE: Record<Place, string> = {
+  plan: "「通知の再送」の計画を承認しました。実装を始めます。",
+  completion: "「通知の再送」の完了を承認しました。サイクルを始めました。",
+  answer: "「通知の再送」の問いに「そのまま使う」で答えました。",
+};
+const okFor = (place: Place) =>
+  place === "answer"
+    ? okAnswer()
+    : json(200, {
+        cycle: { started: true, reason: "started" },
+        notice: operationNotice(
+          place === "plan"
+            ? "「通知の再送」の計画を承認しました。"
+            : "「通知の再送」の完了を承認しました。",
+          place === "plan" ? "実装を始めます。" : "サイクルを始めました。",
+        ),
+      });
+
+it.each(["plan", "completion", "answer"] as Place[])(
+  "受け付けた時（%s）: 操作の結果の文は読み上げの領域に 1 つだけで、押した場所の ✓ はどの読み上げの領域にも入らない",
+  async (place) => {
+    const g = gate();
+    installFakes({ [APPROVAL7]: summary, [placeApi(place)]: g.respond });
+    render(placeTree(place));
+    await press(place);
+    await act(async () => {
+      g.release(okFor(place));
+    });
+    const tick = await screen.findByTestId("decision-accepted");
+    expect(inLiveRegion(tick)).toBe(false);
+    expect(announced(ACCEPTED_NOTICE[place])).toBe(1);
+    // 操作の結果の項目は 1 つで、✓ の文は読み上げの領域の外にしか無い
+    expect(screen.getAllByTestId("operation-text")).toHaveLength(1);
+    expect(announced(tick.textContent ?? "")).toBe(0);
+  },
+);
+
+it.each(["plan", "completion", "answer"] as Place[])(
+  "失敗した時（%s）: 押した場所が画面にあれば、理由はその場所の alert だけで右下には出ない",
+  async (place) => {
+    const g = gate();
+    installFakes({ [APPROVAL7]: summary, [placeApi(place)]: g.respond });
+    render(placeTree(place));
+    await press(place);
+    await act(async () => {
+      g.release(json(500, { error: { code: "internal", message: "壊れた" } }));
+    });
+    await waitFor(() => expect(announced("壊れた")).toBe(1));
+    expect(screen.queryByTestId("operation-text")).toBeNull();
+    expect(screen.queryByTestId("toasts")).toBeNull();
+    expect(screen.queryByTestId("decision-accepted")).toBeNull();
+  },
+);
+
+it.each(["plan", "completion", "answer"] as Place[])(
+  "失敗した時（%s）: 押した場所が画面に無ければ、右下だけに 1 つ出る",
+  async (place) => {
+    const g = gate();
+    installFakes({ [APPROVAL7]: summary, [placeApi(place)]: g.respond });
+    const r = render(placeTree(place));
+    await press(place);
+    r.rerender(placeTree(place, false));
+    await act(async () => {
+      g.release(json(500, { error: { code: "internal", message: "壊れた" } }));
+    });
+    const text = await screen.findByTestId("operation-text");
+    expect(text).toHaveTextContent("壊れた");
+    expect(screen.getAllByTestId("operation-text")).toHaveLength(1);
+    expect(announced("壊れた")).toBe(1);
+    expect(screen.queryByTestId("hold-answer-error")).toBeNull();
+  },
+);
+
+// ---- 押した場所が画面に無いときの失敗は、閉じるまで右下に残る（AC-36ccdda8）----
+// 失敗の知らせの口 fail は共通なので、画面を移った後の失敗 1 つで通しで確かめる。
+
+const FAILED_TEXT = "「通知の再送」の計画を承認できませんでした。（壊れた）";
+
+it("押した場所が画面に無いときの失敗は、OPERATION_TOAST_MS を十分に超えても右下に残り、×を押すと消える", async () => {
+  const g = gate();
+  installFakes({ [APPROVAL7]: summary, [APPROVE7]: g.respond });
+  const r = render(placeTree("plan"));
+  await press("plan");
+  r.rerender(placeTree("plan", false));
+  vi.useFakeTimers();
+  await act(async () => {
+    g.release(json(500, { error: { code: "internal", message: "壊れた" } }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  const toast = screen.getByTestId("toast");
+  expect(toast).toHaveAttribute("data-sticky", "true");
+  expect(screen.getByTestId("operation-text").textContent).toBe(
+    "「通知の再送」の計画を承認できませんでした。（壊れた）",
+  );
+  await act(() => vi.advanceTimersByTimeAsync(OPERATION_TOAST_MS * 5));
+  expect(screen.getByTestId("toast")).toHaveAttribute("data-sticky", "true");
+  expect(screen.getByTestId("operation-text").textContent).toBe(FAILED_TEXT);
+  fireEvent.click(
+    within(screen.getByTestId("toast")).getByLabelText(CLOSE_LABEL),
+  );
+  expect(screen.queryByTestId("toast")).toBeNull();
+});
+
+it("対照: 受け付けた時の知らせ（閉じるまで残さないもの）は OPERATION_TOAST_MS で消える", async () => {
+  const g = gate();
+  installFakes({ [APPROVAL7]: summary, [APPROVE7]: g.respond });
+  render(placeTree("plan"));
+  await press("plan");
+  vi.useFakeTimers();
+  await act(async () => {
+    g.release(okFor("plan"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(screen.getByTestId("toast")).toHaveAttribute("data-sticky", "false");
+  await act(() => vi.advanceTimersByTimeAsync(OPERATION_TOAST_MS - 1));
+  expect(screen.getByTestId("toast")).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(screen.queryByTestId("toast")).toBeNull();
+});
+
+it("要求そのものが失敗しても（fetch が例外を投げる）、押した場所が画面に無ければ同じ形の文が右下に出る", async () => {
+  let fail: (e: unknown) => void = () => {};
+  const p = new Promise<Response>((_res, rej) => {
+    fail = rej;
+  });
+  installFakes({
+    [APPROVAL7]: summary,
+    [APPROVE7]: (() => p) as never,
+  });
+  const r = render(placeTree("plan"));
+  await press("plan");
+  r.rerender(placeTree("plan", false));
+  await act(async () => {
+    fail(new TypeError("network down"));
+  });
+  expect((await screen.findByTestId("operation-text")).textContent).toBe(
+    "「通知の再送」の計画を承認できませんでした。（network down）",
+  );
+  expect(screen.getByTestId("toast")).toHaveAttribute("data-sticky", "true");
 });
