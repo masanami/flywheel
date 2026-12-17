@@ -326,22 +326,71 @@ func approveOp(t *testing.T, s *Store, opID string, att Attestation) error {
 	return err
 }
 
-// AC-134〜136・AC-138・AC-139: 既定の宣言では、反映以外の種類の承認は断られ、差し戻しは種類によらず成立する。
-// 宣言に足した種類の承認は成立する。
+// AC-134〜136・AC-138・AC-139: 宣言に項目が無ければ、すべての種類の承認が成立する。宣言で外した種類の承認は断られ、
+// 差し戻しは種類によらず成立する。宣言に足した種類の承認は成立する。
 func TestChatApproval_OperationKindsFollowTheDeclaration(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"external_send", "delete", "other"} {
-		t.Run("default rejects "+kind, func(t *testing.T) {
+	allKinds := []string{"release", "delete", "external_send", "other"}
+
+	// 項目が無い宣言（ファイルなし・項目の無いファイル）では、4 種類とも成立し、経路 chat と発言が残る。
+	for _, decl := range []struct{ name, content string }{{"no agent.json", ""}, {"no key", `{"version": 1}`}} {
+		for _, kind := range allKinds {
+			t.Run("default ("+decl.name+") accepts "+kind, func(t *testing.T) {
+				t.Parallel()
+				s := newStoreForTest(t)
+				fixedActor(t, "alice")
+				if decl.content != "" {
+					writeChatDecl(t, s, decl.content)
+				}
+				c := createAndAdvance(t, s, StatusUnclassified)
+				op := createPendingOperation(t, s, c.ID, kind)
+				f := newChatFix(t, s)
+				if err := approveOp(t, s, op.ID, f.mark(t, op.ID)); err != nil {
+					t.Fatalf("error = %v", err)
+				}
+				if got := opState(t, s, op.ID); got != "approved" {
+					t.Errorf("state = %q, want approved", got)
+				}
+				var n int
+				if err := s.db.Read(context.Background(), func(tx *sql.Tx) error {
+					return tx.QueryRow(`SELECT COUNT(*) FROM approval WHERE operation_id IS NOT NULL`).Scan(&n)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if n != 1 {
+					t.Errorf("operation approvals = %d, want 1", n)
+				}
+				c2 := s.approvalRelayCols(t, "operation_id IS NOT NULL")
+				if c2.channel.String != "chat" || c2.verification.String != "relayed" || c2.quote.String != chatOwnerText || c2.session.String != f.turn.EngineSession {
+					t.Errorf("approval cols = %+v", c2)
+				}
+			})
+		}
+	}
+
+	// 宣言で外した種類（絞った一覧・空の一覧。足していない既定の release も含む）は断られ、操作は承認待ちのまま。
+	for _, tc := range []struct {
+		decl string
+		kind string
+	}{
+		{`["release"]`, "external_send"}, {`["release"]`, "delete"}, {`["release"]`, "other"},
+		{`[]`, "release"}, {`[]`, "delete"}, {`[]`, "external_send"}, {`[]`, "other"},
+		{`["external_send"]`, "release"},
+	} {
+		t.Run("declared "+tc.decl+" rejects "+tc.kind, func(t *testing.T) {
 			t.Parallel()
 			s := newStoreForTest(t)
 			fixedActor(t, "alice")
+			writeChatDecl(t, s, `{"chat_approvable_operations": `+tc.decl+`}`)
 			c := createAndAdvance(t, s, StatusUnclassified)
-			op := createPendingOperation(t, s, c.ID, kind)
+			op := createPendingOperation(t, s, c.ID, tc.kind)
+			v0, st0 := challengeVersion(t, s, c.ID)
 			f := newChatFix(t, s)
 			err := approveOp(t, s, op.ID, f.mark(t, op.ID))
-			if !errors.Is(err, ErrChatNotApprovable) || !errors.Is(err, ErrVerificationRejected) {
+			if !errors.Is(err, ErrChatNotApprovable) {
 				t.Fatalf("error = %v, want ErrChatNotApprovable", err)
 			}
+			rejectedAndUnchanged(t, s, c.ID, err, ErrChatNotApprovable, v0, st0)
 			if got := opState(t, s, op.ID); got != "pending" {
 				t.Errorf("state = %q, want pending", got)
 			}
@@ -367,23 +416,12 @@ func TestChatApproval_OperationKindsFollowTheDeclaration(t *testing.T) {
 		}
 	})
 
-	t.Run("default accepts release", func(t *testing.T) {
-		t.Parallel()
-		s := newStoreForTest(t)
-		fixedActor(t, "alice")
-		c := createAndAdvance(t, s, StatusUnclassified)
-		op := createPendingOperation(t, s, c.ID, "release")
-		f := newChatFix(t, s)
-		if err := approveOp(t, s, op.ID, f.mark(t, op.ID)); err != nil {
-			t.Fatalf("error = %v", err)
-		}
-	})
-
-	for _, kind := range []string{"external_send", "delete", "other", "release"} {
-		t.Run("AC-139 reject "+kind+" is accepted under the default", func(t *testing.T) {
+	for _, kind := range allKinds {
+		t.Run("AC-139 reject "+kind+" is accepted even when the declaration approves nothing", func(t *testing.T) {
 			t.Parallel()
 			s := newStoreForTest(t)
 			fixedActor(t, "alice")
+			writeChatDecl(t, s, `{"chat_approvable_operations": []}`)
 			c := createAndAdvance(t, s, StatusUnclassified)
 			op := createPendingOperation(t, s, c.ID, kind)
 			f := newChatFix(t, s)

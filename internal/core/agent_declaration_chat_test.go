@@ -33,26 +33,62 @@ func TestChatDeclaration_RemovedKeysAreInvalid(t *testing.T) {
 	}
 }
 
-// AC-131: chat_approvable_operations が無いとき、反映（release）だけ。空の一覧とは別。
+// AC-131: chat_approvable_operations が無いとき、すべての種類（release・delete・external_send・other）。
+// 宣言に書いた種類は既定に足さず、書いたとおりに絞る。空の一覧とは別。
 func TestChatDeclaration_ApprovableOperations(t *testing.T) {
 	t.Parallel()
+	allKinds := []OperationKind{OperationKindRelease, OperationKindDelete, OperationKindExternalSend, OperationKindOther}
 	decl, err := loadChatDecl(t, `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []OperationKind{OperationKindRelease}; !reflect.DeepEqual(decl.ChatApprovableOperations, want) {
-		t.Errorf("default = %v, want %v", decl.ChatApprovableOperations, want)
+	if !reflect.DeepEqual(decl.ChatApprovableOperations, allKinds) {
+		t.Errorf("default = %v, want %v", decl.ChatApprovableOperations, allKinds)
 	}
-	if !decl.ChatCanApprove(OperationKindRelease) || decl.ChatCanApprove(OperationKindExternalSend) {
-		t.Errorf("ChatCanApprove on the default: release=%v external_send=%v", decl.ChatCanApprove(OperationKindRelease), decl.ChatCanApprove(OperationKindExternalSend))
+	for _, k := range allKinds {
+		if !decl.ChatCanApprove(k) {
+			t.Errorf("ChatCanApprove(%s) on the default = false, want true", k)
+		}
+	}
+
+	// agent.json が無いワークスペースも同じ既定。
+	noFile, err := LoadAgentDeclaration(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(noFile.ChatApprovableOperations, allKinds) {
+		t.Errorf("default without agent.json = %v, want %v", noFile.ChatApprovableOperations, allKinds)
+	}
+	for _, k := range allKinds {
+		if !noFile.ChatCanApprove(k) {
+			t.Errorf("ChatCanApprove(%s) without agent.json = false, want true", k)
+		}
+	}
+
+	// release だけに絞った宣言は、ほかの種類を既定から足さない。
+	decl, err = loadChatDecl(t, `{"chat_approvable_operations": ["release"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []OperationKind{OperationKindRelease}; !reflect.DeepEqual(decl.ChatApprovableOperations, want) {
+		t.Errorf("narrowed list = %v, want %v", decl.ChatApprovableOperations, want)
+	}
+	if !decl.ChatCanApprove(OperationKindRelease) || decl.ChatCanApprove(OperationKindDelete) || decl.ChatCanApprove(OperationKindExternalSend) || decl.ChatCanApprove(OperationKindOther) {
+		t.Errorf("ChatCanApprove on [release]: release=%v delete=%v external_send=%v other=%v",
+			decl.ChatCanApprove(OperationKindRelease), decl.ChatCanApprove(OperationKindDelete), decl.ChatCanApprove(OperationKindExternalSend), decl.ChatCanApprove(OperationKindOther))
 	}
 
 	decl, err = loadChatDecl(t, `{"chat_approvable_operations": []}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(decl.ChatApprovableOperations) != 0 || decl.ChatApprovableOperations == nil || decl.ChatCanApprove(OperationKindRelease) {
-		t.Errorf("empty list = %#v, want a non-nil empty list that approves nothing", decl.ChatApprovableOperations)
+	if len(decl.ChatApprovableOperations) != 0 || decl.ChatApprovableOperations == nil {
+		t.Errorf("empty list = %#v, want a non-nil empty list", decl.ChatApprovableOperations)
+	}
+	for _, k := range allKinds {
+		if decl.ChatCanApprove(k) {
+			t.Errorf("ChatCanApprove(%s) on the empty list = true, want false", k)
+		}
 	}
 
 	decl, err = loadChatDecl(t, `{"chat_approvable_operations": ["release", "external_send", "release"]}`)
@@ -96,9 +132,10 @@ func TestChatDeclaration_KeysAreListedForTheForbiddenTerms(t *testing.T) {
 func TestChatDeclaration_DefaultListIsNotShared(t *testing.T) {
 	t.Parallel()
 	a, _ := loadChatDecl(t, `{}`)
-	a.ChatApprovableOperations[0] = OperationKindDelete
+	a.ChatApprovableOperations[0] = OperationKindOther
 	b, _ := loadChatDecl(t, `{}`)
-	if b.ChatApprovableOperations[0] != OperationKindRelease {
-		t.Errorf("default list was mutated through another declaration: %v", b.ChatApprovableOperations)
+	want := []OperationKind{OperationKindRelease, OperationKindDelete, OperationKindExternalSend, OperationKindOther}
+	if !reflect.DeepEqual(b.ChatApprovableOperations, want) {
+		t.Errorf("default list was mutated through another declaration: %v, want %v", b.ChatApprovableOperations, want)
 	}
 }
