@@ -552,9 +552,12 @@ test("フロー: 本物の serve で、デフォルトのフローの「複製�
     await expect(page.getByTestId("flow-copy-done")).toContainText(
       `置き場所: カスタム（${AGENT}）`,
     );
-    await expect(page.getByTestId("flow-command")).toContainText(
-      `--flow ${name}`,
-    );
+    await expect(
+      page
+        .getByTestId("flow-copy-notice")
+        .getByRole("button", { name: /対話の欄で伝える/ }),
+    ).toBeVisible();
+    await expect(page.getByTestId("flow-command")).toHaveCount(0);
     await expect(
       page
         .getByTestId("flow-group-custom")
@@ -661,7 +664,7 @@ test("#1574: 本物の serve で、課題の詳細の頭の「差し戻す」を
   expect(refused.challenge.status).toBe("awaiting_completion_approval");
   expect(refused.approvals).toEqual(before.approvals);
   await button.click();
-  await expect(page.getByTestId("completion-rejected")).toContainText(
+  await expect(page.getByTestId("operation-text")).toContainText(
     "完了を差し戻しました。",
   );
   const res = await request.get(
@@ -718,7 +721,7 @@ test("#1575: 本物の serve で、あなた待ちの提案の「見送り」を
   expect(refused.approvals).toEqual(before.approvals);
 
   await row.getByRole("button", { name: "見送り" }).click();
-  await expect(page.getByTestId("waiting-done")).toContainText(
+  await expect(page.getByTestId("operation-text")).toContainText(
     "を見送りました。",
   );
   await expect(row).toHaveCount(0);

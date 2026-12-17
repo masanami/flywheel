@@ -100,7 +100,7 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 		artifactRef = integRef.String
 	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue, KeepOpenIssue: keepOpenIssue})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue, KeepOpenIssue: keepOpenIssue, PrimaryEngine: primaryEngineArg(opts.Agent)})
 	if err != nil {
 		j.result, j.detail = ExecutionResultUnsupported, "could not fill the reflect command: "+err.Error()
 		return j, nil
@@ -117,7 +117,7 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 	}); classifyReadWriteErr(err) != nil {
 		return releaseJudgment{}, classifyReadWriteErr(err)
 	}
-	if active >= agent.MaxParallelRuns {
+	if active >= s.currentMaxParallelRuns(agent.MaxParallelRuns) {
 		return releaseJudgment{}, &releaseNotStartedError{reason: NotStartedSlotUnavailable}
 	}
 	workDir, ok, err := s.repoIdleWorkDir(ctx, *decl)
@@ -229,7 +229,7 @@ func (s *Store) beginReflectRun(ctx context.Context, row *operationRow, cycleID 
 		if err != nil {
 			return err
 		}
-		if running >= maxParallel {
+		if running >= s.currentMaxParallelRuns(maxParallel) {
 			return errReflectSlotFull
 		}
 		if cycleID != nil {

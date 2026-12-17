@@ -39,6 +39,7 @@ func newMultiFixture(t *testing.T, maxParallel int) *contractFixture {
 	}
 	f.conn = conn
 	f.agent.MaxParallelRuns = maxParallel
+	pinMaxParallel(t, f.s, maxParallel)
 	return &contractFixture{delegateFixture: f, client: &fakeContractClient{
 		startOut: contractOut(ContractStateRunning, nil, nil), uniqueRunIDs: true, echoRunning: true}}
 }

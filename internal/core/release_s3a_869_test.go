@@ -92,6 +92,7 @@ func TestS3a869_BeginReflectRunWritesNothingWhenTheParallelLimitIsReached(t *tes
 		row, err = loadOperationRow(context.Background(), tx, f.opID)
 		return err
 	})
+	pinMaxParallel(t, f.s, 1)
 	_, err := f.s.beginReflectRun(context.Background(), row, nil, 1_000_000, 1)
 	if !errors.Is(err, errReflectSlotFull) {
 		t.Fatalf("err = %v, want errReflectSlotFull", err)

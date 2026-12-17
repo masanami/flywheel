@@ -103,7 +103,7 @@ func (s *Store) snapshotBenchmarkFlows(ctx context.Context, checker BenchmarkFlo
 	checked := map[string]FlowCheckDefinition{}
 	var rejected []string
 	for _, name := range flows {
-		v := s.checkFlowDefinitionIn(ctx, checker, s.workspace, 0, name)
+		v := s.checkFlowDefinitionIn(ctx, checker, s.workspace, 0, name, "")
 		switch {
 		case v.Unavailable:
 			rejected = append(rejected, fmt.Sprintf("the flow %q could not be checked: %s", name, v.Error))
@@ -147,7 +147,7 @@ func (s *Store) snapshotBenchmarkFlows(ctx context.Context, checker BenchmarkFlo
 	}
 	for _, name := range flows {
 		before := checked[name]
-		v := s.checkFlowDefinitionIn(ctx, checker, dir, 0, name)
+		v := s.checkFlowDefinitionIn(ctx, checker, dir, 0, name, "")
 		if !v.OK || v.Definition.Source != before.Source || v.Definition.SHA256 != before.SHA256 {
 			snapshot.discard()
 			detail := v.Error

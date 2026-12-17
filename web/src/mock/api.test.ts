@@ -7,7 +7,8 @@ import {
 } from "../api/types.gen.ts";
 import { HOLD_KIND_PARENT_DIRECT } from "../labels.ts";
 import { createMockApi } from "./api.ts";
-import { MockStore } from "./store.ts";
+import { waitingSeed } from "./seed/waiting.ts";
+import { MockStore, seed } from "./store.ts";
 
 let api: ApiClient;
 beforeEach(() => {
@@ -370,5 +371,66 @@ describe("親が直接行う保留（#452）", () => {
     expect(s.approval.conditions_after_release_heading).not.toContain(
       "満たされないまま残る",
     );
+  });
+
+  it("提案の課題を承認すると、知らせは「提案を採用しました」", async () => {
+    const store = new MockStore(waitingSeed(seed()));
+    const item = store.workspaces.alpha?.items.find((i) => i.c.id === "C-112");
+    if (!item) throw new Error("fixture");
+    expect(item.c.proposal).toBe(true);
+    const r = await createMockApi(store, { latencyMs: 0 }).approve(
+      "alpha",
+      "C-112",
+      item.c.version,
+    );
+    expect(r.notice?.done).toBe(`「${item.c.title}」の提案を採用しました。`);
+    expect(r.notice?.next).toBe("実装を始めます。");
+  });
+
+  it("完了の承認で同時に承認される main マージがあれば、知らせに main マージが続く", async () => {
+    const store = new MockStore();
+    const item = store.workspaces.alpha?.items.find((i) => i.c.id === "C-7");
+    if (!item) throw new Error("fixture");
+    expect(
+      item.operations.some(
+        (o) => o.kind === "release" && o.state === "pending",
+      ),
+    ).toBe(true);
+    const r = await createMockApi(store, { latencyMs: 0 }).approve(
+      "alpha",
+      "C-7",
+      item.c.version,
+    );
+    expect(r.notice?.done).toBe(
+      `「${item.c.title}」の完了を承認しました。main マージも承認しました。`,
+    );
+    expect(r.notice?.next).toBe("main マージを進めます。");
+  });
+
+  it("完了の承認で holdRelease か、承認待ちの release が無ければ、main マージの文は付かない", async () => {
+    const held = new MockStore();
+    const a = held.workspaces.alpha?.items.find((i) => i.c.id === "C-7");
+    if (!a) throw new Error("fixture");
+    const r1 = await createMockApi(held, { latencyMs: 0 }).approve(
+      "alpha",
+      "C-7",
+      a.c.version,
+      undefined,
+      true,
+    );
+    expect(r1.notice?.done).toBe(
+      `「${a.c.title}」の完了を承認しました。main マージは承認していないので、保留のまま残っています。`,
+    );
+    const none = new MockStore();
+    const b = none.workspaces.alpha?.items.find((i) => i.c.id === "C-7");
+    if (!b) throw new Error("fixture");
+    b.operations = b.operations.filter((o) => o.kind !== "release");
+    const r2 = await createMockApi(none, { latencyMs: 0 }).approve(
+      "alpha",
+      "C-7",
+      b.c.version,
+    );
+    expect(r2.notice?.done).toBe(`「${b.c.title}」の完了を承認しました。`);
+    expect(r2.notice?.next).toBe("サイクルを始めました。");
   });
 });

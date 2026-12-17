@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type { StatusNeedsHuman } from "../../api/types.gen.ts";
+import { ACCEPTED_MS } from "../../parts/decision.ts";
 import { buildWaitingRows } from "../../shell/waitingRows.ts";
 import {
   FakeEventSource,
@@ -16,6 +17,7 @@ import {
   emptyStatus,
   fixtures,
   installFakes,
+  operationNotice,
 } from "../../testing/fakes.ts";
 
 // 枠が自動で送る待ちの知らせを除いて、画面の操作を数える。
@@ -29,6 +31,7 @@ beforeEach(() => {
   document.head.append(m);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   for (const m of document.head.querySelectorAll("meta[name=flywheel-csrf]"))
     m.remove();
@@ -67,6 +70,9 @@ const count = () =>
     { name: /alpha/ },
   );
 const heading = () => screen.getByRole("heading", { name: /^あなた待ち/ });
+// 受け付けた ✓ を見せ終えるまで、偽のタイマーを進める（偽のタイマーは、その試験が使う間だけ。待ち合わせは実時間でも進む）。
+const startFakeTimers = () => vi.useFakeTimers({ shouldAdvanceTime: true });
+const afterAccepted = () => act(() => vi.advanceTimersByTimeAsync(ACCEPTED_MS));
 // 行の見出し（行そのもの）。押すと開閉するボタンで、題名はリンクではない（#1770）。
 const headOf = (row: HTMLElement) =>
   row.querySelector(":scope > .waiting-head") as HTMLElement;
@@ -371,16 +377,19 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   expect(screen.getByRole("region", { name: /AI が対応中/ })).toHaveTextContent(
     "0 件",
   );
-  // スロットの片付けの行は行き先が無いので、開いた中は相談のボタンだけ（リンクは無い）。
+  // スロットの片付けの行は行き先が無いので、開いた中は「対話の欄で伝える」だけ（リンクは無い）。
   const slot = await openRow("S-2");
   expect(within(slot).queryByRole("link")).toBeNull();
   fireEvent.click(
-    within(slot).getByRole("button", { name: "対話の欄で相談する" }),
+    within(slot).getByRole("button", { name: "対話の欄で伝える" }),
   );
-  // 片付けの行のボタンは対話の欄を開くだけで、クリックのイベントを書き出し文として渡さない。
-  expect(
-    screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
-  ).toHaveValue("");
+  // 行の題名の入った下書きが入る（送信はしない）。
+  const slotBox = screen.getByRole("textbox", {
+    name: "オーケストレーターへの文",
+  }) as HTMLTextAreaElement;
+  expect(slotBox.value).toMatch(
+    /^「.*S-2.*」の作業場所の片付けについて伝えます。\n内容: $/,
+  );
   expect(requests.filter(isAction)).toEqual([]);
 });
 
@@ -451,7 +460,13 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
     ...fixtures(),
     "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
     [APPROVAL]: approvalSummary(5),
-    [APPROVE]: { cycle: { reason: "started", started: true } },
+    [APPROVE]: {
+      cycle: { reason: "started", started: true },
+      notice: operationNotice(
+        "「計画の課題」の計画を承認しました。",
+        "実装を始めます。",
+      ),
+    },
     "/api/v1/workspaces/alpha/challenges/C-3/approval": {
       approval: {
         ...approvalSummary(2).approval,
@@ -461,6 +476,10 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
     },
     "POST /api/v1/workspaces/alpha/challenges/C-3/approve": {
       cycle: { reason: "started", started: true },
+      notice: operationNotice(
+        "「取り込んだ提案」の提案を採用しました。",
+        "実装を始めます。",
+      ),
     },
   });
   render(<App />);
@@ -485,17 +504,17 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
     within(panel).getByRole("button", { name: "承認" }),
   ).toBeInTheDocument();
   expect(within(panel).queryByRole("button", { name: "採用" })).toBeNull();
-  // 計画の論点への答えは画面から受けられないので、対話の欄へつなぐ
+  // 計画の論点への答えは画面から受けられないので、対話の欄へつなぐ（課題の題名と計画の問いへの答えの下書き）
   fireEvent.click(
-    within(panel).getByRole("button", { name: "対話の欄で答える" }),
+    within(panel).getByRole("button", { name: "対話の欄で伝える" }),
   );
   expect(
     screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
-  ).toBeInTheDocument();
+  ).toHaveValue("「計画の課題」の計画の問いに答えます。\n答え: ");
   fireEvent.click(within(panel).getByRole("button", { name: "承認" }));
-  await screen.findByTestId("waiting-done");
-  expect(screen.getByTestId("waiting-done")).toHaveTextContent(
-    "「計画の課題」を承認しました。",
+  await screen.findByTestId("operation-text");
+  expect(screen.getByTestId("operation-text")).toHaveTextContent(
+    "「計画の課題」の計画を承認しました。実装を始めます。",
   );
   const post = requests.find((r) => r.url.endsWith("C-2/approve"));
   expect(post?.method).toBe("POST");
@@ -505,12 +524,12 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
   const p = await within(proposal).findByTestId("plan-panel");
   expect(within(p).queryByRole("button", { name: "承認" })).toBeNull();
   fireEvent.click(within(p).getByRole("button", { name: "採用" }));
-  await screen.findByText(/「取り込んだ提案」を採用しました。/);
+  await screen.findByText(/「取り込んだ提案」の提案を採用しました。/);
   expect(requests.find((r) => r.url.endsWith("C-3/approve"))?.body).toBe(
     '{"version":2}',
   );
-  // 承認の口が返したサイクルの結果も出る
-  expect(screen.getByTestId("waiting-done")).toBeInTheDocument();
+  // 操作ごとに 1 つずつ出る
+  expect(screen.getAllByTestId("operation-text")).toHaveLength(2);
 });
 
 it("提案の行の種類の語は「提案」、それ以外の計画の承認は「計画の承認」のまま", async () => {
@@ -665,7 +684,7 @@ it("承認の版が変わっていたら承認せずに知らせ、読み直し�
   const row = await openRow("計画の課題");
   fireEvent.click(await within(row).findByRole("button", { name: "承認" }));
   await within(row).findByText(/計画が変わりました/);
-  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(screen.queryByTestId("operation-text")).toBeNull();
   expect(requests.filter(isAction)).toHaveLength(1);
   // 読み直した版 6 の要約を読み、次の承認はその版で送られる
   expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);
@@ -707,14 +726,26 @@ it("問いの行を開くと、ボタンで選べる選択肢だけがボタン�
     "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-1/answer": () => {
       qs = qs.filter((x) => x.hold_id !== "H-1");
       return new Response(
-        JSON.stringify({ cycle: { started: false }, hold: {} }),
+        JSON.stringify({
+          cycle: { started: false },
+          hold: {},
+          notice: operationNotice(
+            "「回答待ちの課題」の問いに「案A」で答えました。",
+          ),
+        }),
       );
     },
     "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-2/answer": () => {
       qs = [];
       nh = fleet([]);
       return new Response(
-        JSON.stringify({ cycle: { started: false }, hold: {} }),
+        JSON.stringify({
+          cycle: { started: false },
+          hold: {},
+          notice: operationNotice(
+            "「回答待ちの課題」の問いに「案A」で答えました。",
+          ),
+        }),
       );
     },
   });
@@ -726,15 +757,19 @@ it("問いの行を開くと、ボタンで選べる選択肢だけがボタン�
   expect(within(row).getAllByTestId("hold-option-conversation")).toHaveLength(
     2,
   );
+  startFakeTimers();
   fireEvent.click(
     within(row).getAllByRole("button", { name: "案A" })[0] as HTMLElement,
   );
   fireEvent.click(await within(row).findByTestId("hold-confirm-send"));
-  await screen.findByTestId("waiting-done");
+  await screen.findByTestId("operation-text");
   expect(requests.find((r) => r.url.endsWith("H-1/answer"))?.body).toBe(
     '{"option":"a","check":"chk-H-1"}',
   );
-  // 残りの問いは行に出続ける
+  // 答えた問いは ✓ を 2 秒見せ、その間も残りの問いに続けて答えられる。2 秒の後に、答えた問いだけが外れる
+  expect(within(row).getByTestId("decision-accepted")).toBeVisible();
+  expect(within(row).getByText("問い H-1")).toBeVisible();
+  await afterAccepted();
   await waitFor(() =>
     expect(within(row).getAllByTestId("hold-option-button")).toHaveLength(1),
   );
@@ -745,15 +780,20 @@ it("問いの行を開くと、ボタンで選べる選択肢だけがボタン�
   await waitFor(() =>
     expect(requests.some((r) => r.url.endsWith("H-2/answer"))).toBe(true),
   );
-  // 全部答え終わって次の読み直しが来たときだけ、行が消える
+  // 全部答え終わって、✓ を見せ終えたときだけ、行が消える
   await act(async () =>
     FakeEventSource.latest.send({
       type: "workspace_changed",
       workspace: "alpha",
     }),
   );
+  expect(screen.getByTestId("waiting-rows")).toContainElement(row);
+  await afterAccepted();
   await waitFor(() => expect(screen.queryByTestId("waiting-rows")).toBeNull());
-  expect(screen.getByTestId("waiting-done")).toHaveTextContent("で答えました");
+  expect(screen.getAllByTestId("operation-text")).toHaveLength(2);
+  expect(screen.getAllByTestId("operation-text")[1]).toHaveTextContent(
+    "で答えました",
+  );
 });
 
 it("照合が古くて回答が 409 のときは記録せず、読み直しを促す", async () => {
@@ -777,10 +817,10 @@ it("照合が古くて回答が 409 のときは記録せず、読み直しを�
   fireEvent.click(within(row).getByRole("button", { name: "案A" }));
   fireEvent.click(await within(row).findByTestId("hold-confirm-send"));
   await within(row).findByTestId("hold-changed");
-  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(screen.queryByTestId("operation-text")).toBeNull();
 });
 
-it("ボタンで選べる選択肢が無い問いには、ボタンの代わりに「対話の欄で答える」が出て、押すと入力欄へ移る", async () => {
+it("ボタンで選べる選択肢が無い問いには、ボタンの代わりに「対話の欄で伝える」が出て、押すと入力欄へ移る", async () => {
   const nh = fleet([answer]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -801,17 +841,21 @@ it("ボタンで選べる選択肢が無い問いには、ボタンの代わり�
   const row = await openRow("回答待ちの課題");
   expect(within(row).queryByTestId("hold-option-button")).toBeNull();
   const chatButtons = within(row).getAllByRole("button", {
-    name: "対話の欄で答える",
+    name: /^対話の欄で伝える/,
   });
   expect(chatButtons).toHaveLength(2);
   fireEvent.click(chatButtons[0] as HTMLElement);
   expect(
-    screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
-  ).toBeInTheDocument();
+    (
+      screen.getByRole("textbox", {
+        name: "オーケストレーターへの文",
+      }) as HTMLTextAreaElement
+    ).value,
+  ).toContain("（H-1）に答えます。\n答え: ");
   expect(requests.filter(isAction)).toEqual([]);
 });
 
-it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で答える」も出ず、「詳細」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
+it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で伝える」も出ず、「詳細」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
   const nh = fleet([answer]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -925,7 +969,13 @@ it("仕様の下書きの保留と通常の選択肢つきの問いが並ぶ行�
     "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-2/answer": () => {
       qs = qs.filter((x) => x.hold_id !== "H-2");
       return new Response(
-        JSON.stringify({ cycle: { started: false }, hold: {} }),
+        JSON.stringify({
+          cycle: { started: false },
+          hold: {},
+          notice: operationNotice(
+            "「回答待ちの課題」の問いに「案A」で答えました。",
+          ),
+        }),
       );
     },
   });
@@ -966,6 +1016,7 @@ it("通常の選択肢つきの問いの行では、選択肢の名前がボタ�
 const REJECT = "POST /api/v1/workspaces/alpha/challenges/C-2/reject";
 const rejected = {
   cycle: { reason: "started", started: true },
+  notice: operationNotice("「計画の課題」の計画を却下しました。"),
   running_releases: [],
   withdrawn_releases: [],
 };
@@ -1093,7 +1144,7 @@ it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由
   );
   fireEvent.click(within(row).getByRole("button", { name: "却下" }));
   await within(row).findByText(/もう一度却下してください/);
-  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(screen.queryByTestId("operation-text")).toBeNull();
   expect(requests.filter(isAction)).toHaveLength(1);
   fireEvent.click(within(row).getByRole("button", { name: "却下" }));
   await waitFor(() =>
@@ -1204,7 +1255,12 @@ it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由
     [APPROVAL]: () => new Response(JSON.stringify(approvalSummary(version))),
     "/api/v1/workspaces/alpha/challenges/C-3/approval": approvalSummary(2),
     [PASS]: () => {
-      if (version === 6) return new Response(JSON.stringify({}));
+      if (version === 6)
+        return new Response(
+          JSON.stringify({
+            notice: operationNotice("「計画の課題」を見送りました。"),
+          }),
+        );
       version = 6;
       return new Response(
         JSON.stringify({ error: { code: "conflict", message: "版が違う" } }),
@@ -1223,7 +1279,7 @@ it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由
   expect(button).toBeEnabled();
   fireEvent.click(button);
   await within(row).findByText(/もう一度見送ってください/);
-  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(screen.queryByTestId("operation-text")).toBeNull();
   fireEvent.click(within(row).getByRole("button", { name: "見送り" }));
   await screen.findByText("「計画の課題」を見送りました。");
   const posts = requests.filter(isAction);
@@ -1292,7 +1348,13 @@ it.each([
           ),
         ),
       [APPROVAL]: briefSummary(5),
-      [APPROVE]: { cycle: { reason: "started", started: true } },
+      [APPROVE]: {
+        cycle: { reason: "started", started: true },
+        notice: operationNotice(
+          "「計画の課題」の計画を承認しました。",
+          "実装を始めます。",
+        ),
+      },
     });
     render(<App />);
     await act(async () => FakeEventSource.latest.open());
@@ -1320,7 +1382,7 @@ it.each([
       ).toBeTruthy();
     }
     fireEvent.click(within(panel).getByRole("button", { name: button }));
-    await screen.findByTestId("waiting-done");
+    await screen.findByTestId("operation-text");
     expect(requests.find((r) => r.url.endsWith("C-2/approve"))?.body).toBe(
       '{"version":5}',
     );
@@ -1456,7 +1518,13 @@ async function showQuestions(questions: unknown[], title = challenge.title) {
   const post = () =>
     data.posting ??
     Response.json(
-      { cycle: { started: false }, hold: {} },
+      {
+        cycle: { started: false },
+        hold: {},
+        notice: operationNotice(
+          "「回答待ちの課題」の問いに「案A」で答えました。",
+        ),
+      },
       { status: data.status },
     );
   const { requests } = installFakes({
@@ -1619,15 +1687,20 @@ it.each([
     expect(posts()).toHaveLength(0);
     data.questions = [id === "H-1" ? b : a];
     const send = g.getByTestId("hold-confirm-send");
+    startFakeTimers();
     await act(async () => {
       fireEvent.click(send);
     });
     expect(posts()).toHaveLength(1);
     expect(posts()[0]?.url).toBe(endpoint(id));
     expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({ option, check });
-    expect(screen.getByTestId("waiting-done")).toHaveTextContent(
-      `「${challenge.title}」の問いに「${label}」`,
+    expect(screen.getByTestId("operation-text")).toHaveTextContent(
+      "の問いに「",
     );
+    // 答えた問いは ✓ を見せている間、同じ場所に残る。2 秒の後に、答えた問いだけが外れる
+    expect(row.querySelector(`[data-hold="${id}"]`)).not.toBeNull();
+    expect(within(row).getByTestId("decision-accepted")).toBeVisible();
+    await afterAccepted();
     expect(headOf(row)).not.toHaveTextContent("ほか");
     expect(headOf(row)).toHaveTextContent(
       id === "H-1" ? b.question_title : a.question_title,
@@ -1690,10 +1763,12 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       mode === "空" ? [] : qs.map((h) => ({ ...h, awaiting_human: false }));
     if (mode === "回答後" || mode === "409") {
       data.status = mode === "409" ? 409 : 200;
+      startFakeTimers();
       fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
       await act(async () => {
         fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
       });
+      if (mode === "回答後") await afterAccepted();
     } else await refresh();
     if (finishOld) {
       expect(row.querySelector(".waiting-questions")).toBeNull();
@@ -1701,6 +1776,28 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       await act(async () =>
         finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
       );
+    }
+    if (mode === "回答後") {
+      // 答えた後に問いの読み直しが失敗しても、答えていない問い（H-2・H-3）が残る行は出し続け、答えた問いは出さない
+      const kept = screen
+        .getByTestId("waiting-rows")
+        .querySelector(".waiting-row") as HTMLElement;
+      expect(kept.textContent).toContain(example(2).question_title);
+      expect(kept.textContent).toContain("配色をどうするか");
+      expect(kept.textContent).not.toContain(example(1).question_title);
+      data.fail = false;
+      data.questions = [example(2)];
+      await refresh();
+      const again = screen
+        .getByTestId("waiting-rows")
+        .querySelector(".waiting-row") as HTMLElement;
+      expect(again).toHaveTextContent(example(2).question_title);
+      if (headOf(again).getAttribute("aria-expanded") !== "true")
+        fireEvent.click(headOf(again));
+      expect(again.textContent).toContain(example(2).question);
+      expect(again.textContent).not.toContain("背景色の指定がありません。");
+      expect(again.textContent).not.toContain(example(1).question);
+      return;
     }
     expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
       challenge.title,
@@ -1816,7 +1913,7 @@ it("409で照合値を読み直し、再選択と再確認を待つ", async () =
     option: "o1",
     check: "chk-1",
   });
-  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(screen.queryByTestId("operation-text")).toBeNull();
   expect(screen.queryByTestId("hold-confirm")).toBeNull();
   choose();
   expect(posts()).toHaveLength(1);
@@ -1946,7 +2043,7 @@ it.each([
       expect(row.textContent?.split(line)).toHaveLength(2);
     expect(group("H-1").queryByTestId("hold-supervisor")).toBeNull();
     expect(group("H-1").getByRole("button")).toHaveTextContent(
-      "対話の欄で答える",
+      "対話の欄で伝える",
     );
     expect(
       group("H-1").getByRole("link", { name: "タスク T-7 の詳細" }),
@@ -1956,6 +2053,19 @@ it.each([
       expect(
         screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
       ).toHaveFocus(),
+    );
+    // 見出し（question_title）があるので、問いの呼び名はその見出し。タスクの問いの形で、保留の ID が入る。
+    const heading = question.startsWith("要約")
+      ? "表示時間を決めるか（ほか1問）"
+      : "この課題を複数の課題に分けるか";
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "オーケストレーターへの文",
+        }) as HTMLTextAreaElement
+      ).value,
+    ).toContain(
+      `のタスク「T-7」の問い「${heading}」（H-1）に答えます。\n答え: `,
     );
   },
 );
@@ -2012,6 +2122,7 @@ it.each([200, 409])(
     data.posting = new Promise((resolve) => {
       reply = resolve;
     });
+    startFakeTimers();
     fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
     const send = screen.getByTestId("hold-confirm-send");
     act(() => {
@@ -2027,8 +2138,31 @@ it.each([200, 409])(
     expect(posts()).toHaveLength(1);
     data.fail = true;
     await act(async () =>
-      reply(Response.json({ hold: {}, cycle: {} }, { status })),
+      reply(
+        Response.json(
+          { hold: {}, cycle: {}, notice: operationNotice("答えました。") },
+          { status },
+        ),
+      ),
     );
+    // 受け付けた問いは ✓ を見せ終えるまで残る（409 は受け付けていない）
+    if (status === 200) {
+      await afterAccepted();
+      // 答えた後の問いの読み直しが失敗したままでも、答えていない問い（H-2）が残る行は出し続け、古い一覧が遅れて届いても答えた問いは戻らない
+      const kept = () =>
+        screen
+          .getByTestId("waiting-rows")
+          .querySelector(".waiting-row") as HTMLElement;
+      expect(kept().textContent).toContain(example(2).question_title);
+      expect(kept().textContent).not.toContain(example(1).question_title);
+      await act(async () =>
+        finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
+      );
+      expect(kept().textContent).toContain(example(2).question_title);
+      expect(kept().textContent).not.toContain(example(1).question_title);
+      expect(posts()).toHaveLength(1);
+      return;
+    }
     expect(headOf(row)).toHaveTextContent(challenge.title);
     expect(row.querySelector(".waiting-questions")).toBeNull();
     await act(async () =>
@@ -2080,9 +2214,15 @@ it("問いだけを読み直した後でも、進行中の課題一覧から外�
   installFakes({
     ...fixtures(),
     "/api/v1/needs-human": () =>
-      initial ? Response.json(fleet([challenge])) : pending,
+      initial
+        ? Response.json(fleet([challenge]))
+        : pending.then((r) => r.clone()),
     "/api/v1/questions": { questions: [example(1)], unreadable_workspaces: [] },
-    [`POST ${endpoint("H-1")}`]: { hold: {}, cycle: {} },
+    [`POST ${endpoint("H-1")}`]: {
+      hold: {},
+      cycle: {},
+      notice: operationNotice("答えました。"),
+    },
   });
   render(<App />);
   await act(async () => FakeEventSource.latest.open());
@@ -2094,10 +2234,12 @@ it("問いだけを読み直した後でも、進行中の課題一覧から外�
       workspace: "alpha",
     }),
   );
+  startFakeTimers();
   fireEvent.click(within(row).getByRole("button", { name: "はい" }));
   fireEvent.click(screen.getByTestId("hold-confirm-send"));
-  await screen.findByTestId("waiting-done");
+  await screen.findByTestId("operation-text");
   await act(async () => resolve(Response.json(fleet([]))));
+  await afterAccepted();
   expect(screen.queryByTestId("waiting-rows")).toBeNull();
   expect(heading()).toHaveTextContent("0 件");
 });
@@ -2116,10 +2258,12 @@ it.each([
     const { row, group, data, refresh } = await showQuestions([a, b]);
     fireEvent.click(headOf(row));
     const answerFirst = async () => {
+      startFakeTimers();
       fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
       await act(async () => {
         fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
       });
+      await afterAccepted();
     };
     let finish!: (r: Response) => void;
     data.pending = new Promise((resolve) => {
@@ -2133,6 +2277,15 @@ it.each([
     if (first.startsWith("全体")) await answerFirst();
     else await refresh();
     const check = () => {
+      if (!newOK) {
+        // 後発の問いの読み直しが失敗したままでも、答えていない問い（b）が残る行は出し続け、答えた問い（a）は出さない
+        const kept = screen
+          .getByTestId("waiting-rows")
+          .querySelector(".waiting-row") as HTMLElement;
+        expect(kept.textContent).toContain(b.question_title);
+        expect(kept.textContent).not.toContain(a.question_title);
+        return;
+      }
       expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
         newOK ? b.question_title : challenge.title,
       );
@@ -2155,6 +2308,45 @@ it.each([
       ),
     );
     check();
+  },
+);
+
+it.each([
+  ["2 つの問いの 1 つに答える", [example(1), example(2)], 1],
+  ["問いが 1 つだけ", [example(1)], 0],
+] as const)(
+  "答えた後に問いの読み直しだけが失敗したとき、答えていない問いが残る行だけ出し・数える（%s）",
+  async (_name, qs, remaining) => {
+    const { row, group, data } = await showQuestions([...qs]);
+    fireEvent.click(headOf(row));
+    const tabCount = () =>
+      screen.queryByTestId("top-waiting-count")?.textContent ?? "";
+    data.fail = true;
+    startFakeTimers();
+    fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
+    await act(async () => {
+      fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
+    });
+    if (remaining > 0) {
+      // ✓ の間: 答えた問いは ✓ のまま残り、答えていない問いも消えない
+      expect(row.querySelector('[data-hold="H-1"]')).not.toBeNull();
+      expect(row.querySelector('[data-hold="H-2"]')).not.toBeNull();
+    }
+    await afterAccepted();
+    if (remaining === 0) {
+      expect(screen.queryByTestId("waiting-rows")).toBeNull();
+      expect(heading()).toHaveTextContent("0 件");
+      expect(tabCount()).toBe("");
+      return;
+    }
+    const kept = screen
+      .getByTestId("waiting-rows")
+      .querySelector(".waiting-row") as HTMLElement;
+    expect(kept.querySelector('[data-hold="H-1"]')).toBeNull();
+    expect(kept.querySelector('[data-hold="H-2"]')).not.toBeNull();
+    expect(kept.textContent).not.toContain(example(1).question_title);
+    expect(heading()).toHaveTextContent("1 件");
+    expect(tabCount()).toBe("1");
   },
 );
 

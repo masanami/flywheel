@@ -539,3 +539,52 @@ func TestExportImport_CarriesTheCycleSideColumns(t *testing.T) {
 		t.Errorf("export after import differs:\n%s\n---\n%s", out, again)
 	}
 }
+
+// AC-b3e88ceb: 側ごとの排他が古く（heartbeat が回収の時間より古く、持ち主のプロセスも無い）、同じ側を始めるとき、
+// 前の周は中断として閉じ、新しい周がその側の排他を持つ。
+func TestBeginCycle_Sides_StaleSideLockIsReclaimedAndOldCycleInterrupted(t *testing.T) {
+	t.Parallel()
+	for _, side := range []CycleSide{CycleSidePlan, CycleSideExec, CycleSideRetro} {
+		t.Run(string(side), func(t *testing.T) {
+			s := newStoreForTest(t)
+			name := cycleLockNameFor(side)
+			old := holdLockForTest(t, s, name, true)
+			nc, err := beginSideForTest(s, side)
+			if err != nil {
+				t.Fatalf("BeginCycle(%s): %v", side, err)
+			}
+			if got := lockHolderForTest(t, s, name); got != nc.ID {
+				t.Errorf("lock holder = %q, want the new cycle %q", got, nc.ID)
+			}
+			c, err := loadCycleForTest(t, s, mustParseCycleIDForTest(t, old))
+			if err != nil || c.EndedAt == nil || c.Result != cycleResultInterrupted {
+				t.Errorf("old cycle = %+v (err %v), want interrupted", c, err)
+			}
+		})
+	}
+}
+
+// AC-8f0603f6: heartbeat が古くても持ち主のプロセスが生きている側の排他は、片付けず、同じ側を始めない。
+func TestBeginCycle_Sides_LiveSideLockWithStaleHeartbeatIsKept(t *testing.T) {
+	t.Parallel()
+	for _, side := range []CycleSide{CycleSidePlan, CycleSideExec, CycleSideRetro} {
+		t.Run(string(side), func(t *testing.T) {
+			s := newStoreForTest(t)
+			name := cycleLockNameFor(side)
+			old := holdLockForTest(t, s, name, false)
+			// 排他の heartbeat（保持した時刻）から回収の時間を十分に過ぎた時刻へ進める。
+			later := s.currentTime().Add(defaultLockStaleAfter + time.Minute)
+			s.now = func() time.Time { return later }
+			if _, err := beginSideForTest(s, side); !errors.Is(err, ErrLocked) {
+				t.Fatalf("BeginCycle(%s) err = %v, want ErrLocked", side, err)
+			}
+			if got := lockHolderForTest(t, s, name); got != old {
+				t.Errorf("lock holder = %q, want the old cycle %q", got, old)
+			}
+			c, err := loadCycleForTest(t, s, mustParseCycleIDForTest(t, old))
+			if err != nil || c.EndedAt != nil {
+				t.Errorf("old cycle = %+v (err %v), want still open", c, err)
+			}
+		})
+	}
+}

@@ -105,13 +105,13 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		if f.PreviousBranch != "" {
 			args = append(args, "--input", "previous_branch="+f.PreviousBranch)
 		}
-		return append(appendKeepOpenIssue(appendChallengeIssue(args, f), f), f.Flow), nil
+		return append(appendKeepOpenIssue(appendChallengeIssue(appendPrimaryEngine(args, f), f), f), f.Flow), nil
 	case contractCmdReflect:
 		args := append(append(append(base, "start"), ws...), perm...)
 		args = append(args,
 			"--input", "artifact_ref="+f.ArtifactRef,
 			"--input", "challenge_id="+challengeID)
-		return append(appendKeepOpenIssue(appendChallengeIssue(args, f), f), mergeToDefaultFlowName), nil
+		return append(appendKeepOpenIssue(appendChallengeIssue(appendPrimaryEngine(args, f), f), f), mergeToDefaultFlowName), nil
 	case contractCmdSpec:
 		sp := f.Spec
 		if sp == nil {
@@ -126,10 +126,10 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		if sp.BasePath != "" {
 			args = append(args, "--input", "base_path="+sp.BasePath)
 		}
-		return append(args,
+		args = append(args,
 			"--input", "challenge_id="+challengeID,
-			"--budget-usd", strconv.FormatFloat(microsToUSD(sp.BudgetMicros), 'f', -1, 64),
-			specDraftFlowName), nil
+			"--budget-usd", strconv.FormatFloat(microsToUSD(sp.BudgetMicros), 'f', -1, 64))
+		return append(appendPrimaryEngine(args, f), specDraftFlowName), nil
 	case contractCmdStatus:
 		return append(append(append(base, "status"), ws...), f.RunID), nil
 	case contractCmdCancel:
@@ -160,6 +160,23 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		return append(args, f.RunID), nil
 	}
 	return nil, fmt.Errorf("%w: unknown contract command %q", ErrValidation, cmd)
+}
+
+// appendPrimaryEngine は、サイクルの始めに読んだ主の AI があるときだけ `--primary-engine` を足す。
+// 子のコマンド（flow start）は、宣言を読めないときだけこの値を使う。
+func appendPrimaryEngine(args []string, f contractFill) []string {
+	if f.PrimaryEngine == "" {
+		return args
+	}
+	return append(args, "--primary-engine", f.PrimaryEngine)
+}
+
+// primaryEngineArg は agent の主の AI（claude か codex）。宣言が無ければ空（引数を足さない）。
+func primaryEngineArg(agent *AgentDeclaration) string {
+	if agent == nil {
+		return ""
+	}
+	return agent.Engine()
 }
 
 // appendChallengeIssue は、課題の取り込み元の Issue の番号があるときだけ、その入力を足す。

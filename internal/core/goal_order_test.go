@@ -111,7 +111,9 @@ func TestPlanDelegation_SamePriorityGoalFirst(t *testing.T) {
 // 並べ順の 3 か所目: 委譲の枠の待ち（schedWaiter）。
 func TestSchedWaiter_SamePriorityGoalFirst_PriorityNeverCrossed(t *testing.T) {
 	t.Parallel()
-	sch := newDelegationScheduler(newStoreForTest(t), DelegateInput{AgentDecl: &AgentDeclaration{MaxParallelRuns: 1}})
+	st := newStoreForTest(t)
+	pinMaxParallel(t, st, 1)
+	sch := newDelegationScheduler(st, DelegateInput{AgentDecl: &AgentDeclaration{MaxParallelRuns: 1}})
 	repo := ConnectorRepo{Name: "r"}
 	ws := map[string]*schedWaiter{
 		"off-p1": sch.newWaiter(repo, planCandidate{Rank: 1, OffGoal: true, Seq: 1}),

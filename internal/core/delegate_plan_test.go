@@ -285,6 +285,7 @@ func TestPlan_RateLimitedStopsTheWaitingCandidate(t *testing.T) {
 	t.Parallel() // 共有の状態（パッケージ変数の書き換え・t.Setenv）が無い。Store ごとの actor・待ちの間隔を使う（flywheel#578）
 	f := newPlanFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	f.holdForWaiter = 1 // 1 件目は、2 件目が枠待ちに入るまで終わらない
 	f.candidate(t, "multi", "P0", 11)
 	b := f.candidate(t, "multi", "P1", 12)
@@ -311,6 +312,7 @@ func TestPlan_MaxParallelRunsOne_SecondCandidateWaitsForTheFirst(t *testing.T) {
 	t.Parallel() // 共有の状態（パッケージ変数の書き換え・t.Setenv）が無い。Store ごとの actor・待ちの間隔を使う（flywheel#578）
 	f := newPlanFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	f.holdForWaiter = 1 // 1 件目は、2 件目が枠待ちに入るまで終わらない
 	f.candidate(t, "multi", "P1", 11)
 	f.candidate(t, "multi", "P1", 12)
@@ -393,6 +395,7 @@ func TestPlan_WaitingCandidatesStartInPriorityOrder(t *testing.T) {
 	t.Parallel() // 共有の状態（パッケージ変数の書き換え・t.Setenv）が無い。Store ごとの actor・待ちの間隔を使う（flywheel#578）
 	f := newPlanFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	f.holdForWaiter = 2 // 先の 2 件は、後の候補が枠待ちに入るまで終わらない
 	f.candidate(t, "multi", "P2", 11)
 	f.candidate(t, "other", "P0", 21)
@@ -407,6 +410,7 @@ func TestPlan_CycleBudgetAndRunBudget_AfterWaiting(t *testing.T) {
 	t.Parallel() // 共有の状態（パッケージ変数の書き換え・t.Setenv）が無い。Store ごとの actor・待ちの間隔を使う（flywheel#578）
 	f := newPlanFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	f.holdForWaiter = 1 // 1 件目は、2 件目が枠待ちに入るまで終わらない
 	f.candidate(t, "multi", "P1", 11)
 	b := f.candidate(t, "multi", "P1", 12)
@@ -428,6 +432,7 @@ func TestPlan_RunBudget_NotStarted(t *testing.T) {
 	t.Parallel() // 共有の状態（パッケージ変数の書き換え・t.Setenv）が無い。Store ごとの actor・待ちの間隔を使う（flywheel#578）
 	f := newPlanFixture(t)
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	f.candidate(t, "multi", "P1", 11)
 	id := f.newInProgress(t, "lowbudget", "P2", planSpec(func(m map[string]any) { m["repo"] = "multi"; m["budget_impl_usd"] = 0.5 }))
 	res := f.mustRunPlan(t)
@@ -485,6 +490,7 @@ func TestAdmitContract_YieldsOnlyTheSlotsEarlierWaitersTake(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			pinMaxParallel(t, f.s, tc.max)
 			sch := newDelegationScheduler(f.s, DelegateInput{AgentDecl: &AgentDeclaration{MaxParallelRuns: tc.max}, ConnDecl: conn})
 			claudeW := sch.newWaiter(claudeRepo, planCandidate{Rank: tc.claudeRank, Seq: 1})
 			cliW := sch.newWaiter(cliRepo, planCandidate{Rank: 2, Seq: 2})
@@ -514,6 +520,7 @@ func TestAdmitContract_AdmittedCandidateLeavesTheQueue_NoDoubleCount(t *testing.
 		Connectors: []Connector{{ID: "cl", Form: ConnectorFormCLI}},
 		Repos:      []ConnectorRepo{{Name: "clirepo", Connector: "cl"}},
 	}
+	pinMaxParallel(t, f.s, 8)
 	sch := newDelegationScheduler(f.s, DelegateInput{AgentDecl: &AgentDeclaration{MaxParallelRuns: 8}, ConnDecl: conn})
 	sch.pre = 5 // 実行中（記録前の許可済み）の起動が 5 件
 	var waiters []*schedWaiter
@@ -622,6 +629,7 @@ func TestRunRecordingSection_AdmitCountWaitsForTheSectionAndDoesNotCountTheRunTw
 	if !ok {
 		t.Fatalf("challenge id %q", f.cid)
 	}
+	pinMaxParallel(t, f.s, 2)
 	sch := newDelegationScheduler(f.s, DelegateInput{AgentDecl: &AgentDeclaration{MaxParallelRuns: 2}, ConnDecl: f.conn})
 	first, err := (&delegateRun{sch: sch}).admitContract(context.Background())
 	if err != nil {

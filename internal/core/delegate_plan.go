@@ -220,9 +220,10 @@ type schedWaiter struct {
 // （max_parallel_runs）とリポジトリごとの使えるスロットの数で制限する。他のプロセスが起動した
 // 終了していない委譲の run も、ストアを読んで数える。
 type delegationScheduler struct {
-	s           *Store
-	maxParallel int
-	conn        *ConnectorsDeclaration
+	s *Store
+	// startParallel はサイクルの始めに読んだ同時に動かす数（宣言を 1 度も読み直せていないときだけ使う）。判定は limit() が読み直した値で行う。
+	startParallel int
+	conn          *ConnectorsDeclaration
 
 	mu      sync.Mutex
 	pre     int // 許可したが run がまだストアに無い起動
@@ -230,6 +231,9 @@ type delegationScheduler struct {
 	own     int // 許可して、まだ終えていない起動
 	waiters []*schedWaiter
 }
+
+// limit は枠待ちの確かめのたびに宣言を読み直した同時に動かす数。
+func (sch *delegationScheduler) limit() int { return sch.s.currentMaxParallelRuns(sch.startParallel) }
 
 // waitInterval は枠待ちの再評価の間隔（Store に差し替えが無ければ delegationWaitInterval）。
 func (sch *delegationScheduler) waitInterval() time.Duration {
@@ -241,7 +245,7 @@ func (sch *delegationScheduler) waitInterval() time.Duration {
 
 func newDelegationScheduler(s *Store, in DelegateInput) *delegationScheduler {
 	return &delegationScheduler{
-		s: s, maxParallel: in.AgentDecl.MaxParallelRuns, conn: in.ConnDecl, preRepo: map[string]int{},
+		s: s, startParallel: in.AgentDecl.MaxParallelRuns, conn: in.ConnDecl, preRepo: map[string]int{},
 	}
 }
 
@@ -395,7 +399,7 @@ const (
 )
 
 func (sch *delegationScheduler) fitsLocked(c slotCapacity, repo string) bool {
-	return c.usable > 0 && c.dbTotal+sch.pre < sch.maxParallel && c.dbRepo+sch.preRepo[repo] < c.usable
+	return c.usable > 0 && c.dbTotal+sch.pre < sch.limit() && c.dbRepo+sch.preRepo[repo] < c.usable
 }
 
 // earlierFitCountLocked は、待ちの列で w より前の課題のうち、今すぐ許可できるものの数（その課題が先に枠を取る）。
@@ -411,7 +415,7 @@ func (sch *delegationScheduler) earlierFitCountLocked(ctx context.Context, w *sc
 		}
 		if e.contract {
 			// 契約の run はスロットを使わないので、全体の同時委譲数だけで許可される。
-			if total+sch.pre < sch.maxParallel {
+			if total+sch.pre < sch.limit() {
 				n++
 			}
 			continue
@@ -587,7 +591,7 @@ func (r *delegateRun) admitContract(ctx context.Context) (*admission, error) {
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
 	}
-	if total+sch.pre >= sch.maxParallel {
+	if total+sch.pre >= sch.limit() {
 		return nil, ErrSlotUnavailable
 	}
 	// 待ちの列で前にいる課題が今すぐ許可できる分の枠は、その課題に譲る（優先度・ID の昇順）。譲ってもなお枠が残るなら許可する
@@ -596,7 +600,7 @@ func (r *delegateRun) admitContract(ctx context.Context) (*admission, error) {
 	if err != nil {
 		return nil, err
 	}
-	if total+sch.pre+n >= sch.maxParallel {
+	if total+sch.pre+n >= sch.limit() {
 		return nil, ErrSlotUnavailable
 	}
 	sch.pre++

@@ -12,8 +12,9 @@ type HoldAnswerRequest struct {
 
 // HoldAnswerResponse は選ぶだけの回答が成立したときの本文。hold は回答を記録した保留、cycle は回答の後にサイクルを始めたか（承認の応答と同じ形）。
 type HoldAnswerResponse struct {
-	Cycle CycleStart `json:"cycle"`
-	Hold  Hold       `json:"hold"`
+	Cycle  CycleStart      `json:"cycle"`
+	Hold   Hold            `json:"hold"`
+	Notice OperationNotice `json:"notice"`
 }
 
 // RejectRequest は `POST …/challenges/{id}/reject`（計画の却下・完了の差し戻し）の本文。version は画面が承認の要約で読んだ課題の版、
@@ -27,11 +28,12 @@ type RejectRequest struct {
 // running_releases・withdrawn_releases は完了の差し戻しだけが値を持つ（前者は試行が終わっていないため止めなかった release の ID
 // 〔マージされうる〕、後者は取り消した未実行の release の ID。無ければ空の配列）。
 type RejectResponse struct {
-	Approval          Approval   `json:"approval"`
-	Challenge         Challenge  `json:"challenge"`
-	Cycle             CycleStart `json:"cycle"`
-	RunningReleases   []string   `json:"running_releases"`
-	WithdrawnReleases []string   `json:"withdrawn_releases"`
+	Approval          Approval        `json:"approval"`
+	Challenge         Challenge       `json:"challenge"`
+	Cycle             CycleStart      `json:"cycle"`
+	Notice            OperationNotice `json:"notice"`
+	RunningReleases   []string        `json:"running_releases"`
+	WithdrawnReleases []string        `json:"withdrawn_releases"`
 }
 
 // PassRequest は `POST …/challenges/{id}/pass`（提案の見送り）の本文。version は画面が承認の要約で読んだ課題の版、
@@ -43,8 +45,20 @@ type PassRequest struct {
 
 // PassResponse は見送りが成立したときの本文。approval は決定が passed の記録、challenge は分類済・P4 になった課題。
 type PassResponse struct {
-	Approval  Approval  `json:"approval"`
-	Challenge Challenge `json:"challenge"`
+	Approval  Approval        `json:"approval"`
+	Challenge Challenge       `json:"challenge"`
+	Notice    OperationNotice `json:"notice"`
+}
+
+// OperationNotice は、画面の判断の操作（承認・却下と差し戻し・見送り・回答）を受け付けたときの応答に付ける知らせ
+// （docs/features/operation-feedback.md）。文はサーバーが作り、画面はそのまま右下に出す。
+// done は何をどうしたか、next は次にどうなるか（無ければ空）、warnings は残して見せる警告（無ければ空の配列）。
+// needs_start は setting（自動で始めない設定で進まない。進むかを調べられなかったときを含む）・unavailable（始められなかった）・空（始める必要が無い）。
+type OperationNotice struct {
+	Done       string   `json:"done"`
+	Next       string   `json:"next"`
+	NeedsStart string   `json:"needs_start"`
+	Warnings   []string `json:"warnings"`
 }
 
 // IngestRequest は `POST …/ingest` の本文。items は取り込めるものの指定（`<owner>/<repo>#<番号>` か番号だけ。ターミナルの指定と同じ形）。

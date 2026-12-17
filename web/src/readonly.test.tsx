@@ -10,7 +10,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import { type MermaidLike, setMermaidLoader } from "./parts/loadMermaid.ts";
 import { LOADING_TEXT } from "./shell/Shell.tsx";
-import { FakeEventSource, fixtures, installFakes } from "./testing/fakes.ts";
+import {
+  FakeEventSource,
+  fixtures,
+  installFakes,
+  operationNotice,
+} from "./testing/fakes.ts";
 
 beforeEach(() => {
   const mermaid: MermaidLike = {
@@ -295,6 +300,10 @@ function awaitingApproval(): Record<string, unknown> {
     },
     [`POST ${base}/challenges/C-1/approve`]: {
       cycle: { reason: "started", started: true },
+      notice: operationNotice(
+        "「題名」の計画を承認しました。",
+        "実装を始めます。",
+      ),
     },
     "/api/v1/needs-human": {
       unreadable_workspaces: [],
@@ -345,7 +354,7 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
   // 計画の承認は、課題の詳細の頭の計画の部品のボタンで行う
   fireEvent.click(await within(m).findByTestId("detail-plan-panel-toggle", {}));
   fireEvent.click(await within(m).findByTestId("plan-panel-approve"));
-  await screen.findByText(/承認しました。/);
+  await screen.findByText(/計画を承認しました。/);
   act(() =>
     FakeEventSource.latest.send({
       type: "workspace_changed",

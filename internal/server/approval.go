@@ -117,6 +117,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			read *cardRead
 			dec  approveDecision
 			path string
+			np   noticeProbe
 		)
 		at := now() // カード・ツリー・タスクの稼働は同じ時刻の基準で導く
 		// 完了確認と同時に承認する release の head は、ストアの借りを返してから取る（head は承認の根拠なので保持を通さない）。
@@ -160,6 +161,10 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			// 承認が成立した後（本人確認と版の検査を通った後）にだけ、CLI と同じ決まりでサイクルを始める（auto_cycle が偽なら、
 			// 承認した課題に承認済みで未実行の release があるときだけ、その課題の release だけを流す）。
 			dec, path = decideApproveStart(ctx, st, id, false), st.Workspace()
+			np = probeNotice(ctx, st, id, core.CycleTriggerApprove, false)
+			if pre.Kind == core.ApprovalKindPlan {
+				np.proposal, _ = st.IsProposalChallenge(ctx, id)
+			}
 			return nil
 		})
 		if err != nil {
@@ -170,7 +175,18 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 		cyc := startApproveDecision(path, dec, start, cfg.startRelease)
 		ov := read.resolve(ctx, checks)
 		runs.ApplyTaskActivities(d.Tasks, at)
-		writeJSON(w, http.StatusOK, view.WithCycle{Body: view.FromApprovedChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), tree), Cycle: cyc})
+		in := noticeInput{op: noticePlanApprove, probe: np, cycle: cyc}
+		switch {
+		case pre.Kind == core.ApprovalKindCompletion && body.holdRelease:
+			in.op = noticeCompletionHold
+		case pre.Kind == core.ApprovalKindCompletion:
+			in.op = noticeCompletionApprove
+			in.releaseApproved = releaseApprovedIn(rel)
+		case np.proposal:
+			in.op = noticeProposalAdopt
+		}
+		notice := buildNotice(in)
+		writeJSON(w, http.StatusOK, view.WithCycle{Body: view.FromApprovedChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), tree), Cycle: cyc, Notice: &notice})
 	}
 }
 
@@ -262,6 +278,19 @@ func decideUIReleases(ctx context.Context, ws string, p *core.ApprovalPreview, s
 	}
 	out.decisions = ds
 	return out, nil
+}
+
+// releaseApprovedIn は、完了の承認で main マージも同時に承認したか（外した release だけ・保留つきは偽）。
+func releaseApprovedIn(rel uiReleases) bool {
+	if rel.hold {
+		return false
+	}
+	for _, d := range rel.decisions {
+		if d.Reason == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // releaseHeadsMatch は、② の判定が ① の要約が示したものと同じかを返す。要求本文（seen。省略は null）は、① で

@@ -108,7 +108,11 @@ func cycleStatusText(cs *core.CycleStatus, now time.Time, waitingChecks int) str
 	}
 	if r := cs.Running; r != nil {
 		fmt.Fprintf(&b, "サイクルが走っています（始まった時刻: %s・きっかけ: %s・ラウンド %d 回）\n", view.FormatTimestamp(r.StartedAt), r.Trigger, r.Rounds)
-		fmt.Fprintf(&b, "  作業中 %d 件 / 上限 %d 件\n", r.ActiveRuns, r.MaxParallelRuns)
+		if r.SettingsError != "" {
+			fmt.Fprintf(&b, "  作業中 %d 件。設定を読めないので、最後に読めた値で動いています（読めない理由: %s）\n", r.ActiveRuns, escapeControl(r.SettingsError))
+		} else {
+			fmt.Fprintf(&b, "  作業中 %d 件 / 上限 %d 件\n", r.ActiveRuns, r.MaxParallelRuns)
+		}
 		fmt.Fprintf(&b, "  費用 %.4f / 上限 %.2f USD\n", r.SpentUSD, r.BudgetUSD)
 		if r.StopRequested {
 			b.WriteString("  止める指示を受けています（段の途中では読まないので、次の段の切れ目まで続きます）\n")

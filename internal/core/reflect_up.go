@@ -459,7 +459,7 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 		return nil, nil, err
 	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl), KeepOpenIssue: keepOpen})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl), KeepOpenIssue: keepOpen, PrimaryEngine: primaryEngineArg(in.AgentDecl)})
 	if err != nil {
 		return nil, nil, holdFailed("宣言の commands.reflect の引数を埋められなかった（" + err.Error() + "）。")
 	}
@@ -472,7 +472,7 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 	})); err != nil {
 		return nil, nil, err
 	}
-	if active >= agent.MaxParallelRuns {
+	if active >= s.currentMaxParallelRuns(agent.MaxParallelRuns) {
 		return nil, notStarted(NotStartedSlotUnavailable, ""), nil
 	}
 	workDir, ok, err := s.repoIdleWorkDir(ctx, *decl)

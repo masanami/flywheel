@@ -590,6 +590,8 @@ func FromCycleStartReason(r core.CycleStartReason) CycleStart {
 type WithCycle struct {
 	Body  any
 	Cycle CycleStart
+	// Notice は、画面の操作の応答だけが持つ知らせ（nil なら足さない。CLI の出力は nil のまま）。
+	Notice *OperationNotice
 }
 
 // MarshalJSON は Body のオブジェクトの末尾に "cycle" を足す（Body が空のオブジェクトなら cycle だけ）。
@@ -611,6 +613,14 @@ func (w WithCycle) MarshalJSON() ([]byte, error) {
 	}
 	out = append(out, `"cycle":`...)
 	out = append(out, cyc...)
+	if w.Notice != nil {
+		n, err := json.Marshal(w.Notice)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, `,"notice":`...)
+		out = append(out, n...)
+	}
 	return append(out, '}'), nil
 }
 
@@ -627,15 +637,18 @@ type CycleWatching struct {
 
 // CycleRunning は走っているサイクルの様子（`running`）。
 type CycleRunning struct {
-	ActiveRuns      int             `json:"active_runs"`
-	BudgetUSD       float64         `json:"budget_usd"`
-	MaxParallelRuns int             `json:"max_parallel_runs"`
-	Rounds          int             `json:"rounds"`
-	SpentUSD        float64         `json:"spent_usd"`
-	StartedAt       string          `json:"started_at"`
-	StopRequested   bool            `json:"stop_requested"`
-	Trigger         string          `json:"trigger"`
-	Watching        []CycleWatching `json:"watching"`
+	ActiveRuns int     `json:"active_runs"`
+	BudgetUSD  float64 `json:"budget_usd"`
+	// MaxParallelRuns は宣言の同時に動かす数。宣言を読めないときは null（理由は settings_error）。
+	MaxParallelRuns *int `json:"max_parallel_runs"`
+	Rounds          int  `json:"rounds"`
+	// SettingsError は宣言を読めない理由。読めるときは出さない。
+	SettingsError string          `json:"settings_error,omitempty"`
+	SpentUSD      float64         `json:"spent_usd"`
+	StartedAt     string          `json:"started_at"`
+	StopRequested bool            `json:"stop_requested"`
+	Trigger       string          `json:"trigger"`
+	Watching      []CycleWatching `json:"watching"`
 }
 
 // CycleScopeWait は対象の課題と範囲外の依存先の組。
@@ -741,9 +754,13 @@ func fromRunningCycle(r *core.RunningCycle) *CycleRunning {
 		return nil
 	}
 	run := &CycleRunning{
-		ActiveRuns: r.ActiveRuns, BudgetUSD: r.BudgetUSD, MaxParallelRuns: r.MaxParallelRuns, Rounds: r.Rounds,
+		ActiveRuns: r.ActiveRuns, BudgetUSD: r.BudgetUSD, Rounds: r.Rounds, SettingsError: r.SettingsError,
 		SpentUSD: r.SpentUSD, StartedAt: FormatTimestamp(r.StartedAt), StopRequested: r.StopRequested, Trigger: r.Trigger,
 		Watching: []CycleWatching{},
+	}
+	if r.SettingsError == "" {
+		limit := r.MaxParallelRuns
+		run.MaxParallelRuns = &limit
 	}
 	for _, w := range r.Watching {
 		run.Watching = append(run.Watching, CycleWatching{

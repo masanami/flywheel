@@ -18,7 +18,6 @@ import type {
   TaskAddition,
   TreeTask,
 } from "../api/types.gen.ts";
-import { OUTSIDE_NOTE } from "../guidance.ts";
 import { type MermaidLike, setMermaidLoader } from "../parts/loadMermaid.ts";
 import { bodies, show } from "../testing/detailFixture.ts";
 import {
@@ -26,6 +25,7 @@ import {
   emptyStatus,
   fixtures,
   installFakes,
+  operationNotice,
 } from "../testing/fakes.ts";
 import { shortTime } from "../when.ts";
 
@@ -466,7 +466,7 @@ it("AC-236 #808: answer_question がある課題の詳細に、その保留の�
   expect(within(w).queryByText("答え済みの問い")).toBeNull();
 });
 
-it("AC-125・AC-126 S4c-3: 開いている保留が 2 つの課題の詳細の待ちに、保留ごとの ID と --hold つきの案内が出る", async () => {
+it("AC-125・AC-126 S4c-3: 開いている保留が 2 つの課題の詳細の待ちに、保留ごとの ID が出て、保留ごとに 1 つの「対話の欄で伝える」が、押した保留の ID の下書きを入れる", async () => {
   const { root } = await open(
     show({
       actions: ["answer_question"],
@@ -485,16 +485,17 @@ it("AC-125・AC-126 S4c-3: 開いている保留が 2 つの課題の詳細の�
   const ids = w.getAllByTestId("hold-id").map((e) => e.textContent);
   expect(ids.join(" ")).toContain("H-3");
   expect(ids.join(" ")).toContain("H-4");
-  expect(w.getByText(/--hold H-3 /)).toBeInTheDocument();
-  expect(w.getByText(/--hold H-4 /)).toBeInTheDocument();
-});
-
-it("S4c-3: 開いている保留が 1 つの課題の案内は、--hold を含まない", async () => {
-  const { root } = await open(
-    show({ actions: ["answer_question"], holds: [hold()] }),
+  const places = holdPlaces(root);
+  expect(places).toHaveLength(2);
+  fireEvent.click(
+    within(places[1] as HTMLElement).getByTestId("answer-in-chat"),
   );
-  const w = within(q(root).getByTestId("detail-waiting"));
-  expect(w.queryByText(/--hold/)).toBeNull();
+  await waitFor(() =>
+    expect(chatValue()).toBe(
+      "「請求の集計を直す」の問い「b への問い」（H-4）に答えます。\n答え: ",
+    ),
+  );
+  hasNoCommandGuide(root);
 });
 
 it("#808（旧詳細の移し）: 取り下げで回答なしに閉じた保留は、あなたを待っているものに出ない", async () => {
@@ -545,23 +546,41 @@ it("AC-237 #808: 保留がタスクに付いているとき、そのタスクの
   );
 });
 
-it("AC-238 #808: 回答を待っている課題の詳細に、ターミナルのコマンドの案内（flywheel answer）が出る。答える欄は置かない", async () => {
+const CHAT_BOX = "オーケストレーターへの文";
+const chatValue = () =>
+  (screen.getByRole("textbox", { name: CHAT_BOX }) as HTMLTextAreaElement)
+    .value;
+const hasNoCommandGuide = (root: HTMLElement) => {
+  expect(q(root).queryByLabelText("承認方法の案内")).toBeNull();
+  expect(root.textContent).not.toContain("flywheel ");
+  expect(root.textContent).not.toContain("ターミナル");
+};
+
+it("AC-238 #808: 選択肢の無い問いには、コマンドの案内は出ず「対話の欄で伝える」が出て、押すと題名・問い・保留の ID の入った下書きが入る。答える欄は置かない", async () => {
   const { root } = await open(
-    show({ actions: ["answer_question"], holds: [hold()] }),
+    show({
+      actions: ["answer_question"],
+      holds: [hold({ hold_id: "H-12", question: "一行目の問い\n二行目" })],
+    }),
   );
-  const g = q(root).getByRole("region", { name: "承認方法の案内" });
-  expect(g).toHaveTextContent(
-    "flywheel answer C-1 --workspace '/w/alpha' --answer <回答>",
+  hasNoCommandGuide(root);
+  fireEvent.click(q(root).getByTestId("answer-in-chat"));
+  await waitFor(() =>
+    expect(chatValue()).toBe(
+      "「請求の集計を直す」の問い「一行目の問い」（H-12）に答えます。\n答え: ",
+    ),
   );
   expect(root.querySelector("textarea, input, form")).toBeNull();
 });
 
-it("AC-239 #808: increase_budget がある課題の詳細に、ターミナルのコマンドの案内（flywheel budget）が出る", async () => {
+it("AC-239 #808: increase_budget がある課題の詳細に、コマンドの案内は出ず「対話の欄で伝える」が出る", async () => {
   const { root } = await open(show({ actions: ["increase_budget"] }));
-  expect(
-    q(root).getByRole("region", { name: "承認方法の案内" }),
-  ).toHaveTextContent(
-    "flywheel budget C-1 --workspace '/w/alpha' --impl-usd <額>",
+  hasNoCommandGuide(root);
+  fireEvent.click(q(root).getByTestId("budget-tell"));
+  await waitFor(() =>
+    expect(chatValue()).toBe(
+      "「請求の集計を直す」の予算の枠を増やします。\n増やす額（USD）: ",
+    ),
   );
 });
 
@@ -584,7 +603,8 @@ it("期限後の親の保留は詳細に問いと回答の案内を出す", asyn
   const w = within(q(root).getByTestId("detail-waiting"));
   expect(w.getByTestId("hold-question")).toHaveTextContent("親が直接やる");
   expect(w.getByTestId("hold-id")).toBeInTheDocument();
-  expect(w.getByText(/flywheel answer/)).toBeInTheDocument();
+  expect(w.getByTestId("answer-in-chat")).toBeInTheDocument();
+  expect(w.queryByText(/flywheel /)).toBeNull();
   expect(q(root).queryByTestId("parent-direct")).toBeNull();
 });
 
@@ -1221,7 +1241,14 @@ it("AC-107 #1182: 片方の保留にボタンで答えると、送るのは答�
           ],
         };
         return new Response(
-          JSON.stringify({ cycle: { started: true, reason: "" }, hold: h1 }),
+          JSON.stringify({
+            cycle: { started: true, reason: "" },
+            hold: h1,
+            notice: operationNotice(
+              "「課題」の問いに「案 A」で答えました。",
+              "この課題には、答えていない問いがあと 1 件あります。",
+            ),
+          }),
           { status: 200 },
         );
       },
@@ -1238,6 +1265,11 @@ it("AC-107 #1182: 片方の保留にボタンで答えると、送るのは答�
   expect(q(root).getByTestId("hold-id").textContent).toContain("H-64");
   const post = requests.find((r) => r.method === "POST");
   expect(JSON.parse(post?.body ?? "{}")).toEqual({ option: "a", check: "c63" });
+  // 結果は右下の知らせに出る（判断の箱の中には残さない）
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
+    "「課題」の問いに「案 A」で答えました。この課題には、答えていない問いがあと 1 件あります。",
+  );
+  expect(q(root).queryByTestId("operation-text")).toBeNull();
 });
 
 it("AC-98・AC-99 #1182: ボタンで選べない選択肢と、選択肢の無い問いには、ボタンが出ない", async () => {
@@ -1260,9 +1292,21 @@ it("AC-98・AC-99 #1182: ボタンで選べない選択肢と、選択肢の無�
   expect(q(root).getByTestId("hold-option-conversation").textContent).toContain(
     "対話で伝えてください",
   );
-  const guide = q(root).getByLabelText("承認方法の案内");
-  expect(guide.textContent).toContain("--hold H-66");
-  expect(guide.textContent).not.toContain("H-65");
+  hasNoCommandGuide(root);
+  // 保留ごとに 1 つ。選べる選択肢が無い H-65 にも、選択肢の無い H-66 にも出る。
+  const places = holdPlaces(root);
+  for (const place of places) {
+    expect(within(place).getAllByTestId("answer-in-chat")).toHaveLength(1);
+  }
+  expect(q(root).getAllByTestId("answer-in-chat")).toHaveLength(2);
+  fireEvent.click(
+    within(places[1] as HTMLElement).getByTestId("answer-in-chat"),
+  );
+  await waitFor(() =>
+    expect(chatValue()).toBe(
+      "「請求の集計を直す」の問い「どちらにしますか」（H-66）に答えます。\n答え: ",
+    ),
+  );
 });
 
 it("AC-98 #1182: ボタンの値が無い選択肢は、ボタンにしない（画面では選べると判定しない）", async () => {
@@ -2085,6 +2129,7 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
       cycle: { reason: "started", started: true },
       running_releases: [],
       withdrawn_releases: [],
+      notice: operationNotice("「請求の集計を直す」の計画を却下しました。"),
     },
   });
   const { root, requests } = await open(detail, { extra: extra("chat") });
@@ -2094,7 +2139,7 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
     { target: { value: "別の方針にする" } },
   );
   fireEvent.click(q(root).getByRole("button", { name: "却下" }));
-  expect(await screen.findByTestId("detail-plan-rejected")).toHaveTextContent(
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "計画を却下しました。",
   );
   expect(
@@ -2112,7 +2157,7 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
   expect(q(again.root).queryByRole("button", { name: "却下" })).toBeNull();
 });
 
-it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、理由と版を送って却下できる。案内には flywheel reject を出さない", async () => {
+it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、理由と版を送って却下できる。コマンドの案内は出ない", async () => {
   const needs = (source: string) => ({
     unreadable_workspaces: [],
     workspaces: [
@@ -2142,6 +2187,7 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
       cycle: { reason: "started", started: true },
       running_releases: [],
       withdrawn_releases: [],
+      notice: operationNotice("「請求の集計を直す」の計画を却下しました。"),
     },
   });
   const detail = show({ actions: ["approve_plan"] });
@@ -2156,7 +2202,7 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
     { target: { value: "もう要らない" } },
   );
   fireEvent.click(q(root).getByRole("button", { name: "却下" }));
-  expect(await screen.findByTestId("detail-plan-rejected")).toHaveTextContent(
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "計画を却下しました。",
   );
   expect(
@@ -2166,9 +2212,7 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
       )?.body ?? "",
     ),
   ).toEqual({ version: 4, reason: "もう要らない" });
-  expect(q(root).getByLabelText("承認方法の案内").textContent).not.toContain(
-    "flywheel reject",
-  );
+  hasNoCommandGuide(root);
 });
 
 it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」があり、理由と版を送って見送った旨が残る。提案でなければ「見送り」は出ない", async () => {
@@ -2198,7 +2242,9 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
     [`${BASE}/challenges/C-1/approval`]: {
       approval: { ...summary.approval, kind: "plan", version: 4 },
     },
-    [`POST ${BASE}/challenges/C-1/pass`]: {},
+    [`POST ${BASE}/challenges/C-1/pass`]: {
+      notice: operationNotice("「請求の集計を直す」の提案を見送りました。"),
+    },
   });
   const { root, requests } = await open(detail, { extra: extra("issue") });
   fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
@@ -2208,7 +2254,7 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
   );
   expect(q(root).getByRole("button", { name: "採用" })).toBeEnabled();
   fireEvent.click(q(root).getByRole("button", { name: "見送り" }));
-  expect(await screen.findByTestId("detail-plan-passed")).toHaveTextContent(
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "を見送りました。",
   );
   expect(
@@ -2226,8 +2272,57 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
   expect(q(again.root).queryByRole("button", { name: "見送り" })).toBeNull();
 });
 
-it("#1634: 画面で却下・差し戻しできる課題の詳細の案内には、flywheel reject を出さない。提案には出す", async () => {
-  const needs = (source: string) => ({
+it("課題の詳細の頭で提案を「採用」すると、応答の知らせの文が右下の知らせに出て、判断の箱の中には結果の文が残らない", async () => {
+  const detail = show({ actions: ["approve_plan"] });
+  const { root, requests } = await open(detail, {
+    extra: {
+      "/api/v1/needs-human": {
+        unreadable_workspaces: [],
+        workspaces: [
+          {
+            name: "alpha",
+            needs_human: {
+              ...emptyStatus.needs_human,
+              challenges: [
+                {
+                  id: "C-1",
+                  title: "請求の集計を直す",
+                  status: "awaiting_plan_approval",
+                  source: "issue",
+                  proposal: true,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      [`${BASE}/challenges/C-1/approval`]: {
+        approval: { ...summary.approval, kind: "plan", version: 4 },
+      },
+      [`POST ${BASE}/challenges/C-1/approve`]: {
+        cycle: { reason: "started", started: true },
+        notice: operationNotice(
+          "「請求の集計を直す」の提案を採用しました。",
+          "実装を始めます。",
+        ),
+      },
+    },
+  });
+  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
+  fireEvent.click(await q(root).findByRole("button", { name: "採用" }));
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
+    "「請求の集計を直す」の提案を採用しました。実装を始めます。",
+  );
+  expect(q(root).queryByTestId("operation-text")).toBeNull();
+  expect(
+    requests.find(
+      (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/approve`,
+    )?.body,
+  ).toBe('{"version":4}');
+});
+
+it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだけ「対話の欄で伝える」が出て、押すと提案の却下の下書きが入る。計画・完了の承認・出どころが分からない間は出ない", async () => {
+  const needs = (source: string | undefined, proposal: boolean) => ({
     "/api/v1/needs-human": {
       unreadable_workspaces: [],
       workspaces: [
@@ -2240,47 +2335,65 @@ it("#1634: 画面で却下・差し戻しできる課題の詳細の案内には
                 id: "C-1",
                 title: "請求の集計を直す",
                 status: "awaiting_plan_approval",
-                source,
-                proposal: source === "issue",
+                ...(source === undefined ? {} : { source }),
+                proposal,
               },
             ],
           },
         },
       ],
     },
+    [`${BASE}/challenges/C-1/approval`]: {
+      approval: { ...summary.approval, kind: "plan", version: 4 },
+    },
   });
-  const guideOf = (root: HTMLElement) =>
-    q(root).getByLabelText("承認方法の案内");
+  const tell = (root: HTMLElement) => q(root).queryByTestId("reject-in-chat");
 
   const plan = await open(show({ actions: ["approve_plan"] }), {
-    extra: needs("chat"),
+    extra: needs("chat", false),
   });
-  await waitFor(() =>
-    expect(guideOf(plan.root).textContent).not.toContain("flywheel reject"),
-  );
-  expect(guideOf(plan.root).textContent).not.toContain(OUTSIDE_NOTE);
-  expect(q(plan.root).getByTestId("conversation-note")).toBeTruthy();
+  fireEvent.click(q(plan.root).getByTestId("detail-plan-panel-toggle"));
+  await q(plan.root).findByRole("button", { name: "承認" });
+  hasNoCommandGuide(plan.root);
+  expect(tell(plan.root)).toBeNull();
+
+  cleanup();
+  const improvement = await open(show({ actions: ["approve_plan"] }), {
+    extra: needs("improvement", true),
+  });
+  fireEvent.click(q(improvement.root).getByTestId("detail-plan-panel-toggle"));
+  await q(improvement.root).findByRole("button", { name: "採用" });
+  expect(tell(improvement.root)).toBeNull();
+
+  cleanup();
+  // 出どころをまだ読めていない間（needs-human に出どころが無い）は出さない。
+  const unknown = await open(show({ actions: ["approve_plan"] }), {
+    extra: needs(undefined, true),
+  });
+  fireEvent.click(q(unknown.root).getByTestId("detail-plan-panel-toggle"));
+  await q(unknown.root).findByRole("button", { name: "採用" });
+  expect(tell(unknown.root)).toBeNull();
 
   cleanup();
   const proposal = await open(show({ actions: ["approve_plan"] }), {
-    extra: {
-      ...needs("issue"),
-      [`${BASE}/challenges/C-1/approval`]: {
-        approval: { ...summary.approval, kind: "plan", version: 4 },
-      },
-    },
+    extra: needs("issue", true),
   });
   fireEvent.click(q(proposal.root).getByTestId("detail-plan-panel-toggle"));
-  // 提案と分かった後（出どころが分からない間もコマンドは出るため）
   await q(proposal.root).findByRole("button", { name: "採用" });
-  expect(guideOf(proposal.root).textContent).toContain("flywheel reject C-1");
+  hasNoCommandGuide(proposal.root);
+  fireEvent.click(await q(proposal.root).findByTestId("reject-in-chat"));
+  await waitFor(() =>
+    expect(chatValue()).toBe(
+      "「請求の集計を直す」の提案を却下します。\n理由: ",
+    ),
+  );
 
   cleanup();
   const done = await open(show({ actions: ["approve_completion"] }));
-  const guide = guideOf(done.root).textContent ?? "";
-  expect(guide).not.toContain("flywheel reject");
-  expect(guide).toContain("flywheel approve C-1");
-  expect(guide).not.toContain("この画面からは行えません");
+  hasNoCommandGuide(done.root);
+  expect(
+    q(done.root).queryByRole("button", { name: /対話の欄で伝える/ }),
+  ).toBeNull();
 });
 
 // #1458 V6: 課題の詳細の節を試作 v8（challenge.html の .st-qa・.st-scene・.v4-tasks・.v4-map）の形に寄せる。

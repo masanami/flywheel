@@ -94,12 +94,14 @@ test("#1551: 新しい順の並び、件数、複数の問いの経過時間と�
   await expect(slotRow).toContainText("example/repo");
   const panel = page.getByTestId("chat-panel");
   await panel.getByRole("button", { name: "たたむ" }).click();
-  await slotRow.getByRole("button", { name: "対話の欄で相談する" }).click();
+  await slotRow.getByRole("button", { name: "対話の欄で伝える" }).click();
   const input = panel.getByRole("textbox", {
     name: "オーケストレーターへの文",
   });
   await expect(input).toBeFocused();
-  await expect(input).toHaveValue("");
+  await expect(input).toHaveValue(
+    /の作業場所の片付けについて伝えます。\n内容: $/,
+  );
   await expect(panel.getByRole("heading", { name: /alpha/ })).toBeVisible();
   await expect(rows).toHaveCount(9);
   // 読み直して、全部の行が閉じた形で数える
@@ -179,21 +181,13 @@ test("#1551: 計画承認後の定期再取得で左の件数と一覧が同時�
     .getByRole("link", { name: /alpha/ })
     .getByTestId("waiting-count");
   await expect(railCount).toHaveText("9");
-  await page
-    .getByTestId("waiting-rows")
-    .locator('[data-kind="plan_approval"]')
-    .first()
-    .locator(".waiting-head")
-    .click();
-  await page
-    .getByTestId("waiting-rows")
-    .locator('[data-kind="plan_approval"]')
-    .first()
-    .getByRole("link", { name: "詳細" })
-    .click();
+  await byId(page, "C-3").locator(".waiting-head").click();
+  await byId(page, "C-3").getByRole("link", { name: "詳細" }).click();
   await page.getByTestId("detail-plan-panel-toggle").click();
   await page.getByTestId("plan-panel-approve").click();
-  await expect(page.getByTestId("detail-plan-approved")).toBeVisible();
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の計画を承認しました。",
+  );
   await page.goBack();
   await page.clock.fastForward(60_000);
   await expect(railCount).toHaveText("8");
@@ -449,7 +443,17 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   );
   await expect(proposal.getByTestId("plan-panel-brief")).toHaveCount(0);
   await proposal.getByRole("button", { name: "採用" }).click();
-  await expect(page.getByTestId("waiting-done")).toContainText("採用しました");
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の提案を採用しました。",
+  );
+  // 受け付けた行は、✓ を見せてから外す。見せている間も件数は受け付けた分を数えない
+  await expect(byId(page, "C-112").getByTestId("decision-accepted")).toHaveText(
+    "✓ 採用しました",
+  );
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 8 件" }),
+  ).toBeVisible();
+  await page.clock.fastForward(2_000);
   await expect(
     page.getByTestId("waiting-rows").locator(":scope > li"),
   ).toHaveCount(8);
@@ -462,7 +466,7 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   ).toHaveText("8");
 });
 
-test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答えられ、選べないものはボタンにならず、答えが無ければ「対話の欄で答える」が出る", async ({
+test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答えられ、選べないものはボタンにならず、答えが無ければ「対話の欄で伝える」が出る", async ({
   page,
 }) => {
   await page.goto(url);
@@ -471,7 +475,7 @@ test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答え�
   const answer = byId(page, "C-28").getByTestId("now-answer");
   await expect(answer).toBeVisible();
   const buttons = answer.getByTestId("hold-option-button");
-  const chat = answer.getByRole("button", { name: "対話の欄で答える" });
+  const chat = answer.getByRole("button", { name: "対話の欄で伝える" });
   // 選べない選択肢はボタンにならず（ボタンの数は選択肢の数以下）、ボタンで選べる選択肢が無い問いには対話の欄へのつなぎが出る
   const optionCount = await answer
     .getByTestId("hold-options")
@@ -551,7 +555,7 @@ test("#1574: 計画の承認の行の「却下」と完了確認の行の「差�
   await expect(reject).toBeDisabled();
   await plan.getByLabel("却下の理由").fill("範囲が広すぎる");
   await reject.click();
-  await expect(page.getByTestId("waiting-done")).toContainText(
+  await expect(page.getByTestId("operation-text")).toContainText(
     "の計画を却下しました。",
   );
   await expect(rows).toHaveCount(8);
@@ -565,7 +569,7 @@ test("#1574: 計画の承認の行の「却下」と完了確認の行の「差�
   await expect(sendBack).toBeDisabled();
   await completion.getByLabel("差し戻しの理由").fill("検証が足りない");
   await sendBack.click();
-  await expect(page.getByTestId("completion-rejected")).toContainText(
+  await expect(page.getByTestId("operation-text").last()).toContainText(
     "完了を差し戻しました。",
   );
   await expect(rows).toHaveCount(7);
@@ -576,7 +580,7 @@ test("#1574: 課題の詳細の頭からも「差し戻す」ができる", asyn
   const waiting = page.getByTestId("detail-waiting");
   await waiting.getByLabel("差し戻しの理由").fill("検証が足りない");
   await waiting.getByRole("button", { name: "差し戻す" }).click();
-  await expect(page.getByTestId("completion-rejected")).toContainText(
+  await expect(page.getByTestId("operation-text")).toContainText(
     "完了を差し戻しました。",
   );
 });
@@ -589,7 +593,7 @@ test("#1574: 課題の詳細の頭からも計画の「却下」ができる", a
   await expect(reject).toBeDisabled();
   await waiting.getByLabel("却下の理由").fill("範囲が広すぎる");
   await reject.click();
-  await expect(page.getByTestId("detail-plan-rejected")).toContainText(
+  await expect(page.getByTestId("operation-text")).toContainText(
     "計画を却下しました。",
   );
 });
@@ -609,8 +613,8 @@ test("#1575: 提案の行の「見送り」は理由なしで押せ、押すと�
   const proposal = byId(page, "C-112").getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "採用" })).toBeVisible();
   await proposal.getByRole("button", { name: "見送り" }).click();
-  await expect(page.getByTestId("waiting-done")).toContainText(
-    "「取り込んだ Issue の計画」を見送りました。",
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "「取り込んだ Issue の計画」の提案を見送りました。",
   );
   await expect(rows).toHaveCount(8);
 });
@@ -624,7 +628,7 @@ test("#1575: 課題の詳細の頭からも、理由を書いて「見送り」�
   await expect(waiting.getByRole("button", { name: "採用" })).toBeVisible();
   await waiting.getByLabel("見送りの理由（任意）").fill("いまはやらない");
   await waiting.getByRole("button", { name: "見送り" }).click();
-  await expect(page.getByTestId("detail-plan-passed")).toContainText(
+  await expect(page.getByTestId("operation-text")).toContainText(
     "を見送りました。",
   );
 });
@@ -753,7 +757,7 @@ test("#1791: 仕様の下書きの問いの行には回答ボタンが出ず、�
   );
   await expect(row.getByTestId("hold-option-button")).toHaveCount(0);
   await expect(
-    row.getByRole("button", { name: "対話の欄で答える" }),
+    row.getByRole("button", { name: "対話の欄で伝える" }),
   ).toHaveCount(0);
   // 「詳細」のリンクと二重にならない
   await expect(

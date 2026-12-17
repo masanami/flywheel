@@ -30,7 +30,7 @@ export interface WaitingRow {
   hint?: string;
   // 畳んだ見出しにも出す短い印（失敗の上限で取り消した入れる操作だけ持つ）。理由は hint に入る。
   mark?: string;
-  // スロットの片付けの行だけ持つ。ターミナルのコマンドの案内の差し込み口を埋める値。
+  // スロットの片付けの行だけ持つ（スロットの識別。課題との結び付きの照合に使う）。
   slotId?: string;
   // 課題に結び付いた行。スロットの片付けには無い。
   challengeId?: string;
@@ -339,4 +339,19 @@ export function buildBlockedOperationRows(
         APPROVAL_BLOCKED_REASON_TEXT[o.approval_blocked_reason ?? ""] ??
         "いまは承認できません。",
     }));
+}
+
+// 行の問いの出どころ。最新の読み直しが失敗している間は、答えた問いのある行に限り、最後に読めた一覧の問いを使う
+// （答えていない問いが残るかを決めるため。見出し・タブ・一覧が同じ問いを見るよう、ここ 1 か所に置く）。
+export function questionsForRows(
+  live: {
+    questions: { questions: readonly Question[] } | null;
+    lastQuestions: { questions: readonly Question[] } | null;
+  },
+  answeredRow: (challengeId: string) => boolean,
+): readonly Question[] {
+  if (live.questions !== null) return live.questions.questions;
+  return (live.lastQuestions?.questions ?? []).filter((q) =>
+    answeredRow(q.challenge_id),
+  );
 }

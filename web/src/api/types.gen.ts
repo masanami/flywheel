@@ -1156,8 +1156,9 @@ export interface CycleStatus {
 export interface CycleRunning {
   active_runs: number;
   budget_usd: number;
-  max_parallel_runs: number;
+  max_parallel_runs: number | null;
   rounds: number;
+  settings_error?: string;
   spent_usd: number;
   started_at: string;
   stop_requested: boolean;
@@ -1631,6 +1632,14 @@ export interface HoldAnswerRequest {
 export interface HoldAnswerResponse {
   cycle: CycleStart;
   hold: Hold;
+  notice: OperationNotice;
+}
+
+export interface OperationNotice {
+  done: string;
+  next: string;
+  needs_start: string;
+  warnings: string[];
 }
 
 export interface IngestRequest {
@@ -1646,6 +1655,7 @@ export interface RejectResponse {
   approval: Approval;
   challenge: Challenge;
   cycle: CycleStart;
+  notice: OperationNotice;
   running_releases: string[];
   withdrawn_releases: string[];
 }
@@ -1658,6 +1668,7 @@ export interface PassRequest {
 export interface PassResponse {
   approval: Approval;
   challenge: Challenge;
+  notice: OperationNotice;
 }
 
 export interface IngestAcceptedResponse {

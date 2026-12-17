@@ -975,6 +975,7 @@ func TestRunDelegation_RateLimitedStopsLaterCandidates(t *testing.T) {
 	f := newDelegateFixture(t)
 	// 別のリポジトリの候補は別のグループで並行に起動されうるので、同時の起動を 1 つにして順に処理する。
 	f.agent.MaxParallelRuns = 1
+	pinMaxParallel(t, f.s, 1)
 	a := f.newInProgress(t, "a", "P0", planSpec(nil))
 	b := f.newInProgress(t, "b", "P1", planSpec(func(m map[string]any) { m["repo"] = "sibling" }))
 	f.deleg.result = JudgmentLaunchOutput{Result: RunResultErrored, RateLimited: true}

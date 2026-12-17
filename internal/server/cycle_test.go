@@ -568,3 +568,76 @@ func TestCycleGetRunningAndLastEndReason(t *testing.T) {
 		t.Errorf("ended: running=%v last_end_reason=%v", m["running"], m["last_end_reason"])
 	}
 }
+
+// AC-a2ff9141: サイクルが動いている間に宣言を読めなくなっても、GET …/cycle は 200 で、running（側ごとのものも同じ）の
+// max_parallel_runs が null になり、settings_error に理由が入る。宣言を直すと、件数が戻り settings_error は出ない。
+func TestCycleGetRunningWithUnreadableDeclaration(t *testing.T) {
+	ws := initWorkspace(t)
+	exe, _ := fakeExecutable(t)
+	port := startCycleServer(t, exe, ws)
+	st, err := core.OpenWorkspace(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.BeginCycle(context.Background(), core.BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Side: core.CycleSideExec, Exclusive: true}); err != nil {
+		t.Fatal(err)
+	}
+	get := func() map[string]any {
+		code, body := getPath(t, port, cyclePath, "", "")
+		if code != 200 {
+			t.Fatalf("GET = %d %s", code, body)
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(body), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	agentPath := filepath.Join(ws, ".flywheel", "agent.json")
+	if err := os.WriteFile(agentPath, []byte(`{"max_parallel_runs": 0}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := get()
+	runnings := []map[string]any{}
+	r, _ := m["running"].(map[string]any)
+	runnings = append(runnings, r)
+	for _, side := range m["sides"].([]any) {
+		if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
+			runnings = append(runnings, sr)
+		}
+	}
+	if r == nil || len(runnings) < 2 {
+		t.Fatalf("running = %v, sides = %v; want the overall and a side's running", r, m["sides"])
+	}
+	for _, rr := range runnings {
+		if v, ok := rr["max_parallel_runs"]; !ok || v != nil {
+			t.Errorf("max_parallel_runs = %v (present=%v), want null", v, ok)
+		}
+		if msg, _ := rr["settings_error"].(string); msg == "" {
+			t.Errorf("settings_error = %v, want the reason", rr["settings_error"])
+		}
+	}
+	if err := os.WriteFile(agentPath, []byte(`{"max_parallel_runs": 3}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixed := get()
+	r, _ = fixed["running"].(map[string]any)
+	fixedRunnings := []map[string]any{r}
+	for _, side := range fixed["sides"].([]any) {
+		if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
+			fixedRunnings = append(fixedRunnings, sr)
+		}
+	}
+	if r == nil || len(fixedRunnings) != len(runnings) {
+		t.Fatalf("after fixing: runnings = %v, want %d entries", fixedRunnings, len(runnings))
+	}
+	for _, rr := range fixedRunnings {
+		if rr["max_parallel_runs"] != float64(3) {
+			t.Errorf("after fixing: running = %v, want max_parallel_runs 3", rr)
+		}
+		if _, ok := rr["settings_error"]; ok {
+			t.Errorf("after fixing: settings_error present: %v", rr)
+		}
+	}
+}

@@ -1165,7 +1165,7 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 		if err != nil {
 			return 0, err
 		}
-		if limit := in.AgentDecl.MaxParallelRuns; limit > 0 && running >= limit {
+		if limit := s.currentMaxParallelRuns(in.AgentDecl.MaxParallelRuns); limit > 0 && running >= limit {
 			// ErrSlotUnavailable をそのまま返すと、元のスロットを待つ再開が、空いたままのスロットを取り直し続ける。
 			parallelFull = true
 			return 0, errParallelRunsFull

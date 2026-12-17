@@ -2,29 +2,32 @@ import { useState } from "react";
 import type {
   ChallengeImpact,
   Hold,
-  ReleaseOnlyStart,
   ShowCardResponse,
 } from "../api/types.gen.ts";
+import { CompletionApproval } from "../approve-completion/CompletionApproval.tsx";
+import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import {
-  ApprovedNote,
-  type ApprovedResult,
-  CompletionApproval,
-} from "../approve-completion/CompletionApproval.tsx";
+  budgetDraft,
+  holdQuestionDraft,
+  operationDraft,
+  questionTitleOf,
+  taskHoldQuestionDraft,
+} from "../chat/drafts.ts";
 import {
   BUTTON_LABELS,
   HOLD_KIND_PARENT_DIRECT,
+  OPERATION_KIND_LABELS,
   PARENT_DIRECT_HOLD_NOTE,
   PROPOSAL_ACTION,
+  label,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
-import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { HoldAnswer } from "../parts/HoldAnswer.tsx";
 import {
   HoldAnswerNotices,
   SupervisorNote,
-  hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
 import { ImpactTag } from "../parts/ListMarks.tsx";
@@ -32,15 +35,15 @@ import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { Tag } from "../parts/Tag.tsx";
+import { useKeptList } from "../parts/keptList.ts";
 import { NO_JUDGE_TEXT, WAITING_HEADING } from "../screens/challenge/words.ts";
 import {
   CATEGORY_LABELS,
   CATEGORY_TONES,
   categoryOf,
+  rejectInChatOf,
   rejectableOf,
 } from "../screens/waiting/words.ts";
-import { CycleStartLine } from "../shell/CycleStartLine.tsx";
-import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { WAITING_LABELS, waitingKindsOfActions } from "../shell/waiting.ts";
 import { SliceSplitHold } from "./SliceSplitHold.tsx";
@@ -54,22 +57,24 @@ function OpenPlanPanel({
   id,
   proposal,
   rejectable,
+  rejectInChat,
   onApproved,
   onRejected,
   onPassed,
+  onFeedbackActive,
+  listed,
 }: {
   live: LiveState;
   agentName: string;
   id: string;
   proposal: boolean;
   rejectable: boolean;
-  onRejected: (title: string, cycle: string) => void;
-  onPassed: (title: string) => void;
-  onApproved: (
-    title: string,
-    cycle: string,
-    releaseOnly?: ReleaseOnlyStart | null,
-  ) => void;
+  rejectInChat: boolean;
+  onRejected: () => void;
+  onPassed: () => void;
+  onApproved: () => void;
+  onFeedbackActive: (active: boolean) => void;
+  listed: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -87,9 +92,12 @@ function OpenPlanPanel({
           id={id}
           proposal={proposal}
           rejectable={rejectable}
+          rejectInChat={rejectInChat}
           onApproved={onApproved}
           onRejected={onRejected}
           onPassed={onPassed}
+          onFeedbackActive={onFeedbackActive}
+          listed={listed}
         />
       ) : null}
     </div>
@@ -124,6 +132,9 @@ const openQuestionHolds = (show: ShowCardResponse): Hold[] =>
         show.card.next_human_actions.includes("answer_question")),
   );
 
+// 保留の理由の値（core の閉集合のうち、仕様の下書きの問いを出し分ける値）。
+const HOLD_REASON_QUESTION = "spec_question";
+
 // この区画が下書きづくりの保留の所を出すか。出すなら、仕様の文書を開く口はその所に置く。
 export function showsSpecDraftHold(show: ShowCardResponse): boolean {
   const holdId = show.challenge.spec_draft?.hold_id ?? null;
@@ -135,12 +146,11 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
 }
 
 // あなたを待っているもの。next_human_actions ごとに出す。課題の詳細の頭の判断の箱（ChallengeDetail）の中に置き、自分では箱を持たない。
-// 計画の承認は、この場で開いて承認・採用できる。完了確認は、「あなた待ち」の行と同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す（この画面で却下・差し戻しできるときは、差し戻しのコマンドを出さない）。
+// 計画の承認は、この場で開いて承認・採用できる。完了確認は、「あなた待ち」の行と同じ承認の部品をここに置く。問いには選択肢のボタンと、ボタンで答えきれない問いの「対話の欄で伝える」を出す。予算の増額・不可逆操作の承認も「対話の欄で伝える」で渡す（コマンドの案内は出さない）。
 export function Waiting({
   live,
   show,
   agentName,
-  workspacePath,
   reload,
   impact,
 }: {
@@ -149,7 +159,6 @@ export function Waiting({
   impact?: ChallengeImpact | null;
   show: ShowCardResponse;
   agentName: string;
-  workspacePath: string;
   reload: () => void;
 }) {
   const id = show.challenge.id;
@@ -168,36 +177,41 @@ export function Waiting({
       proposal: entry.proposal,
       source: entry.source,
     });
-  // 却下した結果は、却下の後に計画の承認の項目が外れても残す。
-  const [rejectedPlan, setRejectedPlan] = useState<{
-    title: string;
-    cycle: string;
-  } | null>(null);
-  // 見送った結果も、計画の承認の項目が外れた後に残す。
-  const [passedPlan, setPassedPlan] = useState<string | null>(null);
-  const [approved, setApproved] = useState<ApprovedResult | null>(null);
-  // 承認した結果も、承認の後に項目が外れても残す（語は承認した時点のもの）。
-  const [approvedPlan, setApprovedPlan] = useState<{
-    action: string;
-    title: string;
-    cycle: string;
-    releaseOnly?: ReleaseOnlyStart | null;
-  } | null>(null);
   const specDraft = show.challenge.spec_draft;
-  const answerState = useHoldAnswer(agentName, id, reload);
-  const actions = show.card.next_human_actions;
+  const answerState = useHoldAnswer(
+    agentName,
+    id,
+    reload,
+    undefined,
+    show.challenge.title,
+  );
+  // 判断を送っている間と ✓ を見せている間は、読み直した内容からその待ちが消えても、同じ場所に写しを出し続ける。
+  const [activeActions, setActiveActions] = useState<Record<string, boolean>>(
+    {},
+  );
+  const setActionActive = (a: string) => (on: boolean) =>
+    setActiveActions((m) => (m[a] === on ? m : { ...m, [a]: on }));
+  const actions = useKeptList(show.card.next_human_actions, (a) => a, [
+    ...Object.keys(activeActions).filter((a) => activeActions[a]),
+    ...(answerState.activeIds.length > 0 ? ["answer_question"] : []),
+  ]);
   const openHolds = show.holds.filter(
     (h) => h.answer === null && h.closed_at === null,
   );
-  const questions = openQuestionHolds(show);
+  const questions = useKeptList(
+    openQuestionHolds(show),
+    (h) => h.hold_id,
+    answerState.activeIds,
+  );
   const parentDirect =
     !actions.includes("answer_question") &&
     openHolds.some((h) => h.kind === HOLD_KIND_PARENT_DIRECT);
-  // 開いている問いがすべてボタンで答えられるなら、ターミナルの回答の案内は出さない（タスクの詳細と同じ）。
-  const guideActions =
-    questions.length > 0 && questions.every((h) => hasOptions(h))
-      ? actions.filter((a) => a !== "answer_question")
-      : actions;
+  const challengeTitle = show.challenge.title;
+  const titleOf = (holdId: string) =>
+    questionTitleOf(live.questions, agentName, id, holdId);
+  const pendingOperations = show.operations.filter(
+    (o) => o.state === "pending" && o.approvable,
+  );
   const taskTitle = (taskId: string): string =>
     show.tasks.find((t) => t.id === taskId)?.title ??
     show.tree.tasks.find((t) => t.id === taskId)?.title ??
@@ -209,25 +223,6 @@ export function Waiting({
       aria-label={WAITING_HEADING}
       data-testid="detail-waiting"
     >
-      {approved ? <ApprovedNote result={approved} /> : null}
-      {approvedPlan ? (
-        <output data-testid="detail-plan-approved">
-          「{approvedPlan.title}」を{approvedPlan.action}しました。
-          <CycleStartLine reason={approvedPlan.cycle} />
-          <ReleaseOnlyLine release={approvedPlan.releaseOnly} />
-        </output>
-      ) : null}
-      {rejectedPlan ? (
-        <output data-testid="detail-plan-rejected">
-          「{rejectedPlan.title}」の計画を却下しました。
-          <CycleStartLine reason={rejectedPlan.cycle} />
-        </output>
-      ) : null}
-      {passedPlan !== null ? (
-        <output data-testid="detail-plan-passed">
-          「{passedPlan}」を見送りました。
-        </output>
-      ) : null}
       {actions.length === 0 ? <p>{NO_JUDGE_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>
@@ -247,23 +242,16 @@ export function Waiting({
                   id={id}
                   proposal={proposal}
                   rejectable={rejectable}
-                  onRejected={(title, cycle) => {
-                    setRejectedPlan({ title, cycle });
-                    reload();
-                  }}
-                  onPassed={(title) => {
-                    setPassedPlan(title);
-                    reload();
-                  }}
-                  onApproved={(title, cycle, releaseOnly) => {
-                    setApprovedPlan({
-                      action: proposal ? PROPOSAL_ACTION : "承認",
-                      title,
-                      cycle,
-                      releaseOnly,
-                    });
-                    reload();
-                  }}
+                  rejectInChat={rejectInChatOf({
+                    kind: "plan_approval",
+                    proposal: entry?.proposal,
+                    source: entry?.source,
+                  })}
+                  onRejected={reload}
+                  onPassed={reload}
+                  onApproved={reload}
+                  onFeedbackActive={setActionActive(a)}
+                  listed={show.card.next_human_actions.includes(a)}
                 />
               </>
             ) : null}
@@ -275,7 +263,8 @@ export function Waiting({
                   id={id}
                   show={show}
                   onReload={reload}
-                  onResult={setApproved}
+                  onFeedbackActive={setActionActive(a)}
+                  listed={show.card.next_human_actions.includes(a)}
                   showBudget={false}
                 />
               </>
@@ -314,7 +303,8 @@ export function Waiting({
                       <SpecDraftHold
                         draft={specDraft}
                         challengeId={id}
-                        workspacePath={workspacePath}
+                        challengeTitle={challengeTitle}
+                        holdId={h.hold_id}
                         specDocument={
                           canOpenSpec(show.challenge) ? (
                             <SpecDocument
@@ -329,27 +319,76 @@ export function Waiting({
                     {show.slice_split?.hold_id === h.hold_id ? (
                       <SliceSplitHold split={show.slice_split} />
                     ) : null}
-                    <HoldAnswer hold={h} state={answerState} showNote={false} />
+                    <HoldAnswer
+                      hold={h}
+                      state={answerState}
+                      showNote={false}
+                      draft={
+                        h.task_id !== null
+                          ? taskHoldQuestionDraft(
+                              challengeTitle,
+                              id,
+                              show.tasks.find((t) => t.id === h.task_id)
+                                ?.title ??
+                                show.tree.tasks.find((t) => t.id === h.task_id)
+                                  ?.title,
+                              h.task_id,
+                              h.hold_id,
+                              titleOf(h.hold_id),
+                              h.question,
+                            )
+                          : holdQuestionDraft(
+                              challengeTitle,
+                              id,
+                              h.hold_id,
+                              titleOf(h.hold_id),
+                              h.question,
+                            )
+                      }
+                      hideTell={
+                        specDraft !== null &&
+                        specDraft.hold_id === h.hold_id &&
+                        specDraft.hold_reason === HOLD_REASON_QUESTION
+                      }
+                    />
                   </div>
                 ))
               : null}
+            {a === "approve_operation"
+              ? pendingOperations.map((o) => (
+                  <div
+                    key={o.id}
+                    className="detail-operation"
+                    data-testid="detail-operation"
+                    data-operation={o.id}
+                  >
+                    <p>
+                      {label(OPERATION_KIND_LABELS, o.kind)}:{" "}
+                      <ClampedText text={o.summary} />
+                    </p>
+                    <ChatTellButton
+                      draft={operationDraft(
+                        challengeTitle,
+                        id,
+                        o.summary,
+                        o.id,
+                      )}
+                      subject={o.id}
+                      testId="operation-tell"
+                    />
+                  </div>
+                ))
+              : null}
+            {a === "increase_budget" ? (
+              <ChatTellButton
+                draft={budgetDraft(challengeTitle, id)}
+                testId="budget-tell"
+              />
+            ) : null}
           </li>
         ))}
       </ul>
       <HoldAnswerNotices state={answerState} />
-      <ApprovalGuide
-        challengeId={id}
-        actions={guideActions}
-        workspacePath={workspacePath}
-        openHoldIds={questions
-          .filter((h) => !hasOptions(h))
-          .map((h) => h.hold_id)}
-        needsHold={openHolds.length >= 2}
-        rejectOnScreen={
-          actions.includes("approve_completion") ||
-          (actions.includes("approve_plan") && rejectable)
-        }
-      />
     </section>
   );
 }
