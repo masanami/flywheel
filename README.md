@@ -278,6 +278,18 @@ flywheel update --download-to "$candidate"
 
 旧 claude-flywheel からの移行は [共通移行手順（#1444）](https://github.com/masanami/flywheel/issues/1444) を参照。
 
+### 控えからストアを戻す
+
+ストアが壊れたときは、控え（`export-<日時>-Y-<番号>.json.gz`）から、控えを作ったときの課題・承認・作業ログへ戻せる。`flywheel import --in` は、圧縮した控えを展開せずにそのまま読む（中身の先頭が gzip かで見分けるので、拡張子は問わない）。
+
+1. サイクルとサーバを止める。
+2. 壊れたストア（`.flywheel/flywheel.db`・`.flywheel/flywheel.db-wal`・`.flywheel/flywheel.db-shm`）を別の場所へ移す（消さない）。
+3. `flywheel init --workspace <ワークスペース>` で空のストアを作る。
+4. `flywheel import --in <控え>.json.gz` で読み込む。
+5. `flywheel status` で、課題などが戻ったことを確かめる。
+
+途中で切れた控え・壊れた控えは、何も書かずに `validation_failed` で終わる。行のあるストアへは読み込めない。flywheel を更新してスキーマの版が上がった後は、古い控えを読めないことがある。控えを作った版のバイナリで戻すか、更新の前に控えを取り直す。
+
 ## ベンチマーク評価
 
 選んだフローを同じ題材で回して成績を比べる仕組み（`docs/features/benchmark.md`）。題材の組は DeepSWE v1.1 の「デフォルト」（10 題材）と「フル」（30 題材。3 回ずつ）が flywheel のバイナリに入っていて、題材ごとの判定は、コンテナのイメージ（digest で固定）から起動したコンテナの中で試験を走らせて行う。そのため `docker`（または Docker 互換の CLI）が要る。ベンチマークを使わなければ要らない。イメージは `linux/amd64` だけで、初めて使うときに取得する（ネットワークとディスクの空きが要る）。
