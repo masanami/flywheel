@@ -46,7 +46,7 @@ var targetBaseCases = []struct {
 	{"another place under .flywheel/", ".flywheel/notes.md", false},
 }
 
-// 品質ゲートが落ちた関門（run_record_basis の無い、答える者が親の待ち）: 対象のリポジトリの元のクローンだけを根拠にした答えは通り、
+// 品質ゲートが落ちた待ち（答える者が親。S3 で run_record_basis が真になった。AC-296f05f6 ほかは contract_quality_wait_test.go）: 対象のリポジトリの元のクローンだけを根拠にした答えは通り、
 // 保留を作らずに答えを返す。置き場の下のほかの場所だけの根拠は、今までどおり不備としてオーナーの保留にする。
 func TestTargetBase_QualityFailedWait(t *testing.T) {
 	t.Parallel()
@@ -55,7 +55,7 @@ func TestTargetBase_QualityFailedWait(t *testing.T) {
 			f := contractSVFixture(t, worktreeReposJSON())
 			f.writeTargetBaseFiles(t)
 			f.waitFor(t, ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "lint が落ちた [gate quality-failed, unit main]",
-				Options: []string{"fix", "rerun", "abort"}})
+				Options: []string{"fix", "rerun", "abort"}, RunRecordBasis: true})
 			f.pollSV(t, &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON("fix|" + c.basis))}})
 			resumed, holds := len(f.client.resumes), f.count(t, `SELECT COUNT(*) FROM hold`)
 			failed := f.count(t, `SELECT COUNT(*) FROM supervisor_action WHERE result = 'failed' AND stop_kind = 'child_question'`)

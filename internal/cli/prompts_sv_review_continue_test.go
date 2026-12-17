@@ -15,7 +15,7 @@ func TestSVPrompt_ReviewContinueSectionPassesTheForbiddenTermCheck(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, "## レビュー対応の続ける待ちに答えるとき") {
+	if !strings.Contains(body, "## レビュー対応の続ける待ち・品質検査の待ちに答えるとき") {
 		t.Fatal("sv.md lacks the section for the review-continue wait")
 	}
 	if hits := invoker.FindForbiddenTerms(body, invoker.ForbiddenTerms(realForbiddenSources())); len(hits) != 0 {

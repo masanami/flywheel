@@ -178,3 +178,43 @@ func TestFixPromptsReadTheOwnersNote(t *testing.T) {
 		}
 	}
 }
+
+// AC-7b5c9448・AC-f4c4a8c1（S3 で印を足した 4 定義で、印を足す前と同じことを確かめる）: abort は実行の失敗（quality-failed は quality_gate_red、
+// quality-stalled は quality_gate_stalled）、fix の上限 rework は 3、rerun の上限 quality_rerun は 2 つの待ちを合わせて 2。
+// 答える者・選択肢・fix と rerun の行き先は TestQualityWaitsAreAnswerableByAnyoneAndOfferTheHands・TestQualityWaitHandsGoOnlyToTheQualityGateOrTheFixStep が見る。
+func TestQualityWaitAbortReasonsAndLimitsAreUnchangedByTheRunRecordBasis(t *testing.T) {
+	for _, id := range []string{"impl", "impl-codex", "impl-heavy", "impl-heavy-codex"} {
+		wf := parseEmbedded(t, id)
+		for gate, reason := range map[string]string{"quality-failed": "quality_gate_red", "quality-stalled": "quality_gate_stalled"} {
+			g := wf.Step(gate)
+			if g == nil {
+				t.Fatalf("%s has no wait %s", id, gate)
+			}
+			wantInputs := []string{"fix", "rerun", "abort"}
+			if gate == "quality-stalled" {
+				wantInputs = []string{"rerun", "abort"}
+			}
+			if g.Kind != "gate" || g.GateType != workflow.GateInput || g.Decider != workflow.DeciderAny || !slices.Equal(g.GateInputs, wantInputs) {
+				t.Errorf("%s: %s = %s/%s/%s inputs %v, want gate/input/any inputs %v", id, gate, g.Kind, g.GateType, g.Decider, g.GateInputs, wantInputs)
+			}
+			if rr := g.OnFor("rerun"); rr == nil || rr.Kind != workflow.TGoto || rr.Target != "quality" || rr.Limit != "quality_rerun" {
+				t.Errorf("%s: %s.rerun = %+v, want goto quality counted by quality_rerun", id, gate, rr)
+			}
+			if ab := g.OnFor("abort"); ab == nil || ab.Kind != workflow.TFail || ab.Reason != reason {
+				t.Errorf("%s: %s.abort = %+v, want fail %s", id, gate, ab, reason)
+			}
+			if !g.RunRecordBasis {
+				t.Errorf("%s: %s lacks run_record_basis", id, gate)
+			}
+		}
+		if l := wf.Limit("rework"); l == nil || l.Value != 3 {
+			t.Errorf("%s: limits.rework = %+v, want 3", id, l)
+		}
+		if l := wf.Limit("quality_rerun"); l == nil || l.Value != 2 {
+			t.Errorf("%s: limits.quality_rerun = %+v, want 2", id, l)
+		}
+		if fix := wf.Step("quality-failed").OnFor("fix"); fix == nil || fix.Kind != workflow.TGoto || fix.Target != "fix" || fix.Limit != "rework" || fix.Exhausted == nil || fix.Exhausted.Reason != "quality_gate_red" {
+			t.Errorf("%s: quality-failed.fix exhausted = %+v, want fail quality_gate_red", id, fix)
+		}
+	}
+}

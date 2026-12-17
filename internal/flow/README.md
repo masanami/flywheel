@@ -339,6 +339,7 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 - **時間切れ（`step_timeout`）・結果を返さずに止まった（`step_error`）**: 実行を失敗で終わらせず、待ち `quality-stalled`（答える者は問わない）で止まる。答えは `rerun` と `abort`（失敗の理由は `quality_gate_stalled`）。
 - **回し直しの上限**: `rerun` は、上限 `quality_rerun`（2。この unit の累計）で数える。尽きたら、実行を失敗（`quality_gate_rerun_exhausted`）で終える。人あての待ちにはしていない（品質ゲートを省く上書きで人あての待ちに届かなくなる定義は、定義の検査が通さないため）。
 - **答える者**: 待ちは、ほかの「答える者は問わない」待ちと同じ道を通る。flywheel の課題から始めた実行では、スーパーバイザーが先に受けて、答えるか、オーナーへ上げる。
+- **実行の記録を根拠に示せる（印 `run_record_basis: true`。`impl`・`impl-codex`・`impl-heavy`・`impl-heavy-codex` の 2 つの待ち。`impl-minimal` は待ちを持たない。docs/features/review-continue.md の S3）**: 答える側は、その待ちを出した実行の記録（検査のログ `logs/quality.<回数>.stdout`・`.stderr` など）を根拠に示せる。ほかの実行の記録・作業ツリーのファイルは数えない。スーパーバイザーは、`quality-failed` では `fix`・`rerun` だけを答え、`quality-stalled` では回せば進むと読めるときだけ `rerun` を答える。`abort` は選ばずにオーナーへ上げる（core は断らず、指示文で決める）。印はゲートが開いたときに記録へ写るので、入れる前に開いた待ちには効かない。
 - **品質ゲートを省く上書き**: `quality` を省くと、2 つの待ちにも届かなくなる（`skipped_steps` に 3 つ出る）。
 
 **回し直しで何を回すか**は、機械が決まりで決める（答える者は指定できない）。`scripts/quality-gate.sh` が次のように決める。
@@ -371,7 +372,7 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 - 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`（`ticket-v2` は出力の型だけ同じで、指示文は `prompts/ticket-v2-respond.md`）。続ける待ちを足す前の `schemas/respond-result.json`・`prompts/ticket-respond.md` は、中身を変えずに残している（システムの定義からは指していない）。
 - `respond` は `respond` へ戻り、添え書きは直前の `human_question`、`note_source` は `continue`。戻れるのは上限 `continue`（2。この unit の累計。`step_continue` とは別）まで。尽きたら `review-human`（detail は直前の `human_question`）で止まる。`abort` は `aborted_by_caller` で終わる。
 - `needs_human`・`merge-review` の `blocked`・`merge` の `mismatch`・`blocked` は `review-human`（人あて）のまま。`review-continue` から宛先へ入れる操作（`land`・`ready`）には届かない。
-- ゲートの欄 `run_record_basis: true` を持つ待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。`decider: human` のゲートと `type: observe` のゲートには書けない（定義の検査が断る）。組み込みでは `review-continue` だけが真。
+- ゲートの欄 `run_record_basis: true` を持つ待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。`decider: human` のゲートと `type: observe` のゲートには書けない（定義の検査が断る）。組み込みでは `review-continue` と、実装のフロー 4 定義（`impl`・`impl-codex`・`impl-heavy`・`impl-heavy-codex`）の `quality-failed`・`quality-stalled` が真（`ci-pending`・人あてのゲート・`review`・AI のステップの時間切れの待ちは偽）。
 - ゲートの欄 `delegate_inputs`（C-162 S1）: `type: input`・`decider: human` のゲートにだけ書ける入力の名前の並び。要素は `inputs` の中にあり、`on` が `fail` で終える入力は書けない（定義の検査が断る）。契約の `requested_action.delegate_inputs` に出す。`gate_opened` の記録にも写し、`flow approve --supervisor-action <対処の記録の ID>`（チャネル `supervisor`）は、この並びにある入力だけ通す。`requested_action.gate_opened_at`（その待ちが開いた時刻）を出し、口の `--gate-opened-at` が空でなければ、いま待っている関門の開いた時刻と同じときだけ解く。解決を記録できたときは契約の最上位に `gate_resolved: true` を出す（続きの切り離しが失敗しても真で、終了コードは 0）。組み込みでは `design-deviation`（5 定義）・`implement-deviation`（`impl`・`impl-codex`）の `follow-decision`。
 
 ### 予算の上限の関門（flywheel#1429）
