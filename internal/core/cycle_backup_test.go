@@ -366,6 +366,7 @@ func TestRunCycle_BackupRunsInACycleCutByTheCycleBudget(t *testing.T) {
 	f := newJ5Fixture(t, "impl")
 	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.agent.CycleBudgetUSD = f.agent.JudgmentBudgetUSD.J1 + f.agent.JudgmentBudgetUSD.J2 + 1
+	pinCycleBudget(t, f.s, f.agent.CycleBudgetUSD)
 	var calls []JudgmentPoint
 	g := &fakeWorkspaceGit{changed: true}
 	in := f.cycleInput(cycleS2Invoker("met", &calls))
@@ -398,7 +399,7 @@ func TestRunCycle_BackupIsNotRunWhenTheLockIsHeld(t *testing.T) {
 	g := &fakeWorkspaceGit{changed: true}
 	in := f.input(mineThenPlanInvoker(t))
 	in.WorkspaceGit = g
-	hold, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "other", BudgetUSD: 1, Exclusive: true})
+	hold, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "other", BudgetUSD: 1, Exclusive: true})
 	if err != nil {
 		t.Fatal(err)
 	}

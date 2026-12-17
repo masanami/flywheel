@@ -386,7 +386,7 @@ func TestPollContractRuns_RecordFailureStillLeavesAFailureEvent(t *testing.T) {
 	}
 	zero := 0.0
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, &zero, func(st *ContractStatus) { st.Summary = "changed" })}
-	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
+	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
 	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE kind = 'contract' AND result = 'errored' AND error LIKE 'contract record failed%'`); n != 1 {
 		t.Fatalf("errored runs = %d, want 1", n)
 	}

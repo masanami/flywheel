@@ -347,7 +347,7 @@ func TestReflect_AC233_AC234_AC235_AC236_AC237_AtTheParallelLimitNothingIsStarte
 func TestReflect_AC238_AC239_AC240_OverTheCycleBudgetNothingIsStarted(t *testing.T) {
 	t.Parallel()
 	f := newReflFixture(t)
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 1, Exclusive: false})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 1, Exclusive: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -701,7 +701,7 @@ func TestReflect_AC139_AC140_AC141_AnotherOperationsRunningRequestIsWaitedForWit
 
 func (f *reflFixture) poll(t *testing.T) {
 	t.Helper()
-	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}); err != nil {
+	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}); err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
 	}
 }

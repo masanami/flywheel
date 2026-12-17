@@ -196,9 +196,6 @@ func TestCycleStatusSides_LastValues(t *testing.T) {
 func TestCycleStatusSharedBudget_SumsOpenSides(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
-	if err := os.WriteFile(filepath.Join(s.Workspace(), ".flywheel", "agent.json"), []byte(`{"cycle_budget_usd": 42}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	// 終わった周の額は入らない。
 	old := sideCycle(t, s, CycleSideExec, "manual")
 	callJudgment(t, s, old, 4, 4, false)
@@ -209,6 +206,9 @@ func TestCycleStatusSharedBudget_SumsOpenSides(t *testing.T) {
 	reserve(t, s, plan, 0.5)
 	callJudgment(t, s, sideCycle(t, s, CycleSideExec, "manual"), 2, 2, false)
 
+	if err := os.WriteFile(filepath.Join(s.Workspace(), ".flywheel", "agent.json"), []byte(`{"cycle_budget_usd": 42}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	got := readStatusForTest(t, s).SharedBudget
 	if got.SpentUSD != 3 || got.ReservedUSD != 0.5 || got.LimitUSD == nil || *got.LimitUSD != 42 || got.HaltedBy != "" {
 		t.Errorf("shared budget = %+v (limit %v)", got, got.LimitUSD)

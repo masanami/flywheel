@@ -243,6 +243,9 @@ type j2ValidationContext struct {
 	// SkipFlowReason が真のとき、flow_reason の検査と planned_flow の書き足しをしない（承認済みの計画・保留中の足す依頼の spec を、
 	// 委譲の段・回答の段で検査し直すとき。S2 より前に承認した計画は flow_reason を持たず、宣言もその後に変わりうる）。
 	SkipFlowReason bool
+	// SkipRunLimit が真のとき、実装の枠と 1 回の実行の上限（max_run_budget_usd）との比べをしない（承認済みの計画を委譲の段で
+	// 検査し直すとき。比べは checkApprovedPlanRunLimit が、枠の出どころごとの額で行う）。新しく作る計画の検査は偽のまま。
+	SkipRunLimit bool
 	// CheckCriteria が真のとき、受け持ちを Criteria と突き合わせ、一覧を spec へ書き足す（J2 の出力の確定だけが立てる）。
 	// Criteria が nil なら区画「受入基準」を渡していない計画で、識別が 1 件でもあれば不正。
 	// 偽のとき（承認済みの計画を委譲の段で読み直すとき）は、受け持ちを検査しない。
@@ -694,7 +697,7 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 		review = *raw.BudgetReviewUSD
 	}
 	// タスクが全部枠を持つ計画では、計画の値（規模の既定）は読まない。1 回の実行の上限額との比べはタスクの枠だけにする。
-	if !allTasksHaveBudgets(tasks) && impl > vc.Agent.MaxRunBudgetUSD {
+	if !vc.SkipRunLimit && !allTasksHaveBudgets(tasks) && impl > vc.Agent.MaxRunBudgetUSD {
 		return nil, "budget_impl_usd exceeds the per-run limit"
 	}
 
@@ -953,7 +956,7 @@ func validateJ2TaskFields(t j2RawTask, vc j2ValidationContext, requireBudgets bo
 			return j2Task{}, "task budget is not a valid amount"
 		}
 	}
-	if t.BudgetImplUSD != nil && vc.Agent != nil && *t.BudgetImplUSD > vc.Agent.MaxRunBudgetUSD {
+	if !vc.SkipRunLimit && t.BudgetImplUSD != nil && vc.Agent != nil && *t.BudgetImplUSD > vc.Agent.MaxRunBudgetUSD {
 		return j2Task{}, "budget_impl_usd exceeds the per-run limit"
 	}
 	if requireBudgets && (t.BudgetImplUSD == nil || t.BudgetReviewUSD == nil) {
@@ -2352,6 +2355,10 @@ func (s *Store) planOneJ2(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 		// 枠超過を記録した周では、上流の取得（gh の呼び出し）もしない。
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
 	}
+
+	// 1 回の実行の上限と大きさごとの枠は、課題 1 件ごとに読み直す。入力の組み立てと結果の検査に同じ写しを渡し、
+	// 1 件の中で値を変えない（docs/features/settings-apply-to-running-cycle.md §1 回の実行の上限と大きさごとの枠）。
+	in.AgentDecl = s.liveDeclaration(in.AgentDecl)
 
 	// 周の上限を使い切っているのに上流の取得（gh の GET を最大 7 回）だけ行って
 	// cycle_budget で終わる無駄を避けるため、取得の前に周の残額を読むだけで確かめる

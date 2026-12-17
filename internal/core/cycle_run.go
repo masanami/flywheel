@@ -16,6 +16,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -113,13 +114,14 @@ type CycleRunInput struct {
 	Wait func(ctx context.Context, d time.Duration) error
 	// OnBegin が非 nil なら、周の開始（BeginCycle の成功）の直後、段を始める前に周の ID で呼ぶ。
 	OnBegin func(cycleID string)
-	// Continue が非 nil なら、終わった理由が settled のサイクルを終えて排他を放した後に、宣言の auto_cycle が真で、いま始められるもの
+	// Continue が非 nil なら、終わった理由が settled のサイクルを終えて排他を放した後に、決める直前に読み直した宣言の auto_cycle が真で
+	// （読めなければ始めず、ContinueErr に ErrConfigInvalid を入れる）、いま始められるもの
 	// （CountRoundWork。回りの終わりの数えと同じ）が 1 件以上あるとき、1 回だけ呼ぶ（次のサイクルを切り離して始める処理。trigger は continue）。
 	// settled 以外の終わり方では呼ばない。数えは必ず排他を放した後に行う（放す前に数えると、数えた後・放す前に記録された操作をどちらも拾わない）。
 	// この数えには、そのサイクルで見送った（手 defer）回答の無い保留を入れない（見送りだけで次のサイクルを始めない）。見送った後に回答が
 	// 記録された保留はスーパーバイザー待ちでなくなるので、回答で進められるようになった課題は数える。
 	Continue func(ctx context.Context) error
-	// StartSide が非 nil（かつ宣言の auto_cycle が真）なら、別の側のサイクルを切り離して始めるときに呼ぶ。計画の側・実行の側は、
+	// StartSide が非 nil（かつ、始めるかを決める直前に読み直した宣言の auto_cycle が真で、宣言を読めている）なら、別の側のサイクルを切り離して始めるときに呼ぶ。計画の側・実行の側は、
 	// ラウンドの終わりとサイクルの終わりに、学べる課題があるか改修の提案の番なら振り返りの側を始める。振り返りの側は、起票した
 	// 課題があり計画の側に進めるものがあれば、終わりに計画の側を始める。起動の失敗は周の成否を変えない。
 	StartSide func(ctx context.Context, side CycleSide) error
@@ -331,16 +333,24 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		return res, runErr
 	}
 	// 終わりの段を通し、排他を放した後に、いま始められるものを数え直す（settled のときだけ）。
-	if in.Continue != nil && endReason == CycleEndSettled && in.AgentDecl.AutoCycle {
-		// そのサイクルで見送った保留は数えない（見送りだけで次のサイクルを始めない）。
-		work, werr := s.countRoundWork(endCtx, in.AgentDecl, in.ConnDecl, cycleDBIDOf(cyc.ID))
-		switch {
-		case werr != nil:
-			res.ContinueErr = werr
-		// 振り返りの側の始め直しは、学べる課題が残っているときだけ。
-		case work.Startable > 0 && (in.Side != CycleSideRetro || work.Stages.Learn > 0):
-			res.Continued = true
-			res.ContinueErr = in.Continue(endCtx)
+	// 次のサイクルを始めるかは、決める直前に読み直した値で見る（サイクルの途中で「しない」に変えても、ここまでの仕事は
+	// 打ち切らない）。宣言を読めなければ、最後に読めた値が「する」でも始めない。
+	if in.Continue != nil && endReason == CycleEndSettled {
+		if decl, fresh := s.startDeclaration(in.AgentDecl); decl.AutoCycle {
+			// そのサイクルで見送った保留は数えない（見送りだけで次のサイクルを始めない）。
+			work, werr := s.countRoundWork(endCtx, decl, in.ConnDecl, cycleDBIDOf(cyc.ID))
+			switch {
+			case werr != nil:
+				res.ContinueErr = werr
+			// 振り返りの側の始め直しは、学べる課題が残っているときだけ。
+			case work.Startable > 0 && (in.Side != CycleSideRetro || work.Stages.Learn > 0):
+				if !fresh {
+					res.ContinueErr = fmt.Errorf("%w: 宣言を読めないので、次のサイクルを始めません", ErrConfigInvalid)
+					break
+				}
+				res.Continued = true
+				res.ContinueErr = in.Continue(endCtx)
+			}
 		}
 	}
 	return res, nil

@@ -460,11 +460,23 @@ func (s *Store) loadDelegationContext(ctx context.Context, in DelegateInput, ch 
 // 起動できるタスクがちょうど 1 個の課題として、そのタスクを起動する。0 でなければ、そのタスクを起動する
 // （課題のタスクで、起動できる状態〔pending・in_progress〕でなければ ErrValidation）。
 func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInput, ch Challenge, taskID int64) (*delegationContext, error) {
+	return s.loadDelegationContextWith(ctx, in, ch, taskID, true)
+}
+
+// loadDelegationContextWith は loadDelegationContextForTask の本体。checkRunLimit が真のとき、承認済みの計画の実装の枠を
+// いまの 1 回の実行の上限と比べ、超えていれば *planRunLimitError を返す。同じ委譲の中で子の問いに答えた後の再開は、
+// 動いているタスクの続きなので、偽にして下げた上限で止めない。
+func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput, ch Challenge, taskID int64, checkRunLimit bool) (*delegationContext, error) {
 	cid, ok := parseChallengeID(ch.ID)
 	if !ok {
 		return nil, ErrNotFound
 	}
 	dc := &delegationContext{Challenge: ch, Agent: in.AgentDecl}
+	// 枠の決め方と比べに使う宣言は、起動 1 件ごとに読み直した写し。同じ委譲の中の再開（checkRunLimit が偽）は始めの写しのまま。
+	decl := in.AgentDecl
+	if checkRunLimit {
+		decl = s.liveDeclaration(in.AgentDecl)
+	}
 	var override *planBudgetOverride
 	var spend bucketSpend
 	var history *launchHistory
@@ -474,6 +486,7 @@ func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInp
 	var tasks []Task
 	var taskRem bucketRemaining
 	var taskRemOK bool
+	var limitFacts planRunLimitFacts
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		p, gap, detail, err := lookupApprovedPlan(ctx, tx, cid)
 		if err != nil {
@@ -522,7 +535,7 @@ func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInp
 		// 起動するタスクの枠の残りは、そのタスクの枠と、そのタスクが使った額で決める（同じ課題のほかのタスクが使った額は引かない）。
 		if len(tasks) == 1 {
 			if tid, ok := parseTaskID(tasks[0].ID); ok {
-				bs, err := loadTaskBudgets(ctx, tx, cid, in.AgentDecl)
+				bs, err := loadTaskBudgets(ctx, tx, cid, decl)
 				if err != nil {
 					return err
 				}
@@ -535,6 +548,9 @@ func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInp
 					}
 				}
 			}
+		}
+		if limitFacts, err = loadPlanRunLimitFacts(ctx, tx, cid, int64(p.Version)); err != nil {
+			return err
 		}
 		all, err := listTasks(ctx, tx, cid)
 		if err != nil {
@@ -563,7 +579,7 @@ func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInp
 		return nil, fmt.Errorf("%w: the challenge has no approved plan with a structured spec", ErrValidation)
 	}
 
-	validated, ok := validateJ2Output([]byte(dc.Plan.Spec), j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: dc.Binding != nil, SkipFlowReason: true, RecheckCriteria: true, DoneCovers: doneCovers})
+	validated, ok := validateJ2Output([]byte(dc.Plan.Spec), j2ValidationContext{Agent: decl, Conn: in.ConnDecl, HasSource: dc.Binding != nil, SkipFlowReason: true, SkipRunLimit: true, RecheckCriteria: true, DoneCovers: doneCovers})
 	if !ok || validated.Verdict != J2VerdictPlan {
 		return nil, fmt.Errorf("%w: the approved plan does not match the current declarations", ErrValidation)
 	}
@@ -574,6 +590,12 @@ func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInp
 	}
 	task := tasks[0]
 	dc.Task = task
+	if checkRunLimit {
+		// 実装の枠と 1 回の実行の上限の比べ。1 回の実行の上限は、いまの値を読み直す。
+		if err := planRunLimitErrorFor(decidePlanRunLimit(limitFacts, validated, decl), taskIntID(&task)); err != nil {
+			return nil, err
+		}
+	}
 	history = history.forTask(task.ID) // 失敗・差し戻し・再開の対象は、このタスクのものだけ
 	dc.Validated = validated
 	repo, connector := in.ConnDecl.findConnectorRepo(task.Repo)
@@ -941,16 +963,24 @@ func appendDelegateOutcome(r *DelegateResult, item *JudgmentAutoItem, notStarted
 // notStarted はどちらか一方だけが非 nil（エラー時は両方 nil）。
 func (s *Store) delegateOne(ctx context.Context, in DelegateInput, jc *JudgmentCycle, ch Challenge, run *delegateRun) (*JudgmentAutoItem, *NotStarted, error) {
 	// もう片方の側の利用上限の印は、ID を指定した操作でも、起動しなかった理由として返す。
+	// 子の問いに答えた後の再開（2 回目以降）は、動いているタスクの続きなので、1 回の実行の上限との比べを掛けない。
+	resumed := false
 	once := func() (*JudgmentAutoItem, *NotStarted, error) {
-		item, ns, err := s.delegateOnce(ctx, in, jc, ch, run)
+		item, ns, err := s.delegateOnce(ctx, in, jc, ch, run, !resumed)
 		if errors.Is(err, errHaltedByOtherSideRateLimit) {
 			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
+		}
+		// 実装の枠が 1 回の実行の上限を超えて始めないときは、周の中では理由を残す（ID を指定した操作は誤りの文で返す）。
+		var rl *planRunLimitError
+		if jc != nil && errors.As(err, &rl) {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedPlanUnavailable, Detail: rl.Detail}, nil
 		}
 		return item, ns, err
 	}
 	item, ns, err := once()
 	// J4 が子の問いに全問答えたら、同じ周で子を再開して回答を渡す（再開の回数の上限は J4 の呼び出しの前に確かめる）。
 	for i := 0; i <= j4MaxAnswerResumes && err == nil && ns == nil && item != nil && item.j4Answered; i++ {
+		resumed = true
 		next, nextNS, nextErr := once()
 		if nextErr != nil {
 			// 1 回目の起動と J4 の回答は記録済み。再開の失敗で操作全体を失敗にせず、次の起動が同じ回答を渡して再開する。
@@ -971,7 +1001,7 @@ func (s *Store) delegateOne(ctx context.Context, in DelegateInput, jc *JudgmentC
 }
 
 // delegateOnce は delegateOne の 1 回分（J3 または再開の起動と、結果の記録・照合）。
-func (s *Store) delegateOnce(ctx context.Context, in DelegateInput, jc *JudgmentCycle, ch Challenge, run *delegateRun) (*JudgmentAutoItem, *NotStarted, error) {
+func (s *Store) delegateOnce(ctx context.Context, in DelegateInput, jc *JudgmentCycle, ch Challenge, run *delegateRun, checkRunLimit bool) (*JudgmentAutoItem, *NotStarted, error) {
 	cid, _ := parseChallengeID(ch.ID)
 	if !cycleScopeAllows(ctx, cid) {
 		return nil, nil, ErrValidation
@@ -979,7 +1009,7 @@ func (s *Store) delegateOnce(ctx context.Context, in DelegateInput, jc *Judgment
 	if jc != nil && jc.RateLimited() {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
 	}
-	dc, err := s.loadDelegationContextForTask(ctx, in, ch, run.task())
+	dc, err := s.loadDelegationContextWith(ctx, in, ch, run.task(), checkRunLimit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1028,6 +1058,11 @@ func (s *Store) delegateOnce(ctx context.Context, in DelegateInput, jc *Judgment
 			return nil, nil, err
 		}
 		defer adm.finish()
+		if checkRunLimit {
+			if dc, err = s.reloadAfterAdmit(ctx, in, ch, run, dc); err != nil {
+				return nil, nil, err
+			}
+		}
 		return s.delegateViaContract(ctx, in, jc, dc, adm)
 	}
 
@@ -1040,6 +1075,12 @@ func (s *Store) delegateOnce(ctx context.Context, in DelegateInput, jc *Judgment
 		return nil, nil, err
 	}
 	defer adm.finish()
+	// 枠が空くのを待つ間に 1 回の実行の上限が下がったかもしれないので、許可の後にもう一度読み直して比べる。
+	if checkRunLimit {
+		if dc, err = s.reloadAfterAdmit(ctx, in, ch, run, dc); err != nil {
+			return nil, nil, err
+		}
+	}
 	// 待っている間に別のグループが枠超過を記録したかもしれない（--resume は J3 を呼ばないので、
 	// ここで確かめ直す）。
 	if jc != nil && jc.RateLimited() {
@@ -1171,7 +1212,7 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 			return 0, errParallelRunsFull
 		}
 		if cycleIDInt != nil {
-			if err := evalCycleBudgetTx(ctx, tx, *cycleIDInt, dc.estimateMicros()); err != nil {
+			if err := s.evalCycleBudgetTx(ctx, tx, *cycleIDInt, dc.estimateMicros()); err != nil {
 				return 0, err
 			}
 		}

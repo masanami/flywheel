@@ -104,7 +104,9 @@ type RunningCycle struct {
 	// このコマンドは別のプロセスでその値を知らないので、件数は出さない。
 	SettingsError string
 	SpentUSD      float64
-	BudgetUSD     float64
+	// BudgetUSD は次の起動の判定に使うサイクル 1 回の上限（宣言の額）。宣言を読めないとき（SettingsError が空でない）は nil で、
+	// 額を出さない（このコマンドは別のプロセスで、サイクルが最後に読めた値を知らない）。
+	BudgetUSD     *float64
 	Watching      []WatchedRun
 	StopRequested bool
 }
@@ -149,6 +151,12 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 		limit := decl.CycleBudgetUSD
 		out.SharedBudget.LimitUSD = &limit
 	}
+	// 走っている間に出す上限は、周の記録の額（次の起動までは古いことがある）ではなく、宣言の額。判定と同じ額にそろえる。
+	var declBudget *float64
+	if declErr == nil {
+		b := decl.CycleBudgetUSD
+		declBudget = &b
+	}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		scope, err := readCycleScopeTx(ctx, tx)
 		if err != nil {
@@ -169,7 +177,7 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 			if declErr == nil {
 				maxParallel = decl.MaxParallelRuns
 			}
-			r, err := readRunningCycle(ctx, tx, live[0].Holder, maxParallel)
+			r, err := readRunningCycle(ctx, tx, live[0].Holder, maxParallel, declBudget)
 			if r != nil && declErr != nil {
 				r.SettingsError = declErr.Error()
 			}
@@ -265,7 +273,7 @@ func scanOptionalCycle(row interface{ Scan(dest ...any) error }) (*cycleRow, err
 }
 
 // readRunningCycle は排他を持つ周 holder（"Y-<n>"）の様子を読む。周の記録が無ければ nil。
-func readRunningCycle(ctx context.Context, tx *sql.Tx, holder string, maxParallel int) (*RunningCycle, error) {
+func readRunningCycle(ctx context.Context, tx *sql.Tx, holder string, maxParallel int, budgetUSD *float64) (*RunningCycle, error) {
 	id, ok := parseCycleID(holder)
 	if !ok {
 		return nil, nil
@@ -294,7 +302,7 @@ func readRunningCycle(ctx context.Context, tx *sql.Tx, holder string, maxParalle
 	}
 	return &RunningCycle{
 		StartedAt: c.StartedAt, Trigger: c.Trigger, Rounds: c.Rounds, ActiveRuns: active, MaxParallelRuns: maxParallel,
-		SpentUSD: microsToUSD(spent), BudgetUSD: microsToUSD(c.BudgetUSD), Watching: watching,
+		SpentUSD: microsToUSD(spent), BudgetUSD: budgetUSD, Watching: watching,
 		StopRequested: stop.Valid,
 	}, nil
 }

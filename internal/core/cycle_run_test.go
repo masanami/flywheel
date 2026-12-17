@@ -138,7 +138,7 @@ func (f *cycleFixture) classified(t *testing.T, title, priority string) *Challen
 
 func (f *cycleFixture) input(inv JudgmentInvoker) CycleRunInput {
 	return CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
 		Delegate: &fakeDelegator{}, Git: newFakeSlotGit(), Reconcile: newFakeBranchSource(), Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
 		WorkspaceGit: &fakeWorkspaceGit{},
 	}
@@ -502,7 +502,7 @@ func TestRunCycle_LiveHolder_ReturnsErrLockedWithoutInvoking(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
 	f.create(t, "t-1")
-	if _, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
+	if _, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
 		t.Fatalf("BeginCycle (holder): %v", err)
 	}
 	inv := mineThenPlanInvoker(t)
@@ -617,22 +617,22 @@ func TestAutoInputs_SharedCycleMustBelongToTheSameCycle(t *testing.T) {
 	f.create(t, "t-1")
 	f.classified(t, "t-2", "P1")
 	inv := mineThenPlanInvoker(t)
-	cyc, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "x", BudgetUSD: 10})
+	cyc, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "x", BudgetUSD: 10})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
 	// 実在する別の周の JudgmentCycle（存在しない周の ID だと、下流の RunJudgment が
 	// ErrValidation にしてしまい、食い違いの検査そのものを確かめられない）。
-	cyc2, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "y", BudgetUSD: 10})
+	cyc2, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "y", BudgetUSD: 10})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
 	other := NewJudgmentCycle(cyc2.ID)
 
-	if _, err := f.s.ClassifyAutoJ1(context.Background(), J1AutoInput{AgentDecl: f.agent, Invoker: inv, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
+	if _, err := f.s.ClassifyAutoJ1(context.Background(), J1AutoInput{AgentDecl: f.pinned(), Invoker: inv, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
 		t.Errorf("ClassifyAutoJ1 err = %v, want ErrValidation for a JudgmentCycle of another cycle", err)
 	}
-	if _, err := f.s.PlanAutoJ2(context.Background(), J2AutoInput{AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
+	if _, err := f.s.PlanAutoJ2(context.Background(), J2AutoInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, CycleID: cyc.ID, Cycle: other}); !errors.Is(err, ErrValidation) {
 		t.Errorf("PlanAutoJ2 err = %v, want ErrValidation for a JudgmentCycle of another cycle", err)
 	}
 	if got := inv.judgments(); len(got) != 0 {

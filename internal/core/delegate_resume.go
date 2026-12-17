@@ -993,7 +993,7 @@ func (s *Store) slotStateOf(ctx context.Context, slotID string) (slotState, erro
 // タスクを止める保留を重ねられる対応待ちでもない）何もしない。
 func (s *Store) holdForFailureLimit(ctx context.Context, dc *delegationContext, cycleID string) (*JudgmentAutoItem, *NotStarted, error) {
 	hit := dc.LimitHit
-	opts := stopHoldOptions(StopKindDelegateStopped, dc.Agent)
+	opts := stopHoldOptions(StopKindDelegateStopped, s.liveDeclaration(dc.Agent))
 	opts.Options = delegationStopOptions(dc.Task.ID, "同じタスクを、次の周から数え直して委譲し直す")
 	status, _, err := s.mapReconciliationOptions(ctx, dc, hit.Last.ID, OpHold, failureLimitQuestion(hit), holdReasonFailureLimit, cycleID, false, opts)
 	if err != nil {
@@ -1010,7 +1010,10 @@ func (s *Store) holdForFailureLimit(ctx context.Context, dc *delegationContext, 
 // （原因の run は最後の J5 の run）。そのタスクを進めてよくなくなっていれば（述語 taskMayProceed）何もしない。
 func (s *Store) holdForReworkLimit(ctx context.Context, dc *delegationContext, cycleID string) (*JudgmentAutoItem, *NotStarted, error) {
 	hit := dc.ReworkHit
-	status, _, err := s.mapReconciliationStop(ctx, dc, hit.Last.ID, reworkLimitQuestion(hit), holdReasonReworkLimit, cycleID, false, StopKindReworkLimit)
+	// 止まりを誰に渡すかは、決める時点の値で見る（この 1 件の写しを作る）。
+	live := *dc
+	live.Agent = s.liveDeclaration(dc.Agent)
+	status, _, err := s.mapReconciliationStop(ctx, &live, hit.Last.ID, reworkLimitQuestion(hit), holdReasonReworkLimit, cycleID, false, StopKindReworkLimit)
 	if err != nil {
 		return nil, nil, err
 	}

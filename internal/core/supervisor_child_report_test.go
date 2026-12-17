@@ -315,7 +315,7 @@ func TestChildReport_AC56_UncalledChildQuestionIsNotProcessedBySuperviseStage(t 
 	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(svEscalateJSON())}}
 	f.runWithSV(t, r, id)
 
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: r}, f.cycle(t, 300), nil)
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: r}, f.cycle(t, 300), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
