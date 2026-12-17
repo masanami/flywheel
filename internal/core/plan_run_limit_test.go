@@ -606,3 +606,46 @@ func TestPlanAutoJ2_SizeBudgetsAreReadPerChallenge(t *testing.T) {
 		t.Fatalf("items = %+v, want the plan without an amount rejected (frame 45 > limit 40)", res.Items)
 	}
 }
+
+// 大きさごとの枠を計画を作っている途中で変えても、その計画は作り始めたときの枠で検査され、次の課題の入力と検査は新しい枠になる。
+// 枠の額を書かない出力にして、検査に使われるのが大きさごとの枠であることを確かめる。
+func TestPlanAutoJ2_SizeBudgetsChangedMidPlanApplyFromTheNextChallenge(t *testing.T) {
+	t.Parallel()
+	f := newJ2Fixture(t)
+	first := f.newClassified(t, "first", "P1")
+	second := f.newClassified(t, "second", "P2")
+	pinRunLimit(t, f.s, 40)
+	pinSizeImpl(t, f.s, 33) // 始めの枠は上限以下
+	var texts []string
+	inv := &fakeJudgmentInvoker{}
+	inv.onInvoke = func(in JudgmentLaunchInput) {
+		texts = append(texts, allSectionsText(in.Sections))
+		if len(texts) == 1 {
+			pinSizeImpl(t, f.s, 47) // 1 件目の判断が動いている間に、上限より大きい枠へ変える
+		}
+		inv.result = JudgmentLaunchOutput{Result: RunResultSucceeded, StructuredOutput: j2OutputFor(false, nil)}
+	}
+	res, err := f.run(t, inv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(texts) != 2 {
+		t.Fatalf("invocations = %d, want 2", len(texts))
+	}
+	if !strings.Contains(texts[0], "33") || strings.Contains(texts[0], "47") {
+		t.Errorf("first input must show the previous size budget 33 only:\n%s", texts[0])
+	}
+	if !strings.Contains(texts[1], "47") {
+		t.Errorf("second input lacks the changed size budget 47:\n%s", texts[1])
+	}
+	byID := map[string]J2AutoItem{}
+	for _, it := range res.Items {
+		byID[it.ChallengeID] = it
+	}
+	if r := byID[first.ID].Result; r != RunResultSucceeded {
+		t.Errorf("first plan result = %s, want it checked against the frame it started with (33 <= 40)", r)
+	}
+	if r := byID[second.ID].Result; r == RunResultSucceeded {
+		t.Errorf("second plan result = %s, want it rejected against the new frame 47 > limit 40", r)
+	}
+}
