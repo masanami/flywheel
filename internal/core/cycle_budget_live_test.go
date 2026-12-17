@@ -377,7 +377,8 @@ func TestCycleBudgetLive_ConcurrentLaunchesStayWithinTheNewLimit(t *testing.T) {
 	exec := sideCycle(t, s, CycleSideExec, "manual")
 	reserve(t, s, plan, 60)
 	pinCycleBudget(t, s, 90) // 60 + 10 x 3 まで
-	var started atomic.Int32
+	var started, refused atomic.Int32
+	release := make(chan struct{}) // 8 件がすべて「始まった」か「断られた」になるまで、始まった実行を終わらせない（時間の長さに頼らない）
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		id := []string{plan, exec}[i%2]
@@ -385,12 +386,19 @@ func TestCycleBudgetLive_ConcurrentLaunchesStayWithinTheNewLimit(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			inv := &fakeJudgmentInvoker{result: JudgmentLaunchOutput{Result: RunResultSucceeded, StructuredOutput: []byte(`{}`), ReportedTotalCostUSD: float64Ptr(0)}}
-			inv.onInvoke = func(JudgmentLaunchInput) { started.Add(1); time.Sleep(50 * time.Millisecond) }
-			_, _, _ = NewJudgmentCycle(id).RunJudgment(context.Background(), s, RunJudgmentInput{
+			inv.onInvoke = func(JudgmentLaunchInput) { started.Add(1); <-release }
+			_, ns, _ := NewJudgmentCycle(id).RunJudgment(context.Background(), s, RunJudgmentInput{
 				ChallengeID: createChallengeForJudgmentTest(t, s), Judgment: JudgmentJ1, MaxBudgetUSD: 10, Stdin: []byte("x"), Invoker: inv,
 			})
+			if ns != nil {
+				refused.Add(1)
+			}
 		}()
 	}
+	for started.Load()+refused.Load() < 8 {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
 	wg.Wait()
 	if n := started.Load(); n > 3 {
 		t.Errorf("%d launches started, want at most 3 within the new limit", n)
