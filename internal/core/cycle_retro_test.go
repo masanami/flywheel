@@ -607,6 +607,7 @@ func TestRetro_DoesNotAffectTheProgressOfImplementation(t *testing.T) {
 func TestRetro_RestartsItselfAndStartsThePlanSide(t *testing.T) {
 	t.Parallel()
 	f := newRetroFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.followup = []any{map[string]any{"title": "続き", "description": "残った項目"}}
 	f.learnable(t, StatusDone)
 	// 計画の側に進めるもの（未分類の課題）がある。
@@ -682,6 +683,7 @@ func TestRetro_IsExclusive(t *testing.T) {
 func TestRetro_BackupsOfThreeSidesDoNotOverlap(t *testing.T) {
 	t.Parallel()
 	f := newRetroFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	var mu sync.Mutex
 	inFlight, maxInFlight, commits := 0, 0, 0
 	onCommit := func() {
