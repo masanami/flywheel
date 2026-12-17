@@ -55,10 +55,8 @@ test("#1558: 行の「承認」の 1 回で完了と main マージが承認さ�
   const row = rowOf(page, "料金表の計算を直す");
   await row.getByTestId("completion-toggle").click();
   await row.getByRole("button", { name: "承認", exact: true }).click();
-  await expect(
-    page.getByTestId("waiting-screen").getByRole("status"),
-  ).toContainText(
-    "「同時に承認されます」と示した main マージ（main に入る PR）も同時に承認しました。",
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "main マージも承認しました。",
   );
 });
 
@@ -72,9 +70,9 @@ test("#1654: 行に「承認」と「完了だけ承認」の 2 つが出て、�
     row.getByRole("button", { name: "承認", exact: true }),
   ).toBeVisible();
   await row.getByRole("button", { name: "完了だけ承認", exact: true }).click();
-  await expect(
-    page.getByTestId("waiting-screen").getByRole("status"),
-  ).toContainText("main マージは承認していないので、保留のまま残っています。");
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "main マージは承認していないので、保留のまま残っています。",
+  );
 });
 
 test("#1654: 課題の詳細の頭でも「完了だけ承認」で完了を承認できる", async ({
@@ -86,7 +84,9 @@ test("#1654: 課題の詳細の頭でも「完了だけ承認」で完了を承�
     w.getByRole("button", { name: "承認", exact: true }),
   ).toBeVisible();
   await w.getByRole("button", { name: "完了だけ承認", exact: true }).click();
-  await expect(w.getByRole("status")).toContainText("保留のまま残っています");
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "保留のまま残っています",
+  );
 });
 
 test("#1558: 課題の詳細の頭にも同じ承認の部品が出て、そこで承認できる", async ({
@@ -96,7 +96,9 @@ test("#1558: 課題の詳細の頭にも同じ承認の部品が出て、そこ�
   const w = page.getByTestId("detail-waiting");
   await expect(w.getByTestId("completion-approval")).toBeVisible();
   await w.getByRole("button", { name: "承認", exact: true }).click();
-  await expect(w.getByRole("status")).toContainText("完了確認を記録しました");
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の完了を承認しました。",
+  );
 });
 
 test("#1558: 承認の後に先頭が動いてやり直した課題が、もう一度完了確認に出ると「先頭が動いたため確かめ直しました」が出る。動いていない課題には出ない", async ({
@@ -146,7 +148,9 @@ test("#1576: 本文のある完了確認は、本文 → 推奨（理由つき�
     body.getByTestId("completion-brief").getByRole("link"),
   ).toHaveCount(0);
   await w.getByRole("button", { name: "承認", exact: true }).click();
-  await expect(w.getByRole("status")).toContainText("完了確認を記録しました");
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の完了を承認しました。",
+  );
 });
 
 test("#1576: あなた待ちの行を開くと本文と推奨が出て、行の「承認」の 1 回で承認できる", async ({
@@ -163,9 +167,9 @@ test("#1576: あなた待ちの行を開くと本文と推奨が出て、行の�
     "確かめてから",
   );
   await row.getByRole("button", { name: "承認", exact: true }).click();
-  await expect(
-    page.getByTestId("waiting-screen").getByRole("status"),
-  ).toContainText("完了確認を記録しました");
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の完了を承認しました。",
+  );
 });
 
 test("#1576: 本文の無い完了確認は、規則の本文と推奨が畳まれずに出る", async ({
@@ -190,8 +194,8 @@ test("AC-34 #930・AC-180 #995: 課題の詳細の頭で承認すると、承認
   await page.goto("/#/a/alpha/challenges/C-7");
   const w = page.getByTestId("detail-waiting");
   await w.getByRole("button", { name: "承認", exact: true }).click();
-  await expect(w.getByTestId("cycle-start-line")).toHaveText(
-    "サイクルを始めました。",
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の完了を承認しました。",
   );
 });
 

@@ -49,9 +49,21 @@ export function answerMock(ctx: MockContext): Pick<ApiClient, "answerHold"> {
       h.answered_channel = "ui";
       h.answered_verification = "none";
       h.closed_at = now;
+      const rest = m.holds.filter(
+        (x) => x.answer === null && x.closed_at === null,
+      ).length;
       return {
         cycle: { started: true, reason: "" },
         hold: { ...h },
+        notice: {
+          done: `「${m.c.title}」の問いに「${opt.label}」で答えました。`,
+          needs_start: "",
+          next:
+            rest > 0
+              ? `この課題には、答えていない問いがあと ${rest} 件あります。`
+              : "答えを踏まえて、続きを進めます。",
+          warnings: [],
+        },
       };
     },
   };

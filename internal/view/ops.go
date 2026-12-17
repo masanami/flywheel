@@ -590,6 +590,8 @@ func FromCycleStartReason(r core.CycleStartReason) CycleStart {
 type WithCycle struct {
 	Body  any
 	Cycle CycleStart
+	// Notice は、画面の操作の応答だけが持つ知らせ（nil なら足さない。CLI の出力は nil のまま）。
+	Notice *OperationNotice
 }
 
 // MarshalJSON は Body のオブジェクトの末尾に "cycle" を足す（Body が空のオブジェクトなら cycle だけ）。
@@ -611,6 +613,14 @@ func (w WithCycle) MarshalJSON() ([]byte, error) {
 	}
 	out = append(out, `"cycle":`...)
 	out = append(out, cyc...)
+	if w.Notice != nil {
+		n, err := json.Marshal(w.Notice)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, `,"notice":`...)
+		out = append(out, n...)
+	}
 	return append(out, '}'), nil
 }
 

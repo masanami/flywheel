@@ -2,14 +2,9 @@ import { useState } from "react";
 import type {
   ChallengeImpact,
   Hold,
-  ReleaseOnlyStart,
   ShowCardResponse,
 } from "../api/types.gen.ts";
-import {
-  ApprovedNote,
-  type ApprovedResult,
-  CompletionApproval,
-} from "../approve-completion/CompletionApproval.tsx";
+import { CompletionApproval } from "../approve-completion/CompletionApproval.tsx";
 import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import {
   budgetDraft,
@@ -40,6 +35,7 @@ import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { Tag } from "../parts/Tag.tsx";
+import { useKeptList } from "../parts/keptList.ts";
 import { NO_JUDGE_TEXT, WAITING_HEADING } from "../screens/challenge/words.ts";
 import {
   CATEGORY_LABELS,
@@ -48,8 +44,6 @@ import {
   rejectInChatOf,
   rejectableOf,
 } from "../screens/waiting/words.ts";
-import { CycleStartLine } from "../shell/CycleStartLine.tsx";
-import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { WAITING_LABELS, waitingKindsOfActions } from "../shell/waiting.ts";
 import { SliceSplitHold } from "./SliceSplitHold.tsx";
@@ -67,6 +61,8 @@ function OpenPlanPanel({
   onApproved,
   onRejected,
   onPassed,
+  onFeedbackActive,
+  listed,
 }: {
   live: LiveState;
   agentName: string;
@@ -74,13 +70,11 @@ function OpenPlanPanel({
   proposal: boolean;
   rejectable: boolean;
   rejectInChat: boolean;
-  onRejected: (title: string, cycle: string) => void;
-  onPassed: (title: string) => void;
-  onApproved: (
-    title: string,
-    cycle: string,
-    releaseOnly?: ReleaseOnlyStart | null,
-  ) => void;
+  onRejected: () => void;
+  onPassed: () => void;
+  onApproved: () => void;
+  onFeedbackActive: (active: boolean) => void;
+  listed: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -102,6 +96,8 @@ function OpenPlanPanel({
           onApproved={onApproved}
           onRejected={onRejected}
           onPassed={onPassed}
+          onFeedbackActive={onFeedbackActive}
+          listed={listed}
         />
       ) : null}
     </div>
@@ -181,28 +177,32 @@ export function Waiting({
       proposal: entry.proposal,
       source: entry.source,
     });
-  // 却下した結果は、却下の後に計画の承認の項目が外れても残す。
-  const [rejectedPlan, setRejectedPlan] = useState<{
-    title: string;
-    cycle: string;
-  } | null>(null);
-  // 見送った結果も、計画の承認の項目が外れた後に残す。
-  const [passedPlan, setPassedPlan] = useState<string | null>(null);
-  const [approved, setApproved] = useState<ApprovedResult | null>(null);
-  // 承認した結果も、承認の後に項目が外れても残す（語は承認した時点のもの）。
-  const [approvedPlan, setApprovedPlan] = useState<{
-    action: string;
-    title: string;
-    cycle: string;
-    releaseOnly?: ReleaseOnlyStart | null;
-  } | null>(null);
   const specDraft = show.challenge.spec_draft;
-  const answerState = useHoldAnswer(agentName, id, reload);
-  const actions = show.card.next_human_actions;
+  const answerState = useHoldAnswer(
+    agentName,
+    id,
+    reload,
+    undefined,
+    show.challenge.title,
+  );
+  // 判断を送っている間と ✓ を見せている間は、読み直した内容からその待ちが消えても、同じ場所に写しを出し続ける。
+  const [activeActions, setActiveActions] = useState<Record<string, boolean>>(
+    {},
+  );
+  const setActionActive = (a: string) => (on: boolean) =>
+    setActiveActions((m) => (m[a] === on ? m : { ...m, [a]: on }));
+  const actions = useKeptList(show.card.next_human_actions, (a) => a, [
+    ...Object.keys(activeActions).filter((a) => activeActions[a]),
+    ...(answerState.activeIds.length > 0 ? ["answer_question"] : []),
+  ]);
   const openHolds = show.holds.filter(
     (h) => h.answer === null && h.closed_at === null,
   );
-  const questions = openQuestionHolds(show);
+  const questions = useKeptList(
+    openQuestionHolds(show),
+    (h) => h.hold_id,
+    answerState.activeIds,
+  );
   const parentDirect =
     !actions.includes("answer_question") &&
     openHolds.some((h) => h.kind === HOLD_KIND_PARENT_DIRECT);
@@ -223,25 +223,6 @@ export function Waiting({
       aria-label={WAITING_HEADING}
       data-testid="detail-waiting"
     >
-      {approved ? <ApprovedNote result={approved} /> : null}
-      {approvedPlan ? (
-        <output data-testid="detail-plan-approved">
-          「{approvedPlan.title}」を{approvedPlan.action}しました。
-          <CycleStartLine reason={approvedPlan.cycle} />
-          <ReleaseOnlyLine release={approvedPlan.releaseOnly} />
-        </output>
-      ) : null}
-      {rejectedPlan ? (
-        <output data-testid="detail-plan-rejected">
-          「{rejectedPlan.title}」の計画を却下しました。
-          <CycleStartLine reason={rejectedPlan.cycle} />
-        </output>
-      ) : null}
-      {passedPlan !== null ? (
-        <output data-testid="detail-plan-passed">
-          「{passedPlan}」を見送りました。
-        </output>
-      ) : null}
       {actions.length === 0 ? <p>{NO_JUDGE_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>
@@ -266,23 +247,11 @@ export function Waiting({
                     proposal: entry?.proposal,
                     source: entry?.source,
                   })}
-                  onRejected={(title, cycle) => {
-                    setRejectedPlan({ title, cycle });
-                    reload();
-                  }}
-                  onPassed={(title) => {
-                    setPassedPlan(title);
-                    reload();
-                  }}
-                  onApproved={(title, cycle, releaseOnly) => {
-                    setApprovedPlan({
-                      action: proposal ? PROPOSAL_ACTION : "承認",
-                      title,
-                      cycle,
-                      releaseOnly,
-                    });
-                    reload();
-                  }}
+                  onRejected={reload}
+                  onPassed={reload}
+                  onApproved={reload}
+                  onFeedbackActive={setActionActive(a)}
+                  listed={show.card.next_human_actions.includes(a)}
                 />
               </>
             ) : null}
@@ -294,7 +263,8 @@ export function Waiting({
                   id={id}
                   show={show}
                   onReload={reload}
-                  onResult={setApproved}
+                  onFeedbackActive={setActionActive(a)}
+                  listed={show.card.next_human_actions.includes(a)}
                   showBudget={false}
                 />
               </>

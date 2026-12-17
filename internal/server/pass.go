@@ -30,6 +30,7 @@ func passHandler(fleet *Fleet) http.HandlerFunc {
 		var (
 			c  *core.Challenge
 			ap *core.Approval
+			np noticeProbe
 		)
 		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
 			// 対象の状態が違えば、版の違いより先に invalid_transition で断る（承認の口と同じ順）。
@@ -42,12 +43,19 @@ func passHandler(fleet *Fleet) http.HandlerFunc {
 				return err
 			}
 			c, ap, err = st.ExecutePass(ctx, core.PassRequest{ChallengeID: preview.ChallengeID, ExpectedVersion: req.Version, Reason: req.Reason}, att)
-			return err
+			if err != nil {
+				return err
+			}
+			np = probeNotice(ctx, st, id, "", false)
+			return nil
 		})
 		if err != nil {
 			writeLookupOrCoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, view.PassResponse{Approval: view.FromApproval(*ap), Challenge: view.FromChallenge(*c)})
+		writeJSON(w, http.StatusOK, view.PassResponse{
+			Approval: view.FromApproval(*ap), Challenge: view.FromChallenge(*c),
+			Notice: buildNotice(noticeInput{op: noticeProposalPass, probe: np}),
+		})
 	}
 }

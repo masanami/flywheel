@@ -266,6 +266,11 @@ body {
   color: var(--board-error-fg);
 }
 
+.decision-accepted {
+  margin: 0.5rem 0;
+  font-weight: 600;
+}
+
 .approval-control-error {
   flex-basis: 100%;
   margin: 0;

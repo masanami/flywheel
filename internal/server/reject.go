@@ -33,6 +33,8 @@ func rejectHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 			ap   *core.Approval
 			cyc  cycleDecision
 			path string
+			np   noticeProbe
+			kind core.ApprovalKind
 		)
 		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
 			// 対象の状態が承認待ちでなければ、版の違いより先に invalid_transition で断る（承認の口と同じ順）。
@@ -44,6 +46,7 @@ func rejectHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 			if err != nil {
 				return err
 			}
+			kind = preview.Kind
 			c, ap, err = st.ExecuteApproval(ctx, core.ApprovalRequest{
 				ChallengeID:     preview.ChallengeID,
 				ExpectedVersion: req.Version,
@@ -56,6 +59,7 @@ func rejectHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 			}
 			// 差し戻しが成立した後にだけ、CLI と同じ決まりでサイクルを始める。
 			cyc, path = decideCycleStart(ctx, st, core.CycleTriggerReject, id, false), st.Workspace()
+			np = probeNotice(ctx, st, id, core.CycleTriggerReject, false)
 			return nil
 		})
 		if err != nil {
@@ -64,7 +68,13 @@ func rejectHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う。
 		started := startDecidedCycle(path, core.CycleTriggerReject, cyc, launch)
+		op := noticePlanReject
+		if kind == core.ApprovalKindCompletion {
+			op = noticeCompletionReject
+		}
+		running := append([]string{}, ap.RunningReleases...)
 		writeJSON(w, http.StatusOK, view.RejectResponse{
+			Notice:            buildNotice(noticeInput{op: op, probe: np, cycle: started, runningReleases: running}),
 			Approval:          view.FromApproval(*ap),
 			Challenge:         view.FromChallenge(*c),
 			Cycle:             started,
