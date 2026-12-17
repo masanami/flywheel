@@ -5,9 +5,12 @@ import { type HoldAnswerState, HoldOptions } from "./HoldOptions.tsx";
 afterEach(cleanup);
 
 const state: HoldAnswerState = {
-  busy: false,
-  notice: null,
-  error: null,
+  phaseOf: () => ({ kind: "idle" }),
+  failureOf: () => null,
+  orphanFailures: [],
+  staleChecks: {},
+  activeIds: [],
+  present: () => () => {},
   answer: async () => {},
 };
 
