@@ -42,7 +42,7 @@ const (
 	CyclePhaseLearn CyclePhase = "learn"
 	// CyclePhaseImprove は改修提案の段（ImproveJ8 と同じ処理。8 段目で最後の段。接続ツールの宣言を使わないので skipped にならない）。
 	CyclePhaseImprove CyclePhase = "improve"
-	// CyclePhaseBackup は書き出しと記憶のコミットの段（BackupWorkspace。9 段目で最後の段。skipped にならない）。
+	// CyclePhaseBackup は書き出しを書き記憶をコミットする段（BackupWorkspace。9 段目で最後の段。skipped にならない）。
 	CyclePhaseBackup CyclePhase = "backup"
 )
 
@@ -205,7 +205,7 @@ const cycleStalledRounds = 3
 //     歯止めは runRounds（cycle_rounds.go）。終わりの段（学習〔J6〕→ 改修提案〔J8〕）は、最後の回りの後に 1 回だけ通す。検証の段は、委譲の段が
 //     起動した委譲の run がすべて終わってから始まる（RunDelegation は合流して返る）。各段は個別の操作と同じ core の処理を呼び、前の段で状態が進んだ
 //     課題は後の段の対象になる。枠超過は段・回りをまたいで伝播する（同じ JudgmentCycle を渡す）
-//  3. backup の段（書き出しと記憶のコミット。ほかの段のエラー・打ち切り・ctx の取り消しがあっても実行する。
+//  3. backup の段（書き出しを書き、記憶をコミットする。ほかの段のエラー・打ち切り・ctx の取り消しがあっても実行する。
 //     failed は周の成否を変えない）の後、周を終えて排他を解放する（段の途中でエラーになった周も解放する。周は aborted）
 //
 // 周の中の run の失敗（errored 等）は結果の items に示し、エラーにしない（§一括の操作

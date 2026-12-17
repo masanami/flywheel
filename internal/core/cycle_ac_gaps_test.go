@@ -95,6 +95,8 @@ func TestRunCycle_AC44_RunningRoundsDuringTheSecondRoundIsOne(t *testing.T) {
 // 回りの中で作ると分類の段（J1）の対象になるため、回りの後で作る。
 func (f *roundsFixture) lateWork(t *testing.T) {
 	t.Helper()
+	// 書き出しはコミットしないので、記憶の置き場の差のコミットが、排他を放す前の最後の書き込みの契機になる。
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.wg.changed = true
 	f.wg.onCommit = func() { mustCreateChallenge(t, f.s, "late-arrival") }
 }

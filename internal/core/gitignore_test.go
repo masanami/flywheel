@@ -14,7 +14,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/internal/store"
 )
 
-var allIgnoreLines = []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "runs/", "worktrees/", "flow/", "specs/", "requirements/", "request-inbox/", "migration-backup/", "benchmark/"}
+var allIgnoreLines = []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "runs/", "worktrees/", "flow/", "specs/", "requirements/", "request-inbox/", "migration-backup/", "benchmark/", "export.json"}
 
 func gitignorePath(ws string) string { return filepath.Join(ws, flywheelDirName, ".gitignore") }
 
@@ -46,7 +46,7 @@ func TestAddMissingGitignoreLines_AppendsOnlyMissingAndKeepsExistingLines(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"flywheel.db-wal", "flywheel.db-shm", "specs/", "requirements/", "request-inbox/", "migration-backup/", "benchmark/"}
+	want := []string{"flywheel.db-wal", "flywheel.db-shm", "specs/", "requirements/", "request-inbox/", "migration-backup/", "benchmark/", "export.json"}
 	if !slices.Equal(added, want) {
 		t.Fatalf("added = %v, want %v", added, want)
 	}
@@ -240,7 +240,7 @@ func TestAddMissingGitignoreLines_Matching(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "worktrees/", "flow/", "request-inbox/", "migration-backup/", "benchmark/"}
+	want := []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "worktrees/", "flow/", "request-inbox/", "migration-backup/", "benchmark/", "export.json"}
 	if !slices.Equal(added, want) {
 		t.Fatalf("added = %v, want %v", added, want)
 	}
@@ -322,5 +322,54 @@ func setUserVersion(t *testing.T, db string, version int) {
 	defer func() { _ = conn.Close() }()
 	if _, err := conn.Exec("PRAGMA user_version=" + strconv.Itoa(version)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// export.json の行（S5）: 無い .gitignore には足し、ほかの行は変えず、既にある・打ち消した行（!export.json）があれば足さない。
+// update（AddFleetGitignoreLines）と migrate（MigrateWorkspace）の両方が同じ仕組みを通る。
+func TestExportJSONLine_UpdateAndMigrate(t *testing.T) {
+	cases := []struct {
+		name, before string
+		wantAdded    bool
+	}{
+		{"missing", "mine\n" + strings.Join(allIgnoreLines[:len(allIgnoreLines)-1], "\n") + "\n", true},
+		{"present", "mine\n" + strings.Join(allIgnoreLines, "\n") + "\n", false},
+		{"negated", "mine\n" + strings.Join(allIgnoreLines[:len(allIgnoreLines)-1], "\n") + "\n!export.json\n", false},
+	}
+	for _, c := range cases {
+		for _, op := range []string{"update", "migrate"} {
+			t.Run(c.name+"/"+op, func(t *testing.T) {
+				ws := t.TempDir()
+				copyInitTemplate(t, ws)
+				writeIgnore(t, ws, c.before)
+				var added []string
+				if op == "update" {
+					for _, u := range AddFleetGitignoreLines(context.Background(), []FleetWorkspace{{Path: ws}}) {
+						if u.Err != nil {
+							t.Fatal(u.Err)
+						}
+						added = append(added, u.Added...)
+					}
+				} else {
+					res, err := MigrateWorkspace(context.Background(), ws)
+					if err != nil {
+						t.Fatal(err)
+					}
+					added = res.GitignoreAdded
+				}
+				want := c.before
+				if c.wantAdded {
+					want += "export.json\n"
+					if !slices.Equal(added, []string{"export.json"}) {
+						t.Fatalf("added = %v", added)
+					}
+				} else if len(added) != 0 {
+					t.Fatalf("added = %v", added)
+				}
+				if got := readIgnore(t, ws); got != want {
+					t.Fatalf(".gitignore = %q, want %q", got, want)
+				}
+			})
+		}
 	}
 }
