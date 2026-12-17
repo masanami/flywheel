@@ -358,7 +358,7 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 		repo, connector := in.ConnDecl.findConnectorRepo(d.Repo)
 		maxMicros := specDraftBudgetMicros(in.AgentDecl, connector)
 		if cycleIDInt != nil {
-			if err := evalCycleBudgetTx(ctx, tx, *cycleIDInt, maxMicros); err != nil {
+			if err := s.evalCycleBudgetTx(ctx, tx, *cycleIDInt, maxMicros); err != nil {
 				return err
 			}
 		}

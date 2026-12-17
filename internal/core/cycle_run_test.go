@@ -502,7 +502,7 @@ func TestRunCycle_LiveHolder_ReturnsErrLockedWithoutInvoking(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
 	f.create(t, "t-1")
-	if _, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
+	if _, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
 		t.Fatalf("BeginCycle (holder): %v", err)
 	}
 	inv := mineThenPlanInvoker(t)
@@ -617,13 +617,13 @@ func TestAutoInputs_SharedCycleMustBelongToTheSameCycle(t *testing.T) {
 	f.create(t, "t-1")
 	f.classified(t, "t-2", "P1")
 	inv := mineThenPlanInvoker(t)
-	cyc, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "x", BudgetUSD: 10})
+	cyc, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "x", BudgetUSD: 10})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
 	// 実在する別の周の JudgmentCycle（存在しない周の ID だと、下流の RunJudgment が
 	// ErrValidation にしてしまい、食い違いの検査そのものを確かめられない）。
-	cyc2, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "y", BudgetUSD: 10})
+	cyc2, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "y", BudgetUSD: 10})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}

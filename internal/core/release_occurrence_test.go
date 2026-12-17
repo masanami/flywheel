@@ -41,7 +41,7 @@ func (f *relFixture) occurrences(t *testing.T) []relOccurrence {
 
 func (f *relFixture) beginCycle(t *testing.T) (string, int64) {
 	t.Helper()
-	cyc, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "op exec", BudgetUSD: 1})
+	cyc, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "op exec", BudgetUSD: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

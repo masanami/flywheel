@@ -57,6 +57,8 @@ func TestReadCycleStatus_Running_Values(t *testing.T) {
 	if _, err := f.exec(`UPDATE contract_run SET cost_usd = 1200000 WHERE id = ?`, f.run1); err != nil {
 		t.Fatal(err)
 	}
+	// 走っている間に出す上限は、周の記録の額（1）ではなく宣言の額。
+	writeAgentJSONAt(t, f.s.Workspace(), `{"cycle_budget_usd":7}`)
 	got, err := f.s.ReadCycleStatus(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +67,7 @@ func TestReadCycleStatus_Running_Values(t *testing.T) {
 	if r == nil {
 		t.Fatal("Running = nil")
 	}
-	if r.Trigger != "manual" || r.Rounds != 3 || !r.StartedAt.Equal(statusBase) || r.SpentUSD != 1.7 || r.BudgetUSD != 1 || r.MaxParallelRuns != 2 {
+	if r.Trigger != "manual" || r.Rounds != 3 || !r.StartedAt.Equal(statusBase) || r.SpentUSD != 1.7 || r.BudgetUSD == nil || *r.BudgetUSD != 7 || r.MaxParallelRuns != 2 {
 		t.Errorf("running = %+v", r)
 	}
 	if len(r.Watching) != 2 || r.ActiveRuns != 2 || r.StopRequested {

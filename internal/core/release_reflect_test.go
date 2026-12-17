@@ -347,7 +347,7 @@ func TestReflect_AC233_AC234_AC235_AC236_AC237_AtTheParallelLimitNothingIsStarte
 func TestReflect_AC238_AC239_AC240_OverTheCycleBudgetNothingIsStarted(t *testing.T) {
 	t.Parallel()
 	f := newReflFixture(t)
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 1, Exclusive: false})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 1, Exclusive: false})
 	if err != nil {
 		t.Fatal(err)
 	}

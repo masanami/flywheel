@@ -329,7 +329,7 @@ func TestSupervisorReplan_NextCycleRunsTheJ2WithTheNoteAndWaitsForThePlanApprova
 		}
 		return tx.QueryRow(`SELECT id FROM hold WHERE challenge_id = ?`, cid).Scan(&hid)
 	})
-	cyc, err := f.s.BeginCycle(ctx0, BeginCycleInput{Trigger: "run", BudgetUSD: 300})
+	cyc, err := f.s.beginCyclePinned(ctx0, BeginCycleInput{Trigger: "run", BudgetUSD: 300})
 	if err != nil {
 		t.Fatal(err)
 	}

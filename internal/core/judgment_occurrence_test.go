@@ -174,7 +174,7 @@ func TestJudgmentOccurrence_CountedFailuresMakeJudgmentFailed(t *testing.T) {
 		t.Run(string(r), func(t *testing.T) {
 			s := newStoreForTest(t)
 			id := createChallengeForJudgmentTest(t, s)
-			cyc, err := s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 100})
+			cyc, err := s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 100})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -371,7 +371,7 @@ func TestReclaimOccurrence_DeadHolderRunMakesFailureOccurrence(t *testing.T) {
 	s.now = func() time.Time { return base.Add(200 * time.Millisecond) }
 
 	boom := failOccurrenceInsert(s)
-	if _, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true}); !errors.Is(err, boom) {
+	if _, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true}); !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want injected failure", err)
 	}
 	if got, _ := loadRunForTest(t, s, testRunInt(t, row.ID)); got.EndedAt != nil {
@@ -379,7 +379,7 @@ func TestReclaimOccurrence_DeadHolderRunMakesFailureOccurrence(t *testing.T) {
 	}
 
 	s.insertOccurrence = nil
-	if _, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true}); err != nil {
+	if _, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true}); err != nil {
 		t.Fatal(err)
 	}
 	occ := readOccurrences(t, s)

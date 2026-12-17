@@ -59,7 +59,7 @@ func (f *j8Fixture) occ(t *testing.T, n int, r j8Row) []int64 {
 
 func (f *j8Fixture) auto(t *testing.T) *ImproveJ8Result {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 100})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +530,7 @@ func TestImproveJ8_InvalidateFailureIsReportedWithTheMappingError(t *testing.T) 
 		ids := f.s.mustOccIDs(t)
 		f.out([]any{j8Proposal("prompt", "T", formatOccurrenceID(ids[len(ids)-1]))})
 		if !in.Manual {
-			c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 100})
+			c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "run", BudgetUSD: 100})
 			if err != nil {
 				t.Fatal(err)
 			}

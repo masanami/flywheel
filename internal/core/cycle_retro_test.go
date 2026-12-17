@@ -139,7 +139,7 @@ func (f *retroFixture) startReason(t *testing.T, side CycleSide) CycleStartReaso
 
 func (f *retroFixture) begin(t *testing.T, side CycleSide) *Cycle {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "manual", BudgetUSD: f.agent.CycleBudgetUSD, Exclusive: true, Side: side})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "manual", BudgetUSD: f.agent.CycleBudgetUSD, Exclusive: true, Side: side})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestRetro_HeldChallengesAreLearnedWhenFinished(t *testing.T) {
 	}
 
 	other := f.learnable(t, StatusAwaitingHuman)
-	cyc, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
+	cyc, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,6 +371,7 @@ func TestRetro_YieldsTheSharedBudget(t *testing.T) {
 	}
 	// ちょうど 1 回分の余りが残るなら呼ぶ。
 	f.agent.CycleBudgetUSD = call * 2
+	pinCycleBudget(t, f.s, f.agent.CycleBudgetUSD)
 	f.run(t, f.input(CycleSideRetro))
 	if f.called(JudgmentJ6) != 1 {
 		t.Errorf("J6 with an exact margin = %d, want 1", f.called(JudgmentJ6))
@@ -659,7 +660,7 @@ func TestRetro_IsExclusive(t *testing.T) {
 		if got := f.startReason(t, CycleSideRetro); got != CycleStartAlreadyRunning {
 			t.Errorf("start = %s", got)
 		}
-		own, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
+		own, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
 		if err != nil {
 			t.Error(err)
 			return
@@ -784,7 +785,7 @@ func TestRetro_IndividualOperationOverBudgetDoesNotHaltTheOtherSides(t *testing.
 	call := f.agent.JudgmentBudgetFor(JudgmentJ6)
 	execCycle := f.begin(t, CycleSideExec)
 	c := f.learnable(t, StatusDone)
-	own, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: call / 2, Side: CycleSideRetro})
+	own, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: call / 2, Side: CycleSideRetro})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -795,6 +796,8 @@ func TestRetro_IndividualOperationOverBudgetDoesNotHaltTheOtherSides(t *testing.
 	if f.count(t, `SELECT COUNT(*) FROM cycle WHERE halt_reason IS NOT NULL`) != 0 {
 		t.Error("a halt mark was written")
 	}
+	// 上限は宣言の 1 つだけなので、個別の操作の周が小さい額で始まった後は、宣言の額へ戻してから実行の側を確かめる。
+	pinCycleBudget(t, f.s, f.agent.CycleBudgetUSD)
 	if err := f.s.checkCycleBudget(context.Background(), execCycle.ID, call); err != nil {
 		t.Errorf("the exec side cannot launch: %v", err)
 	}
@@ -957,7 +960,7 @@ func TestRetro_LegacyCyclesWithLearnAndImproveAreReadUnchanged(t *testing.T) {
 	f.agent.ImproveThreshold = 1
 	ctx := context.Background()
 	legacy := func(side CycleSide) *Cycle {
-		c, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "manual", BudgetUSD: 300, Exclusive: true, Side: side})
+		c, err := f.s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "manual", BudgetUSD: 300, Exclusive: true, Side: side})
 		if err != nil {
 			t.Fatal(err)
 		}
