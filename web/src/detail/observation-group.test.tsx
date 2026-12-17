@@ -71,7 +71,15 @@ it("束を開くと、件数 2 以上の行に最初〜最後の時刻と件数�
   expect(first?.textContent).toContain("120 件");
   expect(first?.textContent).toContain("〜");
   expect(first?.querySelectorAll("time")).toHaveLength(2);
+  expect(
+    [...(first?.querySelectorAll("time") ?? [])].map((t) =>
+      t.getAttribute("datetime"),
+    ),
+  ).toEqual(["2026-12-17T01:00:00.000Z", "2026-12-17T03:00:00.000Z"]);
   expect(second?.textContent).not.toContain("件");
   expect(second?.textContent).not.toContain("〜");
   expect(second?.querySelectorAll("time")).toHaveLength(1);
+  expect(second?.querySelector("time")?.getAttribute("datetime")).toBe(
+    "2026-12-17T03:59:00.000Z",
+  );
 });
