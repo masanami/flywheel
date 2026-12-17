@@ -435,9 +435,11 @@ func TestChatMark_BudgetRecordsChat(t *testing.T) {
 	}
 }
 
-// 受入基準: 印がある環境の、既定の宣言の external_send の不可逆操作の承認は断られる。差し戻しは受ける。
+// 受入基準: 印がある環境の、宣言で外した種類（release だけに絞った宣言の external_send）の不可逆操作の承認は断られる。
+// 差し戻しは受ける。
 func TestChatMark_ExternalSendApprovalIsRefused(t *testing.T) {
 	ws := initializedWorkspace(t)
+	writeAgentJSONForTest(t, ws, `{"chat_approvable_operations": ["release"]}`)
 	id := createForCase(t, ws)
 	op := runJSON(t, ws, "op", "add", id, "--kind", "external_send", "--summary", "notify partner")["operation"].(map[string]any)["id"].(string)
 	op2 := runJSON(t, ws, "op", "add", id, "--kind", "external_send", "--summary", "notify other")["operation"].(map[string]any)["id"].(string)
@@ -448,6 +450,20 @@ func TestChatMark_ExternalSendApprovalIsRefused(t *testing.T) {
 	}
 	if code, _, stderr := chatRun(t, ws, "reject", op2, "--reason", "no"); code != 0 {
 		t.Fatalf("reject external_send: exit=%d stderr=%s", code, stderr)
+	}
+}
+
+// 受入基準: 宣言に chat_approvable_operations が無いとき、印がある環境の external_send の不可逆操作の承認が成立し、経路は chat。
+func TestChatMark_ExternalSendApprovalSucceedsByDefault(t *testing.T) {
+	ws := initializedWorkspace(t)
+	id := createForCase(t, ws)
+	op := runJSON(t, ws, "op", "add", id, "--kind", "external_send", "--summary", "notify partner")["operation"].(map[string]any)["id"].(string)
+	openChat(t, ws).set(t)
+	if code, _, stderr := chatRun(t, ws, "approve", op); code != 0 {
+		t.Fatalf("approve external_send by default: exit=%d stderr=%s", code, stderr)
+	}
+	if got := lastActivityChannel(t, ws); got != "chat" {
+		t.Errorf("channel = %q, want chat", got)
 	}
 }
 
