@@ -225,7 +225,7 @@ func (s *Store) submitReflectReview(ctx context.Context, rep *ContractRunReport,
 	// 反映の操作も作らず、契約の実行は waiting のまま開けておく（足す依頼が閉じた後の状態の確認が、同じレビュー待ちを読み直して進める）。
 	var agent *AgentDeclaration
 	if rs != nil {
-		agent = rs.Agent
+		agent = s.liveDeclaration(rs.Agent)
 	}
 	var waits bool
 	if err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -372,7 +372,7 @@ func (s *Store) startIntegrationReflects(ctx context.Context, in DelegateInput) 
 		}
 		only = &n
 	}
-	ids, err := s.reflectCandidates(ctx, only, in.AgentDecl)
+	ids, err := s.reflectCandidates(ctx, only, s.liveDeclaration(in.AgentDecl))
 	if err != nil {
 		return nil, false, err
 	}
