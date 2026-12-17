@@ -1,9 +1,16 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { Hold, HoldOption } from "../api/types.gen.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
+import { useOperationNotices } from "../shell/operationNotices.tsx";
 import { ErrorText } from "./ErrorText.tsx";
+import {
+  ACCEPTED_MS,
+  SENDING_LABEL,
+  acceptedText,
+  failureText,
+} from "./decision.ts";
 import { errorMessage } from "./errorMessage.ts";
 
 export const CONVERSATION_ONLY_NOTE = "対話で伝えてください";
@@ -17,63 +24,192 @@ export const CONFIRM_SEND = "この内容で答える";
 export const hasOptions = (h: Pick<Hold, "options" | "check">): boolean =>
   h.options.length > 0 && typeof h.check === "string" && h.check !== "";
 
-export interface HoldAnswerState {
-  busy: boolean;
-  notice: string | null;
-  error: string | null;
-  answer: (holdId: string, option: string, check: string) => Promise<void>;
+// 問い 1 件の押した場所の反応。送っている間と ✓ の間は、その問いだけが決まった表示になる（ほかの問いには続けて答えられる）。
+export type HoldPhase =
+  | { kind: "idle" }
+  | { kind: "sending" }
+  | { kind: "accepted"; text: string };
+
+// 失敗の表示。changed は問いか選択肢が変わっていた（409）、error はほかの誤り。
+export interface HoldFailure {
+  holdId: string;
+  kind: "changed" | "error";
+  text: string;
 }
 
-// 回答の口を呼ぶ。応答が返るまで busy（二度押しを防ぐ）。409 は問いが変わった旨を出して読み直す。
-// 成立しても失敗しても、課題の詳細を読み直す（onChanged）。成立したときだけ、選んだ選択肢の識別を onAnswered へ渡す。
+const IDLE: HoldPhase = { kind: "idle" };
+// 失敗を出す区画（HoldAnswerNotices）が画面にある間の、present の鍵。
+const NOTICES_PLACE = "\n notices";
+
+export interface HoldAnswerState {
+  phaseOf: (holdId: string) => HoldPhase;
+  // 出ている失敗（問いごと。次に同じ問いを送るまで残す）。
+  failureOf: (holdId: string) => HoldFailure | null;
+  // 失敗を出す問いが画面に無いもの（区画の外に出す）。
+  orphanFailures: HoldFailure[];
+  // 問いが変わっていた（409）後、読み直した問いが届くまで押せない問いの照合の値。
+  staleChecks: Record<string, string>;
+  // 送っている間か ✓ を見せている間の問いの ID（呼び出し元が、読み直しで消えた問いの写しを出し続けるのに使う）。
+  activeIds: string[];
+  // 問いを画面に出している間、呼ぶ（戻り値で外す）。誰も出していなければ、失敗は右下の知らせに出す。
+  present: (holdId: string) => () => void;
+  answer: (
+    holdId: string,
+    option: string,
+    check: string,
+    optionLabel?: string,
+  ) => Promise<void>;
+}
+
+// 回答の口を呼ぶ。応答が返るまで、その問いは送っている間（二度押しを防ぐ）。成立したら ✓ を 2 秒見せる。
+// 409 は問いが変わった旨を出して読み直す。成立しても失敗しても、課題の詳細を読み直す（onChanged）。
+// 成立したときだけ、選んだ選択肢の識別を onAnswered へ渡す。課題の題名は右下の失敗の文に使う（無ければ課題の ID）。
 export function useHoldAnswer(
   agentName: string,
   challengeId: string,
   onChanged: () => void,
   onAnswered?: (holdId: string, option: string) => void,
+  challengeTitle?: string,
+  // 失敗が分かった時に、その問いが読み直した一覧にまだあるか（無ければ、失敗は右下の知らせに出す）。渡さなければ、画面にある問いにはその場に出す。
+  isListed?: (holdId: string) => boolean,
 ): HoldAnswerState {
-  const sending = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { report, fail } = useOperationNotices();
+  const locks = useRef(new Set<string>());
+  const shown = useRef(new Map<string, number>());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const [phases, setPhases] = useState<Record<string, HoldPhase>>({});
+  const [failures, setFailures] = useState<Record<string, HoldFailure>>({});
+  const [stale, setStale] = useState<Record<string, string>>({});
+  const [shownIds, setShownIds] = useState<string[]>([]);
+  const setPhase = useCallback((holdId: string, p: HoldPhase) => {
+    setPhases((m) => {
+      const { [holdId]: _gone, ...rest } = m;
+      return p.kind === "idle" ? rest : { ...rest, [holdId]: p };
+    });
+  }, []);
+  const setFailure = useCallback((holdId: string, f: HoldFailure | null) => {
+    setFailures((m) => {
+      const { [holdId]: _gone, ...rest } = m;
+      return f === null ? rest : { ...rest, [holdId]: f };
+    });
+  }, []);
+  useEffect(() => {
+    const map = timers.current;
+    return () => {
+      for (const t of map.values()) clearTimeout(t);
+      map.clear();
+    };
+  }, []);
+  const syncShown = useCallback(
+    () =>
+      setShownIds(
+        [...shown.current]
+          .filter(([k, n]) => n > 0 && k !== NOTICES_PLACE)
+          .map(([k]) => k),
+      ),
+    [],
+  );
+  const present = useCallback(
+    (holdId: string) => {
+      shown.current.set(holdId, (shown.current.get(holdId) ?? 0) + 1);
+      syncShown();
+      return () => {
+        shown.current.set(holdId, (shown.current.get(holdId) ?? 1) - 1);
+        syncShown();
+      };
+    },
+    [syncShown],
+  );
   const answer = useCallback(
-    async (holdId: string, option: string, check: string) => {
-      if (sending.current) return;
-      sending.current = true;
-      setBusy(true);
-      setNotice(null);
-      setError(null);
+    async (
+      holdId: string,
+      option: string,
+      check: string,
+      optionLabel?: string,
+    ) => {
+      if (locks.current.has(holdId)) return;
+      locks.current.add(holdId);
+      setPhase(holdId, { kind: "sending" });
+      setFailure(holdId, null);
       try {
-        await api.answerHold(agentName, challengeId, holdId, { option, check });
+        const res = await api.answerHold(agentName, challengeId, holdId, {
+          option,
+          check,
+        });
+        report(agentName, res.notice);
         onAnswered?.(holdId, option);
+        setPhase(holdId, {
+          kind: "accepted",
+          text: acceptedText("answer", optionLabel ?? option),
+        });
+        timers.current.set(
+          holdId,
+          setTimeout(() => {
+            timers.current.delete(holdId);
+            locks.current.delete(holdId);
+            setPhase(holdId, IDLE);
+          }, ACCEPTED_MS),
+        );
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) {
-          setNotice(HOLD_CHANGED_NOTE);
-        } else {
-          setError(errorMessage(e));
-        }
-      } finally {
-        sending.current = false;
-        setBusy(false);
+        locks.current.delete(holdId);
+        setPhase(holdId, IDLE);
+        const changed = e instanceof ApiError && e.status === 409;
+        if (changed) setStale((m) => ({ ...m, [holdId]: check }));
+        const reason = changed ? HOLD_CHANGED_NOTE : errorMessage(e);
+        if (
+          ((shown.current.get(holdId) ?? 0) > 0 ||
+            (shown.current.get(NOTICES_PLACE) ?? 0) > 0) &&
+          (isListed?.(holdId) ?? true)
+        )
+          setFailure(holdId, {
+            holdId,
+            kind: changed ? "changed" : "error",
+            text: reason,
+          });
+        else
+          fail(
+            agentName,
+            failureText("answer", challengeTitle || challengeId, reason),
+          );
       }
       onChanged();
     },
-    [agentName, challengeId, onChanged, onAnswered],
+    [
+      agentName,
+      challengeId,
+      challengeTitle,
+      onChanged,
+      onAnswered,
+      isListed,
+      report,
+      fail,
+      setPhase,
+      setFailure,
+    ],
   );
-  return { busy, notice, error, answer };
+  return {
+    phaseOf: (holdId) => phases[holdId] ?? IDLE,
+    failureOf: (holdId) => failures[holdId] ?? null,
+    orphanFailures: Object.values(failures).filter(
+      (f) => !shownIds.includes(f.holdId),
+    ),
+    staleChecks: stale,
+    activeIds: Object.keys(phases),
+    present,
+    answer,
+  };
 }
 
+// 回答の失敗の表示（問いが変わっていた・ほかの誤り）。問いを出す区画の外に置く: 最後の問いが読み直しで消えても、失敗は残る。
+// この区画が画面に無いときの失敗は、右下の知らせに出す。
 export function HoldAnswerNotices({ state }: { state: HoldAnswerState }) {
+  const { present } = state;
+  useEffect(() => present(NOTICES_PLACE), [present]);
   return (
     <>
-      {state.notice !== null ? (
-        <p role="alert" data-testid="hold-changed">
-          {state.notice}
-        </p>
-      ) : null}
-      {state.error !== null ? (
-        <ErrorText error={state.error} testId="hold-answer-error" />
-      ) : null}
+      {state.orphanFailures.map((f) => (
+        <HoldFailureView key={f.holdId} f={f} />
+      ))}
     </>
   );
 }
@@ -90,6 +226,23 @@ export function HoldOptions({
 }) {
   const [chosen, setChosen] = useState<HoldOption | null>(null);
   const check = hold.check ?? "";
+  const { present } = state;
+  useEffect(() => present(hold.hold_id), [present, hold.hold_id]);
+  const phase = state.phaseOf(hold.hold_id);
+  const failure = state.failureOf(hold.hold_id);
+  // 問いが変わっていた後は、読み直した問い（照合の値が変わる）が届くまで押せない。
+  const sending =
+    phase.kind === "sending" || state.staleChecks[hold.hold_id] === check;
+  const sendingNow = phase.kind === "sending";
+  if (phase.kind === "accepted") {
+    return (
+      <div data-testid="hold-options" data-hold={hold.hold_id}>
+        <p className="decision-accepted" data-testid="decision-accepted">
+          {phase.text}
+        </p>
+      </div>
+    );
+  }
   return (
     <div data-testid="hold-options" data-hold={hold.hold_id}>
       <ul className="hold-options">
@@ -103,7 +256,7 @@ export function HoldOptions({
               <button
                 type="button"
                 data-testid="hold-option-button"
-                disabled={state.busy}
+                disabled={sending}
                 onClick={() => setChosen(o)}
               >
                 {o.label}
@@ -138,26 +291,39 @@ export function HoldOptions({
           <button
             type="button"
             data-testid="hold-confirm-send"
-            disabled={state.busy}
+            disabled={sending}
             onClick={() => {
               const o = chosen;
-              setChosen(null);
-              void state.answer(hold.hold_id, o.id, check);
+              // 確かめの箱は、応答が返るまで開いたままにする。
+              void state
+                .answer(hold.hold_id, o.id, check, o.label)
+                .finally(() => setChosen(null));
             }}
           >
-            {CONFIRM_SEND}
+            {sendingNow ? SENDING_LABEL : CONFIRM_SEND}
           </button>{" "}
           <button
             type="button"
             data-testid="hold-confirm-cancel"
-            disabled={state.busy}
+            disabled={sending}
             onClick={() => setChosen(null)}
           >
             {CONFIRM_CANCEL}
           </button>
         </div>
       ) : null}
+      {failure !== null ? <HoldFailureView f={failure} /> : null}
     </div>
+  );
+}
+
+function HoldFailureView({ f }: { f: HoldFailure }) {
+  return f.kind === "changed" ? (
+    <p role="alert" data-testid="hold-changed">
+      {f.text}
+    </p>
+  ) : (
+    <ErrorText error={f.text} testId="hold-answer-error" />
   );
 }
 

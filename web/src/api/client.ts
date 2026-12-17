@@ -39,6 +39,7 @@ import type {
   ListCardResponse,
   NeedsHumanResponse,
   NoticesResponse,
+  OperationNotice,
   PassRequest,
   PassResponse,
   PrioritiesResponse,
@@ -217,6 +218,7 @@ export function flowMetricsQuery(filter?: FlowMetricsFilter): string {
 export type ApproveResponse = Omit<ShowCardResponse, "tree"> & {
   tree: ShowCardResponse["tree"] | null;
   cycle: CycleStart;
+  notice: OperationNotice;
 };
 
 // 承認（計画の承認・完了確認。2 段階）。① 要約と版を得る → ② 版を添えて承認する。

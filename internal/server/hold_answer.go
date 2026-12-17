@@ -53,6 +53,7 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 			hold *core.Hold
 			cyc  cycleDecision
 			path string
+			np   noticeProbe
 		)
 		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
 			att, err := core.Verify(core.ChannelUI, noneVerifier{}, "", id)
@@ -68,6 +69,7 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 			}
 			// 回答が成立した後にだけ、CLI と同じ決まりでサイクルを始める。
 			cyc, path = decideCycleStart(ctx, st, core.CycleTriggerAnswer, id, false), st.Workspace()
+			np = probeNotice(ctx, st, id, core.CycleTriggerAnswer, true)
 			return nil
 		})
 		if err != nil {
@@ -76,6 +78,17 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う。
 		started := startDecidedCycle(path, core.CycleTriggerAnswer, cyc, launch)
-		writeJSON(w, http.StatusOK, view.HoldAnswerResponse{Cycle: started, Hold: view.FromHold(*hold)})
+		writeJSON(w, http.StatusOK, view.HoldAnswerResponse{
+			Cycle: started, Hold: view.FromHold(*hold),
+			Notice: buildNotice(noticeInput{op: noticeAnswer, probe: np, cycle: started, option: answeredOptionWord(hold, req.Option)}),
+		})
 	}
+}
+
+// answeredOptionWord は回答で選んだ選択肢の語（保留に記録された答え。無ければ選択肢の識別）。
+func answeredOptionWord(h *core.Hold, optionID string) string {
+	if h != nil && h.Answer != nil && *h.Answer != "" {
+		return *h.Answer
+	}
+	return optionID
 }

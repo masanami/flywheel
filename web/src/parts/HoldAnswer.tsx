@@ -23,6 +23,7 @@ export const allButtonOptions = (h: Pick<Hold, "options" | "check">): boolean =>
 
 // 問い 1 件の答える部品。ボタンで選べる選択肢はボタン（確かめをはさんで回答の口へ）、選べないものは押せる形で出さない。
 // 選択肢が無い問い・ボタンで選べない選択肢を含む問いは、保留ごとに 1 つ「対話の欄で伝える」を出す（draft が下書き）。
+// ボタンで答えて ✓ を見せている間は出さない（答え終えた問いの場所は ✓ の表示だけにする）。
 export function HoldAnswer({
   hold,
   state,
@@ -54,7 +55,9 @@ export function HoldAnswer({
           state={state}
         />
       ) : null}
-      {!hideTell && !allButtonOptions(hold) ? (
+      {!hideTell &&
+      !allButtonOptions(hold) &&
+      state.phaseOf(hold.hold_id).kind !== "accepted" ? (
         <ChatTellButton
           draft={draft}
           subject={hold.hold_id}

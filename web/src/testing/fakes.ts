@@ -139,3 +139,10 @@ export function installFakes(bodies: Record<string, unknown> = fixtures()) {
   );
   return { requests };
 }
+
+// 判断の操作の応答の notice（サーバーが作る文）の偽。
+export const operationNotice = (
+  done: string,
+  next = "",
+  extra: { needs_start?: string; warnings?: string[] } = {},
+) => ({ done, next, needs_start: "", warnings: [] as string[], ...extra });

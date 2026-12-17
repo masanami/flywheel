@@ -19,7 +19,12 @@ import type {
   TreeTask,
 } from "../api/types.gen.ts";
 import { STEP_LABELS } from "../labels.ts";
-import { FakeEventSource, fixtures, installFakes } from "../testing/fakes.ts";
+import {
+  FakeEventSource,
+  fixtures,
+  installFakes,
+  operationNotice,
+} from "../testing/fakes.ts";
 
 // タスクの詳細の画面（#810）。完了条件の 1 つずつを、名前の AC-<番号> が直接確かめる。
 // ブラウザの試験（AC-426・AC-432）は web/e2e/task.spec.ts にある。
@@ -1074,7 +1079,14 @@ const answerUrl = (id: string) =>
   `POST ${BASE}/challenges/C-1/holds/${id}/answer`;
 const okAnswer = (h: Hold): Response =>
   new Response(
-    JSON.stringify({ cycle: { started: true, reason: "" }, hold: h }),
+    JSON.stringify({
+      cycle: { started: true, reason: "" },
+      hold: h,
+      notice: operationNotice(
+        "「課題」の問いに「そのまま使う」で答えました。",
+        "答えを踏まえて、続きを進めます。",
+      ),
+    }),
     { status: 200 },
   );
 
@@ -1127,6 +1139,10 @@ it("AC-100・AC-101 #1182: ボタンを押すと確かめが出て、確かめ�
     option: "no",
     check: "k52",
   });
+  // 結果は右下の知らせに出る（タスクの詳細の中には残さない）
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
+    "「課題」の問いに「そのまま使う」で答えました。答えを踏まえて、続きを進めます。",
+  );
 });
 
 it("AC-100 #1182: 確かめをやめると、送らない", async () => {
@@ -2168,4 +2184,100 @@ it("#1481: 稼働中のタスクの詳細に、稼働の区分と最終確認の
 it("#1481: 稼働の導出が無い（着手前・終わったタスク）なら、稼働の表示を出さない", async () => {
   const { root } = await open(show({ tasks: [T("T-2", { activity: null })] }));
   expect(within(root).queryByTestId("task-activity")).toBeNull();
+});
+
+// ---- 押した場所の反応（送っています・✓・失敗。docs/features/operation-feedback.md 機能要件 2・3・6）----
+
+const heldAnswer = () => {
+  let release: (r: Response) => void = () => {};
+  const p = new Promise<Response>((res) => {
+    release = res;
+  });
+  return { respond: (() => p) as never, release };
+};
+
+it("タスクの詳細: 答えている間に読み直した内容から問いが消えても、同じ場所に残り、✓ を 2 秒見せた後に読み直した内容へ替わる。ほかの問いには続けて答えられる", async () => {
+  const h1 = hold({ hold_id: "H-1", options: opts2, check: "k1" });
+  const h2 = hold({ hold_id: "H-2", options: opts2, check: "k2" });
+  const g = heldAnswer();
+  let answered = false;
+  const waiting = show({
+    holds: [h1, h2],
+    nodes: [N("T-2", { phase: "waiting" })],
+  });
+  const after = show({
+    holds: [
+      { ...h1, answer: "そのまま使う", closed_at: "2026-11-01T06:00:00Z" },
+      h2,
+    ],
+    nodes: [N("T-2", { phase: "waiting" })],
+  });
+  const { root, requests } = await open(waiting, {
+    extra: {
+      [answerUrl("H-1")]: g.respond,
+      [`${BASE}/challenges/C-1`]: () =>
+        new Response(JSON.stringify(answered ? after : waiting)),
+    },
+  });
+  const q = (id: string) =>
+    root.querySelector(`[data-hold="${id}"]`) as HTMLElement;
+  fireEvent.click(
+    within(q("H-1")).getAllByTestId("hold-option-button")[1] as HTMLElement,
+  );
+  const send = within(q("H-1")).getByTestId("hold-confirm-send");
+  fireEvent.click(send);
+  fireEvent.click(send);
+  expect(send).toHaveTextContent("送っています");
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  // ほかの問いには続けて答えられる
+  for (const b of within(q("H-2")).getAllByTestId("hold-option-button"))
+    expect(b).toBeEnabled();
+  answered = true;
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      g.release(okAnswer(h1));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    // 読み直し（onChanged）の結果が届いても、答えた問いは ✓ のまま同じ場所に残る
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(within(q("H-1")).getByTestId("decision-accepted")).toHaveTextContent(
+      "✓ 「そのまま使う」で答えました",
+    );
+    expect(within(q("H-2")).queryByTestId("decision-accepted")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(root.querySelector('[data-hold="H-1"]')).toBeNull();
+    expect(q("H-2")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("課題の題名つきの失敗: 答えた直後に別の画面へ移って送信が失敗すると、「「X」の問いに答えられませんでした。（理由）」が右下に出て、閉じるまで残る", async () => {
+  const h = hold({ hold_id: "H-90", options: opts2, check: "k" });
+  const g = heldAnswer();
+  const { root } = await open(
+    show({ holds: [h], nodes: [N("T-2", { phase: "waiting" })] }),
+    { extra: { [answerUrl("H-90")]: g.respond } },
+  );
+  fireEvent.click(
+    within(root).getAllByTestId("hold-option-button")[0] as HTMLElement,
+  );
+  fireEvent.click(within(root).getByTestId("hold-confirm-send"));
+  window.location.hash = "#/a/alpha/other";
+  await waitFor(() => expect(screen.queryByTestId("task-detail")).toBeNull());
+  await act(async () => {
+    g.release(
+      new Response(
+        JSON.stringify({ error: { code: "internal", message: "壊れた" } }),
+        { status: 500 },
+      ),
+    );
+  });
+  const t = await screen.findByTestId("operation-text");
+  expect(t.textContent).toMatch(
+    /^「.+」の問いに答えられませんでした。（壊れた）$/,
+  );
 });

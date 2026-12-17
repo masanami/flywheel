@@ -340,3 +340,18 @@ export function buildBlockedOperationRows(
         "いまは承認できません。",
     }));
 }
+
+// 行の問いの出どころ。最新の読み直しが失敗している間は、答えた問いのある行に限り、最後に読めた一覧の問いを使う
+// （答えていない問いが残るかを決めるため。見出し・タブ・一覧が同じ問いを見るよう、ここ 1 か所に置く）。
+export function questionsForRows(
+  live: {
+    questions: { questions: readonly Question[] } | null;
+    lastQuestions: { questions: readonly Question[] } | null;
+  },
+  answeredRow: (challengeId: string) => boolean,
+): readonly Question[] {
+  if (live.questions !== null) return live.questions.questions;
+  return (live.lastQuestions?.questions ?? []).filter((q) =>
+    answeredRow(q.challenge_id),
+  );
+}

@@ -29,3 +29,23 @@ test("AC-98 S4d-2: 確かめをやめると、答えない", async ({ page }) =>
   await expect(page.getByTestId("hold-confirm")).toHaveCount(0);
   await expect(page.getByTestId("hold-question")).toHaveCount(1);
 });
+
+test("操作の知らせ: 答えた後に別の画面へ移っても、右下の知らせが残る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-8");
+  await page
+    .locator(".detail-question")
+    .getByRole("button", { name: "含めない" })
+    .click();
+  await page.getByTestId("hold-confirm-send").click();
+  const text = page.getByTestId("operation-text");
+  await expect(text).toContainText("の問いに「含めない」で答えました。");
+  await page.evaluate(() => {
+    window.location.hash = "#/a/alpha/work";
+  });
+  await expect(page.getByTestId("detail-waiting")).toHaveCount(0);
+  await expect(text).toContainText("の問いに「含めない」で答えました。");
+  // 6 秒で消える（警告も進まない知らせも無い操作）
+  await expect(text).toHaveCount(0, { timeout: 10_000 });
+});
