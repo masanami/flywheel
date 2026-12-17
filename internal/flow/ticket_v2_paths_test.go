@@ -518,7 +518,7 @@ func TestTicketV2UncommittedE2ETestIsCommittedByCommitStep(t *testing.T) {
 		f := arrange("git status --porcelain > \"$FAKE_CLAUDE_DIR/status-before-commit\"\ngit add -A && git commit -q -m 'feat: widget と E2E'\n")
 		id := f.startV2()
 		f.reviewWait(id)
-		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "e2e:pass→self-review", "commit:committed→sync", "quality:pass→publish", "publish:opened→ci")
+		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "e2e:pass→self-review", "commit:committed→check-where", "quality:pass→publish", "publish:opened→ci")
 		// commit の始まりの時点では、E2E のテストは追跡していないファイルだった。
 		if b, _ := os.ReadFile(filepath.Join(f.fdir, "status-before-commit")); !strings.Contains(string(b), "?? e2e/") {
 			t.Errorf("the E2E test was not uncommitted before commit: %q", b)
@@ -581,7 +581,13 @@ func TestTicketV2UnverifiedFromImplementDoesNotStopTheFlowAndIsInThePRBody(t *te
 // editCopy は ticket-v2 を写して（写す口）できたフォルダーの flow.yaml に edit を当てる。
 func (f *fixture) editCopy(edit func(yaml string) string) (name, dir string) {
 	f.t.Helper()
-	dir = f.copyFlow("impl-heavy", "")
+	return f.editCopyOf("impl-heavy", edit)
+}
+
+// editCopyOf は editCopy の、写す元を選べる版。
+func (f *fixture) editCopyOf(source string, edit func(yaml string) string) (name, dir string) {
+	f.t.Helper()
+	dir = f.copyFlow(source, "")
 	name = filepath.Base(dir)
 	path := filepath.Join(dir, "flow.yaml")
 	b, err := os.ReadFile(path)
@@ -657,42 +663,55 @@ func TestTicketV2CopyWithTheAcceptanceOnlyPromptRunsItAtImplement(t *testing.T) 
 	}
 }
 
+// dropQualityFromCopy は、写した定義から quality を外し、quality へ入っていた遷移を先へつなぎ直す（重い実装の両方の版で同じ形）。
+func dropQualityFromCopy(t *testing.T, y string) string {
+	t.Helper()
+	start := strings.Index(y, "\n  quality:")
+	end := strings.Index(y, "\n  publish:")
+	if start < 0 || end < start {
+		t.Fatal("flow.yaml has no quality step before publish")
+	}
+	y = y[:start] + y[end:]
+	y = replaceOnce(t, y, "      current: quality\n      synced:  quality\n", "      current: publish\n      synced:  publish\n")
+	y = replaceOnce(t, y, "on: { ci: publish, local: quality }", "on: { ci: publish, local: publish }")
+	y = replaceOnce(t, y, "      pushed:      quality ", "      pushed:      ci ")
+	y = replaceOnce(t, y, "      moved:   quality ", "      moved:   publish ")
+	// 付け替えの宣言（overridable）が外した quality を挙げたままだと検査が通らないので、quality を挙げた行を外す。
+	var kept []string
+	for _, line := range strings.Split(y, "\n") {
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "check-route.local:") || strings.HasPrefix(t, "sync-resolved.current:") || strings.HasPrefix(t, "sync-resolved.synced:") ||
+			strings.HasPrefix(t, "respond.pushed:") || strings.HasPrefix(t, "head-check.moved:") || strings.HasPrefix(t, "skips: [quality]") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
 // 写した定義。AC-98edc7e1: 写した定義から quality を外し、sync の後を publish へつなぐと flow check を通り、その定義の実行は quality を回さずに publish へ進む。
 // 品質ゲートを回す 3 つの入口（sync・respond の push の後・head-check の moved）も、quality の無いほうへつなぐ。
 func TestTicketV2CopyWithoutQualityPassesCheckAndSkipsIt(t *testing.T) {
 	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
-	name, _ := f.editCopy(func(y string) string {
-		start := strings.Index(y, "\n  quality:")
-		end := strings.Index(y, "\n  publish:")
-		if start < 0 || end < start {
-			t.Fatal("flow.yaml has no quality step before publish")
-		}
-		y = y[:start] + y[end:]
-		y = replaceOnce(t, y, "      current: quality\n      synced:  quality\n", "      current: publish\n      synced:  publish\n")
-		y = replaceOnce(t, y, "      pushed:      quality ", "      pushed:      ci ")
-		y = replaceOnce(t, y, "      moved:   quality ", "      moved:   publish ")
-		// 付け替えの宣言（overridable）が外した quality を挙げたままだと検査が通らないので、quality を挙げた行を外す。
-		var kept []string
-		for _, line := range strings.Split(y, "\n") {
-			if t := strings.TrimSpace(line); strings.HasPrefix(t, "sync.current:") || strings.HasPrefix(t, "sync.synced:") ||
-				strings.HasPrefix(t, "respond.pushed:") || strings.HasPrefix(t, "head-check.moved:") || strings.HasPrefix(t, "skips: [quality]") {
-				continue
-			}
-			kept = append(kept, line)
-		}
-		return strings.Join(kept, "\n")
-	})
+	name, _ := f.editCopy(func(y string) string { return dropQualityFromCopy(t, y) })
 	f.checkPasses(name)
 
 	id := f.startV2Named(name)
 	f.reviewWait(id)
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "commit:committed→sync", "publish:opened→ci")
-	if got := l.transitions["sync"]; got != "current→publish" && got != "synced→publish" {
-		t.Errorf("sync: %s, want it to go to publish", got)
+	mustContainAll(t, strings.Join(l.all, " "), "commit:committed→check-where", "check-route:local→publish", "publish:opened→ci")
+	if got := l.transitions["sync"]; got != "current→check-route" && got != "synced→check-route" {
+		t.Errorf("sync: %s, want it to go to check-route", got)
 	}
 	if slices.Contains(l.started, "quality") {
 		t.Errorf("quality was started: %v", l.started)
 	}
+}
+
+// AC-74b61e30（impl-heavy-codex）: 写した定義から quality を外し、つなぎ直した定義も flow check を通る。
+func TestImplHeavyCodexCopyWithoutQualityPassesCheck(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	name, _ := f.editCopyOf("impl-heavy-codex", func(y string) string { return dropQualityFromCopy(t, y) })
+	f.checkPasses(name)
 }

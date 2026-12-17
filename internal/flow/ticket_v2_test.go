@@ -171,8 +171,8 @@ func TestTicketV2DesignYesRunsDesignThenImplementToReview(t *testing.T) {
 	}
 	l := f.lightEvents(id)
 	mustContainAll(t, strings.Join(l.all, " "), "design-route:yes→design", "design:ok→implement", "implement:pass→e2e-route", "e2e-route:no→self-review",
-		"self-review:clean→commit", "commit:committed→sync", "quality:pass→publish", "publish:opened→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
-	if got := l.transitions["sync"]; got != "current→quality" && got != "synced→quality" {
+		"self-review:clean→commit", "commit:committed→check-where", "check-route:local→quality", "quality:pass→publish", "publish:opened→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
+	if got := l.transitions["sync"]; got != "current→check-route" && got != "synced→check-route" {
 		t.Errorf("sync: %s", got)
 	}
 	for _, s := range []string{"e2e", "self-review-fix"} {
