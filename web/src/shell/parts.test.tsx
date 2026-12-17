@@ -20,7 +20,9 @@ import {
   CYCLE_LOCKED_NOTE,
   CYCLE_NOT_STARTED_NOTE,
   CYCLE_STARTED_NOTE,
+  CYCLE_STILL_RUNNING_NOTE,
   CycleStartButton,
+  STALE_CONFIRM_TEXT,
   canStartCycle,
 } from "./CycleStartButton.tsx";
 import { type Route, hrefOf, parseHash } from "./route.ts";
@@ -187,11 +189,12 @@ it("#803: ハッシュの読み書きが往復し、解釈できないハッシ�
   expect(parseHash("#/zzz")).toEqual({ kind: "unknown" });
 });
 
-it("#803: 「サイクルを回す」は、進むものが 1 件以上で idle のときだけ押せる", () => {
+it("#803: 「サイクルを回す」は、進むものが 1 件以上で idle か stale のときだけ押せる", () => {
   expect(canStartCycle(1, "idle")).toBe(true);
   expect(canStartCycle(0, "idle")).toBe(false);
   expect(canStartCycle(3, "running")).toBe(false);
-  expect(canStartCycle(3, "stale")).toBe(false);
+  expect(canStartCycle(3, "stale")).toBe(true);
+  expect(canStartCycle(0, "stale")).toBe(false);
 });
 
 it("#803: 「サイクルを回す」を押した後の表示（始めた・始めなかった・ほかが走っている）", async () => {
@@ -391,4 +394,119 @@ it("#803: 読み込みの対象（エージェント）が変わった直後の�
   expect(seen[0]).toBe("loading");
   await waitFor(() => expect(r2.current.result.state).toBe("ready"));
   rerender({ ws: "beta" });
+});
+
+const sideResult = (started: boolean) => {
+  const cycle = {
+    reason: started ? "started" : "already_running",
+    side: "exec",
+    started,
+  };
+  return { cycle, sides: [{ cycle, side: "exec" }] };
+};
+
+it("stale で押すと確かめが出て、「片付けて始める」で 1 回だけ要求が送られる", async () => {
+  const startCycle = vi.fn().mockResolvedValue(sideResult(true));
+  setApi({ startCycle } as never);
+  render(<CycleStartButton workspace="alpha" total={1} cycleState="stale" />);
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  expect(screen.getByText(STALE_CONFIRM_TEXT)).toBeInTheDocument();
+  expect(startCycle).toHaveBeenCalledTimes(0);
+  fireEvent.click(screen.getByRole("button", { name: "片付けて始める" }));
+  expect(await screen.findByText(CYCLE_STARTED_NOTE)).toBeInTheDocument();
+  expect(startCycle).toHaveBeenCalledTimes(1);
+  expect(startCycle).toHaveBeenCalledWith("alpha");
+  expect(screen.queryByText(STALE_CONFIRM_TEXT)).toBeNull();
+});
+
+it("stale の確かめで「やめる」を押すと、要求は送られず確かめが閉じる", () => {
+  const startCycle = vi.fn();
+  setApi({ startCycle } as never);
+  render(<CycleStartButton workspace="alpha" total={1} cycleState="stale" />);
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+  expect(screen.queryByText(STALE_CONFIRM_TEXT)).toBeNull();
+  expect(startCycle).toHaveBeenCalledTimes(0);
+});
+
+it("確かめの途中で stale でなくなったら、確かめが閉じる", () => {
+  setApi({ startCycle: vi.fn() } as never);
+  const { rerender } = render(
+    <CycleStartButton workspace="alpha" total={1} cycleState="stale" />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  expect(screen.getByText(STALE_CONFIRM_TEXT)).toBeInTheDocument();
+  rerender(
+    <CycleStartButton workspace="alpha" total={1} cycleState="running" />,
+  );
+  expect(screen.queryByText(STALE_CONFIRM_TEXT)).toBeNull();
+});
+
+it("stale でも進められるものが 0 件なら押せない", () => {
+  render(<CycleStartButton workspace="alpha" total={0} cycleState="stale" />);
+  expect(screen.getByRole("button", { name: "サイクルを回す" })).toBeDisabled();
+});
+
+it("idle で押すと、確かめを出さずに 1 回で始める", async () => {
+  const startCycle = vi.fn().mockResolvedValue(sideResult(true));
+  setApi({ startCycle } as never);
+  render(<CycleStartButton workspace="alpha" total={1} cycleState="idle" />);
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  expect(screen.queryByText(STALE_CONFIRM_TEXT)).toBeNull();
+  expect(await screen.findByText(CYCLE_STARTED_NOTE)).toBeInTheDocument();
+  expect(startCycle).toHaveBeenCalledTimes(1);
+});
+
+it("running では押せない", () => {
+  render(<CycleStartButton workspace="alpha" total={2} cycleState="running" />);
+  expect(screen.getByRole("button", { name: "サイクルを回す" })).toBeDisabled();
+});
+
+it("確かめを経て始めようとして、まだ動いていたら「まだ動いているので始めませんでした」を出す", async () => {
+  const startCycle = vi.fn().mockResolvedValue(sideResult(false));
+  setApi({ startCycle } as never);
+  render(<CycleStartButton workspace="alpha" total={1} cycleState="stale" />);
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  fireEvent.click(screen.getByRole("button", { name: "片付けて始める" }));
+  expect(await screen.findByText(CYCLE_STILL_RUNNING_NOTE)).toBeInTheDocument();
+  expect(CYCLE_STILL_RUNNING_NOTE).toBe(
+    "サイクルがまだ動いているので、始めませんでした。",
+  );
+});
+
+it("確かめを経て、始める側が無く sides も空なら「始めませんでした（進むものが無い）」の文のまま", async () => {
+  const startCycle = vi.fn().mockResolvedValue({
+    cycle: { reason: "no_work", started: false },
+    sides: [],
+  });
+  setApi({ startCycle } as never);
+  render(<CycleStartButton workspace="alpha" total={1} cycleState="stale" />);
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  fireEvent.click(screen.getByRole("button", { name: "片付けて始める" }));
+  expect(await screen.findByText(CYCLE_NOT_STARTED_NOTE)).toBeInTheDocument();
+});
+
+it("確かめが閉じた後に再び stale になっても、確かめは勝手に出ない", () => {
+  setApi({ startCycle: vi.fn() } as never);
+  const { rerender } = render(
+    <CycleStartButton workspace="alpha" total={1} cycleState="stale" />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  rerender(
+    <CycleStartButton workspace="alpha" total={1} cycleState="running" />,
+  );
+  rerender(<CycleStartButton workspace="alpha" total={1} cycleState="stale" />);
+  expect(screen.queryByText(STALE_CONFIRM_TEXT)).toBeNull();
+});
+
+it("確かめの途中で進められるものが 0 件になったら、確かめが閉じて要求は送れない", () => {
+  const startCycle = vi.fn();
+  setApi({ startCycle } as never);
+  const { rerender } = render(
+    <CycleStartButton workspace="alpha" total={1} cycleState="stale" />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "サイクルを回す" }));
+  rerender(<CycleStartButton workspace="alpha" total={0} cycleState="stale" />);
+  expect(screen.queryByRole("button", { name: "片付けて始める" })).toBeNull();
+  expect(startCycle).toHaveBeenCalledTimes(0);
 });

@@ -375,17 +375,13 @@ describe("サイクルを回すと進むもの", () => {
       screen.getByRole("button", { name: "サイクルを回す" }),
     ).toBeDisabled();
   });
-  it("AC-171 #805: state が stale のとき、「サイクルを回す」は押せない", async () => {
+  it("state が stale で進められるものが 1 件以上あるとき、「サイクルを回す」は押せて、コマンドの案内は出ない", async () => {
     await openOther({ stages: { plan: 1 }, cycle: "stale" });
     expect(
       screen.getByRole("button", { name: "サイクルを回す" }),
-    ).toBeDisabled();
-  });
-  it("AC-172 #805: state が stale のとき、ターミナルのコマンド flywheel cycle の案内が出る", async () => {
-    await openOther({ stages: { plan: 1 }, cycle: "stale" });
-    expect(
-      screen.getByText("flywheel cycle --workspace '/w/alpha'"),
-    ).toBeInTheDocument();
+    ).toBeEnabled();
+    expect(screen.queryByText(/flywheel cycle/)).toBeNull();
+    expect(screen.queryByText(/この画面からは始められません/)).toBeNull();
   });
   it("AC-173 #805: 応答の started が真のとき、「サイクルを始めました。」が出る", async () => {
     await openOther({ stages: { plan: 1 }, post: cycleStarted("started") });
@@ -772,15 +768,5 @@ describe("サイクルを止める・終わった理由（#806）", () => {
     expect(CYCLE_END_REASON_CODES.map((c) => cycleEndReasonText(c))).toEqual(
       CYCLE_END_REASON_CODES.map((c) => expected[c]),
     );
-  });
-
-  it("#798: 止まっているかもしれないときの案内は、止まったサイクルを片付けてから始める旨を伝える", async () => {
-    await openOther({ stages: { plan: 1 }, cycle: "stale" });
-    const note = (
-      await screen.findByText("flywheel cycle --workspace '/w/alpha'")
-    ).closest("p");
-    expect(note).toHaveTextContent("止まったサイクルを片付けてから始めます");
-    expect(note).toHaveTextContent("ターミナルで");
-    expect(note).toHaveTextContent("この画面からは始められません");
   });
 });
