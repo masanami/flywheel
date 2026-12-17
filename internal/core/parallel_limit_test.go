@@ -43,29 +43,40 @@ func TestCurrentMaxParallelRuns_NeverReadFallsBackToTheStartValue(t *testing.T) 
 	}
 }
 
-// 反映の依頼の開始は、作業中の数が新しい上限より多い・同じなら断り、1 少なければ通る。始めの値とは別の値を宣言に書いて確かめる。
+// 反映の依頼の開始は、作業中の数が新しい上限より多い・同じなら断り、1 少なければ通る。始めの値とは別の値を宣言に書いて確かめる（作業中 2 件）。
 func TestBeginReflectRun_ParallelLimitIsRereadAtTheWrite(t *testing.T) {
 	t.Parallel()
 	f := newReflFixture(t)
 	other := f.secondCid(t)
 	execForTest(t, f.s, `UPDATE challenge SET status = 'in_progress' WHERE id = ?`, other)
-	insertOpenContractRun(t, f.s, other, "ext-other") // 作業中の数 = 1
+	insertOpenContractRun(t, f.s, other, "ext-other")
+	third, _ := f.secondRelease(t, "o/third#6")
+	execForTest(t, f.s, `UPDATE challenge SET status = 'in_progress' WHERE id = ?`, third)
+	insertOpenContractRun(t, f.s, third, "ext-third") // 作業中の数 = 2
 	var row *operationRow
 	readForTest(t, f.s, func(tx *sql.Tx) (err error) {
 		row, err = loadOperationRow(context.Background(), tx, f.opID)
 		return err
 	})
-	const startValue = 8      // サイクルの始めの値（これで判定してはならない）
-	pinMaxParallel(t, f.s, 1) // 作業中の数と同じ
-	if _, err := f.s.beginReflectRun(context.Background(), row, nil, 1_000_000, startValue); !errors.Is(err, errReflectSlotFull) {
+	const startValue = 8 // サイクルの始めの値（これで判定してはならない）
+	begin := func() error {
+		_, err := f.s.beginReflectRun(context.Background(), row, nil, 1_000_000, startValue)
+		return err
+	}
+	pinMaxParallel(t, f.s, 1) // 作業中の数より少ない
+	if err := begin(); !errors.Is(err, errReflectSlotFull) {
+		t.Fatalf("limit < running: err = %v, want errReflectSlotFull", err)
+	}
+	pinMaxParallel(t, f.s, 2) // 作業中の数と同じ
+	if err := begin(); !errors.Is(err, errReflectSlotFull) {
 		t.Fatalf("limit = running: err = %v, want errReflectSlotFull", err)
 	}
-	writeAgentJSONAt(t, f.s.Workspace(), `{broken`) // 読めない間は最後に読めた値 1
-	if _, err := f.s.beginReflectRun(context.Background(), row, nil, 1_000_000, startValue); !errors.Is(err, errReflectSlotFull) {
-		t.Fatalf("unreadable: err = %v, want errReflectSlotFull (last readable value 1)", err)
+	writeAgentJSONAt(t, f.s.Workspace(), `{broken`) // 読めない間は最後に読めた値 2
+	if err := begin(); !errors.Is(err, errReflectSlotFull) {
+		t.Fatalf("unreadable: err = %v, want errReflectSlotFull (last readable value 2)", err)
 	}
-	pinMaxParallel(t, f.s, 2) // 作業中の数より 1 多い（= 1 つ空く）
-	if _, err := f.s.beginReflectRun(context.Background(), row, nil, 1_000_000, startValue); err != nil {
+	pinMaxParallel(t, f.s, 3) // 作業中の数より 1 多い（= 1 つ空く）
+	if err := begin(); err != nil {
 		t.Fatalf("limit above running: err = %v, want a started run", err)
 	}
 }
@@ -102,7 +113,7 @@ func TestDelegationScheduler_LimitIsRereadOnEveryCheck(t *testing.T) {
 	}
 }
 
-// 契約の実行の開始: 作業中の数が新しい上限より多い・同じなら断り、1 少なければ通る（始めの値 8 とは別の値で判定する）。
+// 契約の実行の開始: 作業中の数が新しい上限より多い・同じなら断り、1 少なければ実行が記録される（始めの値 8 とは別の値で判定する。作業中 2 件）。
 func TestBeginContractRunMarked_ParallelLimitBoundaries(t *testing.T) {
 	t.Parallel()
 	f := newReflFixture(t)
@@ -110,22 +121,38 @@ func TestBeginContractRunMarked_ParallelLimitBoundaries(t *testing.T) {
 	execForTest(t, f.s, `UPDATE challenge SET status = 'in_progress' WHERE id = ?`, cid)
 	other := f.secondCid(t)
 	execForTest(t, f.s, `UPDATE challenge SET status = 'in_progress' WHERE id = ?`, other)
-	insertOpenContractRun(t, f.s, other, "ext-other") // 作業中 1 件
+	insertOpenContractRun(t, f.s, other, "ext-other")
+	third, _ := f.secondRelease(t, "o/third#6")
+	execForTest(t, f.s, `UPDATE challenge SET status = 'in_progress' WHERE id = ?`, third)
+	insertOpenContractRun(t, f.s, third, "ext-third") // 作業中 2 件
+	runs := func() int64 {
+		return countRows(t, f.s, `SELECT COUNT(*) FROM run WHERE challenge_id = ? AND kind = 'contract' AND result IS NULL`, cid)
+	}
 	begin := func() error {
 		id, _ := newLowercaseUUIDv4()
 		_, err := f.s.beginContractRunMarked(context.Background(), cid, nil, nil, id, 1_000_000, true, nil, nil, false, budgetBucketImpl, 8)
 		return err
 	}
-	pinMaxParallel(t, f.s, 1) // 同じ
+	pinMaxParallel(t, f.s, 1) // 作業中の数より少ない
+	if err := begin(); !errors.Is(err, ErrSlotUnavailable) {
+		t.Fatalf("limit < running: err = %v, want ErrSlotUnavailable", err)
+	}
+	pinMaxParallel(t, f.s, 2) // 同じ
 	if err := begin(); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("limit == running: err = %v, want ErrSlotUnavailable", err)
 	}
-	writeAgentJSONAt(t, f.s.Workspace(), `{broken`) // 読めない間は最後に読めた値 1
+	writeAgentJSONAt(t, f.s.Workspace(), `{broken`) // 読めない間は最後に読めた値 2
 	if err := begin(); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("unreadable: err = %v, want ErrSlotUnavailable", err)
 	}
-	pinMaxParallel(t, f.s, 2) // 1 少ない
-	if err := begin(); errors.Is(err, ErrSlotUnavailable) {
-		t.Fatalf("limit above running: err = %v", err)
+	if n := runs(); n != 0 {
+		t.Fatalf("runs recorded while refused = %d, want 0", n)
+	}
+	pinMaxParallel(t, f.s, 3) // 1 少ない
+	if err := begin(); err != nil {
+		t.Fatalf("limit above running: err = %v, want a recorded run", err)
+	}
+	if n := runs(); n != 1 {
+		t.Fatalf("runs recorded = %d, want 1", n)
 	}
 }
