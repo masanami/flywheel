@@ -467,6 +467,15 @@ func (s *Store) holdContractWaitWith(ctx context.Context, rep *ContractRunReport
 // pollOne は終わっていない契約の run 1 件を進める。保留への答えが返っていれば resume で返し、無ければ status で読む。
 // 読んだ後に状態の写しと予算の確認を行う。
 func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64) (*ContractRunReport, error) {
+	// 確認に続く扱い（本体）が済んだ後に、途中で戻る経路・エラーで戻る経路も含めて、変化の無い確認を束の行へ寄せる
+	// （寄せる行は、戻りの報告の RunID ではなく、確認を呼んだときの run の ID で決める）。下書きづくりの実行（pollSpecDraftRun）もここを通る。
+	row.observedRunID = 0
+	rep, err := s.pollOneBody(ctx, in, row, connector, binding, planVersion, cycleID)
+	s.settleObservation(ctx, row.observedRunID, rep)
+	return rep, err
+}
+
+func (s *Store) pollOneBody(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64) (*ContractRunReport, error) {
 	// 下書きづくりの実行はタスクも計画も持たないので、下のタスクと上げる依頼の扱いを通さない。
 	if row.Kind == contractRunKindSpec {
 		return s.pollSpecDraftRun(ctx, in, row, connector, binding, planVersion, cycleID)
@@ -665,6 +674,14 @@ func stillObserving(rep *ContractRunReport) bool {
 // 引数を埋められない・resume が失敗したときは課題を保留にせず、状態の確認の読み（statusRep）を返す
 // （次の周の読み直しで再び呼ぶだけで、追加のやり直しはしない）。成功したら、返った状態を status と同じに読んで写す。
 func (s *Store) resumeObservation(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64, statusRep *ContractRunReport) (*ContractRunReport, error) {
+	// 答え無しの resume の確認も、続く扱いが済んだ後（エラーで戻る経路も含む）に束の行へ寄せる。寄せた先は、先に寄せる状態の確認の行になりうる。
+	var resumeRunID int64
+	rep, err := s.resumeObservationBody(ctx, in, row, connector, binding, planVersion, cycleID, statusRep, &resumeRunID)
+	s.settleObservation(ctx, resumeRunID, rep)
+	return rep, err
+}
+
+func (s *Store) resumeObservationBody(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64, statusRep *ContractRunReport, resumeRunID *int64) (*ContractRunReport, error) {
 	command, err := s.fillRowCommandArgs(connector, row, contractCmdResume, statusRep.ChallengeID, binding, contractAnswer{})
 	if err != nil {
 		return statusRep, nil
@@ -673,8 +690,10 @@ func (s *Store) resumeObservation(ctx context.Context, in ContractPollInput, row
 	latest.State, latest.Summary, latest.CostMicros = statusRep.State, statusRep.Summary, usdToMicros(statusRep.CostTotalUSD)
 	latest.RequestedKind = contractRequestedKindObserve
 	latest.autoObservation = true
+	latest.observedRunID = 0
 	workDir := existingContractWorkDir(row, in.WorkDir)
 	rep, err := s.runExistingContractCommand(ctx, in.Client, in.AgentDecl, workDir, &latest, "resume", command, planVersion, cycleID, "")
+	*resumeRunID = latest.observedRunID
 	if err != nil {
 		return nil, err
 	}
@@ -736,6 +755,10 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 	if err != nil {
 		return nil, err
 	}
+	observation := releaseOp == nil && !row.State.Terminal() && (name == "status" || (name == "resume" && row.autoObservation))
+	if observation {
+		row.observedRunID = runIDInt // 呼び出し元が、続く扱いの後に束の行へ寄せる run を知る
+	}
 	return s.finishContractCall(ctx, contractCall{
 		ChallengeID: formatChallengeID(row.ChallengeID), ChallengeIDInt: row.ChallengeID, RunIDInt: runIDInt, Connector: row.ConnectorID,
 		Launch: ContractLaunchInput{
@@ -759,7 +782,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		FactsRequired: row.reqFacts, CountFacts: name == "status" && releaseOp == nil,
 		Command:  name,
 		SentNote: row.sentNote, SentNoteHold: row.sentNoteHold,
-		Observation: releaseOp == nil && !row.State.Terminal() && (name == "status" || (name == "resume" && row.autoObservation)),
+		Observation: observation,
 	})
 }
 

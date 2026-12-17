@@ -120,7 +120,7 @@ func loadBucketSpend(ctx context.Context, tx *sql.Tx, challengeID, planVersion i
 	err = tx.QueryRowContext(ctx,
 		`SELECT result, ended_at FROM run
 		 WHERE challenge_id = ? AND plan_version = ? AND budget_bucket = ? AND ended_at IS NOT NULL AND reflect = 0
-		 ORDER BY id DESC LIMIT 1`,
+		 ORDER BY `+runLastIDExpr+` DESC LIMIT 1`,
 		challengeID, planVersion, string(budgetBucketImpl)).Scan(&result, &endedAtText)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sp, nil

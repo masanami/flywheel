@@ -904,7 +904,7 @@ type RunObservationGroup struct {
 	FirstAt    string `json:"first_at"`
 	FirstRunID string `json:"first_run_id"`
 	LastAt     string `json:"last_at"`
-	// LastObservationRunID は最後の確認の run の ID（実在するとは限らない。同じ時刻の並びの決着に使う）。
+	// LastObservationRunID は同じ時刻の並びの決着に使う run の ID。寄せて消した確認の ID を出さないよう、実在する束の最後の行の ID を返す。
 	LastObservationRunID string `json:"last_observation_run_id"`
 	LastRunID            string `json:"last_run_id"`
 	// TaskID は結び付くタスク（"T-<n>"）。課題の単位の実行は null。
@@ -917,7 +917,7 @@ func FromRunObservationGroups(gs []core.RunObservationGroup) []RunObservationGro
 	for _, g := range gs {
 		out = append(out, RunObservationGroup{
 			ContractRunID: g.ContractRunID, Count: g.Count, FirstAt: FormatTimestamp(g.FirstAt), FirstRunID: g.FirstRunID,
-			LastAt: FormatTimestamp(g.LastAt), LastObservationRunID: g.LastObservationRunID, LastRunID: g.LastRunID, TaskID: g.TaskID,
+			LastAt: FormatTimestamp(g.LastAt), LastObservationRunID: g.LastRunID, LastRunID: g.LastRunID, TaskID: g.TaskID,
 		})
 	}
 	return out

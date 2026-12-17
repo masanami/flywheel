@@ -576,7 +576,7 @@ func loadReopenNote(ctx context.Context, tx *sql.Tx, challengeID int64) (*reopen
 // 「記録が最後の run より新しいか」の比べ方の共通部（T15・T18 の配達済みの判定）。runKinds は定数だけを渡す。
 func runStartedOnOrAfter(ctx context.Context, tx *sql.Tx, challengeID int64, runKinds, at string) (bool, error) {
 	var lastRun sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT MAX(started_at) FROM run WHERE challenge_id = ? AND operation_id IS NULL AND kind IN (`+runKinds+`)`, challengeID).Scan(&lastRun); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(`+runLastStartedExpr+`) FROM run WHERE challenge_id = ? AND operation_id IS NULL AND kind IN (`+runKinds+`)`, challengeID).Scan(&lastRun); err != nil {
 		return false, err
 	}
 	return lastRun.Valid && lastRun.String >= at, nil

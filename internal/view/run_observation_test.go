@@ -39,3 +39,14 @@ func TestFromRun_ObservationFieldsOnlyForUnchangedObservations(t *testing.T) {
 		t.Errorf("unmarked row has observation_last_started_at: %v", m)
 	}
 }
+
+// 束の最後の確認の run の ID は、寄せて消した確認の ID ではなく、実在する束の最後の行の ID を出す（AC-f1585e0e）。
+func TestFromRunObservationGroups_NeverExposesAMergedAwayRunID(t *testing.T) {
+	at := time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC)
+	out := FromRunObservationGroups([]core.RunObservationGroup{{
+		Count: 3, FirstRunID: "R-2", LastRunID: "R-2", FirstAt: at, LastAt: at, LastObservationRunID: "R-4",
+	}})
+	if len(out) != 1 || out[0].LastObservationRunID != "R-2" {
+		t.Fatalf("groups = %+v, want last_observation_run_id R-2 (the existing row)", out)
+	}
+}

@@ -335,7 +335,7 @@ func loadTaskBucketSpend(ctx context.Context, tx *sql.Tx, taskID, planVersion in
 	err = tx.QueryRowContext(ctx,
 		`SELECT challenge_id, result, ended_at FROM run
 		 WHERE task_id = ? AND budget_bucket = ? AND ended_at IS NOT NULL AND reflect = 0
-		 ORDER BY id DESC LIMIT 1`,
+		 ORDER BY `+runLastIDExpr+` DESC LIMIT 1`,
 		taskID, string(budgetBucketImpl)).Scan(&challengeID, &result, &endedAtText)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sp, nil
