@@ -215,7 +215,7 @@ function DetailBody({
   const editCtx: EditCtx | undefined =
     editing && editable ? { detail, draft, onChange: setDraft } : undefined;
   const copyToEdit = () =>
-    copy.copy(f.name, detail.flow_connectors, (r) =>
+    copy.copy(f.name, (r) =>
       go?.({
         kind: "agent",
         name: agentName,
@@ -228,11 +228,7 @@ function DetailBody({
     <>
       <header className="flow-detail-head" data-testid="flow-detail-head">
         <h3 data-testid="flow-detail-name">{f.display_name}</h3>
-        <CopyButton
-          flow={f}
-          control={copy}
-          connectors={detail.flow_connectors}
-        />
+        <CopyButton flow={f} control={copy} />
         {editable ? (
           <>
             <button
@@ -293,11 +289,7 @@ function DetailBody({
             <p className="hint" data-testid="flow-detail-not-selected">
               {NOT_SELECTED_TEXT}
             </p>
-            <SelectableGuide
-              flow={f.name}
-              displayName={f.display_name}
-              connectors={detail.flow_connectors}
-            />
+            <SelectableGuide flow={f.name} displayName={f.display_name} />
           </div>
         ) : null}
         {isSingleFile(detail) ? (

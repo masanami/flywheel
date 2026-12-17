@@ -37,7 +37,6 @@ export function MoreScreen({
   } = useIngestable(agentName);
   const cycle = result.state === "ready" ? result.data : data?.cycle;
   const sides = cycle?.sides ?? [];
-  const workspacePath = live.workspaces.find((w) => w.name === agentName)?.path;
 
   const titles = new Map<string, string>();
   for (const c of data?.challenges?.challenges ?? []) titles.set(c.id, c.title);
@@ -83,7 +82,6 @@ export function MoreScreen({
         />
         <CycleWorkPart
           workspace={agentName}
-          workspacePath={workspacePath}
           work={data?.status?.cycle_work}
           cycleState={cycle?.state ?? ""}
         />

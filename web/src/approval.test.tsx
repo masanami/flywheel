@@ -10,7 +10,6 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import type { ApprovalSummary } from "./api/types.gen.ts";
-import { CONVERSATION_NOTE } from "./guidance.ts";
 import { FakeEventSource, fixtures, installFakes } from "./testing/fakes.ts";
 
 const meta = () => {
@@ -127,6 +126,7 @@ function setup(
   actions: string[],
   extra: Record<string, unknown> = {},
   modifiers: string[] = [],
+  showOver: Record<string, unknown> = {},
 ) {
   const f = fixtures();
   const c = card(state, actions, modifiers);
@@ -181,6 +181,10 @@ function setup(
       uses_integration: null,
     },
   };
+  Object.assign(
+    f["/api/v1/workspaces/alpha/challenges/C-1"] as object,
+    showOver,
+  );
   return installFakes({ ...f, ...extra });
 }
 
@@ -297,71 +301,103 @@ it("#1582: 計画の部品に、費用の見込み・上限の理由・Issue の
   ).toHaveTextContent("今月分");
 });
 
-const guideText = async (m: HTMLElement) =>
-  (
-    await within(m).findByRole("region", {
-      name: "承認方法の案内",
-      hidden: true,
-    })
-  ).textContent ?? "";
+const CHAT_BOX = "オーケストレーターへの文";
+const TELL = "対話の欄で伝える";
+const noGuide = (m: HTMLElement) => {
+  expect(
+    within(m).queryByRole("region", { name: "承認方法の案内", hidden: true }),
+  ).toBeNull();
+  expect(m.textContent).not.toContain("flywheel ");
+  expect(m.textContent).not.toContain("ターミナル");
+};
 
-it("AC-214: 却下のボタンを出せない approve_plan（出どころが分からない間）には reject のターミナルのコマンドと対話の案内", async () => {
-  setup("awaiting_plan_approval", ["approve_plan"]);
-  const t = await guideText(await open());
-  expect(t).toContain(
-    "flywheel reject C-1 --workspace '/w/alpha' --reason <理由>",
-  );
-  expect(t).toContain(CONVERSATION_NOTE);
-  // AC-214a: 計画の承認は画面のボタンで行うので approve のコマンドは出さない
-  expect(t).not.toContain("flywheel approve");
+const pendingOp = (id: string, summary: string, kind = "delete") => ({
+  approvable: true,
+  approval_blocked_reason: null,
+  approved_head: null,
+  challenge_id: "C-1",
+  closed_at: null,
+  closed_reason: null,
+  consecutive_failures: 0,
+  created_at: "",
+  executed_at: null,
+  id,
+  kind,
+  last_execution_detail: null,
+  last_execution_result: null,
+  merge_commit: null,
+  ref: null,
+  state: "pending",
+  summary,
+  superseded_by: null,
+  supersedes: null,
+  version: 1,
+  waiting_since: null,
 });
 
-it("AC-215: approve_completion には main マージを同時に承認する approve のコマンドと対話の案内", async () => {
+it("AC-214: 計画の承認（出どころが分からない間）には、コマンドの案内も「対話の欄で伝える」も出ない", async () => {
+  setup("awaiting_plan_approval", ["approve_plan"]);
+  const m = await open();
+  await within(m).findByTestId("detail-plan-panel-toggle");
+  noGuide(m);
+  expect(
+    within(m).queryByRole("button", { name: TELL, hidden: true }),
+  ).toBeNull();
+});
+
+it("AC-215: 完了の承認は、いまのボタンだけで、コマンドの案内も「対話の欄で伝える」も出ない", async () => {
   setup("awaiting_completion_approval", ["approve_completion"], {
     [APPROVAL]: summary(),
   });
-  const t = await guideText(await open());
-  expect(t).toContain("flywheel approve C-1 --workspace '/w/alpha'");
-  expect(t).toContain("main マージ");
-  expect(t).toContain(CONVERSATION_NOTE);
+  const m = await open();
+  await within(m).findByTestId("detail-waiting");
+  noGuide(m);
+  expect(within(m).queryByTestId("budget-tell")).toBeNull();
+  expect(
+    within(m).queryByRole("button", { name: TELL, hidden: true }),
+  ).toBeNull();
 });
 
-it("AC-216: approve_operation には approve <OP-ID> のコマンドと対話の案内（ボタンは無い）", async () => {
-  setup("in_progress", ["approve_operation"]);
+it("AC-216: 承認待ちの不可逆操作は、操作ごとに種類・要約と「対話の欄で伝える」が出て、押すと要約と ID の入った下書きが入り、承認するかは空いている", async () => {
+  setup("in_progress", ["approve_operation"], {}, [], {
+    operations: [
+      pendingOp("O-7", "古いデータの削除"),
+      pendingOp("O-8", "通知を送る", "external_send"),
+    ],
+  });
   const m = await open();
-  const t = await guideText(m);
-  expect(t).toContain("flywheel approve <OP-ID> --workspace '/w/alpha'");
-  expect(t).toContain(CONVERSATION_NOTE);
+  const rows = await within(m).findAllByTestId("detail-operation");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent("削除");
+  expect(rows[0]).toHaveTextContent("古いデータの削除");
+  expect(rows[1]).toHaveTextContent("外部送信");
+  noGuide(m);
+  fireEvent.click(
+    within(rows[1] as HTMLElement).getByRole("button", {
+      name: /対話の欄で伝える/,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: CHAT_BOX })).toHaveValue(
+      "「題名」の操作「通知を送る」（O-8）について答えます。\n承認するか: ",
+    ),
+  );
+  // 操作だけを承認するボタンは作らない。
   expect(
     within(m).queryByRole("button", { name: /承認/, hidden: true }),
   ).toBeNull();
 });
 
-// 案内の文言は UI の定数（CONVERSATION_NOTE）。テストは文言を直書きせず、定数の表示で確かめる。
-it("AC-217: 案内の文言の定数は空でなく、5 つの操作それぞれの詳細に定数の文言がそのまま出る", async () => {
-  expect(CONVERSATION_NOTE.trim()).not.toBe("");
-  const cases: [string, string][] = [
-    ["awaiting_plan_approval", "approve_plan"],
-    ["awaiting_completion_approval", "approve_completion"],
-    ["awaiting_human", "answer_question"],
-    ["in_progress", "approve_operation"],
-    ["in_progress", "increase_budget"],
-  ];
-  for (const [state, code] of cases) {
-    cleanup();
-    setup(
-      state,
-      [code],
-      state === "awaiting_plan_approval"
-        ? {}
-        : state === "awaiting_completion_approval"
-          ? { [APPROVAL]: summary() }
-          : {},
-    );
-    const m = await open();
-    const note = await within(m).findByTestId("conversation-note");
-    expect(note.textContent, code).toBe(CONVERSATION_NOTE);
-  }
+it("AC-217: 予算を使い切った課題の詳細に「対話の欄で伝える」が出て、押すと増やす額の欄の入った下書きが入る", async () => {
+  setup("in_progress", ["increase_budget"]);
+  const m = await open();
+  noGuide(m);
+  fireEvent.click(await within(m).findByTestId("budget-tell"));
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: CHAT_BOX })).toHaveValue(
+      "「題名」の予算の枠を増やします。\n増やす額（USD）: ",
+    ),
+  );
 });
 
 it.each(["triage", "review_discrepancy", "clear_slot"])(
@@ -370,7 +406,9 @@ it.each(["triage", "review_discrepancy", "clear_slot"])(
     setup("in_progress", [code]);
     const m = await open();
     await within(m).findByTestId("detail-waiting");
-    expect(m.textContent).not.toContain(CONVERSATION_NOTE);
-    expect(within(m).queryByTestId("conversation-note")).toBeNull();
+    noGuide(m);
+    expect(
+      within(m).queryByRole("button", { name: TELL, hidden: true }),
+    ).toBeNull();
   },
 );

@@ -10,7 +10,6 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 import type { Hold, ShowCardResponse, SpecDraft } from "../api/types.gen.ts";
-import guidance from "../guidance.json";
 import { bodies, show } from "../testing/detailFixture.ts";
 import { FakeEventSource, installFakes } from "../testing/fakes.ts";
 
@@ -241,7 +240,7 @@ it("AC-379 #1357: 下書きづくりでない保留だけの課題では、下�
   expect(placeOf(root).textContent).not.toContain(".flywheel/specs/");
 });
 
-it("AC-380 #1357: 問いの保留では、spec-answer-guide に --option answer --choice の案内が出る（--hold は付けない）", async () => {
+it("AC-380 #1357: 問いの保留では、spec-answer-guide に「対話の欄で伝える」が出て、コマンドは出ない。押すと全部の問いの番号と推奨の選択肢の下書きが入る", async () => {
   const { root } = await open(
     questionDetail({}, [
       specHold("H-1", ["answer", "proceed", "skip"]),
@@ -249,10 +248,29 @@ it("AC-380 #1357: 問いの保留では、spec-answer-guide に --option answer 
     ]),
   );
   const guide = within(root).getByTestId("spec-answer-guide");
-  expect(guide.querySelector("code")?.textContent).toBe(
-    "flywheel answer C-1 --workspace '/w/alpha' --option answer --choice <問いの番号>=<選択肢の番号>",
+  expect(guide.querySelector("code")).toBeNull();
+  expect(root.textContent).not.toContain("flywheel ");
+  expect(root.textContent).not.toContain("ターミナル");
+  // この保留の「対話の欄で伝える」は 1 つ（保留の一般の下書きは重ねない）。
+  expect(
+    within(root).getAllByRole("button", { name: /対話の欄で伝える/ }),
+  ).toHaveLength(2);
+  fireEvent.click(within(guide).getByTestId("spec-draft-tell"));
+  const box = (await screen.findByRole("textbox", {
+    name: "オーケストレーターへの文",
+  })) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(box.value).toMatch(
+      /^「.+」の仕様の下書きの問い（H-1）に、次のとおり答えます。\nQ1: .+/,
+    ),
   );
-  expect(guide.textContent).toContain("対話");
+  const lines = box.value.split("\n");
+  expect(lines).toHaveLength(1 + QUESTIONS.length);
+  QUESTIONS.forEach((q, i) =>
+    expect(lines[i + 1]).toBe(
+      `Q${i + 1}: ${q.options[q.recommended - 1]?.label}`,
+    ),
+  );
 });
 
 it("AC-381 #1357: 失敗の保留では、spec-answer-guide を出さない", async () => {
@@ -270,12 +288,6 @@ it("AC-381 #1357: 回数の上限の保留では、残った問いは出すが�
   );
   expect(questionsOf(root)).toHaveLength(2);
   expect(within(root).queryByTestId("spec-answer-guide")).toBeNull();
-});
-
-it("AC-382 #1357: guidance.json に、識別 answer-spec-choice・場面の名前 spec_question の案内がある", () => {
-  const found = guidance.templates.filter((t) => t.id === "answer-spec-choice");
-  expect(found).toHaveLength(1);
-  expect(found[0]?.when).toEqual({ context: "spec_question" });
 });
 
 it("AC-384 #1357: 問いの保留の answer のボタンの見出しが「推奨のまま進める」になる", async () => {

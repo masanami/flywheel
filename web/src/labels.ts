@@ -312,7 +312,7 @@ export const UPSTREAM_STATE_LABELS: Record<string, string> = {
 
 // 種類が親が直接行うの保留が開いているときの表示（オーナーが答える問いではない）。
 export const PARENT_DIRECT_HOLD_NOTE =
-  "親のエージェントが直接行う保留（オーナーが答える問いではありません）。作業が済んだら、エージェントが flywheel complete-direct で成果物を記録し、完了の確認に進みます。";
+  "親のエージェントが直接行う保留（オーナーが答える問いではありません）。作業が済んだら、エージェントが成果物を記録し、完了の確認に進みます。";
 
 // 後から足したタスクの出どころ（added.origin）。知らない値は値のまま出す。いま足すのは expand だけ。followup は過去の記録の読み取りのため残す。
 export const TASK_ADDED_ORIGIN_LABELS: Record<string, string> = {
