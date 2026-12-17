@@ -749,8 +749,8 @@ func fromRunningCycle(r *core.RunningCycle) *CycleRunning {
 		Watching: []CycleWatching{},
 	}
 	if r.SettingsError == "" {
-		max := r.MaxParallelRuns
-		run.MaxParallelRuns = &max
+		limit := r.MaxParallelRuns
+		run.MaxParallelRuns = &limit
 	}
 	for _, w := range r.Watching {
 		run.Watching = append(run.Watching, CycleWatching{
