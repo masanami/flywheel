@@ -251,7 +251,7 @@ func TestImplHeavyCodexDoesNotRetryTheOtherAISteps(t *testing.T) {
 		{"analyze", []map[string]any{invalidOutputMap(), impl}},
 		{"design", []map[string]any{analyzeDesign, invalidOutputMap(), designOK, impl}},
 		{"implement", []map[string]any{implHeavyCodexAnalyze(), invalidOutputMap(), impl}},
-		{"e2e", []map[string]any{analyzeE2E, impl, invalidOutputMap(), map[string]any{"outcome": "pass", "failure_summary": "", "scenarios": []string{"s"}, "traceability": "t"}}},
+		{"e2e", []map[string]any{analyzeE2E, impl, invalidOutputMap(), {"outcome": "pass", "failure_summary": "", "scenarios": []string{"s"}, "traceability": "t"}}},
 		{"self-review", []map[string]any{implHeavyCodexAnalyze(), impl, invalidOutputMap(), review}},
 	} {
 		t.Run(tc.step, func(t *testing.T) {
