@@ -247,7 +247,7 @@ func TestForbiddenTerms_DetectsJ8ClosedValues(t *testing.T) {
 // （stripHoldFlag）ので、`--hold` 以外の裸の hold は検出される。
 // 要求を区切りに分ける節が名指しするコマンド（requirement create・dep add）の語（requirement・dep・add）と、
 // 区切りの課題を取り下げる操作の語「取り下げ」（状態の表示名と同じ文字）も外す。
-// 設定の変更のコマンド（settings set）の語（settings・set）と、大きさごとの枠のフラグ（--size-budget）の語 budget も外す。
+// 設定の変更のコマンド（settings set）の語（settings・set）と、大きさごとの枠のフラグ（--size-budget）の語 budget と、同時に動かす数のフラグ（--max-parallel-runs）の語 runs も外す。
 // 分類した後の優先度を変えるコマンド（priority。flywheel#1726）の語 priority も外す。
 // 仮決めの確認で使うコマンドの語（provisional・confirm・correct）も外す。
 func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
@@ -301,7 +301,7 @@ func chatForbiddenTerms() []string {
 		return s == "answer" || s == "create" || s == "status" || s == "cycle" || s == "stop" || s == "replan" ||
 			s == "show" || s == "list" || s == "approve" || s == "reject" || s == "pass" ||
 			s == "provisional" || s == "confirm" || s == "correct" ||
-			s == "requirement" || s == "dep" || s == "add" || s == "取り下げ" || s == "settings" || s == "set" || s == "budget" || s == "priority"
+			s == "requirement" || s == "dep" || s == "add" || s == "取り下げ" || s == "settings" || s == "set" || s == "budget" || s == "runs" || s == "priority"
 	})
 }
 

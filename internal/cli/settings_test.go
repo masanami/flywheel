@@ -297,3 +297,89 @@ func TestSettingsSet_AutonomyWithTerminalConfirmation(t *testing.T) {
 		t.Errorf("before = %v after = %v", before, after)
 	}
 }
+
+// --max-parallel-runs（同時に動かす数）。
+
+// AC-9784e8ad: 1 以上の整数でない値は、正しい --cycle-budget-usd と一緒でも validation_failed で、宣言も作業ログも変わらない。
+// 1・4 は通る（境界）。
+func TestSettingsSet_MaxParallelRunsRejectsNonPositiveIntegersWithoutWriting(t *testing.T) {
+	ws := settingsWorkspace(t)
+	before := readSettingsAgent(t, ws)
+	for _, v := range []string{"0", "-1", "1.5", "abc"} {
+		_, stdout, stderr := runCLIRaw(t, relayedArgs(ws, "settings", "set", "--cycle-budget-usd", "150", "--max-parallel-runs="+v)...)
+		if !strings.Contains(stdout+stderr, "validation_failed") {
+			t.Errorf("%s: want validation_failed, got %s%s", v, stdout, stderr)
+		}
+	}
+	if readSettingsAgent(t, ws) != before || len(settingsActivities(t, ws)) != 0 {
+		t.Error("agent.json か作業ログが変わった")
+	}
+	for _, v := range []string{"1", "4"} {
+		doc := runJSON(t, ws, "settings", "set", "--max-parallel-runs", v, "--relayed", "--session", "s", "--quote", "q")
+		if ch := doc["changed"].([]any); len(ch) != 1 || ch[0] != "max_parallel_runs" {
+			t.Errorf("%s: changed = %v", v, ch)
+		}
+	}
+}
+
+// AC-9d830996・AC-899d8021・AC-a3d5e145・AC-c09f3503・AC-d249018a・AC-8f46d3fc:
+// 欄の無い宣言へ 2 を指定すると足して作業ログに 2 → 2 を残し、続けて同じ値を指定しても何も変わらない。
+// 4 へ変えると、ほかのバイトは変えず、作業ログに会話の識別と発言の要旨が残る。
+func TestSettingsSet_MaxParallelRunsWritesRecordsAndSameValueIsNoOp(t *testing.T) {
+	ws := settingsWorkspace(t)
+	args := []string{"settings", "set", "--max-parallel-runs", "2", "--relayed", "--session", "conv-9", "--quote", "2 のままで明示して"}
+	if ch := runJSON(t, ws, args...)["changed"].([]any); len(ch) != 1 || ch[0] != "max_parallel_runs" {
+		t.Fatalf("changed = %v", ch)
+	}
+	want := "{\n  \"position_file\": \"p.md\",\n  \"cycle_budget_usd\": 100,\n  \"auto_cycle\": true,\n  \"max_parallel_runs\": 2\n}\n"
+	if got := readSettingsAgent(t, ws); got != want {
+		t.Errorf("agent.json = %q", got)
+	}
+	acts := settingsActivities(t, ws)
+	if len(acts) != 1 {
+		t.Fatalf("log entries = %v", acts)
+	}
+	if b, a := acts[0]["before"].(map[string]any), acts[0]["after"].(map[string]any); b["max_parallel_runs"] != float64(2) || a["max_parallel_runs"] != float64(2) {
+		t.Errorf("before = %v after = %v", b, a)
+	}
+	if ch := runJSON(t, ws, args...)["changed"].([]any); len(ch) != 0 || readSettingsAgent(t, ws) != want || len(settingsActivities(t, ws)) != 1 {
+		t.Errorf("同じ値の指定で何かが変わった: %v", ch)
+	}
+	runJSON(t, ws, "settings", "set", "--max-parallel-runs", "4", "--relayed", "--session", "conv-9", "--quote", "4 に下げる")
+	if got := readSettingsAgent(t, ws); got != strings.Replace(want, "\"max_parallel_runs\": 2", "\"max_parallel_runs\": 4", 1) {
+		t.Errorf("agent.json = %q", got)
+	}
+	acts = settingsActivities(t, ws)
+	if len(acts) != 2 {
+		t.Fatalf("log entries = %v", acts)
+	}
+	last := acts[len(acts)-1]
+	after := last["after"].(map[string]any)
+	if after["max_parallel_runs"] != float64(4) || after["relay_session"] != "conv-9" || after["relay_quote"] != "4 に下げる" {
+		t.Errorf("after = %v", after)
+	}
+}
+
+// AC-cdec3c75（要約に前後の値）: 端末の本人確認の要約に「同時に動かす数: 8 → 4」が出て、宣言が 4 になる。
+func TestSettingsSet_MaxParallelRunsSummaryShowsBeforeAndAfter(t *testing.T) {
+	ws := settingsWorkspace(t)
+	runJSON(t, ws, "settings", "set", "--max-parallel-runs", "8", "--relayed", "--session", "s", "--quote", "q")
+	code, ptyOutput, stdout, stderr := runConfirmedChild(t, []string{"settings", "set", "--workspace", ws, "--json", "--max-parallel-runs", "4"}, "settings")
+	if code != 0 {
+		t.Fatalf("exit=%d (stdout=%q stderr=%q pty=%q)", code, stdout, stderr, ptyOutput)
+	}
+	if !strings.Contains(ptyOutput, "同時に動かす数: 8 → 4") {
+		t.Errorf("pty output = %q", ptyOutput)
+	}
+	if got := readSettingsAgent(t, ws); !strings.Contains(got, `"max_parallel_runs": 4`) {
+		t.Errorf("agent.json = %q", got)
+	}
+}
+
+// AC-e5c06fea: ヘルプの settings set の行に --max-parallel-runs が出る。
+func TestSettingsSet_HelpListsMaxParallelRuns(t *testing.T) {
+	_, stdout, _ := runCLIRaw(t, "settings", "set", "--help")
+	if !strings.Contains(stdout, "--max-parallel-runs") {
+		t.Errorf("--help lacks --max-parallel-runs:\n%s", stdout)
+	}
+}
