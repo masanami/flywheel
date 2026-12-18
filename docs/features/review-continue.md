@@ -42,7 +42,7 @@ S3 では、同じ根拠の認め方を、品質検査に落ちて「直す（`f
 - **flywheel の写し先**（`internal/core/contract_delegate_after.go` の `contractWaitDestination`）: `kind: answer` で `resolvable_by: terminal` でない待ちは、答える者によらず「スーパーバイザーが先に受ける待ち」（`contractWaitSupervisor`）。`approve` の待ちはオーナーの保留（`contractWaitOwnerHold`）。人あてのゲートの待ちがスーパーバイザーを通らないのは、この分岐による（要求の文書が「追い切っていない」とした所。ここで確かめた）。
 - **人あてのゲートを解く経路**（`internal/core/contract_owner_gate.go`）: `approve` の待ちを写した保留は、オーナーの回答（経路が CLI・画面・対話。`ownerAnswerChannels`）でだけ解ける。回答した者が `supervisor` の回答・判断点の経路（`invoker`）の回答は、`flow approve --owner-hold` が断る（`ErrVerificationRejected`）。
 - **任せるモードの例外（C-162 S1）**: モード `delegated` のときに限り、人あてのゲートのうち `delegate_inputs` を持つもの（`design-deviation`・`implement-deviation`）の待ちは、SV が先に受け、`follow-decision` で答えうる。`review-human`・`human-merge`・`merge-review` など、`delegate_inputs` を持たない人あてのゲートは、任せるモードでも SV を呼ばない。`--owner-hold` の断りは変えない。詳細は `docs/features/delegate-mode-recommended-choice.md`。
-- **スーパーバイザーが先に受ける待ちの扱い**（`answerSupervisorWait`・`docs/features/core-redesign-s4b.md` の「子の問い」）: 止まり方 `child_question` で、選べる手は `answer`・`escalate`。答えたら宣言の `resume` で選んだ選択肢を返し、保留を作らない。上げるときは止まり方 `child_question`・`supervisor_state` `escalated` の保留。答えによる再開は、1 つの課題で、最後のオーナーの回答より後に 3 回まで。宣言の `supervisor` が偽なら、判断点を呼ばずに保留にする（`supervisor_state` は NULL）。
+- **スーパーバイザーが先に受ける待ちの扱い**（`answerSupervisorWait`・`docs/features/core-redesign-s4b.md` の「子の問い」）: 止まり方 `child_question` で、選べる手は `answer`・`escalate`。答えたら宣言の `resume` で選んだ選択肢を返し、保留を作らない。上げるときは止まり方 `child_question`・`supervisor_state` `escalated` の保留。答えによる再開は、1 つの課題で、最後のオーナーの回答より後に 3 回まで。宣言の `supervisor` が偽なら、判断点を呼ばずに保留にする（`supervisor_state` は NULL）。上限に達した待ちの説明の扱いは `docs/features/readable-waiting-question.md`（要件 7）。
 - **答えの根拠の検査**（`internal/core/supervisor_basis.go` の `basisCounts`・`countableBasis`、`internal/core/supervisor_output.go` の `checkChildAnswers`）: 委譲先の問いへの答えは、問いごとに、根拠として数えられる場所が 1 件以上要る。数えるのは、リンクを解決した後の場所がワークスペースの根の下の通常のファイルであるものだけで、ストアの置き場（`.flywheel/`）の下・ワークスペースの外・ディレクトリ・存在しない場所は数えない（区切り S4b-3 の歯止め）。下書きの問いの答えには、別の規則（`specBasisCounts`。対象のリポジトリの元のクローンは置き場の下でも数える）がすでにある。
 - **フローの実行の記録の置き場**（`internal/flow/flow.go` の `runsDir`）: `<ワークスペース>/.flywheel/flow/runs/<run の ID>/`。このワークスペース（Tom）でも、この置き場の下に run の ID ごとのディレクトリ（`state.json` を持つ）があることを見た。ストアの置き場（`.flywheel/`）の下なので、いまの根拠の検査では数えない。
 - **前例**: 同じ定義の `ci-pending`（`decider: any`・`inputs: [recheck, abort]`）は、いまも「スーパーバイザーが先に受ける待ち」に入る。
@@ -294,7 +294,7 @@ S1 の仕様で「受入基準」の節に置いていた基準。S1 は出荷�
 - [ ] 宣言の `supervisor` が偽のとき、`review-continue` の待ちは、止まり方 `child_question` の保留になる
 - [ ] 宣言の `supervisor` が偽のとき、`review-continue` の待ちからできる保留の `supervisor_state` は NULL である
 - [ ] その保留へオーナーが `respond` と答えると、実行が再開する
-- [ ] 最後のオーナーの回答より後に、手が `answer` で結果が `executed` の対処の記録が 3 件ある課題では、`review-continue` の待ちは、スーパーバイザーの判断点を呼ばずにオーナーへ上がる
+- [ ] 最後のオーナーの回答より後に、手が `answer` で結果が `executed` の対処の記録が 3 件ある課題では、`review-continue` の待ち（答える者を限らない関門の待ち）は、答えさせる判断点の呼び出しをせず、選べる手を `escalate` だけにして説明を書かせる判断点を 1 回呼び、手 `escalate` の記録を残してオーナーへ上がる。答える手が返っても委譲先へ渡さず、答えた回数には数えない（`docs/features/readable-waiting-question.md` の要件 7・8。委譲の報告に入った問いと人あての関門は S2）
 - [ ] 委譲先の実行が `review-human` で待つと、flywheel はスーパーバイザーの判断点を呼ばない
 - [ ] 委譲先の実行が `review-human` で待つと、flywheel は止まり方を持たないオーナーの保留を作る
 - [ ] `review-human` の待ちを写した保留に、回答した者が `supervisor` の回答があっても、`flow approve --owner-hold` はゲートを解かずに断る
