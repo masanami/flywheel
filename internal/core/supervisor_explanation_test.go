@@ -448,7 +448,8 @@ func TestSVExplanation_SupervisorOffCallsNothing(t *testing.T) {
 func TestSVExplanation_OutOfScopeWaitDoesNotCallAtTheLimit(t *testing.T) {
 	t.Parallel()
 	f := contractSVFixture(t, contractConnectorsJSON)
-	gate := ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "Q"}
+	// 人あての答え（decider human）は対象外。組み込みのフローが「答える者を限らない」関門に出す形（parent）は対象（上の試験）。
+	gate := ContractRequestedAction{Kind: "answer", Decider: "human", Text: "Q"}
 	f.waitFor(t, gate)
 	f.client.resumeOut = waitingOut(&gate, nil)
 	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON("A|docs/a.md"))}}

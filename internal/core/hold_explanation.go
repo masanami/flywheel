@@ -236,9 +236,11 @@ func parseHoldExplanation(raw sql.NullString) (*HoldExplanation, error) {
 }
 
 // holdExplanationEligible は、この契約の待ちから作る保留が説明の対象か（S1: 答える者を限らない関門の待ち）。
-// waitsForSupervisor は decider を見ないので、decider も確かめる。
+// waitsForSupervisor は decider を見ないので、decider も確かめる。組み込みのフローの契約（internal/flow の gateAction）は、
+// 答える者を限らない関門（定義が decider: any）も "parent" で出すので、"any" と "parent" を同じに扱う。人あて（"human"）は対象外。
+// 予算の関門は waitsForSupervisor が除く（ra.Budget があれば別の写し先）。
 func holdExplanationEligible(ra *ContractRequestedAction, artifacts []ContractArtifact) bool {
-	return ra != nil && ra.Decider == "any" && waitsForSupervisor(ra, artifacts)
+	return ra != nil && (ra.Decider == "any" || ra.Decider == "parent") && waitsForSupervisor(ra, artifacts)
 }
 
 // preparedReasonOfRoute は、監督役の入口が上げた待ちで、説明を用意した文にした理由。今の道で分かるもの
