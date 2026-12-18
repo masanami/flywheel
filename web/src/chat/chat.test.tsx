@@ -153,7 +153,11 @@ beforeEach(() => {
     chatNew: async () => {
       calls.push("new");
       // 枠はストアに残るので、新しい会話でも返る。
-      chatBody = chatOf({ rate_limits: chatBody.rate_limits });
+      // 会話が無いときも、サーバは宣言の実行エンジンを返す。
+      chatBody = chatOf({
+        rate_limits: chatBody.rate_limits,
+        ...(chatBody.engine ? { engine: chatBody.engine } : {}),
+      });
       return {};
     },
   };
@@ -1775,6 +1779,91 @@ describe("値を出し続ける・リセット済み・自動の取り直し（S
     expect(panel().getByText("週間: —")).toBeVisible();
     expect(panel().queryByText(/^extra:/)).toBeNull();
     expect(screen.getByTestId("chat-panel").textContent).not.toMatch(/30%|10%/);
+  });
+
+  it("会話が無く engine が codex のとき、見出しは Codex アカウントで、枠・追加の枠・モデルの一覧が出る", async () => {
+    chatBody = chatOf({ session_id: null, engine: "codex", rate_limits: [] });
+    runtimeBody = {
+      measured_at: new Date().toISOString(),
+      engine: "codex",
+      models: [{ name: "GPT", value: "gpt-x", efforts: ["low", "high"] }],
+      rate_limits: [
+        limit("session", 20, 3_600_000),
+        limit("weekly_all", 40, 7_200_000),
+        limit("extra", 10, null),
+      ],
+    };
+    await open();
+    openUsage();
+    await waitFor(() => expect(panel().getByText(/^extra: 10%/)).toBeVisible());
+    expect(panel().getByText(/契約利用枠（Codex アカウント）/)).toBeVisible();
+    expect(panel().getByText(/^5時間: 20%/)).toBeVisible();
+    expect(panel().getByText(/^週間: 40%/)).toBeVisible();
+    expect(
+      within(panel().getByLabelText("対話モデル")).getByText("GPT"),
+    ).toBeInTheDocument();
+  });
+
+  it("Codex の会話で「新しい会話」を始めた後も Codex の枠とモデルの一覧が出て、会話の 3 つの値だけが「—」になる", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      engine: "codex",
+      rate_limits: [],
+      usage: usageOf("m1", iso(0)),
+    });
+    runtimeBody = {
+      measured_at: new Date().toISOString(),
+      engine: "codex",
+      models: [{ name: "GPT", value: "gpt-x", efforts: ["low", "high"] }],
+      rate_limits: [limit("session", 20, 3_600_000), limit("extra", 10, null)],
+    };
+    await open();
+    openUsage();
+    await waitFor(() => expect(panel().getByText(/^extra: 10%/)).toBeVisible());
+    openMenu();
+    fireEvent.click(panel().getByRole("button", { name: "新しい会話" }));
+    await waitFor(() => expect(calls).toContain("new"));
+    await waitFor(() =>
+      expect(panel().getByText("直近の実行モデル: —")).toBeVisible(),
+    );
+    expect(panel().getByText("実効 effort: —")).toBeVisible();
+    expect(panel().getByText("コンテキスト: —")).toBeVisible();
+    expect(panel().getByText(/契約利用枠（Codex アカウント）/)).toBeVisible();
+    expect(panel().getByText(/^extra: 10%/)).toBeVisible();
+    expect(
+      within(panel().getByLabelText("対話モデル")).getByText("GPT"),
+    ).toBeInTheDocument();
+  });
+
+  it("Claude の会話を閉じて Codex の宣言に戻ると、Claude の枠とモデルの一覧が出ない", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      rate_limits: [limit("session", 30, 3_600_000)],
+    });
+    runtimeBody.rate_limits = [limit("extra", 10, null)];
+    await open();
+    openUsage();
+    await waitFor(() => expect(panel().getByText(/^extra: 10%/)).toBeVisible());
+    runtimeBody = {
+      measured_at: new Date().toISOString(),
+      engine: "codex",
+      models: [{ name: "GPT", value: "gpt-x", efforts: ["low"] }],
+      rate_limits: [],
+    };
+    runtimeHold = never();
+    chatBody = chatOf({ session_id: null, engine: "codex", rate_limits: [] });
+    act(() =>
+      FakeEventSource.latest.send({
+        type: "workspace_changed",
+        workspace: "alpha",
+      }),
+    );
+    await waitFor(() =>
+      expect(panel().getByText(/契約利用枠（Codex アカウント）/)).toBeVisible(),
+    );
+    expect(panel().queryByText(/^extra:/)).toBeNull();
+    expect(screen.getByTestId("chat-panel").textContent).not.toMatch(/30%|10%/);
+    expect(panel().queryByText("Sonnet")).toBeNull();
   });
 
   it("枠が 5 分以内でも取り直しが失敗すると「・古い値」が付き、次の取り直しを始めると、応答が止まったままでも外れる", async () => {
