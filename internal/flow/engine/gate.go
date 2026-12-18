@@ -63,6 +63,18 @@ func gateOpenedEvent(unit string, g *workflow.Step, detail string) runstate.Even
 	}}
 }
 
+// GateOpenedEvent は、定義の関門 g の待ちを開くときに runtime が記録するイベント（engine が遷移で関門へ進むときと同じ関数）。
+// 契約の出力を実物の記録から通して確かめる試験が使う（記録を手で書き写さないため）。
+func GateOpenedEvent(unit string, g *workflow.Step) runstate.Event {
+	return gateOpenedEvent(unit, g, "")
+}
+
+// InterruptedGateEvent は、処理の中断の関門を開くときに runtime が記録するイベント（InterruptEvents が作るものと同じ）。
+// 契約の出力を実物の記録から通して確かめる試験が使う。
+func InterruptedGateEvent(unit, action string) runstate.Event {
+	return interruptedGate(unit, action)
+}
+
 // InterruptEvents は、runner が生きていない run で running のまま残り、子プロセスも居ないステップ実行を
 // interrupted として打ち切り、その unit をシステムの interrupted ゲートへ送るイベントを作る（§4.5）。実行中のステップの
 // 無い unit（ステップの間で runner が落ちた）も同じゲートへ送る（#347: running のまま残さない）。
