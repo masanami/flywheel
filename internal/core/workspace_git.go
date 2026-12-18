@@ -4,8 +4,8 @@ import "context"
 
 // このファイルは、ワークスペース（flywheel の運用状態を置くディレクトリ）の Git を
 // 扱う口（WorkspaceGit）を定義する（親仕様 m5-tom-migration-and-switchover.md
-// §書き出しのコミット・M5P3）。`cycle` の最後の段 `backup` が、書き出しと
-// `memory_dir` だけをコミットするために使う。
+// §書き出しと記憶のコミット・M5P3・S5）。`cycle` の最後の段 `backup` が、
+// `memory_dir` だけをコミットするために使う（書き出しはコミットしない）。
 //
 // スロットの作業ツリーを扱う SlotGit（slot_git.go）とは別の型である。規則（どのパスを
 // コミットするか・outcome の決め方）は呼ぶ側が持ち、実装（internal/adapters/git）は

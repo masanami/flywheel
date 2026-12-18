@@ -103,15 +103,31 @@ func backupOnce(t *testing.T, g WorkspaceGit, declareMemory bool) (*Store, Backu
 	return s, s.BackupWorkspace(context.Background(), g, agent, "Y-1")
 }
 
-func TestBackup_CommitsOnlyTheExportWhenMemoryDirIsNotDeclared(t *testing.T) {
+func TestBackup_NeverCommitsTheExportAndMakesNoCommitWhenMemoryDirIsNotDeclared(t *testing.T) {
 	t.Parallel()
 	g := &fakeWorkspaceGit{changed: true}
 	s, res := backupOnce(t, g, false)
-	if res.Outcome != BackupCommitted || res.Commit != "abc123" || res.Detail != "" {
-		t.Fatalf("result = %+v, want committed abc123", res)
+	if res.Outcome != BackupIgnored || res.Commit != "" || !strings.Contains(res.Detail, "export is not committed") {
+		t.Fatalf("result = %+v, want ignored without commit and with the not-committed detail", res)
 	}
-	if got := relPaths(t, s.Workspace(), g.commitPath); len(got) != 1 || got[0] != ".flywheel/export.json" {
-		t.Errorf("committed paths = %v, want only .flywheel/export.json", got)
+	if len(g.commitPath) != 0 || g.commitMsg != "" {
+		t.Errorf("committed %v (%q), want nothing", g.commitPath, g.commitMsg)
+	}
+	if _, err := os.Stat(filepath.Join(s.Workspace(), ".flywheel", "export.json")); err != nil {
+		t.Errorf("export file: %v", err)
+	}
+}
+
+func TestBackup_CommitsOnlyTheDeclaredMemoryDirNeverTheExport(t *testing.T) {
+	t.Parallel()
+	g := &fakeWorkspaceGit{changed: true}
+	s, res := backupOnce(t, g, true)
+	if res.Outcome != BackupIgnored || res.Commit != "abc123" {
+		t.Fatalf("result = %+v, want ignored with commit abc123", res)
+	}
+	got := relPaths(t, s.Workspace(), g.commitPath)
+	if len(got) != 1 || got[0] != "mem" {
+		t.Errorf("committed paths = %v, want only mem", got)
 	}
 	if g.commitMsg != "chore(flywheel): backup Y-1" {
 		t.Errorf("message = %q", g.commitMsg)
@@ -121,25 +137,12 @@ func TestBackup_CommitsOnlyTheExportWhenMemoryDirIsNotDeclared(t *testing.T) {
 	}
 }
 
-func TestBackup_CommitsExportAndDeclaredMemoryDir(t *testing.T) {
-	t.Parallel()
-	g := &fakeWorkspaceGit{changed: true}
-	s, res := backupOnce(t, g, true)
-	if res.Outcome != BackupCommitted {
-		t.Fatalf("result = %+v", res)
-	}
-	got := relPaths(t, s.Workspace(), g.commitPath)
-	if len(got) != 2 || got[0] != ".flywheel/export.json" || got[1] != "mem" {
-		t.Errorf("committed paths = %v, want export and mem", got)
-	}
-}
-
 func TestBackup_UnchangedMakesNoCommit(t *testing.T) {
 	t.Parallel()
 	g := &fakeWorkspaceGit{}
-	_, res := backupOnce(t, g, false)
-	if res.Outcome != BackupUnchanged || res.Commit != "" {
-		t.Errorf("result = %+v, want unchanged without commit", res)
+	_, res := backupOnce(t, g, true)
+	if res.Outcome != BackupIgnored || res.Commit != "" {
+		t.Errorf("result = %+v, want ignored without commit", res)
 	}
 	for _, c := range g.calls {
 		if c == "CommitPaths" {
@@ -187,7 +190,7 @@ func TestBackup_IgnoredExportCommitsOnlyMemoryDir(t *testing.T) {
 func TestBackup_CommitFailureIsFailedWithDetail(t *testing.T) {
 	t.Parallel()
 	g := &fakeWorkspaceGit{changed: true, commitErr: errors.New("hook rejected")}
-	_, res := backupOnce(t, g, false)
+	_, res := backupOnce(t, g, true)
 	if res.Outcome != BackupFailed || !strings.Contains(res.Detail, "hook rejected") {
 		t.Errorf("result = %+v, want failed with the hook message", res)
 	}
@@ -253,14 +256,15 @@ func backupActivities(t *testing.T, s *Store) []Activity {
 func TestRunCycle_BackupPhaseIsLastAndRecordsAnActivityRow(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	g := &fakeWorkspaceGit{changed: true}
 	in := f.input(mineThenPlanInvoker(t))
 	in.WorkspaceGit = g
 	res := f.run(t, in)
 
 	last := res.Phases[len(res.Phases)-1]
-	if last.Phase != CyclePhaseBackup || last.Skipped || last.Backup == nil || last.Backup.Outcome != BackupCommitted {
-		t.Fatalf("last phase = %+v, want an executed backup that committed", last)
+	if last.Phase != CyclePhaseBackup || last.Skipped || last.Backup == nil || last.Backup.Outcome != BackupIgnored {
+		t.Fatalf("last phase = %+v, want an executed ignored backup (memory committed)", last)
 	}
 	if g.commitMsg != "chore(flywheel): backup "+res.Cycle.ID {
 		t.Errorf("message = %q", g.commitMsg)
@@ -273,19 +277,19 @@ func TestRunCycle_BackupPhaseIsLastAndRecordsAnActivityRow(t *testing.T) {
 	if err := json.Unmarshal(rows[0].After, &after); err != nil {
 		t.Fatal(err)
 	}
-	if _, hasVersion := after["version"]; hasVersion || after["outcome"] != "committed" || after["commit"] != "abc123" {
+	if _, hasVersion := after["version"]; hasVersion || after["outcome"] != "ignored" || after["commit"] != "abc123" {
 		t.Errorf("after = %v, want outcome/commit/detail and no version", after)
 	}
-	if v, ok := after["detail"]; !ok || v != nil {
-		t.Errorf("after.detail = %v (present=%v), want an explicit null", v, ok)
+	if v, ok := after["detail"].(string); !ok || !strings.Contains(v, "export is not committed") {
+		t.Errorf("after.detail = %v, want the not-committed note", after["detail"])
 	}
 	if rows[0].Before != nil {
 		t.Errorf("before = %s, want null", rows[0].Before)
 	}
 }
 
-// assertCommittedBackupRow は周の backup の作業ログが 1 行で、after が committed・abc123・detail のキーを持つことを確かめる。
-func assertCommittedBackupRow(t *testing.T, s *Store, cycleID string) {
+// assertMemoryCommitBackupRow は周の backup の作業ログが 1 行で、after が committed・abc123・detail のキーを持つことを確かめる。
+func assertMemoryCommitBackupRow(t *testing.T, s *Store, cycleID string) {
 	t.Helper()
 	rows := backupActivities(t, s)
 	if len(rows) != 1 || rows[0].EntityID != cycleID {
@@ -295,14 +299,15 @@ func assertCommittedBackupRow(t *testing.T, s *Store, cycleID string) {
 	if err := json.Unmarshal(rows[0].After, &after); err != nil {
 		t.Fatal(err)
 	}
-	if _, hasDetail := after["detail"]; !hasDetail || after["outcome"] != "committed" || after["commit"] != "abc123" {
-		t.Errorf("after = %v, want outcome committed, commit abc123 and a detail key", after)
+	if _, hasDetail := after["detail"]; !hasDetail || after["outcome"] != "ignored" || after["commit"] != "abc123" {
+		t.Errorf("after = %v, want outcome ignored, commit abc123 and a detail key", after)
 	}
 }
 
 func TestRunCycle_BackupRunsWithACancelledContext(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.create(t, "t-1")
 	ctx, cancel := context.WithCancel(context.Background())
 	inv := &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
@@ -320,7 +325,7 @@ func TestRunCycle_BackupRunsWithACancelledContext(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.s.Workspace(), ".flywheel", "export.json")); err != nil {
 		t.Errorf("export file after an errored cycle: %v", err)
 	}
-	assertCommittedBackupRow(t, f.s, "Y-1")
+	assertMemoryCommitBackupRow(t, f.s, "Y-1")
 	if g.commitMsg != "chore(flywheel): backup Y-1" {
 		t.Errorf("commit message = %q", g.commitMsg)
 	}
@@ -330,6 +335,7 @@ func TestRunCycle_BackupRunsWithACancelledContext(t *testing.T) {
 func TestRunCycle_BackupRunsAfterAPhaseError(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.create(t, "t-1")
 	// J1 の起動中に actor を解決できなくし、分類の結果の書き込み（ストア）をエラーにする。
 	// backup のコミットの時点で戻す（backup の作業ログを書けるようにする）。
@@ -345,7 +351,7 @@ func TestRunCycle_BackupRunsAfterAPhaseError(t *testing.T) {
 	if _, err := f.s.RunCycle(context.Background(), in); !errors.Is(err, ErrActorUnavailable) {
 		t.Fatalf("RunCycle err = %v, want the phase error (ErrActorUnavailable)", err)
 	}
-	assertCommittedBackupRow(t, f.s, "Y-1")
+	assertMemoryCommitBackupRow(t, f.s, "Y-1")
 	if g.commitMsg != "chore(flywheel): backup Y-1" {
 		t.Errorf("commit message = %q", g.commitMsg)
 	}
@@ -358,6 +364,7 @@ func TestRunCycle_BackupRunsInACycleCutByTheCycleBudget(t *testing.T) {
 	// 対象は無く、判断の呼び出しは起きない。上限の額は J1・J2 の枠の和に 1 を足したもの）。
 	// 委譲の段（run）が not_started: cycle_budget を出し、それでも backup は実行される。
 	f := newJ5Fixture(t, "impl")
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.agent.CycleBudgetUSD = f.agent.JudgmentBudgetUSD.J1 + f.agent.JudgmentBudgetUSD.J2 + 1
 	pinCycleBudget(t, f.s, f.agent.CycleBudgetUSD)
 	var calls []JudgmentPoint
@@ -377,13 +384,13 @@ func TestRunCycle_BackupRunsInACycleCutByTheCycleBudget(t *testing.T) {
 		t.Errorf("judgment calls = %v, want none (J3 must not be paid)", calls)
 	}
 	last := res.Phases[len(res.Phases)-1]
-	if last.Phase != CyclePhaseBackup || last.Backup == nil || last.Backup.Outcome != BackupCommitted {
-		t.Fatalf("last phase = %+v, want a committed backup", last)
+	if last.Phase != CyclePhaseBackup || last.Backup == nil || last.Backup.Outcome != BackupIgnored {
+		t.Fatalf("last phase = %+v, want an ignored backup with the memory commit", last)
 	}
 	if g.commitMsg == "" {
 		t.Error("CommitPaths was not called")
 	}
-	assertCommittedBackupRow(t, f.s, res.Cycle.ID)
+	assertMemoryCommitBackupRow(t, f.s, res.Cycle.ID)
 }
 
 func TestRunCycle_BackupIsNotRunWhenTheLockIsHeld(t *testing.T) {
@@ -411,6 +418,7 @@ func TestRunCycle_BackupIsNotRunWhenTheLockIsHeld(t *testing.T) {
 func TestRunCycle_BackupFailureDoesNotFailTheCycle(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	g := &fakeWorkspaceGit{changed: true, commitErr: errors.New("boom")}
 	in := f.input(mineThenPlanInvoker(t))
 	in.WorkspaceGit = g
@@ -438,11 +446,11 @@ func TestBackup_CommitsWhenOnlyTheMemoryDirChanged(t *testing.T) {
 	t.Parallel()
 	g := &fakeWorkspaceGit{changedPaths: map[string]bool{"mem": true}}
 	s, res := backupOnce(t, g, true)
-	if res.Outcome != BackupCommitted || res.Commit != "abc123" {
-		t.Fatalf("result = %+v, want committed", res)
+	if res.Outcome != BackupIgnored || res.Commit != "abc123" {
+		t.Fatalf("result = %+v, want ignored with the memory commit", res)
 	}
-	if got := relPaths(t, s.Workspace(), g.changePath); len(got) != 2 || got[1] != "mem" {
-		t.Errorf("HasChanges paths = %v, want export and mem", got)
+	if got := relPaths(t, s.Workspace(), g.changePath); len(got) != 1 || got[0] != "mem" {
+		t.Errorf("HasChanges paths = %v, want only mem", got)
 	}
 }
 
@@ -470,11 +478,11 @@ func TestBackup_MemoryDirContainingFlywheelIsExcludedWithDetail(t *testing.T) {
 	agent := defaultAgentDeclaration()
 	agent.MemoryDir, agent.MemoryDirDeclared = ".", true
 	res := s.BackupWorkspace(context.Background(), g, agent, "Y-1")
-	if res.Outcome != BackupCommitted || res.Detail == "" {
-		t.Errorf("result = %+v, want committed with a detail about the exclusion", res)
+	if res.Outcome != BackupIgnored || !strings.Contains(res.Detail, "memory_dir is excluded") || res.Commit != "" {
+		t.Errorf("result = %+v, want ignored without commit and with a detail about the exclusion", res)
 	}
-	if got := relPaths(t, s.Workspace(), g.commitPath); len(got) != 1 || got[0] != ".flywheel/export.json" {
-		t.Errorf("commit paths = %v, want only .flywheel/export.json", got)
+	if len(g.commitPath) != 0 {
+		t.Errorf("commit paths = %v, want none", g.commitPath)
 	}
 }
 
@@ -483,6 +491,7 @@ func TestBackup_MemoryDirContainingFlywheelIsExcludedWithDetail(t *testing.T) {
 func TestRunCycle_BackupRecordFailureIsAWarningInDetailAndTheCycleStillCloses(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	g := &fakeWorkspaceGit{changed: true}
 	// backup のコミットの後で actor を解決できなくし、作業ログの書き込み（mutate）を失敗させる。
 	g.onCommit = func() {
@@ -495,8 +504,8 @@ func TestRunCycle_BackupRecordFailureIsAWarningInDetailAndTheCycleStillCloses(t 
 		t.Fatalf("RunCycle: %v", err)
 	}
 	last := res.Phases[len(res.Phases)-1]
-	if last.Phase != CyclePhaseBackup || last.Backup == nil || last.Backup.Outcome != BackupCommitted {
-		t.Fatalf("last phase = %+v, want the committed backup result", last)
+	if last.Phase != CyclePhaseBackup || last.Backup == nil || last.Backup.Outcome != BackupIgnored {
+		t.Fatalf("last phase = %+v, want the ignored backup result", last)
 	}
 	if !strings.Contains(last.Backup.Detail, "activity log") {
 		t.Errorf("detail = %q, want the record failure", last.Backup.Detail)
@@ -519,6 +528,7 @@ func TestRunCycle_BackupTimesOutAsFailedAndTheCycleStillCloses(t *testing.T) {
 	backupTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { backupTimeout = old })
 	f := newCycleFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	g := &fakeWorkspaceGit{changed: true, blockCommit: true}
 	in := f.input(mineThenPlanInvoker(t))
 	in.WorkspaceGit = g
@@ -554,7 +564,9 @@ func TestBackupWorkspace_InterruptedStateIsFailedWithoutCommit(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			s := newStoreForTest(t)
 			g := &fakeWorkspaceGit{changed: true, interrupted: reason}
-			res := s.BackupWorkspace(context.Background(), g, defaultAgentDeclaration(), "Y-1")
+			agent := defaultAgentDeclaration()
+			agent.MemoryDir, agent.MemoryDirDeclared = "mem", true
+			res := s.BackupWorkspace(context.Background(), g, agent, "Y-1")
 			if res.Outcome != BackupFailed || !strings.Contains(res.Detail, reason) || res.Commit != "" {
 				t.Fatalf("result = %+v, want failed with %q", res, reason)
 			}
@@ -565,13 +577,40 @@ func TestBackupWorkspace_InterruptedStateIsFailedWithoutCommit(t *testing.T) {
 	}
 }
 
-// 差が無ければ途中の状態でも unchanged のまま（検査しない）。
+// 記憶に差が無ければ途中の状態でも ignored のまま（検査しない）。書き出しの差だけでは検査しない。
 func TestBackupWorkspace_InterruptedStateIsNotCheckedWithoutChanges(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
-	g := &fakeWorkspaceGit{changed: false, interrupted: "detached HEAD"}
-	res := s.BackupWorkspace(context.Background(), g, defaultAgentDeclaration(), "Y-1")
-	if res.Outcome != BackupUnchanged {
-		t.Fatalf("result = %+v, want unchanged", res)
+	for _, declare := range []bool{false, true} {
+		g := &fakeWorkspaceGit{changed: false, interrupted: "detached HEAD"}
+		agent := defaultAgentDeclaration()
+		agent.MemoryDir, agent.MemoryDirDeclared = "mem", declare
+		res := s.BackupWorkspace(context.Background(), g, agent, "Y-1")
+		if res.Outcome != BackupIgnored {
+			t.Fatalf("declared=%v: result = %+v, want ignored", declare, res)
+		}
+		for _, c := range g.calls {
+			if c == "InterruptedState" {
+				t.Errorf("declared=%v: InterruptedState was called without a memory change", declare)
+			}
+		}
+	}
+}
+
+// memory_dir が .flywheel の配下（書き出し自身を含む）や、.flywheel を指すシンボリックリンクでも、書き出しをコミットしない。
+func TestBackup_MemoryDirInsideOrLinkedToFlywheelIsExcluded(t *testing.T) {
+	t.Parallel()
+	for _, mem := range []string{".flywheel/export.json", ".flywheel/sub", ".flywheel", "link"} {
+		s := newStoreForTest(t)
+		if err := os.Symlink(filepath.Join(s.Workspace(), ".flywheel"), filepath.Join(s.Workspace(), "link")); err != nil {
+			t.Fatal(err)
+		}
+		g := &fakeWorkspaceGit{changed: true}
+		agent := defaultAgentDeclaration()
+		agent.MemoryDir, agent.MemoryDirDeclared = mem, true
+		res := s.BackupWorkspace(context.Background(), g, agent, "Y-1")
+		if res.Outcome != BackupIgnored || res.Commit != "" || len(g.commitPath) != 0 || !strings.Contains(res.Detail, "memory_dir is excluded") {
+			t.Errorf("memory_dir=%q: result = %+v, commit paths = %v", mem, res, g.commitPath)
+		}
 	}
 }

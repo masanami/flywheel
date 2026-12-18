@@ -187,6 +187,7 @@ func TestAutoStartLive_RetroRestartAndPlanSideFollowTheValueReadWhenDeciding(t *
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			f := newRetroFixture(t)
+			f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 			f.agent.AutoCycle = c.start
 			f.followup = []any{map[string]any{"title": "続き", "description": "残った項目"}}
 			f.learnable(t, StatusDone)

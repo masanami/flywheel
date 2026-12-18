@@ -242,6 +242,7 @@ func FromSupervisePhase(p core.CyclePhaseResult) SupervisePhase {
 
 // BackupResult は backup の段の result（outcome は committed|unchanged|not_git|ignored|failed）。
 type BackupResult struct {
+	Archive *string `json:"archive"`
 	Commit  *string `json:"commit"`
 	Detail  *string `json:"detail"`
 	Outcome string  `json:"outcome"`
@@ -258,7 +259,7 @@ type BackupPhase struct {
 func FromBackupPhase(r core.BackupResult) BackupPhase {
 	return BackupPhase{
 		Phase:   string(core.CyclePhaseBackup),
-		Result:  BackupResult{Commit: strOrNil(r.Commit), Detail: strOrNil(r.Detail), Outcome: string(r.Outcome)},
+		Result:  BackupResult{Archive: strOrNil(r.Archive), Commit: strOrNil(r.Commit), Detail: strOrNil(r.Detail), Outcome: string(r.Outcome)},
 		Skipped: false,
 	}
 }

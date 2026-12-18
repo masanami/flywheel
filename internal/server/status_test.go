@@ -37,7 +37,9 @@ func TestMain(m *testing.M) {
 	// 起動する実バイナリが os.Environ() を引き継いで拒否される。最初に外す（internal/cli の
 	// TestMain と同じ前例）。目印の拒否そのものは internal/cli と cmd/flywheel のテストが検査する。
 	_ = os.Unsetenv(core.DelegatedRunEnvVar)
+	restoreHome := isolateHome()
 	code := m.Run()
+	restoreHome()
 	removeInitTemplate()
 	if cliBinary != "" {
 		_ = os.RemoveAll(filepath.Dir(cliBinary))
