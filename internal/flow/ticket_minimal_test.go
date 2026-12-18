@@ -130,18 +130,27 @@ func TestTicketMinimalPassesCheckWithoutAWorkspaceDefinition(t *testing.T) { // 
 	f.checkPasses("impl-minimal")
 }
 
-// 入力の名前と型は ticket-v2 と同じ。
+// 入力の名前と型は impl-heavy と同じ（keep_open_issue を除く。S6 で impl-heavy に足した入力で、impl-minimal は受けない）。
 func TestTicketMinimalInputsMatchTicketV2(t *testing.T) { // AC-72d521e6
 	t.Parallel()
 	v2, minimalWF := loadSystemFlow(t, "impl-heavy"), loadSystemFlow(t, "impl-minimal")
-	if len(v2.Inputs) != len(minimalWF.Inputs) {
-		t.Fatalf("inputs: v2 has %d, minimal has %d", len(v2.Inputs), len(minimalWF.Inputs))
+	var heavy []*workflow.Input
+	for _, in := range v2.Inputs {
+		if in.Name != inputKeepOpenIssue {
+			heavy = append(heavy, in)
+		}
 	}
-	for i, in := range v2.Inputs {
+	if len(heavy) != len(minimalWF.Inputs) {
+		t.Fatalf("inputs: v2 (without %s) has %d, minimal has %d", inputKeepOpenIssue, len(heavy), len(minimalWF.Inputs))
+	}
+	for i, in := range heavy {
 		m := minimalWF.Inputs[i]
 		if in.Name != m.Name || in.Required != m.Required || *in.Type != *m.Type {
 			t.Errorf("input %d: v2 %s %v, minimal %s %v", i, in.Name, *in.Type, m.Name, *m.Type)
 		}
+	}
+	if minimalWF.Input(inputKeepOpenIssue) != nil {
+		t.Errorf("impl-minimal declares %s", inputKeepOpenIssue)
 	}
 }
 
@@ -364,7 +373,17 @@ func TestTicketMinimalQualityAndCITransitions(t *testing.T) {
 	}
 }
 
-// レビュー待ちから後のステップと ci-pending・design-deviation は、ticket-v2 の同じ id のステップと、種類・指示文・遷移が同じ。
+// レビュー待ちから後のステップと ci-pending・design-deviation は、重い実装の同じ id のステップと、種類・指示文・遷移が同じ。
+// 違ってよいのは、レビュー待ちの後の取り込みを検査に通す 4 つの遷移（land-sync・merge-sync の synced と、land-sync-resolve・merge-sync-resolve の resolved）だけ。
+// 重い実装はそこから check-route・確かめのステップ（land-sync-resolved・merge-sync-resolved）へ向かい、最小の実装は従来のまま push の段・取り込みの確かめへ向かう
+// （最小の実装には、取り込みのコミットが検査を通らない穴が残る。直さない）。確かめの 2 ステップは最小の側に無いので、比べの対象（最小の側の並び）に入らない。
+var minimalSyncDifferences = map[string]map[string][2]string{ // ステップ → 結果 → {重い実装, 最小の実装}
+	"land-sync":          {"synced": {"step:check-route", "step:land-push"}},
+	"merge-sync":         {"synced": {"step:check-route", "step:merge-push"}},
+	"land-sync-resolve":  {"resolved": {"step:land-sync-resolved", "step:land-sync"}},
+	"merge-sync-resolve": {"resolved": {"step:merge-sync-resolved", "step:merge-sync"}},
+}
+
 func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // AC-318ca80d・AC-6a86eb39・AC-bee3d7db
 	t.Parallel()
 	v2, minimalWF := loadSystemFlow(t, "impl-heavy"), loadSystemFlow(t, "impl-minimal")
@@ -396,9 +415,21 @@ func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // 
 			t.Errorf("%s: transitions v2 %v, minimal %v", id, ta, tb)
 		}
 		for k, v := range ta {
+			if diff, ok := minimalSyncDifferences[id][k]; ok {
+				if v != diff[0] || tb[k] != diff[1] {
+					t.Errorf("%s: on %s v2 %q (want %q), minimal %q (want %q)", id, k, v, diff[0], tb[k], diff[1])
+				}
+				continue
+			}
 			if tb[k] != v {
 				t.Errorf("%s: on %s v2 %q, minimal %q", id, k, v, tb[k])
 			}
+		}
+	}
+	// 確かめのステップは重い実装だけが持つ。
+	for _, id := range []string{"land-sync-resolved", "merge-sync-resolved"} {
+		if stepByID(v2, id) == nil || stepByID(minimalWF, id) != nil {
+			t.Errorf("%s: v2 %v, minimal %v (want v2 only)", id, stepByID(v2, id) != nil, stepByID(minimalWF, id) != nil)
 		}
 	}
 }

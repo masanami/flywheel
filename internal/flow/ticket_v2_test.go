@@ -12,7 +12,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/runstate"
 )
 
-// 組み込みの ticket-v2（新しい並びの標準フロー。開発中）を、偽の claude の応答で確かめる。
+// 組み込みの ticket-v2（重い実装の Claude 版）を、偽の claude の応答で確かめる。
 // 呼び出しの順は、分析・（設計）・実装・（E2E）・レビュー・コミット。応答は呼び出しの番号で並べる。
 
 const v2Branch = "feature/issue-42-add-widget"
@@ -91,7 +91,7 @@ func mustContainAll(t *testing.T, joined string, wants ...string) {
 	}
 }
 
-// AC-bf252863・AC-40c4ceca・AC-f40a06ce: 組み込みの ticket-v2 は flow check を通り、description は「（開発中）」で始まる。
+// AC-bf252863・AC-40c4ceca・AC-f40a06ce: 組み込みの ticket-v2 は flow check を通り、description は印を持たない。
 // ほかの組み込みの定義も、この変更の後に flow check を通る。
 func TestTicketV2BuiltinPassesCheck(t *testing.T) {
 	t.Parallel()
@@ -107,9 +107,6 @@ func TestTicketV2BuiltinPassesCheck(t *testing.T) {
 	if len(doc.Definitions) != 1 || !doc.Definitions[0].OK || doc.Definitions[0].Source != runstate.DefinitionBuiltin {
 		t.Fatalf("ticket-v2 is not a passing builtin: %+v", doc.Definitions)
 	}
-	if !strings.HasPrefix(doc.Definitions[0].Description, "（開発中）") {
-		t.Errorf("description %q does not start with （開発中）", doc.Definitions[0].Description)
-	}
 	names := embeddedNames()
 	if !slices.Contains(names, "impl-heavy") {
 		t.Fatalf("ticket-v2 is not among the builtin names %v", names)
@@ -118,6 +115,28 @@ func TestTicketV2BuiltinPassesCheck(t *testing.T) {
 		env, out, errb = f.env()
 		if code := Check(env, CheckOptions{Names: []string{name}}); code != ExitOK {
 			t.Errorf("check %s exit %d\n%s\n%s", name, code, out, errb)
+		}
+	}
+}
+
+// AC-f3e6de61: 重い実装の両方の版の定義の description に「開発中」の語が無い。
+func TestImplHeavyDescriptionsHaveNoInDevelopmentMark(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	for _, name := range []string{"impl-heavy", "impl-heavy-codex"} {
+		env, out, errb := f.env()
+		if code := Check(env, CheckOptions{Names: []string{name}, JSON: true}); code != ExitOK {
+			t.Fatalf("check %s exit %d\n%s\n%s", name, code, out, errb)
+		}
+		var doc checkDoc
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if len(doc.Definitions) != 1 || doc.Definitions[0].Description == "" {
+			t.Fatalf("%s: unexpected definitions %+v", name, doc.Definitions)
+		}
+		if strings.Contains(doc.Definitions[0].Description, "開発中") {
+			t.Errorf("%s: description %q still carries the 開発中 mark", name, doc.Definitions[0].Description)
 		}
 	}
 }
@@ -171,8 +190,8 @@ func TestTicketV2DesignYesRunsDesignThenImplementToReview(t *testing.T) {
 	}
 	l := f.lightEvents(id)
 	mustContainAll(t, strings.Join(l.all, " "), "design-route:yes→design", "design:ok→implement", "implement:pass→e2e-route", "e2e-route:no→self-review",
-		"self-review:clean→commit", "commit:committed→sync", "quality:pass→publish", "publish:opened→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
-	if got := l.transitions["sync"]; got != "current→quality" && got != "synced→quality" {
+		"self-review:clean→commit", "commit:committed→check-where", "check-route:local→quality", "quality:pass→publish", "publish:opened→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
+	if got := l.transitions["sync"]; got != "current→check-route" && got != "synced→check-route" {
 		t.Errorf("sync: %s", got)
 	}
 	for _, s := range []string{"e2e", "self-review-fix"} {

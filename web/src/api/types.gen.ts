@@ -453,6 +453,7 @@ export interface RunObservationGroup {
   first_at: string;
   first_run_id: string;
   last_at: string;
+  last_observation_run_id: string;
   last_run_id: string;
   task_id: string | null;
 }
@@ -829,6 +830,8 @@ export interface Run {
   judgment: string | null;
   kind: string;
   max_budget_usd: number;
+  observation_count?: number | null;
+  observation_last_started_at?: string | null;
   observation_unchanged?: boolean;
   provider_usage?: string;
   rate_limited: boolean;

@@ -1389,7 +1389,7 @@ it.each([
   },
 );
 
-it("#1777: 閉じた行に取り込み元の Issue の番号と承認したときの影響の札が出る。値の無い行には出さない", async () => {
+it("#1777: 閉じた行に課題の番号（C-xxx。Issue の番号は出さない）と承認したときの影響の札が出る。値の無い行には出さない", async () => {
   const nh = fleet([
     {
       id: "C-4",
@@ -1419,19 +1419,20 @@ it("#1777: 閉じた行に取り込み元の Issue の番号と承認したと�
   const byTitle = (t: string) =>
     heads.find((h) => h.textContent?.includes(t)) as HTMLElement;
   const done = byTitle("完了確認の課題");
-  expect(within(done).getByTestId("waiting-id")).toHaveTextContent("#1472");
+  expect(within(done).getByTestId("waiting-id")).toHaveTextContent("C-4");
   const merge = within(done).getByTestId("impact");
   expect(merge).toHaveTextContent("main マージ");
   expect(merge).toHaveAttribute("data-impact", "main_merge");
   expect(merge).toHaveAttribute("title", "承認すると main へマージする");
   const p = byTitle("計画の課題");
-  expect(within(p).getByTestId("waiting-id")).toHaveTextContent("#1491");
+  expect(within(p).getByTestId("waiting-id")).toHaveTextContent("C-2");
+  expect(p).not.toHaveTextContent("#1491");
   expect(within(p).getByTestId("impact")).toHaveTextContent(
     "費用 180 USD まで",
   );
   const none = byTitle("値の無い計画");
   expect(within(none).getByTestId("waiting-id")).toHaveTextContent("C-5");
-  expect(within(none).getAllByText(/#\d+|C-5/)).toHaveLength(1);
+  expect(within(none).getAllByText(/C-5/)).toHaveLength(1);
   expect(within(none).queryByTestId("impact")).toBeNull();
 });
 
@@ -2423,4 +2424,25 @@ it("#2109: 題名が引けず課題の番号が題名になる行でも、番号
   expect(row).toHaveTextContent("C-6");
   const li = row.closest("li") as HTMLElement;
   expect(li.textContent?.match(/C-6/g)).toHaveLength(1);
+});
+
+it("「AI が対応中」の行の番号は、Issue の番号を持つ課題でも C-xxx で出て、#<番号> は出ない", async () => {
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(fleet([plan]))),
+    "/api/v1/workspaces/alpha/status": {
+      ...emptyStatus,
+      parent_agent: { challenges: [{ id: "C-4", title: "親の番" }] },
+    },
+    "/api/v1/workspaces/alpha/challenges": {
+      challenges: [{ id: "C-4", title: "親の番", issue_number: 1491 }],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const ai = await screen.findByRole("region", { name: /AI が対応中/ });
+  const id = await within(ai).findByTestId("waiting-id");
+  expect(id).toHaveTextContent("C-4");
+  expect(ai).not.toHaveTextContent("#1491");
 });

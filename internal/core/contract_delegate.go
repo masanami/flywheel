@@ -566,6 +566,9 @@ type contractRunRow struct {
 	// autoObservation は DB の列ではない。真なら、この行へ呼ぶ resume は、観測の待ちから自動で呼ぶ（答えを持たない）もので、
 	// 状態確認と同じく変化の無いものを印付きにする。人・監督の回答で呼ぶ resume は偽のまま（出来事として残す）。
 	autoObservation bool
+	// observedRunID は DB の列ではない。この行へ最後に呼んだ変化の無い確認になりうる呼び出し（状態の確認、観測の待ちからの答え無しの resume）の
+	// flywheel の run（内部整数 ID。無ければ 0）。続く扱いが済んだ後に、呼び出し側が束の行へ寄せる run を決める。
+	observedRunID int64
 	// sentNote は DB の列ではない。この周の resume で、保留（sentNoteHold）への回答の添え書きを渡したときの文。resume の出力が
 	// 「添え書きはどのステップにも届かなかった」と返したら、作業ログへ残す（recordUndeliveredNote）。
 	sentNote     string
@@ -1326,6 +1329,8 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 	if result != RunResultSucceeded {
 		status = nil
 	}
+	// 成功して契約の出力として読めた呼び出しか。別のプロセスが先に終えていて下で status を nil にしても、この真偽は変わらない。
+	readable := status != nil
 
 	// 費用の差分は書き込みのトランザクションの中で、その時点の累計を読み直して決める（別のプロセスが先に
 	// 同じ契約の run を読んで記録していても、二重に数えない）。
@@ -1422,9 +1427,10 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 		}
 		unchanged = artifactsSame && c.observationUnchanged(result, status, delta)
 		output := string(out.RawOutput)
-		if c.Observation && result == RunResultSucceeded && status != nil {
-			// 状態の確認の出力は、全ステップの履歴と図を含めず、状態・要約・要求・成果物と今のステップだけを残す
-			// （全ステップは contract_run_step、図は contract_run.definition_graph に保存する）。読めなければ生のまま。
+		if readable {
+			// 成功して読めた出力は、呼び出しの種類（開始・状態の確認・再開・承認・取り消し）と契約の実行の種類によらず、
+			// 状態・要約・要求・成果物と今のステップだけを残す（全ステップは contract_run_step、図は contract_run.definition_graph に
+			// 保存する）。別のプロセスが先に終えていた場合も同じ。JSON として読めなければ生のまま。
 			if slim, ok := slimObservationOutput(out.RawOutput); ok {
 				output = slim
 			}

@@ -894,6 +894,8 @@ test("#2109: 覚えた幅が無いと左の列を除いた領域の半分で開�
   ).toBeNull();
   await page.setViewportSize({ width: 1200, height: 900 });
   await expect.poll(width).toBeCloseTo((1200 - 64) / 2, 0);
+  // 欄の幅は CSS ですぐ変わるが、キーの起点の幅は ResizeObserver の通知の後に変わる。反映を待ってから押す。
+  await expect(separator).toHaveAttribute("aria-valuenow", "568");
   // 既定の幅から、見えている幅を起点にキーで動く。
   await separator.press("ArrowLeft");
   await expect.poll(width).toBe(568 + 20);

@@ -14,15 +14,25 @@ import (
 // $FAKE_GH_DIR/quality-fail があれば fail を返す。quality-fail-once もあれば、1 回返したら両方を消す。
 func (f *fixture) installSwitchableQualityRunner() {
 	f.t.Helper()
-	writeFile(f.t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
+	writeFile(f.t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), switchableQualityRunner, 0o755)
+}
+
+// installSwitchableQualityRunnerEverywhere は、プラグインの runner に加え、システムの資材の写し（scripts/lib/quality-check-runner.sh。
+// 重い実装・標準の実装の品質ゲートが使う）も、同じ切り替えられる runner にする。
+func (f *fixture) installSwitchableQualityRunnerEverywhere() {
+	f.t.Helper()
+	f.installSwitchableQualityRunner()
+	f.rewriteBuiltin("scripts/lib/quality-check-runner.sh", switchableQualityRunner)
+}
+
+const switchableQualityRunner = `#!/bin/bash
 if [ -e "$FAKE_GH_DIR/quality-fail" ]; then
   if [ -e "$FAKE_GH_DIR/quality-fail-once" ]; then rm -f "$FAKE_GH_DIR/quality-fail" "$FAKE_GH_DIR/quality-fail-once"; fi
   printf '%s\n' '{"result":"fail","auto_fix":{},"gates":{"test":{"status":"fail"}}}'
   exit 1
 fi
 printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
-`, 0o755)
-}
+`
 
 // clashWithMain は、作業ブランチと宛先（main）が同じファイルを別の中身で足した状態にして、PR の先頭（作業ブランチの先頭）を返す。
 func (f *fixture) clashWithMain(id string) string {
