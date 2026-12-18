@@ -457,11 +457,24 @@ func (s *Store) ConfirmProvisionalDecision(ctx context.Context, id string, att A
 		if err := s.chatGate(ctx, tx, att, actionProvisionalConfirm, ""); err != nil {
 			return err
 		}
-		d, err := confirmProvisionalInTx(ctx, tx, rec, att, id)
+		d, n, err := loadProvisionalDecision(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		out = d
+		if d.Status != ProvisionalStatusPending {
+			return errProvisionalNotPending(d)
+		}
+		if err := confirmProvisionalInTx(ctx, tx, rec, att, d, n, nil); err != nil {
+			return err
+		}
+		list, err := queryProvisionalDecisions(ctx, tx, `WHERE p.id = ?`, n)
+		if err != nil {
+			return err
+		}
+		if len(list) != 1 {
+			return errors.New("core: provisional_decision vanished")
+		}
+		out = &list[0]
 		return nil
 	})
 	if err != nil {
@@ -470,46 +483,38 @@ func (s *Store) ConfirmProvisionalDecision(ctx context.Context, id string, att A
 	return out, nil
 }
 
-// confirmProvisionalInTx は未確認の仮決め 1 件を、書き込みのトランザクションの中で認める（1 件の口とまとめて認める口が共有する）。
-// 状態を confirmed にし、作業ログに 1 行 provisional_confirm を書き、認めた後の要素を返す。確かめ済みなら ErrInvalidTransition、在らない ID は ErrNotFound。
-func confirmProvisionalInTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder, att Attestation, id string) (*ProvisionalDecision, error) {
-	d, n, err := loadProvisionalDecision(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if d.Status != ProvisionalStatusPending {
-		return nil, errProvisionalNotPending(d)
-	}
-	var session, quote any
-	if att.verification == VerificationRelayed {
-		session, quote = att.relayColumns()
-	}
+// confirmProvisionalInTx は、未確認の仮決め d（内部の整数 ID は n）を認める書き込み（状態を confirmed にし、確かめた時刻・経路・方式
+// 〔relayed なら会話の識別と発言の要旨〕を残し、作業ログに 1 行 provisional_confirm を書く）。単独の確認（ConfirmProvisionalDecision）と、
+// 人の完了の承認でまとめて認める書き込み（ExecuteApproval の apply の中のループ）が共有する。時刻は rec.at（承認の decided_at と同じ値）。
+// extra は作業ログの after へ足す値（まとめて認めたときの completion_approval。単独は nil）。登録簿・chatGate の検査は呼び出し側が済ませている。
+func confirmProvisionalInTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder, att Attestation, d *ProvisionalDecision, n int64, extra map[string]any) error {
+	// 会話の識別と発言の要旨は、手がかりがあるとき（方式 relayed。経路 chat も relayed）だけ値を持つ（承認の行と同じ関数）。
+	session, quote := att.relayColumns()
 	res, err := tx.ExecContext(ctx,
 		`UPDATE provisional_decision SET status = ?, confirmed_at = ?, confirmed_route = ?, confirmed_method = ?, confirmed_session = ?, confirmed_quote = ?
 		 WHERE id = ? AND status = ?`,
 		string(ProvisionalStatusConfirmed), formatTimestamp(rec.at), string(att.channel), string(att.verification), session, quote,
 		n, string(ProvisionalStatusPending))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if changed, err := res.RowsAffected(); err != nil {
-		return nil, err
+		return err
 	} else if changed != 1 {
-		return nil, errProvisionalNotPending(d)
+		return errProvisionalNotPending(d)
 	}
 	after := map[string]any{"status": string(ProvisionalStatusConfirmed)}
 	att.addRelayTo(after)
-	if err := rec.record("provisional_decision", n, ActivityActionProvisionalConfirm, map[string]any{"status": string(ProvisionalStatusPending)}, after); err != nil {
-		return nil, err
+	for k, v := range extra {
+		after[k] = v
 	}
-	list, err := queryProvisionalDecisions(ctx, tx, `WHERE p.id = ?`, n)
-	if err != nil {
-		return nil, err
-	}
-	if len(list) != 1 {
-		return nil, errors.New("core: provisional_decision vanished")
-	}
-	return &list[0], nil
+	return rec.record("provisional_decision", n, ActivityActionProvisionalConfirm, map[string]any{"status": string(ProvisionalStatusPending)}, after)
+}
+
+// pendingReviewDecisions は課題の未確認の見てほしいもの（reviewPendingCondition）を ID の昇順で返す。
+// 承認の要約が見せる組と、書き込みの時点で照らす組の両方がこれを使う。
+func pendingReviewDecisions(ctx context.Context, tx *sql.Tx, challengeID int64) ([]ProvisionalDecision, error) {
+	return queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ? AND `+reviewPendingCondition, challengeID)
 }
 
 // ListProvisionalDecisionsForChallenge は課題 1 件の仮決めを、課題の状態に関わらず、記録した順（古い順）に返す（読み取りだけ）。
@@ -579,11 +584,19 @@ func (s *Store) ConfirmChallengeProvisionalDecisions(ctx context.Context, challe
 			return fmt.Errorf("%w: %s に認める未確認の見てほしいものがありません", ErrValidation, challengeID)
 		}
 		for _, d := range now {
-			c, err := confirmProvisionalInTx(ctx, tx, rec, att, d.ID)
+			n, _ := parseProvisionalDecisionID(d.ID)
+			dd := d
+			if err := confirmProvisionalInTx(ctx, tx, rec, att, &dd, n, nil); err != nil {
+				return err
+			}
+			list, err := queryProvisionalDecisions(ctx, tx, `WHERE p.id = ?`, n)
 			if err != nil {
 				return err
 			}
-			out = append(out, *c)
+			if len(list) != 1 {
+				return errors.New("core: provisional_decision vanished")
+			}
+			out = append(out, list[0])
 		}
 		return nil
 	})

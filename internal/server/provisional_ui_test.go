@@ -24,8 +24,8 @@ func confirmBody(cid string, ids ...string) string {
 	return string(b)
 }
 
-// pdStatuses は仮決めの ID → 状態の表。
-func pdStatuses(t *testing.T, ws string) map[string]string {
+// uiPDStatuses は仮決めの ID → 状態の表。
+func uiPDStatuses(t *testing.T, ws string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, r := range coretest.QueryRows(t, ws, `SELECT id, status FROM provisional_decision`) {
@@ -108,7 +108,7 @@ func TestProvisionalConfirmAPI_ConfirmsShownSetViaUI(t *testing.T) {
 	if len(list) != 2 || list[0].(map[string]any)["id"] != "PD-1" || list[1].(map[string]any)["status"] != "confirmed" {
 		t.Errorf("認めた後の要素を ID の順に返す: %s", body)
 	}
-	st := pdStatuses(t, ws)
+	st := uiPDStatuses(t, ws)
 	if st["PD-1"] != "confirmed" || st["PD-2"] != "confirmed" || st["PD-3"] != "pending" || st["PD-4"] != "pending" {
 		t.Errorf("statuses = %v", st)
 	}
@@ -143,7 +143,7 @@ func TestProvisionalConfirmAPI_MismatchedSetIsConflict(t *testing.T) {
 	if code, res := apiPost(t, port, pdConfirmPath, confirmBody("C-1", "PD-1", "PD-2")); code != 409 || errCode(t, res) != "conflict" {
 		t.Errorf("先に確かめ済み: %d %s", code, res)
 	}
-	st := pdStatuses(t, ws)
+	st := uiPDStatuses(t, ws)
 	if st["PD-2"] != "pending" || st["PD-3"] != "pending" {
 		t.Errorf("1 件も変えない: %v", st)
 	}
@@ -161,7 +161,7 @@ func TestProvisionalConfirmAPI_WriteFailureRollsBackAll(t *testing.T) {
 	if code < 500 {
 		t.Fatalf("書き込みの失敗は断る: %d %s", code, res)
 	}
-	for id, s := range pdStatuses(t, ws) {
+	for id, s := range uiPDStatuses(t, ws) {
 		if s != "pending" {
 			t.Errorf("%s = %s, want pending（全部巻き戻す）", id, s)
 		}
@@ -195,7 +195,7 @@ func TestProvisionalWriteAPIs_RejectBadBodies(t *testing.T) {
 	if code, _ := apiGet(t, port, pdConfirmPath); code != 404 {
 		t.Errorf("GET は受けない: %d", code)
 	}
-	for id, s := range pdStatuses(t, ws) {
+	for id, s := range uiPDStatuses(t, ws) {
 		if s != "pending" {
 			t.Errorf("%s = %s", id, s)
 		}
@@ -284,7 +284,7 @@ func TestProvisionalCorrectAPI_RefusedWhenChallengeAwaitsHuman(t *testing.T) {
 	if code != 409 || errCode(t, body) != "invalid_transition" || !strings.Contains(body, "PD-1") {
 		t.Errorf("%d %s", code, body)
 	}
-	if pdStatuses(t, ws)["PD-1"] != "pending" || coretest.CountChallenges(t, ws) != 1 {
+	if uiPDStatuses(t, ws)["PD-1"] != "pending" || coretest.CountChallenges(t, ws) != 1 {
 		t.Errorf("何も変えない")
 	}
 }
@@ -299,7 +299,7 @@ func TestProvisionalWriteAPIs_NeedCSRF(t *testing.T) {
 			t.Errorf("%s: 誤った CSRF = %d, want 403", path, code)
 		}
 	}
-	if pdStatuses(t, ws)["PD-1"] != "pending" {
+	if uiPDStatuses(t, ws)["PD-1"] != "pending" {
 		t.Errorf("書いてはいけない")
 	}
 }
@@ -319,7 +319,7 @@ func TestProvisionalConfirmAPI_EmptySetConflictsAndBodyLimit(t *testing.T) {
 	if code, _ := apiPost(t, port, pdCorrectPath("PD-1"), bigText); code != 400 {
 		t.Errorf("直す口の上限超過: %d", code)
 	}
-	if pdStatuses(t, ws)["PD-1"] != "pending" {
+	if uiPDStatuses(t, ws)["PD-1"] != "pending" {
 		t.Errorf("書いてはいけない")
 	}
 }

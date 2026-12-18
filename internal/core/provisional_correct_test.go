@@ -26,10 +26,12 @@ func pdDoneStore(t *testing.T, n int) *Store {
 	coretest.Exec(t, s.workspace,
 		`INSERT INTO task_plan (challenge_id, version, body, created_at) VALUES (?, 1, ?, ?)`,
 		mustParseChallengeID(t, c.ID), pdDonePlanBody, "2026-01-01T00:00:00.000Z")
-	seedPDs(t, s, n)
+	// 人の完了の承認は、その課題の未確認の見てほしいものを認める。完了した課題の未確認の仮決めは、承認の後に種まきする
+	// （完了の後に残る仮決め。経路 invoker の完了と同じ状態）。
 	if got, _, err := approveCompletion(t, s, c.ID, false, verifiedAttestationForTest(t, c.ID)); err != nil || got.Status != StatusDone {
 		t.Fatalf("approveCompletion = %+v, %v; want done", got, err)
 	}
+	seedPDs(t, s, n)
 	return s
 }
 

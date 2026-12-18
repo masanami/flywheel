@@ -409,6 +409,7 @@ const summary = {
     mergeability_note: "",
     other_pending_operations: [],
     pairs: [],
+    provisional_ids: [],
     plan: null,
     spec_draft_answers: [],
     spec_is_draft: false,

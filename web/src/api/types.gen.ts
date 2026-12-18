@@ -1058,6 +1058,7 @@ export interface ApprovalSummary {
   other_pending_operations: ApprovalOtherOperation[];
   pairs: StagePair[];
   plan: ApprovalPlan | null;
+  provisional_ids: string[];
   releases: ApprovalRelease[];
   spec_draft_answers: SpecDraftAnswer[];
   spec_path: string | null;
