@@ -71,7 +71,9 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "TestMain: %v\n", err)
 		os.Exit(1)
 	}
+	restoreHome := isolateHome()
 	code := m.Run()
+	restoreHome()
 	removeInitTemplate()
 	cleanupHarness()
 	cleanupClaude()

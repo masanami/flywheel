@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -359,6 +360,9 @@ func (s *Store) Import(ctx context.Context, data []byte) (int, error) {
 }
 
 // ImportFromFile は path のファイルを Import する。読めないファイルは ErrValidation。
+// 中身の先頭が gzip の印（0x1f 0x8b。名前は見ない）なら、展開しながら末尾の検査（チェックサムと長さ）まで
+// 読み切ってから、圧縮していない書き出しと同じ Import へ渡す。切れた控え・印だけのもの・壊れた圧縮は
+// 何も書かず ErrValidation。展開した中身はファイルに残さない。
 func (s *Store) ImportFromFile(ctx context.Context, path string) (*ImportResult, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -367,6 +371,16 @@ func (s *Store) ImportFromFile(ctx context.Context, path string) (*ImportResult,
 	data, err := os.ReadFile(abs)
 	if err != nil {
 		return nil, importInvalid("cannot read %s: %v", abs, err)
+	}
+	if len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b {
+		zr, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return nil, importInvalid("%s is not a valid gzip file: %v", abs, err)
+		}
+		data, err = io.ReadAll(zr)
+		if err != nil {
+			return nil, importInvalid("%s is a broken gzip file: %v", abs, err)
+		}
 	}
 	version, err := s.Import(ctx, data)
 	if err != nil {
