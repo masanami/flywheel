@@ -116,5 +116,20 @@ export function explainedSeed(
       ],
     }),
   ];
+  // タスクに付いた説明つきの問い（タスクの詳細にも出す）。C-28 の T-44 は答え待ちのタスク。
+  const c28 = alpha.items.find((i) => i.c.id === "C-28");
+  if (!c28) throw new Error("C-28 がありません");
+  c28.holds = [
+    ...c28.holds,
+    {
+      ...explainedHold(
+        "H-213",
+        10,
+        PREPARED_EXPLANATION,
+        "タスクの品質検査が落ちました。\nログ: /var/tmp/flywheel/task-quality.log",
+        { scope: "task", task_id: "T-44" },
+      ),
+    },
+  ];
   return out;
 }
