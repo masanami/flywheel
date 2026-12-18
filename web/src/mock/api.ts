@@ -350,6 +350,7 @@ export function createMockApi(
                 challenge_id: m.c.id,
                 awaiting_human: h.supervisor_state !== "pending",
                 check: h.check ?? "",
+                explanation: h.explanation ?? null,
                 from_status: h.from_status,
                 hold_id: h.hold_id,
                 options: h.options,
@@ -697,7 +698,7 @@ function observationGroupsOf(runs: Run[]): RunObservationGroup[] {
     const k = String(r.contract_run_id ?? r.task_id);
     by.set(k, [...(by.get(k) ?? []), r]);
   }
-  return [...by.values()].map((rs) => {
+  const groups = [...by.values()].map((rs) => {
     const sorted = [...rs].sort((a, b) =>
       a.started_at.localeCompare(b.started_at),
     );
@@ -705,12 +706,15 @@ function observationGroupsOf(runs: Run[]): RunObservationGroup[] {
     const last = sorted[sorted.length - 1] as Run;
     return {
       contract_run_id: first.contract_run_id ?? null,
-      count: sorted.length,
+      count: sorted.reduce((n, r) => n + (r.observation_count ?? 1), 0),
       first_at: first.started_at,
       first_run_id: first.id,
-      last_at: last.started_at,
+      last_at: last.observation_last_started_at ?? last.started_at,
+      last_observation_run_id: last.id,
       last_run_id: last.id,
       task_id: first.task_id,
     };
   });
+  // 最後の確認の始まりが新しい順（サーバと同じ）。
+  return groups.sort((a, b) => b.last_at.localeCompare(a.last_at));
 }

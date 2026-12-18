@@ -432,7 +432,7 @@ it("行は flex の 1 行で、番号は等幅の小さな灰、題名は太字�
   expect(rule(".work-help summary")).toContain("var(--radius-round)");
 });
 
-it("#1777: 行の番号は取り込み元の Issue の番号（無ければ課題の番号）、最近の完了は完了の日時と使った額を出す", async () => {
+it("#1777: 行の番号は Issue の番号の有無によらず課題の番号（C-xxx）、最近の完了は完了の日時と使った額を出す", async () => {
   const root = await open(
     [
       { ...row("C-1", {}), issue_number: 1491 },
@@ -461,7 +461,7 @@ it("#1777: 行の番号は取り込み元の Issue の番号（無ければ課�
   const ids = [...root.querySelectorAll(".work-row .work-id")].map(
     (e) => e.textContent,
   );
-  expect(ids).toEqual(["#1491", "C-2"]);
+  expect(ids).toEqual(["C-1", "C-2"]);
   const metas = await within(root).findAllByTestId("recent-meta");
   expect(metas[0]?.textContent).toMatch(
     /^12\/04 \d\d:\d\d・使った額 15\.3 USD$/,

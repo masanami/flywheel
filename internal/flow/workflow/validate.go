@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Options は Validate が外部の実在を確かめるための場所。
@@ -288,6 +289,9 @@ func (v *validator) gate(s *Step) {
 	}
 	if len(s.DelegateInputs) > 0 {
 		v.delegateInputs(s)
+	}
+	if s.OwnerText != nil {
+		v.ownerText(s)
 	}
 	switch {
 	case s.Refresh == "":
@@ -890,6 +894,49 @@ func (v *validator) uncountedCycles() {
 	for _, s := range v.wf.Steps {
 		if color[s.ID] == white && !reported {
 			visit(s.ID)
+		}
+	}
+}
+
+// ownerText は関門の owner_text の検査。type: input の関門だけに書け、situation と inputs のすべての値の label・effect が要る。
+// inputs に無い値・足りない値・空の文・改行・重なる label・長さの超過は誤りにする（長さはコードポイントで数える）。
+func (v *validator) ownerText(s *Step) {
+	ot := s.OwnerText
+	if s.GateType != GateInput {
+		v.errf(s.OwnerTextLine, "steps.%s: owner_text is only valid for type input (an observe gate has no options to describe)", s.ID)
+		return
+	}
+	check := func(line int, what, text string, limit int) {
+		switch {
+		case strings.TrimSpace(text) == "":
+			v.errf(line, "steps.%s: owner_text.%s must not be empty", s.ID, what)
+		case strings.ContainsAny(text, "\r\n"):
+			v.errf(line, "steps.%s: owner_text.%s must be a single line", s.ID, what)
+		case utf8.RuneCountInString(text) > limit:
+			v.errf(line, "steps.%s: owner_text.%s is longer than %d characters", s.ID, what, limit)
+		}
+	}
+	check(s.OwnerTextLine, "situation", ot.Situation, OwnerTextSituationMax)
+	seen := map[string]bool{}
+	labels := map[string]string{}
+	for _, o := range ot.Options {
+		if !slices.Contains(s.GateInputs, o.Value) {
+			v.errf(o.Line, "steps.%s: owner_text.options.%s is not one of the gate inputs", s.ID, o.Value)
+			continue
+		}
+		seen[o.Value] = true
+		check(o.Line, "options."+o.Value+".label", o.Label, OwnerTextLabelMax)
+		check(o.Line, "options."+o.Value+".effect", o.Effect, OwnerTextEffectMax)
+		if l := strings.TrimSpace(o.Label); l != "" {
+			if prev, dup := labels[l]; dup {
+				v.errf(o.Line, "steps.%s: owner_text.options.%s.label %q is the same as the label of %s", s.ID, o.Value, o.Label, prev)
+			}
+			labels[l] = o.Value
+		}
+	}
+	for _, in := range s.GateInputs {
+		if !seen[in] {
+			v.errf(s.OwnerTextLine, "steps.%s: owner_text.options needs %s (every gate input needs a label and an effect)", s.ID, in)
 		}
 	}
 }

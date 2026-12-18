@@ -175,8 +175,8 @@ func assertBackupPhaseContract(t *testing.T, where string, pm map[string]any) {
 		t.Errorf("%s.result is not an object: %#v", where, pm["result"])
 		return
 	}
-	if got := sortedKeys(keysOf(res)); !reflect.DeepEqual(got, []string{"commit", "detail", "outcome"}) {
-		t.Errorf("%s.result keys = %v, expected = [commit detail outcome]", where, got)
+	if got := sortedKeys(keysOf(res)); !reflect.DeepEqual(got, []string{"archive", "commit", "detail", "outcome"}) {
+		t.Errorf("%s.result keys = %v, expected = [archive commit detail outcome]", where, got)
 	}
 }
 

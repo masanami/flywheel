@@ -75,9 +75,15 @@ func sharedHaltTx(ctx context.Context, tx *sql.Tx) (CycleEndReason, error) {
 //
 //   - 周が存在しない・既に終了していれば ErrValidation
 //   - ほかの側の、この周の開始以後の止まりの印があれば、印の理由のエラー
-//   - 「使った額 ＋ 予約額 ＋ 評価額 ＞ この周の上限額」なら *cycleBudgetError（等号は起動してよい）。使った額と予約額は、
+//   - 「使った額 ＋ 予約額 ＋ 評価額 ＞ 上限額」なら（上限額は、この書き込みの中で読み直した宣言の cycle_budget_usd。読めなければ最後に読めた額で、
+//     周の記録の額が違えば同じ書き込みで合わせる。docs/features/settings-apply-to-running-cycle.md） *cycleBudgetError（等号は起動してよい）。使った額と予約額は、
 //     側を持つ周では開いているすべての側の周の合計、側を分けない周（個別の操作）ではその周の分
-func evalCycleBudgetTx(ctx context.Context, tx *sql.Tx, cyid, maxBudgetMicros int64) error {
+func (s *Store) evalCycleBudgetTx(ctx context.Context, tx *sql.Tx, cyid, maxBudgetMicros int64) error {
+	return s.evalCycleBudget(ctx, tx, cyid, maxBudgetMicros, true)
+}
+
+// evalCycleBudget は evalCycleBudgetTx の本体。syncRecord が偽（事前検査）なら、周の記録の額を書かない（読み取りだけ）。
+func (s *Store) evalCycleBudget(ctx context.Context, tx *sql.Tx, cyid, maxBudgetMicros int64, syncRecord bool) error {
 	cyc, err := loadCycleByID(ctx, tx, cyid)
 	if err != nil {
 		return err
@@ -94,6 +100,15 @@ func evalCycleBudgetTx(ctx context.Context, tx *sql.Tx, cyid, maxBudgetMicros in
 		return errHaltedByOtherSideBudget
 	case CycleEndRateLimited:
 		return errHaltedByOtherSideRateLimit
+	}
+	// 自分の周に上限到達の印が付いた後は、上限を上げてもその周は新しい起動をしない（次のサイクルから新しい額で判定する）。
+	var own sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT halt_reason FROM cycle WHERE id = ?`, cyid).Scan(&own); err != nil {
+		return err
+	}
+	if own.String == string(CycleEndBudget) {
+		// 印の時刻を進めるため、自分の上限に当たったときと同じ扱い（writeLaunch が印を書き直す）。
+		return &cycleBudgetError{cycleID: cyid}
 	}
 	var used int64
 	if err := tx.QueryRowContext(ctx,
@@ -116,7 +131,16 @@ func evalCycleBudgetTx(ctx context.Context, tx *sql.Tx, cyid, maxBudgetMicros in
 	if yields {
 		need *= 2
 	}
-	if used+need <= cyc.BudgetUSD {
+	// 比べる額は、この書き込みの中で読み直した宣言の額（読めなければ最後に読めた額。まだ 1 度も読めていなければ周の記録の額）。
+	// 周の記録の額が違えば、断るときも含めて同じ書き込みで合わせる（終わりの文の「消費/上限」が、判定と同じ額になる）。
+	// 費用の判定より前に書いてよいのは、この額だけ。
+	limit := usdToMicros(s.currentCycleBudgetUSD(microsToUSD(cyc.BudgetUSD)))
+	if syncRecord && limit != cyc.BudgetUSD {
+		if _, err := tx.ExecContext(ctx, `UPDATE cycle SET budget_usd = ?1 WHERE id = ?2`, limit, cyid); err != nil {
+			return err
+		}
+	}
+	if used+need <= limit {
 		return nil
 	}
 	if retro {
@@ -161,6 +185,11 @@ func (s *Store) writeLaunch(ctx context.Context, fn func(tx *sql.Tx) error) erro
 		if errors.As(err, &over) {
 			refused = err
 			return s.haltCycleTx(ctx, tx, over.cycleID, CycleEndBudget)
+		}
+		if errors.Is(err, errRetroBudgetYield) {
+			// 振り返りの側は止まりの印を書かない。周の記録の額の合わせ（evalCycleBudgetTx）だけを残す。
+			refused = err
+			return nil
 		}
 		return err
 	}); err != nil {

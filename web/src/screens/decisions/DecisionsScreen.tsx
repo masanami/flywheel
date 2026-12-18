@@ -44,6 +44,12 @@ export function DecisionsScreen({
   const [kept, setKept] = useState<
     Record<string, ProvisionalDecisionWithStatus>
   >({});
+  // 409 で断られた行（読み直しで消さずに、理由と書いた文を残す）。
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  const onStale = (id: string) => {
+    setPinned((cur) => new Set(cur).add(id));
+    reload();
+  };
   const setDraft = (id: string, text: string | null) =>
     setDrafts((cur) => {
       const next = { ...cur };
@@ -76,6 +82,8 @@ export function DecisionsScreen({
           drafts={drafts}
           setDraft={setDraft}
           onCorrected={onCorrected}
+          onStale={onStale}
+          pinned={pinned}
           reload={reload}
         />
       ) : null}
@@ -90,6 +98,8 @@ function Loaded({
   drafts,
   setDraft,
   onCorrected,
+  onStale,
+  pinned,
   reload,
 }: {
   agentName: string;
@@ -98,6 +108,8 @@ function Loaded({
   drafts: Record<string, string>;
   setDraft: (id: string, text: string | null) => void;
   onCorrected: (d: ProvisionalDecisionWithStatus) => void;
+  onStale: (id: string) => void;
+  pinned: ReadonlySet<string>;
   reload: () => void;
 }) {
   // この画面で直した行は、読み直しの値より送った結果を優先する（読み直しが直す前の値を返しても、結果を出し続ける）。
@@ -114,6 +126,7 @@ function Loaded({
         : d;
     }),
     new Set(Object.keys(kept)),
+    pinned,
   );
   return (
     <>
@@ -130,6 +143,7 @@ function Loaded({
               drafts={drafts}
               setDraft={setDraft}
               onCorrected={onCorrected}
+              onStale={onStale}
               reload={reload}
             />
           ))}
@@ -210,6 +224,7 @@ function GroupView({
   drafts,
   setDraft,
   onCorrected,
+  onStale,
   reload,
 }: {
   agentName: string;
@@ -217,6 +232,7 @@ function GroupView({
   drafts: Record<string, string>;
   setDraft: (id: string, text: string | null) => void;
   onCorrected: (d: ProvisionalDecisionWithStatus) => void;
+  onStale: (id: string) => void;
   reload: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -265,7 +281,7 @@ function GroupView({
               draft={drafts[d.id] ?? null}
               onDraft={setDraft}
               onCorrected={onCorrected}
-              onStale={reload}
+              onStale={onStale}
             />
           ))}
       </ul>

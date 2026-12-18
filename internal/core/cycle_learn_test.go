@@ -12,7 +12,7 @@ import (
 // （AC-222。docs/features/m4.5-learning-and-self-improvement.md）。J6 の写像そのものは judgment_j6_test.go が持つ。
 
 func (f *j6Fixture) cycleInput() CycleRunInput {
-	return CycleRunInput{Trigger: "manual", AgentDecl: f.agent, Invoker: f.inv, WorkspaceGit: &fakeWorkspaceGit{}}
+	return CycleRunInput{Trigger: "manual", AgentDecl: f.pinned(), Invoker: f.inv, WorkspaceGit: &fakeWorkspaceGit{}}
 }
 
 // learn の段は最後に実行され、接続ツールの宣言（ConnDecl）が無くても skipped にならず、未分類の発生を持つ

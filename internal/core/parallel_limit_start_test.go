@@ -192,8 +192,8 @@ func TestPlan_RaisingTheLimitStartsTheWaitingDelegationWhileTheOtherRunKeepsRunn
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	g.release(12)
 	g.release(11)
+	g.release(12)
 	o := <-done
 	if o.err != nil || len(o.res.Items) != 2 || len(o.res.NotStarted) != 0 {
 		t.Fatalf("res = %+v err = %v, want both started in the same cycle", o.res, o.err)

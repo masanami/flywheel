@@ -104,7 +104,7 @@ export function DecisionRow({
   // 直せた。直した後の要素（結果を行に示す）。
   onCorrected: (d: ProvisionalDecisionWithStatus) => void;
   // 409 で断られた。呼び出し側が読み直す（自動ではやり直さない）。
-  onStale: () => void;
+  onStale: (id: string) => void;
   // 記録だけのもの: 「直す」を置かない。
   readOnly?: boolean;
 }) {
@@ -127,7 +127,7 @@ export function DecisionRow({
     } catch (err) {
       // 断られた理由を行に出し、書いた文は残す。409 は読み直す（自動ではやり直さない）。
       setError(err);
-      if (err instanceof ApiError && err.status === 409) onStale();
+      if (err instanceof ApiError && err.status === 409) onStale(d.id);
     } finally {
       setBusy(false);
     }

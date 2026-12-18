@@ -80,6 +80,12 @@ type ContractRequestedAction struct {
 	// GateOpenedAt は、契約の requested_action.gate_opened_at（任意の文字列。delegate_inputs を持つ待ちだけが出す）。そのゲートが開いた時刻。
 	// 関門を解くコマンドへ渡して、SV が判断する間に別の関門に替わっていないことを照らす。
 	GateOpenedAt string
+	// OwnerText は、契約の requested_action.owner_text（任意。フローの定義が書いた、止まった所の文と選択肢の表示名・選ぶと何が起きるか）。
+	// 欄が無い・形が合わないときは nil（その欄の全体を無いものとして読む。問いの作成・ほかの欄には影響しない）。
+	OwnerText *ContractOwnerText
+	// PriorAnswers は、契約の requested_action.prior_answers（任意。同じ実行・同じ関門に前に答えた値ごとの回数。1 以上）。
+	// 欄が無い・形が合わないときは nil。
+	PriorAnswers map[string]int
 }
 
 // ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と
@@ -566,6 +572,9 @@ type contractRunRow struct {
 	// autoObservation は DB の列ではない。真なら、この行へ呼ぶ resume は、観測の待ちから自動で呼ぶ（答えを持たない）もので、
 	// 状態確認と同じく変化の無いものを印付きにする。人・監督の回答で呼ぶ resume は偽のまま（出来事として残す）。
 	autoObservation bool
+	// observedRunID は DB の列ではない。この行へ最後に呼んだ変化の無い確認になりうる呼び出し（状態の確認、観測の待ちからの答え無しの resume）の
+	// flywheel の run（内部整数 ID。無ければ 0）。続く扱いが済んだ後に、呼び出し側が束の行へ寄せる run を決める。
+	observedRunID int64
 	// sentNote は DB の列ではない。この周の resume で、保留（sentNoteHold）への回答の添え書きを渡したときの文。resume の出力が
 	// 「添え書きはどのステップにも届かなかった」と返したら、作業ログへ残す（recordUndeliveredNote）。
 	sentNote     string
@@ -832,8 +841,12 @@ func (s *Store) contractRepoWorkDir(ctx context.Context, agent *AgentDeclaration
 	var planOK bool
 	var binding *sourceBinding
 	var doneCovers map[string]bool
+	var limitFacts planRunLimitFacts
 	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
 		if plan, planOK, err = loadApprovedPlanAnySpec(ctx, tx, cid); err != nil || !planOK {
+			return err
+		}
+		if limitFacts, err = loadPlanRunLimitFacts(ctx, tx, cid, int64(plan.Version)); err != nil {
 			return err
 		}
 		if doneCovers, err = loadDoneTaskCovers(ctx, tx, cid); err != nil {
@@ -848,12 +861,16 @@ func (s *Store) contractRepoWorkDir(ctx context.Context, agent *AgentDeclaration
 	if !planOK || conn == nil {
 		return "", false, nil
 	}
-	validated, vok := validateJ2Output([]byte(plan.Spec), j2ValidationContext{Agent: agent, Conn: conn, HasSource: binding != nil, SkipFlowReason: true, RecheckCriteria: true, DoneCovers: doneCovers})
+	validated, vok := validateJ2Output([]byte(plan.Spec), j2ValidationContext{Agent: agent, Conn: conn, HasSource: binding != nil, SkipFlowReason: true, SkipRunLimit: true, RecheckCriteria: true, DoneCovers: doneCovers})
 	if !vok {
 		return "", false, nil
 	}
 	task, ok := validated.soleTask()
 	if !ok {
+		return "", false, nil
+	}
+	// 実装の枠と 1 回の実行の上限の比べ（決められないときと同じく、作業場所を決めない）。
+	if v := decidePlanRunLimit(limitFacts, validated, s.liveDeclaration(agent)); len(v.exceeded) > 0 {
 		return "", false, nil
 	}
 	repo, _ := conn.findConnectorRepo(task.Repo)
@@ -1082,11 +1099,13 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 			Workspace: s.workspace, WorkDir: s.contractWorkDir(workDir), RunDir: runDirPath(s.workspace, formatRunID(runIDInt)),
 			Command: command, TimeoutSec: in.AgentDecl.TimeoutSec.Delegate,
 		},
-		Invoke: call, MaxMicros: maxMicros, TaskIDInt: taskID, HoldSuccessEnd: usesIntegration, Agent: in.AgentDecl,
+		// 起動の結果の止まりを誰に渡すかは、決める時点（起動の呼び出しの直前に写しを作る）の値で見る。
+		Invoke: call, MaxMicros: maxMicros, TaskIDInt: taskID, HoldSuccessEnd: usesIntegration, Agent: s.liveDeclaration(in.AgentDecl),
 	})
 	if err != nil {
 		return nil, err
 	}
+	in.AgentDecl = s.liveDeclaration(in.AgentDecl)
 	if err := s.afterContractRead(ctx, rep, connector, in.releaseSource()); err != nil {
 		return nil, err
 	}
@@ -1172,7 +1191,7 @@ func (s *Store) beginContractRunMarked(ctx context.Context, cid int64, cycleID, 
 				}
 			}
 			if cycleID != nil {
-				if err := evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
+				if err := s.evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
 					return err
 				}
 			}
@@ -1316,6 +1335,8 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 	if result != RunResultSucceeded {
 		status = nil
 	}
+	// 成功して契約の出力として読めた呼び出しか。別のプロセスが先に終えていて下で status を nil にしても、この真偽は変わらない。
+	readable := status != nil
 
 	// 費用の差分は書き込みのトランザクションの中で、その時点の累計を読み直して決める（別のプロセスが先に
 	// 同じ契約の run を読んで記録していても、二重に数えない）。
@@ -1412,9 +1433,10 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 		}
 		unchanged = artifactsSame && c.observationUnchanged(result, status, delta)
 		output := string(out.RawOutput)
-		if c.Observation && result == RunResultSucceeded && status != nil {
-			// 状態の確認の出力は、全ステップの履歴と図を含めず、状態・要約・要求・成果物と今のステップだけを残す
-			// （全ステップは contract_run_step、図は contract_run.definition_graph に保存する）。読めなければ生のまま。
+		if readable {
+			// 成功して読めた出力は、呼び出しの種類（開始・状態の確認・再開・承認・取り消し）と契約の実行の種類によらず、
+			// 状態・要約・要求・成果物と今のステップだけを残す（全ステップは contract_run_step、図は contract_run.definition_graph に
+			// 保存する）。別のプロセスが先に終えていた場合も同じ。JSON として読めなければ生のまま。
 			if slim, ok := slimObservationOutput(out.RawOutput); ok {
 				output = slim
 			}
@@ -1621,7 +1643,7 @@ func (s *Store) holdForContract(ctx context.Context, c contractCall, question st
 //
 // 契約の実行の終わり・回収の保留で、止まり方は delegate_stopped（agent は宣言の supervisor を見るために渡す。nil は宣言の既定と同じ扱い）。
 func (s *Store) holdReclaimedContractStart(ctx context.Context, runID, challengeID, question string, agent *AgentDeclaration) (bool, error) {
-	return s.holdContractWithStop(ctx, runID, challengeID, question, holdReasonContractStopped, stopHoldOptions(StopKindDelegateStopped, agent))
+	return s.holdContractWithStop(ctx, runID, challengeID, question, holdReasonContractStopped, stopHoldOptions(StopKindDelegateStopped, s.liveDeclaration(agent)))
 }
 
 // holdContractWithReason は holdReclaimedContractStart と同じ保留を、理由 reason で、止まり方を渡さずに立てる。
@@ -2112,6 +2134,9 @@ func (s *Store) PollContractRuns(ctx context.Context, in ContractPollInput) ([]C
 		if busy {
 			continue
 		}
+		// 状態の確認 1 件ごとに写しを作る（止まり・子の問い・人あての関門を誰に渡すかを、この 1 件の中では同じ値で決める）。
+		in := in
+		in.AgentDecl = s.liveDeclaration(in.AgentDecl)
 		connector, err := findCLIConnector(in.ConnDecl, row.ConnectorID)
 		var rep *ContractRunReport
 		if err == nil {
@@ -2289,7 +2314,7 @@ func (s *Store) holdUnrecordedContractStops(ctx context.Context, agent *AgentDec
 	held := 0
 	var firstErr error
 	for _, t := range targets {
-		ok, err := s.holdReclaimedContractStart(ctx, formatRunID(t.runID), formatChallengeID(t.challengeID), t.question, agent)
+		ok, err := s.holdReclaimedContractStart(ctx, formatRunID(t.runID), formatChallengeID(t.challengeID), t.question, s.liveDeclaration(agent))
 		if err != nil {
 			firstErr = firstErrOr(firstErr, err)
 			continue

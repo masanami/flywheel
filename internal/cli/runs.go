@@ -33,7 +33,7 @@ func runRuns(a Args) (any, error) {
 }
 
 // runsText は --json 無しの runs の表示（形式の安定は保証しない）。変化の無かった状態確認は、委譲ごとの束を 1 行にする
-// （束ね方は core.GroupRunObservations。束の行は、束の最後の確認の位置に置く）。束に入らない印付きの run は、ふつうの行で出す。
+// （束ね方は core.GroupRunObservations。束の行は、束の最後の束の行の位置に置く）。束に入らない印付きの run は、ふつうの行で出す。
 func runsText(runs []core.Run) string {
 	if len(runs) == 0 {
 		return "run はありません\n"
@@ -66,12 +66,14 @@ func runsText(runs []core.Run) string {
 	return b.String()
 }
 
-// writeObservationGroup は変化の無かった状態確認の束の 1 行。2 件以上なら、最初と最後の run の ID（途中に束に入らない
-// run が挟まりうるので「…」でつなぎ、件数を添える）と時刻を示す。
+// writeObservationGroup は変化の無かった状態確認の束の 1 行。件数を添える。束の行が 2 つ以上なら、最初と最後の束の行の ID を「…」でつなぐ（途中に束に入らない
+// run が挟まりうる）。件数が 2 以上なら、最初と最後の確認の時刻の範囲を示す。
 func writeObservationGroup(b *strings.Builder, g core.RunObservationGroup) {
 	ids, at := g.LastRunID, g.LastAt.UTC().Format(time.RFC3339)
-	if g.Count > 1 {
+	if g.FirstRunID != g.LastRunID {
 		ids = g.FirstRunID + " … " + g.LastRunID
+	}
+	if g.Count > 1 {
 		at = g.FirstAt.UTC().Format(time.RFC3339) + "〜" + at
 	}
 	fmt.Fprintf(b, "%s（%d 件） contract 状態の確認（変化なし） challenge=%s %s\n", ids, g.Count, g.ChallengeID, at)

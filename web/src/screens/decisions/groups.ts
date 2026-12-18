@@ -26,11 +26,15 @@ const idNum = (id: string): number => Number(id.replace(/^\D+/, ""));
 export function groupDecisions(
   list: ProvisionalDecisionWithStatus[],
   keptIds: ReadonlySet<string>,
+  // 409 で断られた行。読み直しで状態が変わっても、断りの理由と書いた文を残すために出し続ける。
+  pinnedIds: ReadonlySet<string> = new Set(),
 ): { review: ChallengeGroup[]; recordOnlyOnly: ChallengeGroup[] } {
   const byChallenge = new Map<string, ChallengeGroup>();
   for (const d of list) {
     const isReview = d.review_class === "review" && d.status === "pending";
-    const isKept = d.status === "corrected" && keptIds.has(d.id);
+    const isKept =
+      (d.status === "corrected" && keptIds.has(d.id)) ||
+      (d.status !== "pending" && pinnedIds.has(d.id));
     const isRecordOnly =
       d.review_class === "record_only" && d.status === "pending";
     if (!isReview && !isKept && !isRecordOnly) continue;

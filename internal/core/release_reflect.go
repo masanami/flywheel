@@ -137,7 +137,7 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 		return j, nil
 	}
 	// サイクルの費用の上限は、flywheel の run を記録するのと同じ書き込みで評価する（超えるなら何も残らない）。
-	maxMicros := usdToMicros(agent.MaxRunBudgetUSD)
+	maxMicros := usdToMicros(s.liveDeclaration(agent).MaxRunBudgetUSD) // 起動 1 件ごとに読み直す
 	runIDInt, err := s.beginReflectRun(ctx, row, opts.cycleID, maxMicros, agent.MaxParallelRuns)
 	if reason, ok := cycleRefusal(err); ok {
 		return releaseJudgment{}, &releaseNotStartedError{reason: reason}
@@ -233,7 +233,7 @@ func (s *Store) beginReflectRun(ctx context.Context, row *operationRow, cycleID 
 			return errReflectSlotFull
 		}
 		if cycleID != nil {
-			if err := evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
+			if err := s.evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
 				return err
 			}
 		}

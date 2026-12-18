@@ -38,7 +38,7 @@
 - マージ前の確かめのステップ（`merge-review`。種類 `llm`、指示文 `prompts/ticket-merge-review.md`、出力の型 `schemas/merge-review-result.json`〔`outcome` は `approve`・`blocked`、`summary`、`reviewed_head`〕、`session: new`、`budget_usd: 3`、`timeout: 30m`）
   - `approve` → `merge`、`blocked` → `review-human`。
 - 入れる段（`merge`。種類 `pull-request`、`action: land`、`with.approved_ref: $steps.merge-review.reviewed_head`、`forbid_default_base: true`）
-  - PR の先頭が `reviewed_head` と同じで、宛先の最新を含み、宛先が既定ブランチでないときだけ入れる（`landed` → `cleanup`）。`mismatch`・`blocked` → `review-human`。`behind` → `merge-sync` → `merge-push` → `review`。
+  - PR の先頭が `reviewed_head` と同じで、宛先の最新を含み、宛先が既定ブランチでないときだけ入れる（`landed` → `cleanup`）。`mismatch`・`blocked` → `review-human`。`behind` → `merge-sync`。何も変わらなければ `merge-push` → `review`。衝突なしで中身が変われば `check-route`（宣言が `local`・無い・読めないなら `quality`、`ci` なら飛ばす）→ `publish` → `ci` → `linux-ci` → `sync-ci` → `review`。衝突を解いたら `merge-sync-resolve` → `merge-sync-resolved` → `quality` → `publish` → … → `review`（宣言に関わらず品質ゲートを通る）。どの道も宛先へは入れず、もう一度 `ready` を受けて `merge-review` からやり直す。
 - 既定ブランチ宛は `human-merge`（種類 `gate`・`type: observe`・`decider: human`。人がマージする）。
 - 入れる段（`land`）は、通した中身（`approved_ref`）と PR の先頭が一致し、宛先の最新を含むときだけ PR を入れる。一致しなければ `mismatch` でレビュー待ちへ戻る。
 
@@ -135,7 +135,7 @@
 1. **先頭を控える**: 何よりも先に `gh pr view <inputs.pr> --json headRefOid,baseRefName` を実行し、`headRefOid` を `reviewed_head` に入れる。確かめの途中や後で読み直した値に差し替えない。控えられなければ `reviewed_head` を空文字にして `blocked`。
 2. **宛先の確かめ**: PR の実際の宛先が `inputs.base` と違う・リポジトリの既定ブランチである場合は `blocked`（いまの決まりを引き継ぐ）。
 3. **機械の判定**: `claude-harness-run pr-merge-preflight <inputs.pr>` を、待ちの秒数の引数を付けずに回し、スクリプトの待ちを途中で打ち切らない。非 0 で終わったら `blocked`。`block_reasons` に `ci_failed`・`changes_requested`・`merge_blocked` のどれかがあれば、理由を `summary` に書いて `blocked`。`gate` が `production` なら `blocked`。（スクリプトを flywheel の機械のステップへ移すのは S2）
-4. **コンフリクト**: `block_reasons` の `conflicting` は `blocked` の理由にせず、残りの確かめを続ける。rebase・コミット・push・コンフリクトの解消をしない（宛先の取り込みは後の機械の段 `merge` の `behind` → `merge-sync` が行う。いまの決まりを引き継ぐ）。
+4. **コンフリクト**: `block_reasons` の `conflicting` は `blocked` の理由にせず、残りの確かめを続ける。rebase・コミット・push・コンフリクトの解消をしない（宛先の取り込みは後の機械の段 `merge` の `behind` → `merge-sync`（衝突は `merge-sync-resolve`）が行う。いまの決まりを引き継ぐ）。
 5. **読む**: PR の本文・会話のコメント（`gh pr view <inputs.pr> --json title,body,comments`）と、`COMMENTED` のレビュー本文（preflight の `commented_bodies`）を読み、PR 本文と紐づく Issue の要件を満たしているかを確かめる。人の保留の指示・未対応の依頼・重大な指摘があれば `blocked`。
 6. **別の目（コードのレビュー）**: 危うさの条件（preflight の `risk.touches_sensitive` が真か、`commented_bodies` が 1 件以上）に当たらなければ `@code-reviewer` を 1 回呼ぶ。当たれば `@code-reviewer` を 3 つの観点（要件の充足・セキュリティ・試験の妥当性）で 1 つのメッセージで並べて呼び、1 つでも止める側（`verdict: "hold"` か `blockers` が空でない）なら止める側にする（多数決にしない）。どの観点も PR の差分（`gh pr diff`）だけを根拠にさせる。応答が無い・形が違う観点があれば、その観点を「止める理由なし」と読まずに `blocked`。サブエージェントは結果を受け取ってから返す（裏で走らせたまま返さない）。
 7. **指摘を疑う**: 6 で止める理由が出たら、1 件ごとに `@finding-verifier` を 1 体呼ぶ。`refuted` だけを捨て、`confirmed`・`uncertain`・応答なしは残す。具体的な場所を持たない `hold` は、疑わずに残す。残った理由が 1 件以上なら、PR へ修正依頼のコメント（理由の場所と中身の一覧）を残して `blocked`。

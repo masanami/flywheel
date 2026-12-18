@@ -55,7 +55,7 @@ func newExpandCLIFixture(t *testing.T) *paFixture {
 func expandCycleInput(f *paFixture, inv JudgmentInvoker, del DelegationInvoker) CycleRunInput {
 	return CycleRunInput{
 		Contract: &fakeContractClient{startOut: contractOut(ContractStateFailed, nil, nil) /* 起動した後は、実行が終わる状態にして、サイクルが待ち続けないようにする */, uniqueRunIDs: true},
-		Trigger:  "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
+		Trigger:  "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
 		Delegate: del, Git: newFakeSlotGit(), Reconcile: newFakeBranchSource(), Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
 		WorkspaceGit: &fakeWorkspaceGit{},
 	}

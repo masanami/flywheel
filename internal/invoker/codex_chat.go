@@ -632,7 +632,11 @@ func (c *codexChat) finishTurn(turn codex.Turn, completed bool) {
 		if u.ModelContextWindow != nil {
 			contextWindow = *u.ModelContextWindow
 		}
-		end.Usage = &core.ChatUsage{Model: c.model, Effort: c.effort, InputTokens: u.Last.Input, ContextWindow: contextWindow, MeasuredAt: time.Now()}
+		// 最新の使用量の入力が 0 以下のとき（圧縮の後など）は、主会話の API 入力を表さないので、値を渡さない
+		// （前の値を残すのは core）。窓が無いときは 0 を渡し、実行モデルと effort だけが新しくなる。
+		if u.Last.Input > 0 {
+			end.Usage = &core.ChatUsage{Model: c.model, Effort: c.effort, InputTokens: u.Last.Input, ContextWindow: contextWindow, MeasuredAt: time.Now()}
+		}
 		delta, valid := u.Total.Delta(c.meta.Usage)
 		valid = valid && !c.meta.UsageBaselineLost && !c.rerouted && (c.thread.ServiceTier == nil || *c.thread.ServiceTier == "" || *c.thread.ServiceTier == "default" || *c.thread.ServiceTier == "standard")
 		c.meta.Usage = u.Total

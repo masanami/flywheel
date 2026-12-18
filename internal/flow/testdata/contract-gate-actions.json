@@ -1,0 +1,82 @@
+{
+  "promotion-failed": {
+    "kind": "answer",
+    "decider": "parent",
+    "text": "昇格の検査が落ちた [gate promotion-failed, unit main; choices: fix|rerun|abort]",
+    "options": [
+      "fix",
+      "rerun",
+      "abort"
+    ],
+    "owner_text": {
+      "situation": "昇格の検査が落ちたため、止めています。",
+      "options": {
+        "abort": {
+          "label": "やめる",
+          "effect": "この実行を中止する"
+        },
+        "fix": {
+          "label": "直す",
+          "effect": "直してから検査をやり直す"
+        },
+        "rerun": {
+          "label": "もう一度検査する",
+          "effect": "直さずに回し直す"
+        }
+      }
+    },
+    "prior_answers": {
+      "rerun": 1
+    }
+  },
+  "quality-failed": {
+    "kind": "answer",
+    "decider": "parent",
+    "text": "品質の検査が落ちた [gate quality-failed, unit main; choices: fix|rerun|abort]",
+    "options": [
+      "fix",
+      "rerun",
+      "abort"
+    ],
+    "owner_text": {
+      "situation": "品質の検査が落ちたため、止めています。",
+      "options": {
+        "abort": {
+          "label": "やめる",
+          "effect": "この実行を中止する"
+        },
+        "fix": {
+          "label": "直す",
+          "effect": "直してから検査をやり直す"
+        },
+        "rerun": {
+          "label": "もう一度検査する",
+          "effect": "直さずに回し直す"
+        }
+      }
+    }
+  },
+  "review-continue": {
+    "kind": "answer",
+    "decider": "parent",
+    "text": "レビュー対応の続きがあります [gate review-continue, unit main; choices: respond|abort]",
+    "options": [
+      "respond",
+      "abort"
+    ],
+    "run_record_basis": true,
+    "owner_text": {
+      "situation": "レビュー対応が途中です。",
+      "options": {
+        "abort": {
+          "label": "やめる",
+          "effect": "この実行を中止する"
+        },
+        "respond": {
+          "label": "続ける",
+          "effect": "レビュー対応を続ける"
+        }
+      }
+    }
+  }
+}

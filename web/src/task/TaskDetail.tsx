@@ -44,6 +44,10 @@ import {
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
+import {
+  ExplainedHold,
+  ExplainedHoldHistory,
+} from "../parts/ExplainedHold.tsx";
 import { HoldAnswer } from "../parts/HoldAnswer.tsx";
 import {
   HoldAnswerNotices,
@@ -55,6 +59,7 @@ import {
 import { Loading } from "../parts/Loading.tsx";
 import { Tag } from "../parts/Tag.tsx";
 import { When } from "../parts/When.tsx";
+import { hasExplanation } from "../parts/explanation.ts";
 import { useKeptList } from "../parts/keptList.ts";
 import { safeHref } from "../safeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
@@ -334,26 +339,44 @@ function TaskView({
               className="detail-question"
               data-testid="task-hold-question"
             >
-              <p data-testid="task-hold-id">保留: {h.hold_id}</p>
-              <SupervisorNote
-                findings={h.supervisor_findings}
-                recommendation={h.supervisor_recommendation}
-              />
-              <Markdown text={h.question} />
-              <HoldAnswer
-                hold={h}
-                state={answerState}
-                showNote={false}
-                draft={taskHoldQuestionDraft(
-                  show.challenge.title,
-                  id,
-                  task.title,
-                  task.id,
-                  h.hold_id,
-                  questionTitleOf(questions, agentName, id, h.hold_id),
-                  h.question,
-                )}
-              />
+              {hasExplanation(h) ? (
+                <ExplainedHold
+                  hold={h}
+                  state={answerState}
+                  draft={taskHoldQuestionDraft(
+                    show.challenge.title,
+                    id,
+                    task.title,
+                    task.id,
+                    h.hold_id,
+                    questionTitleOf(questions, agentName, id, h.hold_id),
+                    h.question,
+                  )}
+                />
+              ) : (
+                <>
+                  <p data-testid="task-hold-id">保留: {h.hold_id}</p>
+                  <SupervisorNote
+                    findings={h.supervisor_findings}
+                    recommendation={h.supervisor_recommendation}
+                  />
+                  <Markdown text={h.question} />
+                  <HoldAnswer
+                    hold={h}
+                    state={answerState}
+                    showNote={false}
+                    draft={taskHoldQuestionDraft(
+                      show.challenge.title,
+                      id,
+                      task.title,
+                      task.id,
+                      h.hold_id,
+                      questionTitleOf(questions, agentName, id, h.hold_id),
+                      h.question,
+                    )}
+                  />
+                </>
+              )}
             </div>
           ))}
           {openHolds.length === 0 ? (
@@ -752,11 +775,42 @@ function Holds({ holds }: { holds: Hold[] }) {
       <ol className="task-holds">
         {holds.map((h) => (
           <li key={h.hold_id} data-testid="task-hold">
-            <p data-testid="task-hold-listed-id">保留: {h.hold_id}</p>
-            <div className="detail-question">
-              <Markdown text={h.question} />
-            </div>
-            {h.answer !== null ? (
+            {hasExplanation(h) ? (
+              <ExplainedHoldHistory hold={h} />
+            ) : (
+              <>
+                <p data-testid="task-hold-listed-id">保留: {h.hold_id}</p>
+                <div className="detail-question">
+                  <Markdown text={h.question} />
+                </div>
+              </>
+            )}
+            {hasExplanation(h) ? (
+              h.closed_at !== null && h.answer === null ? (
+                <p>答えないまま閉じました。</p>
+              ) : h.answer === null ? (
+                <p>まだ答えていません。</p>
+              ) : (
+                <>
+                  {answeredBy(h) !== null ? (
+                    <p data-testid="task-hold-by">答えた人: {answeredBy(h)}</p>
+                  ) : null}
+                  {h.relay_quote !== null ? (
+                    <p data-testid="task-hold-quote">
+                      対話での発言の要旨: {h.relay_quote}
+                    </p>
+                  ) : null}
+                  {h.note_undelivered ? (
+                    <p data-testid="task-hold-note-undelivered">
+                      添えた文は作業者へ届いていません
+                    </p>
+                  ) : null}
+                  {h.replan ? (
+                    <p data-testid="task-hold-replan">計画の作り直しへ回した</p>
+                  ) : null}
+                </>
+              )
+            ) : h.answer !== null ? (
               <div data-testid="task-hold-answer">
                 <b>回答:</b>
                 <Markdown text={h.answer} />
@@ -834,12 +888,25 @@ function RunsView({
 
   // 実行の記録と確認の束を、新しい順の 1 本にする（束は最後の確認の時刻で並べる）。
   const entries: (
-    | { at: string; run: ShowCardResponse["runs"][number]; group?: undefined }
-    | { at: string; group: ShowCardResponse["observation_groups"][number] }
+    | {
+        at: string;
+        n: number;
+        run: ShowCardResponse["runs"][number];
+        group?: undefined;
+      }
+    | {
+        at: string;
+        n: number;
+        group: ShowCardResponse["observation_groups"][number];
+      }
   )[] = [
-    ...runs.map((run) => ({ at: run.started_at, run })),
-    ...observationGroups.map((group) => ({ at: group.last_at, group })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+    ...runs.map((run) => ({ at: run.started_at, run, n: runNumber(run.id) })),
+    ...observationGroups.map((group) => ({
+      at: group.last_at,
+      group,
+      n: runNumber(group.last_observation_run_id),
+    })),
+  ].sort((a, b) => b.at.localeCompare(a.at) || b.n - a.n);
   return (
     <section aria-label="実行の記録" data-testid="task-runs">
       <h3>実行の記録</h3>
@@ -923,4 +990,10 @@ function RunItem({ r }: { r: ShowCardResponse["runs"][number] }) {
       ) : null}
     </li>
   );
+}
+
+// "R-<n>" の n（同じ時刻の並びの決着に使う）。読めなければ 0。
+function runNumber(id: string): number {
+  const n = Number(id.replace(/^R-/, ""));
+  return Number.isNaN(n) ? 0 : n;
 }

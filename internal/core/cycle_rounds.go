@@ -69,7 +69,7 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		res, err := s.runAdvancePhases(ctx, in, cycleID, jc, executed)
 		if errors.Is(err, errCycleStopRequested) {
 			// 段の切れ目で止める指示を読んだ。新しい段へ進まず、通していない段は空の結果で埋めて終える（委譲先の実行は取り消さない）。
-			*phases = padAdvancePhases(in, mergeRoundPhases(*phases, res))
+			*phases = padAdvancePhases(s.liveInput(in), mergeRoundPhases(*phases, res))
 			// 段を 1 つでも通したラウンドは、その結果が phases に入るので rounds に数える。
 			if len(res) > 0 {
 				if err := s.SetCycleRounds(ctx, cycleID, round); err != nil {
@@ -113,7 +113,8 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		if err != nil {
 			return "", err
 		}
-		work, err := s.countRoundWork(ctx, in.AgentDecl, in.ConnDecl, cycleDBIDOf(cycleID))
+		// 数えは、決めるときの値で見る（モードを変えた後の「始められるもの」と、次の回りが合うように）。
+		work, err := s.countRoundWork(ctx, s.liveDeclaration(in.AgentDecl), in.ConnDecl, cycleDBIDOf(cycleID))
 		if err != nil {
 			return "", err
 		}
@@ -360,7 +361,9 @@ func mergeRoundPhases(acc, round []CyclePhaseResult) []CyclePhaseResult {
 	}
 	for i := range round {
 		a, r := &acc[i], round[i]
-		a.Skipped = r.Skipped
+		// 段を 1 回でも回した回りがあれば、飛ばした段にしない（自走のモードは回りの途中で変わりうる。
+		// 処理した件数と手が、飛ばした段の表示に隠れないようにする）。
+		a.Skipped = a.Skipped && r.Skipped
 		if r.Ingest != nil {
 			a.Ingest = r.Ingest
 		}

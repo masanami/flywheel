@@ -594,19 +594,27 @@ it("AC-300 #810: 実行の記録に、task_id がそのタスクの実行だけ�
 });
 
 it("#1482: 実行の記録に、そのタスクの変化の無かった状態確認が委譲ごとの束として時系列に入る", async () => {
-  const group = (task_id: string, first_run_id: string, last_at: string) => ({
+  const group = (
+    task_id: string,
+    first_run_id: string,
+    first_at: string,
+    last_at: string,
+  ) => ({
     contract_run_id: 1,
     count: 460,
-    first_at: "2026-11-01T09:40:00Z",
+    first_at,
     first_run_id,
     last_at,
+    last_observation_run_id: "R-99",
     last_run_id: "R-99",
     task_id,
   });
   const s = runsShow();
   s.observation_groups = [
-    group("T-2", "R-50", "2026-11-01T09:50:00Z"),
-    group("T-9", "R-60", "2026-11-01T09:55:00Z"),
+    // 最初の確認（08:30）は R-1（09:00）より前、最後の確認（09:50）は R-1 より後・R-2（10:00）より前。
+    // 最後の確認の始まりの位置に出るなら R-2・束・R-1 の順。first_at で並べると落ちる。
+    group("T-2", "R-50", "2026-11-01T08:30:00Z", "2026-11-01T09:50:00Z"),
+    group("T-9", "R-60", "2026-11-01T09:40:00Z", "2026-11-01T09:55:00Z"),
   ];
   const { root } = await open(s, { extra: withReport });
   const list = within(root).getByTestId("task-runs");
@@ -617,6 +625,13 @@ it("#1482: 実行の記録に、そのタスクの変化の無かった状態確
   expect(
     within(list).getByTestId("task-run-observations").textContent,
   ).toContain("状態確認 460 回・変化なし");
+  // 見出しの 2 つの時刻は、順に first_at と last_at（中の「中身を見る」の time は含めない）
+  const headTimes = [
+    ...within(list)
+      .getByTestId("task-run-observations")
+      .querySelectorAll(":scope > time"),
+  ].map((t) => t.getAttribute("datetime"));
+  expect(headTimes).toEqual(["2026-11-01T08:30:00Z", "2026-11-01T09:50:00Z"]);
 });
 
 it("AC-301 #810: 実行の記録の行に、その実行の種類が出る", async () => {

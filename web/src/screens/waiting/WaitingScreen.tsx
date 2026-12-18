@@ -9,7 +9,7 @@ import {
 
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
-import { HoldAnswer } from "../../parts/HoldAnswer.tsx";
+import { AnswerBlock } from "../../parts/ExplainedHold.tsx";
 import {
   HoldAnswerNotices,
   SupervisorNote,
@@ -20,6 +20,7 @@ import { ImpactTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { Tag } from "../../parts/Tag.tsx";
+import { hasExplanation } from "../../parts/explanation.ts";
 import {
   type Judged,
   adjustWaitingCount,
@@ -33,7 +34,6 @@ import {
   type WaitingRow,
   buildBlockedOperationRows,
   buildWaitingRows,
-  challengeIdLabel,
   questionsForRows,
 } from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
@@ -174,7 +174,10 @@ function QuestionBody({
                       {time}
                     </span>
                   ) : null}
-                  <p className="waiting-question-body">{h.question}</p>
+                  {hasExplanation(h) &&
+                  typeof h.spec_draft_questions !== "number" ? null : (
+                    <p className="waiting-question-body">{h.question}</p>
+                  )}
                   {typeof h.spec_draft_questions === "number" ? (
                     <>
                       <SupervisorNote
@@ -189,7 +192,7 @@ function QuestionBody({
                       </p>
                     </>
                   ) : (
-                    <HoldAnswer
+                    <AnswerBlock
                       hold={h}
                       state={state}
                       draft={
@@ -502,10 +505,6 @@ export function WaitingScreen({
   if (waiting.state === "ready") {
     for (const c of waiting.needsHuman.challenges) titles.set(c.id, c.title);
   }
-  const issueNumbers = new Map(
-    data?.challenges?.challenges.map((c) => [c.id, c.issue_number]),
-  );
-  const issueNumberOf = (id: string) => issueNumbers.get(id);
   const rows =
     waiting.state === "ready"
       ? buildWaitingRows(
@@ -517,7 +516,6 @@ export function WaitingScreen({
               .some((x) => x !== "none"),
           ),
           (id) => titles.get(id) ?? id,
-          issueNumberOf,
         )
       : [];
   // 押した行は、送っている間と ✓ の間は読み直した一覧から消えても残し、2 秒の後は、受け付けた後の読み直しが成功するまで隠す。
@@ -608,7 +606,6 @@ export function WaitingScreen({
           { name: agentName },
           waiting.needsHuman,
           (id) => titles.get(id) ?? id,
-          issueNumberOf,
         )
       : [];
   const ai = [
@@ -783,7 +780,7 @@ export function WaitingScreen({
                   <li key={c.id} className="waiting-row card">
                     {c.title === c.id ? null : (
                       <span className="waiting-id" data-testid="waiting-id">
-                        {challengeIdLabel(c.id, undefined, issueNumberOf)}
+                        {c.id}
                       </span>
                     )}
                     <span className="hint">{c.reason}</span>

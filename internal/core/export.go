@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -359,6 +360,9 @@ func (s *Store) Import(ctx context.Context, data []byte) (int, error) {
 }
 
 // ImportFromFile は path のファイルを Import する。読めないファイルは ErrValidation。
+// 中身の先頭が gzip の印（0x1f 0x8b。名前は見ない）なら、展開しながら末尾の検査（チェックサムと長さ）まで
+// 読み切ってから、圧縮していない書き出しと同じ Import へ渡す。切れた控え・印だけのもの・壊れた圧縮は
+// 何も書かず ErrValidation。展開した中身はファイルに残さない。
 func (s *Store) ImportFromFile(ctx context.Context, path string) (*ImportResult, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -367,6 +371,16 @@ func (s *Store) ImportFromFile(ctx context.Context, path string) (*ImportResult,
 	data, err := os.ReadFile(abs)
 	if err != nil {
 		return nil, importInvalid("cannot read %s: %v", abs, err)
+	}
+	if len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b {
+		zr, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return nil, importInvalid("%s is not a valid gzip file: %v", abs, err)
+		}
+		data, err = io.ReadAll(zr)
+		if err != nil {
+			return nil, importInvalid("%s is a broken gzip file: %v", abs, err)
+		}
 	}
 	version, err := s.Import(ctx, data)
 	if err != nil {
@@ -380,8 +394,12 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜78 の書き出しは、版 79 のストアへだけ読み込める。無い表と列は、無い状態として読む:
-	// 版 78 までは provisional_decision.review_class（approve_plan だけ record_only、ほかは review）・summary・reason・alternatives（NULL）が無い。
+	// 版 65〜81 の書き出しは、版 82 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 81 までは provisional_decision.review_class（approve_plan だけ record_only、ほかは review）・summary・reason・alternatives（NULL）が無い。
+	// 版 80 までは hold.explanation（NULL。説明を持たない問い）が無い。
+	// 版 79 までは chat_rate_limit（枠の値がまだ無い）と、chat_session.actual_effort_measured_at・context_measured_at（移行と同じ規則で、
+	// 値のある項目に usage_measured_at を写す）が無い。
+	// 版 78 までは run.observation_count（1。件数 1 の束の行）・observation_last_run_id・observation_last_started_at（NULL。まだ寄せていない）が無い。
 	// 版 77 までは chat_prompt.position_body_chars・position_activity_count（NULL。位置を持たない確認）が無い。
 	// 版 76 までは request_document.prototype_name（NULL。試作の置き場を結び付けていない）が無い。
 	// 版 75 までは hold.question_title（NULL）が無い。
@@ -408,6 +426,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			return legacy && p.version < benchmarkSchemaVersion
 		case "provisional_decision":
 			return legacy && p.version < provisionalDecisionSchemaVersion
+		case "chat_rate_limit":
+			return legacy && p.version < chatValueTimesSchemaVersion
 		}
 		return false
 	}
@@ -467,6 +487,47 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			}
 		}
 	}
+	if legacy && p.version < holdExplanationSchemaVersion {
+		for _, row := range p.tables["hold"] {
+			if _, ok := row["explanation"]; !ok && row != nil {
+				row["explanation"] = nil
+			}
+		}
+	}
+	if legacy && p.version < chatValueTimesSchemaVersion {
+		for _, row := range p.tables["chat_session"] {
+			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
+			if row == nil {
+				continue
+			}
+			// 移行（0080）と同じ規則: 値のある項目だけに実行モデルの取得時刻（usage_measured_at）を写す。
+			// 列が無い・型が違う行は panic させず、行の形の検査に任せる。
+			at, _ := row["usage_measured_at"].(string)
+			if _, ok := row["actual_effort_measured_at"]; !ok {
+				effort, _ := row["actual_effort"].(string)
+				row["actual_effort_measured_at"] = ifNonEmpty(effort != "", at)
+			}
+			if _, ok := row["context_measured_at"]; !ok {
+				row["context_measured_at"] = ifNonEmpty(exportPositiveNumber(row["context_window"]), at)
+			}
+		}
+	}
+	if legacy && p.version < observationBundleSchemaVersion {
+		for _, row := range p.tables["run"] {
+			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
+			if row == nil {
+				continue
+			}
+			if _, ok := row["observation_count"]; !ok {
+				row["observation_count"] = json.Number("1")
+			}
+			for _, col := range []string{"observation_last_run_id", "observation_last_started_at"} {
+				if _, ok := row[col]; !ok {
+					row[col] = nil
+				}
+			}
+		}
+	}
 	if legacy && p.version < provisionalReviewClassSchemaVersion {
 		for _, row := range p.tables["provisional_decision"] {
 			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
@@ -474,7 +535,7 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 				continue
 			}
 			if _, ok := row["review_class"]; !ok {
-				// 移行 0079 と同じ規則: 種類 approve_plan だけ記録だけ、ほかは見てほしいもの。
+				// 移行 0082 と同じ規則: 種類 approve_plan だけ記録だけ、ほかは見てほしいもの。
 				if kind, _ := row["kind"].(string); kind == string(ProvisionalKindApprovePlan) {
 					row["review_class"] = string(ReviewClassRecordOnly)
 				} else {
@@ -687,4 +748,26 @@ func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
 		return importInvalid("foreign key violation: a row of %s refers to a missing row of %s", table, parent)
 	}
 	return rows.Err()
+}
+
+// ifNonEmpty は cond が真のときだけ s を返し、偽のときは空文字を返す。
+func ifNonEmpty(cond bool, s string) string {
+	if cond {
+		return s
+	}
+	return ""
+}
+
+// exportPositiveNumber は書き出しの JSON の数値 v が 0 より大きいか。数値でなければ偽。
+func exportPositiveNumber(v any) bool {
+	switch n := v.(type) {
+	case json.Number:
+		f, err := n.Float64()
+		return err == nil && f > 0
+	case float64:
+		return n > 0
+	case int64:
+		return n > 0
+	}
+	return false
 }

@@ -100,6 +100,7 @@ func TestRunCycle_Continue_CalledWhenADeferredHoldIsAnsweredDuringTheEndPhases(t
 			f.startOut(contractOut(ContractStateRunning, nil, nil))
 			f.reads(contractOut(ContractStateRunning, nil, nil), reviewWaitOut())
 			f.seedLearnAndImprove(t)
+			f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 			f.wg.changed = true
 			f.wg.onCommit = func() {
 				id, err := holdViaEntrance(t, f.s, from, HoldKindHuman, HoldOptionsInput{StopKind: StopKindVerifyUncertain, SupervisorEnabled: true})

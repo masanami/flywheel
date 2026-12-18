@@ -318,7 +318,7 @@ func (f *contractFixture) setPRForFlow(n int) {
 func (s *Store) cancelAllOpenForTest(t *testing.T, f *contractFixture) error {
 	t.Helper()
 	_, err := s.CancelOpenContractRuns(context.Background(), ContractCancelInput{
-		ChallengeID: f.cid, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: f.cid, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 	})
 	return err
 }

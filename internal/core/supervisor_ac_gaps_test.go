@@ -26,7 +26,7 @@ func TestSuperviseStage_ContractApprovalWaitHold_IsNotPendingAndNotCalled_AC27(t
 	inv := &fakeJudgmentInvoker{result: svResult(nil)}
 	calls := 0
 	inv.onInvoke = func(JudgmentLaunchInput) { calls++ }
-	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: inv}, f.cycle(t, 300), nil)
+	res, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: inv}, f.cycle(t, 300), nil)
 	if err != nil {
 		t.Fatalf("superviseStage: %v", err)
 	}

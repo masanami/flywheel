@@ -408,3 +408,68 @@ it("AC-7cba367a: 直せない状態で断られたら、理由が行に出て、
   await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
   expect(posts()).toHaveLength(1);
 });
+
+it("AC-7cba367a: 別の場所で先に確かめられていて 409 になっても、読み直しで行は消えず、断りの理由と書いた文が残る", async () => {
+  let rows = [pd("PD-1")];
+  const root = await open(() => rows, {
+    [correctUrl("PD-1")]: () => {
+      // 断った後の読み直しでは、すでに確かめ済みになっている。
+      rows = [pd("PD-1", { status: "confirmed" })];
+      return json(
+        409,
+        errBody("invalid_transition", "PD-1 はすでに確かめ済みです"),
+      )();
+    },
+  });
+  const row = await within(root).findByTestId("decision-row");
+  fireEvent.click(within(row).getByRole("button", { name: "直す" }));
+  fireEvent.change(within(row).getByLabelText("直しの文"), {
+    target: { value: "書いた直し" },
+  });
+  const before = listReads().length;
+  fireEvent.click(within(row).getByRole("button", { name: "この直しを送る" }));
+  await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
+  const kept = await within(root).findByTestId("decision-row");
+  expect(within(kept).getByTestId("decision-error")).toHaveTextContent(
+    "すでに確かめ済みです",
+  );
+  expect(within(kept).getByLabelText("直しの文")).toHaveValue("書いた直し");
+  expect(posts()).toHaveLength(1);
+});
+
+it("AC-11a6454d: 開いた後に見てほしいものが増えても、あなた待ちの件数とブラウザの通知は変わらない", async () => {
+  window.location.hash = "#/a/alpha/work";
+  const notification = installNotification("granted");
+  let pending = 0;
+  installFakes({
+    ...fixtures(),
+    "/api/v1/workspaces/alpha/status": () =>
+      new Response(
+        JSON.stringify({ ...emptyStatus, provisional_pending: pending }),
+        { status: 200 },
+      ),
+  });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  const nav = await screen.findByRole("navigation", { name: "画面" });
+  expect(screen.queryByTestId("top-waiting-count")).toBeNull();
+  // 初回の取得の後に、仮決めだけが増える。
+  pending = 3;
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      within(within(nav).getByRole("link", { name: "任せた判断" })).getByTestId(
+        "top-decisions-count",
+      ),
+    ).toHaveTextContent("3"),
+  );
+  expect(screen.queryByTestId("top-waiting-count")).toBeNull();
+  expect(notification.created).toHaveLength(0);
+});

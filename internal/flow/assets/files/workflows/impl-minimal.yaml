@@ -197,6 +197,11 @@ steps:
   ci-pending:                                       # CI を待ちきれなかった・失敗ログの無い red（新情報が無いので fix へは送らない。W1）
     kind: gate
     question_title: CI の結果を再確認するか
+    owner_text:
+      situation: 検査の結果から、直すべき失敗を読み取れませんでした。
+      options:
+        recheck: { label: もう一度確かめる, effect: 検査の結果を読み直す }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     requested_action: CI の結果から直すべき失敗を読み取れなかった（時間内に終わらなかった、または失敗ログが空だった）。CI を確かめてから recheck を渡して resume（止めるなら abort）
@@ -319,6 +324,11 @@ steps:
   respond-stalled:                                 # #1901: レビュー対応が時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
     question_title: 時間切れになったレビュー対応を続けるか
+    owner_text:
+      situation: レビュー対応が時間の上限に達して止まりました。そこまでの作業は残っています。
+      options:
+        continue: { label: 続ける, effect: 止まった所から残りのレビュー対応を進める }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     requested_action: レビュー対応のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
@@ -358,6 +368,11 @@ steps:
   review-continue:                                  # 続ける・やり直すだけで進む待ち。答える者を問わない（decider: any）。人あての review-human とは別のゲート
     kind: gate
     question_title: レビュー対応を続けるか、やり直すか
+    owner_text:
+      situation: レビュー対応が、変更を加えずに途中で止まりました。
+      options:
+        respond: { label: 続ける, effect: レビュー対応の残りの作業を行う }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     run_record_basis: true                          # 答える者は、この待ちを出した実行の記録を根拠に示してよい

@@ -41,6 +41,8 @@ type HoldOptionsInput struct {
 	// ChallengeWide が真なら、課題を止める保留として立てる（止める範囲を、タスクの結び付きから導かない）。上げる依頼の保留
 	// （reflect_failed・reflect_unavailable）のように、課題の単位の止まりを写す呼び出し元が渡す。
 	ChallengeWide bool
+	// prepared が非 nil なら、保留を作る書き込みの中で、用意した文の説明を作って保存する（hold.explanation）。core の中だけが渡す。
+	prepared *preparedExplanationInput
 }
 
 // HoldEscalation は、子の問いをスーパーバイザーが上げた保留に残す値（調べたこと・推奨・対処の記録の ID）。
@@ -50,6 +52,8 @@ type HoldEscalation struct {
 	Recommendation string
 	ActionID       int64
 	FailedQuestion bool
+	// explanation は、検査を通った監督役の説明（core の中だけが渡す。説明の対象の待ちだけ）。あれば、用意した文でなくこれを保存する。
+	explanation *SVExplanation
 }
 
 // ErrHoldOptionInvalid は、保留を作る入口が受けた選択肢が誤っている（識別の重なり・形の不正・見出しが空か複数行）ことを示す。

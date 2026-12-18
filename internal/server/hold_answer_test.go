@@ -296,3 +296,46 @@ func readStatusHold(t *testing.T, port int, holdID string) (check string, opts [
 	t.Fatalf("status needs_human.holds has no %s: %v", holdID, nh["holds"])
 	return "", nil
 }
+
+// 受け付けの知らせ: 説明を持つ問いは表示名で出て、記録する答え・選択肢の識別は元の値のまま。
+func TestHoldAnswer_NoticeUsesExplanationLabel(t *testing.T) {
+	ws := answerWorkspace(t)
+	coretest.SetHoldExplanation(t, ws, 1, `{"version":1,"source":"prepared","title":"t","happened":"h","assessment":"","recommendation":null,"options":[{"id":"a","label":"試験を直す","effect":"e"},{"id":"b","label":"","effect":"e"}]}`)
+	port, _ := recordingServer(t, ws, CycleLaunch{Started: true})
+	check, _ := readHold(t, port, "H-1")
+	code, body := postAnswer(t, port, holdAnswerPath, check, "a")
+	if code != 200 {
+		t.Fatalf("answer = %d %s", code, body)
+	}
+	var doc struct {
+		Notice struct {
+			Done string `json:"done"`
+		} `json:"notice"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(doc.Notice.Done, "「試験を直す」で答えました") || strings.Contains(doc.Notice.Done, "「案 A」") {
+		t.Fatalf("notice.done = %q", doc.Notice.Done)
+	}
+	h := holdState(t, ws, "C-1")
+	if h.Answer == nil || *h.Answer != "案 A" || h.AnswerOption == nil || *h.AnswerOption != "a" {
+		t.Fatalf("recorded answer = %v option = %v", h.Answer, h.AnswerOption)
+	}
+}
+
+// 説明の無い問い・表示名の空の選択肢は、今の語のまま。
+func TestAnsweredOptionWord_FallsBackToRecordedAnswer(t *testing.T) {
+	ans := "案 B"
+	h := &core.Hold{Answer: &ans}
+	expl := &core.HoldExplanation{Options: []core.HoldExplanationOption{{ID: "b", Label: ""}}}
+	if got := answeredOptionWord(h, expl, "b"); got != "案 B" {
+		t.Fatalf("empty label: %q", got)
+	}
+	if got := answeredOptionWord(h, nil, "b"); got != "案 B" {
+		t.Fatalf("no explanation: %q", got)
+	}
+	if got := answeredOptionWord(h, &core.HoldExplanation{Options: []core.HoldExplanationOption{{ID: "x", Label: "X"}}}, "b"); got != "案 B" {
+		t.Fatalf("unknown id: %q", got)
+	}
+}

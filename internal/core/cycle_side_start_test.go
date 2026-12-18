@@ -70,7 +70,7 @@ func TestAutoIngestDue_IgnoresExecSideCycles(t *testing.T) {
 		side CycleSide
 		want bool
 	}{{CycleSideExec, true}, {CycleSidePlan, false}} {
-		if _, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "cron", BudgetUSD: 1, Exclusive: true, Side: tc.side}); err != nil {
+		if _, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "cron", BudgetUSD: 1, Exclusive: true, Side: tc.side}); err != nil {
 			t.Fatal(err)
 		}
 		if got := due(); got != tc.want {

@@ -75,7 +75,7 @@ func TestOverviewPlanApproval_CycleBudgetExhausted_IsNeedsHuman(t *testing.T) {
 	f.cycle = f.j6Fixture.cycle(t, 0.001)
 	id := f.awaiting(t, "budget", paSpec(nil))
 	f.wantOnlyChecking(t, id)
-	if _, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle)); err != nil {
+	if _, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle)); err != nil {
 		t.Fatal(err)
 	}
 	f.wantFailedRecord(t, id)
@@ -89,7 +89,7 @@ func TestOverviewPlanApproval_RateLimited_IsNeedsHuman(t *testing.T) {
 	id := f.awaiting(t, "rate", paSpec(nil))
 	f.wantOnlyChecking(t, id)
 	f.inv.result = JudgmentLaunchOutput{Result: RunResultErrored, RateLimited: true}
-	if _, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.agent, Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle)); err != nil {
+	if _, err := f.s.superviseStage(context.Background(), CycleRunInput{AgentDecl: f.pinned(), Invoker: f.inv}, f.cycle, NewJudgmentCycle(f.cycle)); err != nil {
 		t.Fatal(err)
 	}
 	f.wantFailedRecord(t, id)

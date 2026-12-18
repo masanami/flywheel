@@ -79,7 +79,7 @@ AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`co
 | CI が落ちた（`linux-ci` が起動した run） | 1 回目は機械が自分で回し直す（同じステップをもう一度。AI は呼ばない）。それでも落ちたら `linux-ci-red → fix → commit → check-where → skip-ci-mark → sync → check-route → publish → ci → linux-ci`（直しの回数の上限は `rework`） |
 | PR の push で走った CI が落ちた（`ci` の `red`） | すぐ `fix` へ（機械から回し直す口が無いので、いままでどおり） |
 | 手元の品質ゲートが落ちた | 待ち（`quality-failed`）で止まる（いままでどおり。答える者が、回し直すか直しへ回すかを選ぶ） |
-| 決まった形で返さなかった（`commit`・`self-review-fix`・`fix`・`implement-fix`） | 同じステップを 1 回だけやり直す（実装の会話の続きで、もう一度返させる）。それでも駄目なら失敗 |
+| 決まった形で返さなかった（`commit`・`self-review-fix`・`fix`・`implement-fix`） | 同じステップを 1 回だけやり直す（実装の会話の続きで、もう一度返させる）。それでも駄目なら失敗（重い実装の両方の版 `impl-heavy`・`impl-heavy-codex` も、`self-review-fix`・`fix`・`commit` に同じ形を持つ。`implement-fix` は無い） |
 | 実装の途中で設計・要件の逸脱を見つけた | 待ち（`implement-deviation`）→ 人の指示で続きを実装（`implement-fix`）→ `codex-review`（レビューを通らずに PR へは進まない） |
 | レビュー待ちで差し戻された（`respond`） | `respond → quality → publish → ci → linux-ci → review`（いままでどおり。通常の道では通らない） |
 | 入れる操作が「宛先より遅れている」を返した | `land-sync` で取り込む。衝突なしなら宣言で振り分け（`check-route`）、衝突を解いたら手元の品質ゲート（`land-sync-resolved → quality`） |
@@ -274,7 +274,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 
 実装対象: S1
 
-決定: 宣言を読むフローの範囲は、選択肢 A（`ticket-light-v2`。フローの名前の整理〔masanami/flywheel#1867〕の後の名前を含む）だけ（オーナーの回答 2026-12-14）。重いフロー・標準のフロー（`ticket-v2` など）は S2 として後回しにし、この区切りでは触らない。いま `pr-check.json` を読むのは `ticket-light-v2` だけで（`docs/features/flow-customization.md` の S5 の節）、会社では簡易フローで回すので、これで足りる。触る所が少なく、ほかのフローの決まり（品質ゲートを必ず回す等）を変えない。
+決定: 宣言を読むフローの範囲は、選択肢 A（`ticket-light-v2`。フローの名前の整理〔masanami/flywheel#1867〕の後の名前を含む）だけ（オーナーの回答 2026-12-14）。重いフロー・標準のフロー（`ticket-v2` など）は S2 として後回しにし、この区切りでは触らない。この決定の時点で `pr-check.json` を読むのは `ticket-light-v2` だけだった（`docs/features/flow-customization.md` の S5 の節）。その後、重い実装の両方の版（`impl-heavy`・`impl-heavy-codex`）も読むようになった（`impl-codex` はまだ読まない）。会社では簡易フローで回すので、この時点ではこれで足りた。触る所が少なく、ほかのフローの決まり（品質ゲートを必ず回す等）を変えない。
 - 選択肢 A（採る）: `ticket-light-v2`（#1867 の後の名前を含む）だけ。
 - 選択肢 B（S2。後回し）: 標準のフロー（`ticket-v2`）など、ほかの実装のフローも読む。会社で標準のフローも使うなら要る。ほかのフローには `check-where` が無いので、印の項目だけを読む段を足すことになり、宣言のうち `where` は読まずに `skip_ci_on_push` だけを読む形になる。
 

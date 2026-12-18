@@ -59,7 +59,7 @@ func TestPollContractRuns_UnchangedStatusIsMarkedAndKeepsNoOutputNorActivity(t *
 	var marked int
 	for _, r := range rows[1:] { // 先頭は start の行
 		if r.unchanged == 1 {
-			marked++
+			marked++ // 束の行 1 つ（3 回の確認は 1 行へ寄る。件数は下で確かめる）
 			if r.output.Valid {
 				t.Fatalf("run %s output = %q, want NULL for an unchanged observation", r.id, r.output.String)
 			}
@@ -68,8 +68,11 @@ func TestPollContractRuns_UnchangedStatusIsMarkedAndKeepsNoOutputNorActivity(t *
 			}
 		}
 	}
-	if marked != 3 {
-		t.Fatalf("marked rows = %d, want 3 (rows=%+v)", marked, rows)
+	if marked != 1 || len(rows) != 2 {
+		t.Fatalf("marked rows = %d of %d rows, want one bundle row after the start (rows=%+v)", marked, len(rows), rows)
+	}
+	if n := f.count(t, `SELECT SUM(observation_count) FROM run WHERE observation_unchanged = 1`); n != 3 {
+		t.Fatalf("bundled checks = %d, want 3", n)
 	}
 	if rows[0].unchanged != 0 || !rows[0].output.Valid {
 		t.Fatalf("start row must stay unmarked and keep its output: %+v", rows[0])
@@ -153,12 +156,15 @@ func TestPollContractRuns_RepeatedSameArtifactsStillCountAsUnchangedAndRunDirIsR
 	f.poll(t)
 	f.poll(t)
 	rows := f.contractRunRows(t)
-	if len(rows) != 4 || rows[1].unchanged != 0 || rows[2].unchanged != 1 || rows[3].unchanged != 1 {
-		t.Fatalf("rows = %+v, want [start, changed, unchanged, unchanged]", rows)
+	if len(rows) != 3 || rows[1].unchanged != 0 || rows[2].unchanged != 1 {
+		t.Fatalf("rows = %+v, want [start, changed, one bundle of the two unchanged checks]", rows)
 	}
-	for _, r := range rows[2:] {
-		if _, err := os.Stat(runDirPath(f.s.workspace, r.id)); !os.IsNotExist(err) {
-			t.Fatalf("run dir of %s still exists (err=%v)", r.id, err)
+	if n := f.count(t, `SELECT observation_count FROM run WHERE observation_unchanged = 1`); n != 2 {
+		t.Fatalf("bundled checks = %d, want 2", n)
+	}
+	for _, id := range []string{"R-3", "R-4"} { // 寄せて消した確認の記録のディレクトリも、変化の無い確認として消えている
+		if _, err := os.Stat(runDirPath(f.s.workspace, id)); !os.IsNotExist(err) {
+			t.Fatalf("run dir of %s still exists (err=%v)", id, err)
 		}
 	}
 }
@@ -340,8 +346,11 @@ func TestPollContractRuns_ObserveWaitStatusAndResumeLoopIsMarkedAndGrouped(t *te
 	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_state_change'`); n != 1 {
 		t.Fatalf("state change activities = %d, want 1", n)
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE kind = 'contract' AND observation_unchanged = 1`); n != 2*rounds {
-		t.Fatalf("marked runs = %d, want %d (status and resume of every round)", n, 2*rounds)
+	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE kind = 'contract' AND observation_unchanged = 1`); n != 1 {
+		t.Fatalf("marked rows = %d, want 1 (every status and resume check is bundled into one row)", n)
+	}
+	if n := f.count(t, `SELECT SUM(observation_count) FROM run WHERE kind = 'contract' AND observation_unchanged = 1`); n != 2*rounds {
+		t.Fatalf("bundled checks = %d, want %d (status and resume of every round)", n, 2*rounds)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE observation_unchanged = 1 AND output IS NOT NULL`); n != 0 {
 		t.Fatalf("marked runs keeping their output = %d, want 0", n)
@@ -386,7 +395,7 @@ func TestPollContractRuns_RecordFailureStillLeavesAFailureEvent(t *testing.T) {
 	}
 	zero := 0.0
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, &zero, func(st *ContractStatus) { st.Summary = "changed" })}
-	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
+	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
 	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE kind = 'contract' AND result = 'errored' AND error LIKE 'contract record failed%'`); n != 1 {
 		t.Fatalf("errored runs = %d, want 1", n)
 	}
@@ -420,8 +429,13 @@ func TestListRuns_ObservationGroupReturnsExactlyTheBundledChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != g.Count || g.Count != 5 {
-		t.Fatalf("opened runs = %d, group count = %d, want both 5", len(runs), g.Count)
+	// 5 回の確認は束の行 1 つへ寄るので、開くと束の行 1 つが返り、その件数が束の件数になる。
+	var opened int
+	for _, r := range runs {
+		opened += r.ObservationCount
+	}
+	if len(runs) != 1 || opened != g.Count || g.Count != 5 {
+		t.Fatalf("opened runs = %d (checks %d), group count = %d, want one row of 5 checks", len(runs), opened, g.Count)
 	}
 	for _, r := range runs {
 		if !r.ObservationUnchanged || r.CostUSD == nil {

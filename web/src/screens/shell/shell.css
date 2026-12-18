@@ -176,7 +176,7 @@
   background: var(--st-human-bg);
   color: var(--board-fg);
 }
-/* モデル・effort・残量・使用量を 1 行に並べる。狭いときは選択の幅を縮める。 */
+/* モデル・effort・コンテキスト・使用量を 1 行に並べる。狭いときは選択の幅を縮める。 */
 .chat-runtime {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -192,8 +192,24 @@
   min-width: 0;
   white-space: nowrap;
 }
+/* モデルを選ぶ欄は、欄を広げても伸ばさず、名前が収まる幅にする。狭いときは縮む。 */
 .chat-runtime-line label:first-child {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+}
+.chat-runtime-line .chat-runtime-model {
+  display: inline-grid;
+}
+.chat-runtime-line .chat-runtime-model > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+/* 見えない写し。選んでいる名前の幅（と矢印の分）だけを欄に与え、select はそれに合わせる。 */
+.chat-runtime-line .chat-runtime-model-size {
+  visibility: hidden;
+  overflow: hidden;
+  padding: 0 2.5em 0 0.75em;
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 .chat-runtime-line label:first-child select {
   width: 100%;

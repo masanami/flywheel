@@ -591,7 +591,7 @@ func (s *Store) undeliveredFactsUnmetAnswer(ctx context.Context, cid int64, task
 		}
 		var later int
 		if err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM run WHERE challenge_id = ? AND COALESCE(task_id, 0) = COALESCE(?, 0) AND kind = 'contract' AND operation_id IS NULL AND id <> ? AND started_at >= ?`, cid, taskID, cur, at.String).Scan(&later); err != nil {
+			`SELECT COUNT(*) FROM run WHERE challenge_id = ? AND COALESCE(task_id, 0) = COALESCE(?, 0) AND kind = 'contract' AND operation_id IS NULL AND id <> ? AND `+runLastStartedExpr+` >= ?`, cid, taskID, cur, at.String).Scan(&later); err != nil {
 			return err
 		}
 		if later == 0 {

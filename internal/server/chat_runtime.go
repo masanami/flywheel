@@ -15,7 +15,8 @@ func chatRuntimeHandler(c *chatRunner) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, CodeNotFound, "not found")
 			return
 		}
-		st, release, le := c.fleet.Acquire(r.Context(), r.PathValue("name"))
+		name := r.PathValue("name")
+		st, release, le := c.fleet.Acquire(r.Context(), name)
 		if le != nil {
 			writeError(w, le.Status, le.Code, le.Message)
 			return
@@ -53,7 +54,30 @@ func chatRuntimeHandler(c *chatRunner) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, CodeEngineUnavailable, "モデル・利用枠を取得できませんでした")
 			return
 		}
+		// 取り直しの間（最大 30 秒）はストアを借りない。成功してから残し、残せなくても取れた値は返す。
+		info.RateLimits = c.recordChatRateLimits(name, engine, info.RateLimits)
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, view.FromChatRuntimeInfo(info))
 	}
+}
+
+// recordChatRateLimits は取り直しで返った枠を残し、返った枠と残してある値を合わせた一覧を返す。返らなかった 5 時間の枠と
+// 週の枠は残してある値で埋まる。残す書き込みに失敗したときは、残してある値だけを読み直して合わせる（それも読めなければ
+// 残してある値は無いものとして、返った値だけを返す）。応答を誤りにしない。
+func (c *chatRunner) recordChatRateLimits(name, engine string, returned []core.ChatRateLimit) []core.ChatRateLimit {
+	var stored []core.ChatRateLimit
+	err := c.writeWithRetry(name, func(st *core.Store) error {
+		var err error
+		stored, err = st.RecordChatRateLimits(context.Background(), engine, returned)
+		return err
+	})
+	if err != nil {
+		stored = nil
+		c.withStore(name, func(st *core.Store) {
+			if got, err := st.ChatRateLimits(context.Background(), engine); err == nil {
+				stored = got
+			}
+		})
+	}
+	return core.MergeChatRateLimits(stored, returned)
 }

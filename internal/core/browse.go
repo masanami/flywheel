@@ -97,6 +97,8 @@ type UnansweredHold struct {
 	// SupervisorFindings・SupervisorRecommendation は、スーパーバイザーがオーナーへ上げたときに残した調べたことと推奨（無ければ空）。
 	SupervisorFindings       string
 	SupervisorRecommendation string
+	// Explanation は問いの説明（無ければ nil）。
+	Explanation *HoldExplanation
 	// SpecDraftQuestions は、この保留が仕様の下書きに残った問いへの回答を待つ保留（課題の下書きづくりの記録が指している保留で、理由が問い〔spec_question〕か回数の上限〔spec_attempt_limit〕のもの）のとき、
 	// 記録に残っている問いの数。ほかの保留は nil。nil でないことが「下書きの保留」の印で、問いが記録に無い保留は 0。
 	SpecDraftQuestions *int
@@ -115,7 +117,7 @@ func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclarat
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
 			`SELECT h.id, h.scope, h.challenge_id, c.title, h.question, h.question_title, h.supervisor_state, h.raised_at, h.from_status, h.run_id, h.task_id,
-			        h.options, h.option_required, h.reason, h.supervisor_findings, h.supervisor_recommendation, h.stop_kind,
+			        h.options, h.option_required, h.reason, h.supervisor_findings, h.supervisor_recommendation, h.stop_kind, h.explanation,
 			        s.challenge_id, s.questions, s.hold_reason
 			 FROM hold h JOIN challenge c ON c.id = h.challenge_id
 			 LEFT JOIN spec_draft s ON s.hold_id = h.id
@@ -127,26 +129,27 @@ func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclarat
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var (
-				hid        int64
-				scope      sql.NullString
-				cid        int64
-				raisedAt   string
-				fromStatus string
-				runID      sql.NullInt64
-				taskID     sql.NullInt64
-				optsJSON   sql.NullString
-				optReq     int
-				reason     sql.NullString
-				supFind    sql.NullString
-				supRec     sql.NullString
-				stopKind   sql.NullString
-				draftCID   sql.NullInt64
-				draftQs    sql.NullString
-				draftWhy   sql.NullString
-				state      sql.NullString
-				h          UnansweredHold
+				hid         int64
+				scope       sql.NullString
+				cid         int64
+				raisedAt    string
+				fromStatus  string
+				runID       sql.NullInt64
+				taskID      sql.NullInt64
+				optsJSON    sql.NullString
+				optReq      int
+				reason      sql.NullString
+				supFind     sql.NullString
+				supRec      sql.NullString
+				stopKind    sql.NullString
+				draftCID    sql.NullInt64
+				draftQs     sql.NullString
+				draftWhy    sql.NullString
+				explanation sql.NullString
+				state       sql.NullString
+				h           UnansweredHold
 			)
-			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &h.QuestionTitle, &state, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind, &draftCID, &draftQs, &draftWhy); err != nil {
+			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &h.QuestionTitle, &state, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind, &explanation, &draftCID, &draftQs, &draftWhy); err != nil {
 				return err
 			}
 			h.AwaitingHuman = !enabled || state.String != string(SupervisorStatePending)
@@ -172,6 +175,9 @@ func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclarat
 			h.Check = holdCheckValue(h.Question, h.Options, optReq == 1)
 			h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 			h.SupervisorFindings, h.SupervisorRecommendation = supFind.String, supRec.String
+			if h.Explanation, err = parseHoldExplanation(explanation); err != nil {
+				return err
+			}
 			t, err := parseTimestamp(raisedAt)
 			if err != nil {
 				return err

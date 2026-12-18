@@ -335,8 +335,12 @@ type Step struct {
 	Decider         string // human | parent | any
 	RequestedAction string
 	QuestionTitle   string
-	GateInputs      []string // input 型: resume で受け付ける値（そのまま outcome になる）
-	Observe         string   // observe 型: 登録された観測の名前
+	// OwnerText は関門の owner_text（任意。止まった所の文と、渡す値ごとの表示名・選ぶと何が起きるか）。書かなければ nil。
+	// 書けるのは type: input の関門だけで、中身の検査は validate が行う。OwnerTextLine は owner_text のキーの行。
+	OwnerText     *OwnerText
+	OwnerTextLine int
+	GateInputs    []string // input 型: resume で受け付ける値（そのまま outcome になる）
+	Observe       string   // observe 型: 登録された観測の名前
 	// ContractKind は接続契約で見せる requested_action.kind（§5.6.1・#372）。書けるのは ContractKindReview だけで、
 	// 書かなければ空（ゲートの型 × decider の対応表のまま）。runtime はゲート名でなく、この宣言で kind を決める。
 	ContractKind string
@@ -496,4 +500,38 @@ func (s *Step) Provider() string {
 		return "codex"
 	}
 	return "claude"
+}
+
+// owner_text の長さの上限（Unicode のコードポイントの数）。
+const (
+	OwnerTextSituationMax = 120
+	OwnerTextLabelMax     = 30
+	OwnerTextEffectMax    = 80
+)
+
+// OwnerText は関門の owner_text。Options は書いた順。
+type OwnerText struct {
+	Situation string
+	Options   []*OwnerOption
+}
+
+// OwnerOption は owner_text.options の 1 件（Value は関門の inputs の値）。
+type OwnerOption struct {
+	Value  string
+	Label  string
+	Effect string
+	Line   int
+}
+
+// Option は渡す値の項目を返す。無ければ nil。
+func (o *OwnerText) Option(value string) *OwnerOption {
+	if o == nil {
+		return nil
+	}
+	for _, x := range o.Options {
+		if x.Value == value {
+			return x
+		}
+	}
+	return nil
 }
