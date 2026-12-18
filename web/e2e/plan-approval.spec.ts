@@ -29,12 +29,16 @@ test("AC-328・AC-329・AC-331・AC-333・AC-433 #1383: 計画の部品の答え
   const items = panel
     .getByTestId("plan-panel-spec-answers")
     .getByRole("listitem");
-  await expect(items).toHaveCount(2);
+  await expect(items).toHaveCount(3);
   await expect(items.nth(0)).toContainText("権限の表は、どこに置きますか");
   await expect(items.nth(0)).toContainText("いまの設定の読み込みに足す");
   await expect(items.nth(0)).toContainText("答えた者: スーパーバイザー");
   await expect(items.nth(0)).toContainText("docs/architecture.md（設定の節）");
-  await expect(items.nth(1)).toContainText("断るときの文は、短くしてほしい");
+  await expect(items.nth(1)).toContainText(
+    "断るときの文は、どこまで詳しくしますか",
+  );
+  await expect(items.nth(1)).toContainText("理由を 1 行だけ添える");
+  await expect(items.nth(2)).toContainText("断るときの文は、短くしてほしい");
   await page.getByRole("button", { name: "仕様の文書を開く" }).first().click();
   await expect(
     page.getByRole("heading", { name: "権限チェックの仕様" }),
