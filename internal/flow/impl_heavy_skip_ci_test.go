@@ -16,6 +16,7 @@ type heavyRun struct {
 	f        *fixture
 	start    func(extra ...string) string // 始めて、レビュー待ちまで進める
 	mergeRev func(head string)            // 統合ブランチへ入れる確かめ（merge-review）が approve を返すようにする
+	resolve  func(n int)                  // n 回目の AI の呼び出し（衝突を解くステップ）が、衝突を解いてマージのコミットを作るようにする
 }
 
 func commitScript(file, msg string) string {
@@ -69,6 +70,7 @@ func newHeavyRun(t *testing.T, variant string, mode string) *heavyRun {
 			mergeRev: func(head string) {
 				f.respond(5, claudeStructured(map[string]any{"outcome": "approve", "summary": "確かめの結果: approve", "reviewed_head": head}, 0.5))
 			},
+			resolve: f.resolveClashAs,
 		}
 	}
 	c := newCodexTicketFixture(t)
@@ -96,6 +98,10 @@ func newHeavyRun(t *testing.T, variant string, mode string) *heavyRun {
 		},
 		mergeRev: func(head string) {
 			c.respond(5, map[string]any{"outcome": "approve", "summary": "確かめの結果: approve", "reviewed_head": head})
+		},
+		resolve: func(n int) {
+			c.respond(n, map[string]any{"outcome": "resolved", "summary": "ok"})
+			writeFile(t, filepath.Join(c.dir, fmt.Sprint(n)+".run"), clashResolveScript, 0o644)
 		},
 	}
 }
@@ -317,7 +323,7 @@ func TestImplHeavySquashToTheTargetNeverCarriesSkipCI(t *testing.T) {
 }
 
 // レビュー待ちの後の取り込み（land-sync）で中身が変わったとき、skip_ci_on_push が真なら、取り込みのマージのコミットに [skip ci] が付く。
-// 取り込んだ後の先頭を手元の品質ゲートに通すかは、次のタスク（land-sync・merge-sync の synced）の範囲なので、ここでは確かめない。
+// 取り込んだ後の先頭を手元の品質ゲートに通す道は impl_heavy_land_sync_test.go が確かめる（publish は同じマージのコミットを push する）。
 func TestImplHeavyLandSyncMarksTheMergeCommitWhenSkipCIOnPushIsTrue(t *testing.T) {
 	t.Parallel()
 	eachHeavy(t, func(t *testing.T, variant string) {

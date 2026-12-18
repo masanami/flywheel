@@ -110,7 +110,7 @@ func TestTicketV2CopyEnteringLandFromAnotherStepIsRejected(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.assertCopyRejected(func(y string) string {
-		return replaceOnce(t, y, "on: { resolved: merge-sync, failure: { fail: sync_conflict } }", "on: { resolved: merge-sync, failure: land }")
+		return replaceOnce(t, y, "on: { resolved: merge-sync-resolved, failure: { fail: sync_conflict } }", "on: { resolved: merge-sync-resolved, failure: land }")
 	}, "steps.merge-sync-resolve.on.failure", `the transition into "land"`, "must pass approved_ref as $gate.approved_ref")
 }
 

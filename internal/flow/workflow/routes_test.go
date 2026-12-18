@@ -9,9 +9,15 @@ import (
 // 付け替え、外せないゲート（decider: human・fail への遷移）、付け替えで到達できなくなったステップ（skipped_steps）。
 
 // impl-heavy.yaml が宣言するのは保守側の 1 行と、quality（品質ゲート。#326）を省く付け替えだけ（O2）。省く付け替えは
-// check-route.local・sync-resolved.current・sync-resolved.synced・head-check.moved の候補 publish と respond.pushed の候補 ci で、quality を overridable.skips に挙げている。
-// skipQualityAll は、quality へ入る 5 本をすべて quality の無いほうへ付け替える上書き。
-const skipQualityAll = "steps:\n  check-route: { on: { local: publish } }\n  sync-resolved: { on: { current: publish, synced: publish } }\n  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n"
+// check-route.local・sync-resolved.current・sync-resolved.synced・land-sync-resolved.current・land-sync-resolved.synced・merge-sync-resolved.current・merge-sync-resolved.synced・head-check.moved の候補 publish と
+// respond.pushed の候補 ci で、quality を overridable.skips に挙げている。
+// skipQualityAll は、quality へ入る 9 本をすべて quality の無いほうへ付け替える上書き。
+const (
+	landSyncResolved  = "  land-sync-resolved: { on: { current: publish, synced: publish } }\n"
+	mergeSyncResolved = "  merge-sync-resolved: { on: { current: publish, synced: publish } }\n"
+)
+
+const skipQualityAll = "steps:\n  check-route: { on: { local: publish } }\n  sync-resolved: { on: { current: publish, synced: publish } }\n  land-sync-resolved: { on: { current: publish, synced: publish } }\n  merge-sync-resolved: { on: { current: publish, synced: publish } }\n  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n"
 
 func TestImplHeavyDeclaredRoutes(t *testing.T) {
 	wf, err := loadImplHeavy(t)
@@ -22,7 +28,7 @@ func TestImplHeavyDeclaredRoutes(t *testing.T) {
 	for _, d := range wf.Routes {
 		got = append(got, d.Key()+": "+strings.Join(d.Candidates, ","))
 	}
-	want := "merge-route.integration: merge-review,human-merge | check-route.local: quality,publish | sync-resolved.current: quality,publish | sync-resolved.synced: quality,publish | respond.pushed: quality,ci | head-check.moved: quality,publish"
+	want := "merge-route.integration: merge-review,human-merge | check-route.local: quality,publish | sync-resolved.current: quality,publish | sync-resolved.synced: quality,publish | land-sync-resolved.current: quality,publish | land-sync-resolved.synced: quality,publish | merge-sync-resolved.current: quality,publish | merge-sync-resolved.synced: quality,publish | respond.pushed: quality,ci | head-check.moved: quality,publish"
 	if strings.Join(got, " | ") != want {
 		t.Fatalf("routes = %q, want %q", strings.Join(got, " | "), want)
 	}
@@ -31,8 +37,8 @@ func TestImplHeavyDeclaredRoutes(t *testing.T) {
 	}
 }
 
-// 品質ゲート（quality）を省く上書きは、quality へ入る道（check-route.local・sync-resolved.current・sync-resolved.synced・head-check.moved を publish へ、
-// respond.pushed を ci へ）を付け替える 5 行。quality は fail へ落ちうるので規則 6 で守られるが、overridable.skips に
+// 品質ゲート（quality）を省く上書きは、quality へ入る道（check-route.local・sync-resolved.*・land-sync-resolved.*・merge-sync-resolved.*・head-check.moved を publish へ、
+// respond.pushed を ci へ）を付け替える 9 行。quality は fail へ落ちうるので規則 6 で守られるが、overridable.skips に
 // 挙がっているので省ける。省いたことは skipped_steps に出る。1 本でも残すと、その経路では quality を通るので
 // skipped_steps には出ない（そろえる。overrides.md §5.2）。
 func TestOverrideRouteSkipsQuality(t *testing.T) {
@@ -43,13 +49,15 @@ func TestOverrideRouteSkipsQuality(t *testing.T) {
 	if strings.Join(wf.SkippedSteps, ",") != "quality,quality-failed,quality-stalled" { // quality を省くと、その先の待ち（#1901）にも届かなくなる
 		t.Fatalf("skipped_steps = %v, want [quality quality-failed quality-stalled]", wf.SkippedSteps)
 	}
-	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.check-route.on.local","from":"quality","to":"publish","layer":"repo"},{"key":"steps.sync-resolved.on.current","from":"quality","to":"publish","layer":"repo"},{"key":"steps.sync-resolved.on.synced","from":"quality","to":"publish","layer":"repo"},{"key":"steps.respond.on.pushed","from":"quality","to":"ci","layer":"repo"},{"key":"steps.head-check.on.moved","from":"quality","to":"publish","layer":"repo"}]`; got != want {
+	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.check-route.on.local","from":"quality","to":"publish","layer":"repo"},{"key":"steps.sync-resolved.on.current","from":"quality","to":"publish","layer":"repo"},{"key":"steps.sync-resolved.on.synced","from":"quality","to":"publish","layer":"repo"},{"key":"steps.land-sync-resolved.on.current","from":"quality","to":"publish","layer":"repo"},{"key":"steps.land-sync-resolved.on.synced","from":"quality","to":"publish","layer":"repo"},{"key":"steps.respond.on.pushed","from":"quality","to":"ci","layer":"repo"},{"key":"steps.head-check.on.moved","from":"quality","to":"publish","layer":"repo"},{"key":"steps.merge-sync-resolved.on.current","from":"quality","to":"publish","layer":"repo"},{"key":"steps.merge-sync-resolved.on.synced","from":"quality","to":"publish","layer":"repo"}]`; got != want {
 		t.Fatalf("changes = %s, want %s", got, want)
 	}
 	for _, part := range []string{
 		"steps:\n  check-route: { on: { local: publish } }\n  sync-resolved: { on: { current: publish, synced: publish } }\n",
-		"steps:\n  check-route: { on: { local: publish } }\n  sync-resolved: { on: { current: publish, synced: publish } }\n  respond: { on: { pushed: ci } }\n", // head-check の経路が quality を残す
-		"steps:\n  check-route: { on: { local: publish } }\n  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n",                       // sync-resolved の経路が quality を残す
+		"steps:\n  check-route: { on: { local: publish } }\n  sync-resolved: { on: { current: publish, synced: publish } }\n" + landSyncResolved + mergeSyncResolved + "  respond: { on: { pushed: ci } }\n",                        // head-check の経路が quality を残す
+		"steps:\n  check-route: { on: { local: publish } }\n" + landSyncResolved + mergeSyncResolved + "  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n",                                              // sync-resolved の経路が quality を残す
+		"steps:\n  check-route: { on: { local: publish } }\n  sync-resolved: { on: { current: publish, synced: publish } }\n" + mergeSyncResolved + "  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n", // land-sync-resolved の経路が quality を残す
+		"steps:\n  check-route: { on: { local: publish } }\n  sync-resolved: { on: { current: publish, synced: publish } }\n" + landSyncResolved + "  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n",  // merge-sync-resolved の経路が quality を残す
 		"steps:\n  respond: { on: { pushed: ci } }\n",
 		"steps:\n  head-check: { on: { moved: publish } }\n",
 	} {
@@ -70,7 +78,7 @@ func TestOverrideRouteSkipsQuality(t *testing.T) {
 
 // 統合ブランチ宛も人のマージにすると、merge（/pr-merge）は到達できなくなり、誤りにせず skipped_steps に出る。
 // mergeOnlySteps は、impl-heavy の統合ブランチ宛ても人のマージにすると到達できなくなるステップ。
-const mergeOnlySteps = "merge-review,merge,merge-sync,merge-sync-resolve,merge-push"
+const mergeOnlySteps = "merge-review,merge,merge-sync,merge-sync-resolve,merge-sync-resolved,merge-push"
 
 func TestOverrideRouteToHumanMerge(t *testing.T) {
 	orig, err := loadImplHeavy(t)
@@ -133,7 +141,7 @@ func TestOverrideRouteLayers(t *testing.T) {
 func TestOverrideRouteRejects(t *testing.T) {
 	cases := []struct{ name, body, want string }{
 		{"undeclared", "steps: { ci: { on: { green: merge-route } } }\n",
-			"steps.ci.on.green cannot be overridden: workflow impl-heavy does not declare ci.green in overridable.routes (declared: merge-route.integration, check-route.local, sync-resolved.current, sync-resolved.synced, respond.pushed, head-check.moved)"},
+			"steps.ci.on.green cannot be overridden: workflow impl-heavy does not declare ci.green in overridable.routes (declared: merge-route.integration, check-route.local, sync-resolved.current, sync-resolved.synced, land-sync-resolved.current, land-sync-resolved.synced, merge-sync-resolved.current, merge-sync-resolved.synced, respond.pushed, head-check.moved)"},
 		{"not a candidate", "steps: { merge-route: { on: { integration: cleanup } } }\n",
 			`steps.merge-route.on.integration: "cleanup" is not one of the declared candidates (merge-review, human-merge)`},
 		{"undeclared outcome of a declared step", "steps: { sync-resolved: { on: { conflict: publish } } }\n",

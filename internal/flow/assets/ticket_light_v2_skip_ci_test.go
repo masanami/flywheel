@@ -80,7 +80,8 @@ func TestTicketLightV2PassesSkipCIToTheSyncStepsAndLandAndMarksAfterEveryCommit(
 }
 
 // 重い実装（impl-heavy・impl-heavy-codex）は標準の実装（impl.yaml）と同じ形で、検査の場所（check-where）・[skip ci] の印（skip-ci-mark）・取り込みの道を持つ。
-// skip_ci を渡すのは取り込み（sync・sync-resolved・land-sync・merge-sync）と入れる squash（land・merge）だけで、land-sync・merge-sync の synced は次のタスクまで変えない。
+// skip_ci を渡すのは取り込み（sync・sync-resolved・land-sync・land-sync-resolved・merge-sync・merge-sync-resolved）と入れる squash（land・merge）だけ。
+// レビュー待ちの後の取り込みは、中身が変わった（synced）なら check-route、衝突を解いた後は quality へ向かい、何も変わらない（current）なら land-push・merge-push のまま。
 func TestImplHeavyPassesSkipCIAndRoutesByWhere(t *testing.T) {
 	for _, name := range []string{"impl-heavy.yaml", "impl-heavy-codex.yaml"} {
 		t.Run(name, func(t *testing.T) {
@@ -96,7 +97,7 @@ func TestImplHeavyPassesSkipCIAndRoutesByWhere(t *testing.T) {
 				t.Fatal(err)
 			}
 			const skip = "$steps.check-where.skip_ci"
-			allowed := map[string]bool{"sync": true, "sync-resolved": true, "land-sync": true, "merge-sync": true, "land": true, "merge": true, "skip-ci-mark": true}
+			allowed := map[string]bool{"sync": true, "sync-resolved": true, "land-sync": true, "land-sync-resolved": true, "merge-sync": true, "merge-sync-resolved": true, "land": true, "merge": true, "skip-ci-mark": true}
 			for id := range allowed {
 				if got := def.Steps[id].With["skip_ci"]; got != skip {
 					t.Errorf("%s: with.skip_ci = %v", id, got)
@@ -138,6 +139,40 @@ func TestImplHeavyPassesSkipCIAndRoutesByWhere(t *testing.T) {
 			}
 			if got := def.Steps["sync-resolve"].On["resolved"]; got != "sync-resolved" {
 				t.Errorf("sync-resolve.resolved → %v", got)
+			}
+			// レビュー待ちの後の取り込み: current は何も変わらないので push の段のまま、synced は検査の道（check-route）へ。
+			for id, push := range map[string]string{"land-sync": "land-push", "merge-sync": "merge-push"} {
+				if got := def.Steps[id].On["current"]; got != push {
+					t.Errorf("%s.current → %v, want %s", id, got, push)
+				}
+				if got := def.Steps[id].On["synced"]; got != "check-route" {
+					t.Errorf("%s.synced → %v, want check-route", id, got)
+				}
+			}
+			// 衝突を解いた後の確かめは、宣言に関わらず品質ゲートへ。衝突は同じ解くステップへ戻し、expect_head は入れる段が確かめた先頭。
+			for _, c := range []struct{ resolve, resolved, from string }{
+				{"land-sync-resolve", "land-sync-resolved", "$steps.land.head_sha"},
+				{"merge-sync-resolve", "merge-sync-resolved", "$steps.merge.head_sha"},
+			} {
+				if got := def.Steps[c.resolve].On["resolved"]; got != c.resolved {
+					t.Errorf("%s.resolved → %v, want %s", c.resolve, got, c.resolved)
+				}
+				st := def.Steps[c.resolved]
+				if st.Kind != "pull-request" || st.With["expect_head"] != c.from || st.With["base"] != "$steps.resolve.base" {
+					t.Errorf("%s = %+v", c.resolved, st)
+				}
+				for _, o := range []string{"current", "synced"} {
+					if got := st.On[o]; got != "quality" {
+						t.Errorf("%s.%s → %v, want quality", c.resolved, o, got)
+					}
+				}
+				conflict, _ := st.On["conflict"].(map[string]any)
+				if conflict["goto"] != c.resolve || conflict["limit"] != "sync_resolve" {
+					t.Errorf("%s.conflict = %v", c.resolved, st.On["conflict"])
+				}
+				if unavailable, _ := st.On["unavailable"].(map[string]any); unavailable["gate"] != "review" {
+					t.Errorf("%s.unavailable = %v", c.resolved, st.On["unavailable"])
+				}
 			}
 			if got := def.Steps["linux-ci"].With["always"]; got != "$edge.always" {
 				t.Errorf("linux-ci.always = %v", got)
