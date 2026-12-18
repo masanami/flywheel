@@ -989,6 +989,15 @@ func TestWorklog_EveryMutatingOperationRecordsAllFields(t *testing.T) {
 					t.Errorf("%s = %v, want %q", label("action"), a["action"], w.action)
 				}
 				requireJSONEqual(t, label("before"), a["before"], w.before)
+				if w.action == "backup" {
+					// 控えの絶対パスは周ごとに変わる。ここでは形（HOME の一時の下の .json.gz）だけを見て、残りを比べる。
+					if am, ok := a["after"].(map[string]any); ok {
+						if p, _ := am["archive"].(string); !strings.HasSuffix(p, ".json.gz") {
+							t.Errorf("%s: archive = %v, want a .json.gz path", label("after"), am["archive"])
+						}
+						delete(am, "archive")
+					}
+				}
 				requireJSONEqual(t, label("after"), a["after"], w.after)
 			}
 			// 遷移を伴う操作は、課題のエントリの変更前・変更後の状態が遷移表の

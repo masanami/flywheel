@@ -142,6 +142,11 @@ type AgentDeclaration struct {
 	// `memory` を使ったときは false）。backup の段は、宣言したときだけ memory_dir をコミットする。
 	MemoryDirDeclared bool
 
+	// BackupDir は backup_dir（ストアの控えの置き場。ワークスペースの外の絶対パスで filepath.Clean 済み）。
+	// BackupDirDeclared が偽なら空で、既定の置き場（~/.local/share/flywheel/backups/）を使う。
+	BackupDir         string
+	BackupDirDeclared bool
+
 	// ChatApprovableOperations は chat_approvable_operations（欄から承認できる不可逆操作の種類。
 	// 項目が無いときはすべての種類〔release・delete・external_send・other〕。空の一覧は「どの種類も承認できない」で、項目が無いこととは別）。
 	ChatApprovableOperations []OperationKind
@@ -247,12 +252,25 @@ func LoadAgentDeclaration(base string) (*AgentDeclaration, error) {
 		return nil, fmt.Errorf("%w: read %s: %w", ErrConfigInvalid, path, err)
 	}
 
-	decl, err := checkAgentDeclaration(data)
+	decl, err := checkAgentDeclarationIn(base, data)
 	if err != nil {
 		if errors.Is(err, ErrConfigInvalid) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("%w: parse %s: %w", ErrConfigInvalid, path, err)
+	}
+	return decl, nil
+}
+
+// checkAgentDeclarationIn は checkAgentDeclaration に、base を知らないと決まらない検査
+// （backup_dir がワークスペースの中でないこと）を足す。読み込みと設定の更新が同じ検査を使う。
+func checkAgentDeclarationIn(base string, data []byte) (*AgentDeclaration, error) {
+	decl, err := checkAgentDeclaration(data)
+	if err != nil {
+		return nil, err
+	}
+	if decl.BackupDirDeclared && backupDirInsideWorkspace(base, decl.BackupDir) {
+		return nil, fmt.Errorf("%w: backup_dir: must be outside the workspace, got %q", ErrConfigInvalid, decl.BackupDir)
 	}
 	return decl, nil
 }
@@ -339,7 +357,7 @@ var agentTopLevelKeys = map[string]bool{
 	"timeout_sec": true, "max_parallel_runs": true, "rework_limit": true, "failure_limit": true, "improve_threshold": true,
 	"proposal_limit":          true,
 	"cycle_poll_interval_sec": true, "auto_cycle": true, "supervisor": true, "autonomy": true,
-	"memory_dir": true, "memory_write_limit": true,
+	"memory_dir": true, "memory_write_limit": true, "backup_dir": true,
 	"chat_approvable_operations": true,
 }
 
@@ -572,6 +590,15 @@ func parseAgentDeclaration(data []byte) (*AgentDeclaration, error) {
 		usedDefault = true
 	}
 
+	if v, ok := raw["backup_dir"]; ok {
+		dir, err := parseBackupDir(v)
+		if err != nil {
+			return nil, fmt.Errorf("backup_dir: %w", err)
+		}
+		decl.BackupDir = dir
+		decl.BackupDirDeclared = true
+	}
+
 	if v, ok := raw["memory_write_limit"]; ok {
 		lim, used, err := parseMemoryWriteLimit(v)
 		if err != nil {
@@ -665,6 +692,39 @@ func parseMemoryDir(raw json.RawMessage) (string, error) {
 		return "", fmt.Errorf("must stay inside the workspace, got %q", s)
 	}
 	return clean, nil
+}
+
+// parseBackupDir は backup_dir を解釈する。空・null・文字列以外・絶対パスでない値は拒否する。
+// ワークスペースの中かどうかは base を知る LoadAgentDeclaration が検査する（backupDirInsideWorkspace）。
+func parseBackupDir(raw json.RawMessage) (string, error) {
+	if isJSONNull(raw) {
+		return "", fmt.Errorf("must not be null")
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", fmt.Errorf("must be a string: %w", err)
+	}
+	if strings.TrimSpace(s) == "" {
+		return "", fmt.Errorf("must not be empty")
+	}
+	if !filepath.IsAbs(s) {
+		return "", fmt.Errorf("must be an absolute path, got %q", s)
+	}
+	// ".." はシンボリックリンクの解決の前に字面で畳むと別の場所を指すので、含む値は断る。
+	for _, part := range strings.Split(filepath.ToSlash(s), "/") {
+		if part == ".." {
+			return "", fmt.Errorf("must not contain \"..\", got %q", s)
+		}
+	}
+	return filepath.Clean(s), nil
+}
+
+// backupDirInsideWorkspace は dir がワークスペース自身かその下かを返す。存在する最も近い親までシンボリックリンクを
+// 解決し、残りのパスをつないで比べる（無いフォルダも比べられる）。
+func backupDirInsideWorkspace(base, dir string) bool {
+	b, d := resolveExistingPrefix(base), resolveExistingPrefix(dir)
+	rel, err := filepath.Rel(b, d)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // parseMemoryWriteLimit は memory_write_limit（files・bytes）を解釈する。

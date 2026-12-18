@@ -8,13 +8,16 @@ type ChatSettings struct {
 	Model  string `json:"model"`
 }
 
-// ChatUsage は主会話で観測した直近の実行モデルとコンテキストの情報。
+// ChatUsage は会話に残した実行モデル・effort・コンテキストの値。項目ごとに値と取得時刻が組で、取れていない項目は
+// 値も取得時刻も null。
 type ChatUsage struct {
-	ContextWindow int64  `json:"context_window"`
-	Effort        string `json:"effort,omitempty"`
-	InputTokens   int64  `json:"input_tokens"`
-	MeasuredAt    string `json:"measured_at"`
-	Model         string `json:"model"`
+	ContextMeasuredAt *string `json:"context_measured_at"`
+	ContextWindow     *int64  `json:"context_window"`
+	Effort            *string `json:"effort"`
+	EffortMeasuredAt  *string `json:"effort_measured_at"`
+	InputTokens       *int64  `json:"input_tokens"`
+	Model             *string `json:"model"`
+	ModelMeasuredAt   *string `json:"model_measured_at"`
 }
 
 // ChatModel は実行エンジンから取得したモデルと対応 effort。
@@ -24,9 +27,10 @@ type ChatModel struct {
 	Value   string   `json:"value"`
 }
 
-// ChatRateLimit は契約利用枠の使用率とリセット時刻。
+// ChatRateLimit は契約利用枠の使用率とリセット時刻と取得時刻。
 type ChatRateLimit struct {
 	Kind        string  `json:"kind"`
+	MeasuredAt  string  `json:"measured_at"`
 	ResetsAt    *string `json:"resets_at"`
 	UsedPercent float64 `json:"used_percent"`
 }
@@ -49,13 +53,38 @@ func FromChatRuntimeInfo(info core.ChatRuntimeInfo) ChatRuntimeInfo {
 	for _, m := range info.Models {
 		out.Models = append(out.Models, ChatModel{Efforts: m.Efforts, Name: m.Name, Value: m.Value})
 	}
-	for _, r := range info.RateLimits {
+	out.RateLimits = fromChatRateLimits(info.RateLimits)
+	return out
+}
+
+// fromChatRateLimits は枠の値を画面用に変換する（GET …/chat と GET …/chat/runtime で要素の形を同じにする）。無ければ空のスライス。
+func fromChatRateLimits(limits []core.ChatRateLimit) []ChatRateLimit {
+	out := make([]ChatRateLimit, 0, len(limits))
+	for _, r := range limits {
 		var reset *string
 		if !r.ResetsAt.IsZero() {
 			t := FormatTimestamp(r.ResetsAt)
 			reset = &t
 		}
-		out.RateLimits = append(out.RateLimits, ChatRateLimit{Kind: r.Kind, ResetsAt: reset, UsedPercent: r.UsedPercent})
+		out = append(out, ChatRateLimit{Kind: r.Kind, MeasuredAt: FormatTimestamp(r.MeasuredAt), ResetsAt: reset, UsedPercent: r.UsedPercent})
+	}
+	return out
+}
+
+// fromChatSessionUsage は会話に残した値を画面用に変換する。
+func fromChatSessionUsage(u *core.ChatSessionUsage) *ChatUsage {
+	out := &ChatUsage{}
+	if m := u.Model; m != nil {
+		v, at := m.Value, FormatTimestamp(m.MeasuredAt)
+		out.Model, out.ModelMeasuredAt = &v, &at
+	}
+	if e := u.Effort; e != nil {
+		v, at := e.Value, FormatTimestamp(e.MeasuredAt)
+		out.Effort, out.EffortMeasuredAt = &v, &at
+	}
+	if c := u.Context; c != nil {
+		tokens, window, at := c.InputTokens, c.ContextWindow, FormatTimestamp(c.MeasuredAt)
+		out.InputTokens, out.ContextWindow, out.ContextMeasuredAt = &tokens, &window, &at
 	}
 	return out
 }

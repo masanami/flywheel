@@ -179,6 +179,7 @@ func TestRunCycle_Continue_NotCalledForEndReasonsOtherThanSettled(t *testing.T) 
 // lateWork と同じ位置（最後の回りの後・排他を放す前）で呼ぶ。otherWork が真なら、ほかに始められる課題も作る。
 func deferInRunningCycle(t *testing.T, f *roundsFixture, otherWork bool) {
 	t.Helper()
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.wg.changed = true
 	f.wg.onCommit = func() {
 		id, err := holdViaEntrance(t, f.s, StatusVerifying, HoldKindHuman, HoldOptionsInput{StopKind: StopKindVerifyUncertain, SupervisorEnabled: true})

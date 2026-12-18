@@ -1377,7 +1377,8 @@ div.hint {
   }
 }
 
-.chat-header .chat-fold {
+.chat-header .chat-fold,
+.chat-collapsed .chat-fold {
   border: 0;
   background: none;
   padding: 0 6px 0 0;
@@ -1386,7 +1387,8 @@ div.hint {
   color: var(--board-muted-fg);
   cursor: pointer;
 }
-.chat-header .chat-fold:hover {
+.chat-header .chat-fold:hover,
+.chat-collapsed .chat-fold:hover {
   color: inherit;
 }
 .chat-header h2 {

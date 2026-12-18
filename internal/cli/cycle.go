@@ -431,6 +431,9 @@ func cycleResultText(res *core.CycleRunResult) string {
 			if p.Backup.Commit != "" {
 				fmt.Fprintf(&b, "（コミット %s）", p.Backup.Commit)
 			}
+			if p.Backup.Archive != "" {
+				fmt.Fprintf(&b, "（控え %s）", p.Backup.Archive)
+			}
 			if p.Backup.Detail != "" {
 				fmt.Fprintf(&b, "（%s）", p.Backup.Detail)
 			}

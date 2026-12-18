@@ -10,6 +10,7 @@ import { api } from "../api/client.ts";
 import type {
   ChatMessage,
   ChatPostRequest,
+  ChatResponse,
   ChatSettings,
 } from "../api/types.gen.ts";
 import { SEND_HINT } from "../labels.ts";
@@ -282,6 +283,27 @@ export function ChatPanel({
     [],
     waitingRevision,
   );
+  // 読み直しに失敗しても、最後に読めた値（会話の 3 つと枠）を出し続けるために、エージェントごとに持つ。
+  const lastReady = useRef<{ agent: string; data: ChatResponse } | null>(null);
+  // 会話を替えた時点で読んでいたデータ。これと同じものでは、前の会話の値を覚え直さない。
+  const forgotten = useRef<ChatResponse | null>(null);
+  if (result.state === "ready" && result.data !== forgotten.current)
+    lastReady.current = { agent: agentName, data: result.data };
+  // 新しい会話・続けた会話の直後は、前の会話の値を読み直しの失敗時にも出さない（枠は残す）。
+  const forgetConversation = () => {
+    forgotten.current = lastReady.current?.data ?? null;
+    if (lastReady.current)
+      lastReady.current = {
+        agent: lastReady.current.agent,
+        data: { ...lastReady.current.data, usage: null },
+      };
+  };
+  const valueSource =
+    result.state === "ready"
+      ? result.data
+      : lastReady.current?.agent === agentName
+        ? lastReady.current.data
+        : null;
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -326,7 +348,8 @@ export function ChatPanel({
   const runtime = useChatRuntime(
     agentName,
     open,
-    result.state === "ready" ? result.data.engine : undefined,
+    valueSource ? (valueSource.engine ?? "claude") : undefined,
+    valueSource?.rate_limits,
   );
   const [settingsDraft, setSettingsDraft] = useState<{
     session: string | null;
@@ -479,8 +502,14 @@ export function ChatPanel({
   if (!open) {
     return (
       <aside className="chat-panel chat-collapsed" data-testid="chat-panel">
-        <button type="button" aria-expanded={false} onClick={onToggle}>
-          対話の欄を開く
+        <button
+          type="button"
+          className="chat-fold"
+          aria-label="対話の欄を開く"
+          aria-expanded={false}
+          onClick={onToggle}
+        >
+          «
         </button>
       </aside>
     );
@@ -530,6 +559,7 @@ export function ChatPanel({
       setListOpen(false);
       void run(async () => {
         await api.chatNew(agentName);
+        forgetConversation();
         updateText((cur) => (cur.trim() === t ? "" : cur));
       });
       return;
@@ -617,7 +647,10 @@ export function ChatPanel({
             onClick={() => {
               setListOpen(false);
               setMenuOpen(false);
-              void run(() => api.chatNew(agentName));
+              void run(async () => {
+                await api.chatNew(agentName);
+                forgetConversation();
+              });
             }}
           >
             新しい会話
@@ -647,6 +680,7 @@ export function ChatPanel({
           resumeDisabled={busy || engaged}
           onResumed={() => {
             setListOpen(false);
+            forgetConversation();
             reload();
           }}
         />
@@ -742,7 +776,7 @@ export function ChatPanel({
       <ChatRuntimeControls
         runtime={runtime}
         settings={settings}
-        usage={chat?.usage ?? undefined}
+        usage={valueSource?.usage ?? undefined}
         disabled={busy || engaged || result.state !== "ready"}
         onChange={(value) => setSettingsDraft({ session, value })}
       />

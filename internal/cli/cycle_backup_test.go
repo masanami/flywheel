@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // このファイルは M5 S1 の cycle の最後の段 backup（docs/features/m5-tom-migration-and-switchover.md
-// §書き出しのコミット）を、実物の git で検証する。core の分岐は internal/core/cycle_backup_test.go が持つ。
+// §書き出しと記憶のコミット・S5）を、実物の git で検証する。書き出しはコミットしない。core の分岐は internal/core/cycle_backup_test.go が持つ。
 
 func backupGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -62,7 +63,7 @@ func backupPhaseOf(t *testing.T, ws string) map[string]any {
 	return last["result"].(map[string]any)
 }
 
-func TestCycle_Backup_CommitsOnlyTheExportAndLeavesOtherChangesAlone(t *testing.T) {
+func TestCycle_Backup_CommitsNothingForTheExportAndLeavesOtherChangesAlone(t *testing.T) {
 	ws := backupWorkspace(t)
 	if err := os.WriteFile(filepath.Join(ws, "staged.txt"), []byte("s"), 0o644); err != nil {
 		t.Fatal(err)
@@ -71,6 +72,7 @@ func TestCycle_Backup_CommitsOnlyTheExportAndLeavesOtherChangesAlone(t *testing.
 	if err := os.WriteFile(filepath.Join(ws, "untracked.txt"), []byte("u"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	head0 := backupGit(t, ws, "rev-parse", "HEAD")
 	// push 先を設定しても、段は push しない。
 	bare := filepath.Join(t.TempDir(), "bare.git")
 	backupGit(t, ws, "init", "-q", "--bare", bare)
@@ -78,18 +80,11 @@ func TestCycle_Backup_CommitsOnlyTheExportAndLeavesOtherChangesAlone(t *testing.
 
 	res := backupPhaseOf(t, ws)
 
-	if res["outcome"] != "committed" {
-		t.Fatalf("result = %v, want committed", res)
+	if res["outcome"] != "ignored" || res["commit"] != nil {
+		t.Fatalf("result = %v, want ignored without a commit", res)
 	}
-	head := backupGit(t, ws, "rev-parse", "HEAD")
-	if res["commit"] != head {
-		t.Errorf("commit = %v, want HEAD %s", res["commit"], head)
-	}
-	if files := backupGit(t, ws, "show", "--name-only", "--format=", "HEAD"); files != ".flywheel/export.json" {
-		t.Errorf("committed files = %q, want only .flywheel/export.json", files)
-	}
-	if subj := backupGit(t, ws, "log", "-1", "--format=%s"); subj != "chore(flywheel): backup Y-1" {
-		t.Errorf("subject = %q", subj)
+	if got := backupGit(t, ws, "rev-parse", "HEAD"); got != head0 {
+		t.Errorf("HEAD moved to %s", got)
 	}
 	if st := backupGit(t, ws, "status", "--porcelain"); !strings.Contains(st, "A  staged.txt") || !strings.Contains(st, "?? untracked.txt") {
 		t.Errorf("status after backup = %q, want staged.txt still staged and untracked.txt untouched", st)
@@ -99,7 +94,7 @@ func TestCycle_Backup_CommitsOnlyTheExportAndLeavesOtherChangesAlone(t *testing.
 	}
 }
 
-func TestCycle_Backup_CommitsDeclaredMemoryDirWithTheExport(t *testing.T) {
+func TestCycle_Backup_CommitsOnlyTheDeclaredMemoryDir(t *testing.T) {
 	ws := backupWorkspace(t)
 	writeAgentJSONForTest(t, ws, `{"position_file": "position.md", "memory_dir": "mem"}`)
 	if err := os.MkdirAll(filepath.Join(ws, "mem"), 0o755); err != nil {
@@ -111,12 +106,16 @@ func TestCycle_Backup_CommitsDeclaredMemoryDirWithTheExport(t *testing.T) {
 
 	res := backupPhaseOf(t, ws)
 
-	if res["outcome"] != "committed" {
-		t.Fatalf("result = %v, want committed", res)
+	head := backupGit(t, ws, "rev-parse", "HEAD")
+	if res["outcome"] != "ignored" || res["commit"] != head {
+		t.Fatalf("result = %v, want ignored with commit HEAD %s", res, head)
 	}
 	files := strings.Fields(backupGit(t, ws, "show", "--name-only", "--format=", "HEAD"))
-	if len(files) != 2 || files[0] != ".flywheel/export.json" || files[1] != "mem/a.md" {
-		t.Errorf("committed files = %v, want export.json and mem/a.md", files)
+	if len(files) != 1 || files[0] != "mem/a.md" {
+		t.Errorf("committed files = %v, want only mem/a.md", files)
+	}
+	if subj := backupGit(t, ws, "log", "-1", "--format=%s"); subj != "chore(flywheel): backup Y-1" {
+		t.Errorf("subject = %q", subj)
 	}
 }
 
@@ -141,6 +140,16 @@ func TestCycle_Backup_IgnoredExportIsNotCommitted(t *testing.T) {
 
 func TestCycle_Backup_FailingHookIsFailedAndTheCycleStillSucceeds(t *testing.T) {
 	ws := backupWorkspace(t)
+	// コミットするのは記憶の置き場の差だけなので、差を作る。
+	writeAgentJSONForTest(t, ws, `{"position_file": "position.md", "memory_dir": "mem"}`)
+	backupGit(t, ws, "add", "-A")
+	backupGit(t, ws, "commit", "-q", "-m", "agent")
+	if err := os.MkdirAll(filepath.Join(ws, "mem"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "mem", "a.md"), []byte("m"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	hook := filepath.Join(ws, ".git", "hooks", "pre-commit")
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho nope >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -153,19 +162,19 @@ func TestCycle_Backup_FailingHookIsFailedAndTheCycleStillSucceeds(t *testing.T) 
 	}
 }
 
-func TestCycle_Backup_SecondCycleCommitsAgainBecauseTheStoreChanged(t *testing.T) {
+func TestCycle_Backup_SecondCycleStillCommitsNothingBecauseTheExportIsNotCommitted(t *testing.T) {
 	ws := backupWorkspace(t)
 	first := backupPhaseOf(t, ws)
 	second := backupPhaseOf(t, ws)
-	if first["outcome"] != "committed" || second["outcome"] != "committed" || first["commit"] == second["commit"] {
-		t.Errorf("first = %v, second = %v, want two distinct commits (each cycle adds rows)", first, second)
+	if first["outcome"] != "ignored" || second["outcome"] != "ignored" || first["commit"] != nil || second["commit"] != nil {
+		t.Errorf("first = %v, second = %v, want ignored without a commit both times", first, second)
 	}
 }
 
-// 書き出しが決定的なら、ストアと記憶が変わらない 2 回目の段はコミットを作らない（実物の git）。
+// ストアと記憶が変わらない 2 回目の段はコミットを作らない（実物の git）。
 func TestBackup_UnchangedAgainstRealGit(t *testing.T) {
 	ws := backupWorkspace(t)
-	backupPhaseOf(t, ws) // 1 回目: committed
+	backupPhaseOf(t, ws) // 1 回目: ignored
 	st, err := core.OpenWorkspace(ws)
 	if err != nil {
 		t.Fatal(err)
@@ -174,8 +183,8 @@ func TestBackup_UnchangedAgainstRealGit(t *testing.T) {
 	// cycle が backup の後に足した作業ログの行を含めて、まず書き出してコミットし直す。
 	st.BackupWorkspace(context.Background(), gitadapter.NewWorkspace(), &core.AgentDeclaration{}, "Y-8")
 	res := st.BackupWorkspace(context.Background(), gitadapter.NewWorkspace(), &core.AgentDeclaration{}, "Y-9")
-	if res.Outcome != core.BackupUnchanged || res.Commit != "" {
-		t.Errorf("second backup = %+v, want unchanged", res)
+	if res.Outcome != core.BackupIgnored || res.Commit != "" {
+		t.Errorf("second backup = %+v, want ignored without a commit", res)
 	}
 }
 
@@ -198,8 +207,8 @@ func TestBackup_CommitsOnlyTheMemoryDirAgainstRealGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := st.BackupWorkspace(context.Background(), gitadapter.NewWorkspace(), &core.AgentDeclaration{MemoryDir: "mem", MemoryDirDeclared: true}, "Y-10")
-	if res.Outcome != core.BackupCommitted || res.Commit == "" {
-		t.Fatalf("result = %+v, want committed", res)
+	if res.Outcome != core.BackupIgnored || res.Commit == "" {
+		t.Fatalf("result = %+v, want ignored with the memory commit", res)
 	}
 	if files := backupGit(t, ws, "show", "--name-only", "--format=", "HEAD"); files != "mem/a.md" {
 		t.Errorf("committed files = %q, want only mem/a.md", files)
@@ -252,5 +261,213 @@ func TestCycle_Backup_ExportPathIsADirectoryIsFailed(t *testing.T) {
 	}
 	if got := backupGit(t, ws, "rev-parse", "HEAD"); got != head {
 		t.Errorf("HEAD moved to %s", got)
+	}
+}
+
+// --- 書き出しを Git に入れない（S5・flywheel#2103）-------------------------------------------------
+
+func readFileForBackupTest(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// exportCommitCount は、書き出しに触れたコミット（全ブランチ）の数。
+func exportCommitCount(t *testing.T, ws string) int {
+	t.Helper()
+	return len(strings.Fields(backupGit(t, ws, "log", "--all", "--format=%H", "--", ".flywheel/export.json")))
+}
+
+// 新しく作ったワークスペースでは、書き出しが Git の除外の対象で、cycle を続けて 2 回回しても書き出しをコミットしない。
+// 段は .flywheel/.gitignore を書き換えない。
+func TestCycle_Backup_NewWorkspaceIgnoresAndNeverCommitsTheExport(t *testing.T) {
+	ws := backupWorkspace(t)
+	if got := backupGit(t, ws, "check-ignore", ".flywheel/export.json"); got != ".flywheel/export.json" {
+		t.Fatalf("check-ignore = %q, want a match", got)
+	}
+	ignorePath := filepath.Join(ws, ".flywheel", ".gitignore")
+	ignoreBefore := readFileForBackupTest(t, ignorePath)
+	head := backupGit(t, ws, "rev-parse", "HEAD")
+	for i := 0; i < 2; i++ {
+		res := backupPhaseOf(t, ws)
+		if res["outcome"] != "ignored" || res["commit"] != nil {
+			t.Fatalf("cycle %d: result = %v, want ignored without a commit", i+1, res)
+		}
+		if _, err := os.Stat(filepath.Join(ws, ".flywheel", "export.json")); err != nil {
+			t.Fatalf("cycle %d: export file: %v", i+1, err)
+		}
+	}
+	if n := exportCommitCount(t, ws); n != 0 {
+		t.Errorf("commits touching the export = %d, want 0", n)
+	}
+	if got := backupGit(t, ws, "rev-parse", "HEAD"); got != head {
+		t.Errorf("HEAD moved to %s", got)
+	}
+	if got := readFileForBackupTest(t, ignorePath); got != ignoreBefore {
+		t.Errorf(".flywheel/.gitignore changed: %q -> %q", ignoreBefore, got)
+	}
+}
+
+type exportGitState struct {
+	name string
+	// setup は、書き出しをその状態にする（コミットまで行う）。
+	setup func(t *testing.T, ws string)
+	// tracked は、書き出しを追跡しているか。
+	tracked bool
+}
+
+// exportGitStates は、書き出しが「追跡している（除外の行なし）」「追跡している（除外の行あり）」
+// 「追跡していないが除外の対象でもない（!export.json）」の 3 つの状態にあるワークスペースを作る。
+func exportGitStates() []exportGitState {
+	const rel = ".flywheel/export.json"
+	ignoreRel := filepath.Join(".flywheel", ".gitignore")
+	dropExportLine := func(t *testing.T, ws string) {
+		t.Helper()
+		p := filepath.Join(ws, ignoreRel)
+		var keep []string
+		for _, l := range strings.Split(readFileForBackupTest(t, p), "\n") {
+			if l != "export.json" {
+				keep = append(keep, l)
+			}
+		}
+		if err := os.WriteFile(p, []byte(strings.Join(keep, "\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trackExport := func(t *testing.T, ws string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(ws, rel), []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		backupGit(t, ws, "add", "-f", ".flywheel/.gitignore", rel)
+		backupGit(t, ws, "commit", "-q", "-m", "track export")
+	}
+	return []exportGitState{
+		{name: "tracked_without_ignore_line", tracked: true, setup: func(t *testing.T, ws string) {
+			dropExportLine(t, ws)
+			trackExport(t, ws)
+		}},
+		{name: "tracked_with_ignore_line", tracked: true, setup: func(t *testing.T, ws string) {
+			dropExportLine(t, ws)
+			trackExport(t, ws)
+			p := filepath.Join(ws, ignoreRel)
+			if err := os.WriteFile(p, []byte(readFileForBackupTest(t, p)+"export.json\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			backupGit(t, ws, "commit", "-q", "-am", "add ignore line")
+		}},
+		{name: "untracked_and_not_ignored", tracked: false, setup: func(t *testing.T, ws string) {
+			p := filepath.Join(ws, ignoreRel)
+			if err := os.WriteFile(p, []byte(readFileForBackupTest(t, p)+"!export.json\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			backupGit(t, ws, "commit", "-q", "-am", "unignore export")
+		}},
+	}
+}
+
+// 追跡している・除外されている・どちらでもない、のどの状態でも、cycle は書き出しをコミットせず（outcome は ignored）、
+// 追跡から外さず、既存のコミットを書き換えず、.flywheel/.gitignore を変えない。memory_dir の差だけはコミットする。
+func TestCycle_Backup_NeverCommitsTheExportWhetherTrackedIgnoredOrNeither(t *testing.T) {
+	for _, st := range exportGitStates() {
+		t.Run(st.name, func(t *testing.T) {
+			ws := backupWorkspace(t)
+			writeAgentJSONForTest(t, ws, `{"position_file": "position.md", "memory_dir": "mem"}`)
+			st.setup(t, ws)
+			backupGit(t, ws, "add", "-A")
+			backupGit(t, ws, "commit", "-q", "--allow-empty", "-m", "agent")
+			ignorePath := filepath.Join(ws, ".flywheel", ".gitignore")
+			ignoreBefore := readFileForBackupTest(t, ignorePath)
+			head := backupGit(t, ws, "rev-parse", "HEAD")
+			commitsBefore := exportCommitCount(t, ws)
+
+			// 差が無い周: 2 回続けても書き出しのコミットは増えない。
+			for i := 0; i < 2; i++ {
+				res := backupPhaseOf(t, ws)
+				if res["outcome"] != "ignored" || res["commit"] != nil {
+					t.Fatalf("cycle %d: result = %v, want ignored without a commit", i+1, res)
+				}
+			}
+			if got := backupGit(t, ws, "rev-parse", "HEAD"); got != head {
+				t.Errorf("HEAD moved to %s", got)
+			}
+			if n := exportCommitCount(t, ws); n != commitsBefore {
+				t.Errorf("commits touching the export: %d -> %d", commitsBefore, n)
+			}
+
+			// memory_dir に差がある周: その下のパスだけのコミットが 1 つできる（追跡している書き出しの差は含めない）。
+			if err := os.MkdirAll(filepath.Join(ws, "mem"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(ws, "mem", "a.md"), []byte("m"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := backupPhaseOf(t, ws)
+			newHead := backupGit(t, ws, "rev-parse", "HEAD")
+			if res["outcome"] != "ignored" || res["commit"] != newHead {
+				t.Fatalf("result = %v, want ignored with commit HEAD %s", res, newHead)
+			}
+			if files := backupGit(t, ws, "show", "--name-only", "--format=", "HEAD"); files != "mem/a.md" {
+				t.Errorf("committed files = %q, want only mem/a.md", files)
+			}
+			if n := backupGit(t, ws, "rev-list", "--count", head+"..HEAD"); n != "1" {
+				t.Errorf("new commits = %s, want 1", n)
+			}
+			if got := readFileForBackupTest(t, ignorePath); got != ignoreBefore {
+				t.Errorf(".flywheel/.gitignore changed: %q -> %q", ignoreBefore, got)
+			}
+			if st.tracked && !strings.Contains(backupGit(t, ws, "ls-files"), ".flywheel/export.json") {
+				t.Error("the export is no longer tracked")
+			}
+		})
+	}
+}
+
+// cycle・update（の .gitignore を足す段）・migrate のそれぞれの後に、書き出しは追跡されたままで、前の HEAD が後の HEAD の祖先か同じである。
+// update と migrate は、打ち消した行が無ければ export.json の行を足す。
+func TestCycleUpdateMigrate_NeverUntrackTheExportNorRewriteHistory(t *testing.T) {
+	for _, st := range exportGitStates() {
+		if !st.tracked {
+			continue
+		}
+		t.Run(st.name, func(t *testing.T) {
+			ws := backupWorkspace(t)
+			st.setup(t, ws)
+			check := func(op string) {
+				t.Helper()
+				before := backupGit(t, ws, "rev-parse", "HEAD")
+				switch op {
+				case "cycle":
+					backupPhaseOf(t, ws)
+				case "update":
+					for _, r := range core.AddFleetGitignoreLines(context.Background(), []core.FleetWorkspace{{Path: ws}}) {
+						if r.Err != nil {
+							t.Fatal(r.Err)
+						}
+					}
+				case "migrate":
+					if code, _, stderr := runCLIForMigrateTest(t, "migrate", "--workspace", ws, "--json"); code != 0 {
+						t.Fatalf("migrate exit = %d: %s", code, stderr)
+					}
+				}
+				if !slices.Contains(strings.Fields(backupGit(t, ws, "ls-files")), ".flywheel/export.json") {
+					t.Errorf("%s: the export is no longer tracked", op)
+				}
+				after := backupGit(t, ws, "rev-parse", "HEAD")
+				if before != after {
+					backupGit(t, ws, "merge-base", "--is-ancestor", before, after) // 祖先でなければ失敗する
+				}
+			}
+			check("cycle")
+			check("update")
+			check("migrate")
+			check("cycle")
+			if !strings.Contains(readFileForBackupTest(t, filepath.Join(ws, ".flywheel", ".gitignore")), "export.json\n") {
+				t.Error("update/migrate did not add the export.json line")
+			}
+		})
 	}
 }
