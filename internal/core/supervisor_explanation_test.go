@@ -117,6 +117,12 @@ func TestCheckSVExplanation_Table(t *testing.T) {
 		{"末尾の改行", func(m map[string]any) { m["title"] = "題名\n" }, named, values, false},
 		{"60 字に末尾の空白", func(m map[string]any) { m["title"] = strings.Repeat("あ", 60) + " " }, named, values, false},
 		{"おすすめの欄の省略", func(m map[string]any) { delete(m, "recommended_option"); delete(m, "recommended_reason") }, named, values, false},
+		{"日本語の直後の / は場所に当てない", func(m map[string]any) {
+			m["happened"] = "試験/lint が落ちました。検査/CI も同じです。"
+		}, named, values, true},
+		{"かっこの直後の場所", func(m map[string]any) { m["happened"] = "ログ（/tmp/log）を見る" }, named, values, false},
+		{"句読点の直後の場所", func(m map[string]any) { m["happened"] = "落ちました。/tmp/log を見る" }, named, values, false},
+		{"文の先頭の場所", func(m map[string]any) { m["happened"] = "/tmp/log が落ちました。" }, named, values, false},
 		{"全角空白の後の絶対のパス", func(m map[string]any) { m["happened"] = "記録　/tmp/log を見る" }, named, values, false},
 		{"全角コロンの後の絶対のパス", func(m map[string]any) { m["happened"] = "場所：/tmp/log" }, named, values, false},
 		{"題名が長すぎる", func(m map[string]any) { m["title"] = strings.Repeat("あ", 61) }, named, values, false},
@@ -517,3 +523,54 @@ func TestSVExplanation_LimitAvailabilityErrorStillCreatesTheQuestion(t *testing.
 type unavailableRouter struct{ *seqRouter }
 
 func (u *unavailableRouter) Available(context.Context) error { return errors.New("claude not found") }
+
+// 最後の答えより後に、別の止まり方（委譲先の失敗の後の再開）のための SV の実行があっても、この待ちの説明の呼び出しは 1 回行われる。
+func TestSVExplanation_LimitOtherStopKindRunIsNotCountedAsDone(t *testing.T) {
+	t.Parallel()
+	f := contractSVFixture(t, contractConnectorsJSON)
+	gate := anyGate(nil)
+	f.waitFor(t, gate)
+	f.client.resumeOut = waitingOut(&gate, nil)
+	answers := svJSON(answerJSON("fix|docs/a.md"))
+	r := &seqRouter{seq: []JudgmentLaunchOutput{answers, answers, answers, svJSON(svEscalateWithExplanation(goodExplanation(nil)))}}
+	for i := 0; i < 3; i++ {
+		f.pollSeq(t, r)
+	}
+	runID := f.insertRow(t, `INSERT INTO run (challenge_id, kind, judgment, challenge_version, plan_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket, cost_usd, task_id)
+		SELECT challenge_id, kind, judgment, challenge_version, plan_version, 'other-stop', pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket, cost_usd, task_id
+		FROM run WHERE judgment = 'SV' ORDER BY id DESC LIMIT 1`)
+	f.insertRow(t, `INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, run_id, stop_kind, hand, findings, note, basis, result, created_at)
+		SELECT cycle_id, challenge_id, task_id, ?, 'delegate_stopped', 'retry', '', '', '[]', 'executed', created_at
+		FROM supervisor_action ORDER BY id DESC LIMIT 1`, runID)
+	f.pollSeq(t, r)
+	if len(r.svSeen) != 4 {
+		t.Fatalf("SV calls = %d, want 4 (the explain-only call is still made): %+v", len(r.svSeen), f.onlyHoldExplanation(t))
+	}
+	if ex := f.onlyHoldExplanation(t); ex.Source != HoldExplanationSourceSupervisor {
+		t.Errorf("explanation = %+v, want the supervisor's", ex)
+	}
+}
+
+// サイクルの費用の枠が足りず、説明の呼び出しを起動できないときも、同じサイクルで用意した文の問いが作られ、理由が保存される。
+func TestSVExplanation_LimitCycleBudgetStillCreatesTheQuestion(t *testing.T) {
+	t.Parallel()
+	f := contractSVFixture(t, contractConnectorsJSON)
+	gate := anyGate(nil)
+	f.waitFor(t, gate)
+	f.client.resumeOut = waitingOut(&gate, nil)
+	r := &seqRouter{seq: []JudgmentLaunchOutput{svJSON(answerJSON("fix|docs/a.md"))}}
+	for i := 0; i < 3; i++ {
+		f.pollSeq(t, r)
+	}
+	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
+		CycleID: f.cycle(t, 0.0001), Reconcile: f.branches, Judgment: r}); err != nil {
+		t.Fatalf("PollContractRuns: %v", err)
+	}
+	if len(r.svSeen) != 3 {
+		t.Fatalf("SV calls = %d, want 3 (the explain-only call is not started)", len(r.svSeen))
+	}
+	ex := f.onlyHoldExplanation(t)
+	if ex.Source != HoldExplanationSourcePrepared || ex.PreparedReason == "" {
+		t.Fatalf("explanation = %+v, want a prepared text with a reason", ex)
+	}
+}

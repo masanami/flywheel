@@ -225,7 +225,8 @@ func explanationOfOutput(out *SVOutput, ex *childExplainParams) (*SVExplanation,
 }
 
 // limitExplainCallDone は、この待ちのための説明だけの呼び出しをもう済ませているかを返す（読み取りだけ）。
-// 「同じ課題・同じタスクで、最後に答えて再開した対処の記録の実行（run）より後に、判断点 SV の実行の記録がある」とき済み。
+// 「同じ課題・同じタスクで、最後に答えて再開した対処の記録の実行（run）より後に、この待ち（子の問い）のための判断点 SV の実行の記録がある」とき済み。
+// 別の止まり方（委譲先の失敗の後の再開など）の対処の記録に結びついた SV の実行は、この待ちのためのものではないので数えない。
 // 対処の記録を書く前に処理が落ちた・利用上限で起動しなかった場合も、実行の記録が残るので呼び直さない。成否は問わない。
 func (s *Store) limitExplainCallDone(ctx context.Context, challengeID int64, taskID *int64) (bool, error) {
 	var done bool
@@ -238,9 +239,10 @@ func (s *Store) limitExplainCallDone(ctx context.Context, challengeID int64, tas
 			`SELECT EXISTS (
 			   SELECT 1 FROM run
 			   WHERE judgment = ? AND challenge_id = ? AND task_id IS ?
+			     AND id NOT IN (SELECT run_id FROM supervisor_action WHERE run_id IS NOT NULL AND stop_kind <> ?)
 			     AND id > COALESCE((SELECT MAX(run_id) FROM supervisor_action
 			                        WHERE challenge_id = ? AND stop_kind = ? AND hand = ? AND result = ?), 0))`,
-			string(judgmentSV), challengeID, task,
+			string(judgmentSV), challengeID, task, string(StopKindChildQuestion),
 			challengeID, string(StopKindChildQuestion), string(HandAnswer), string(ActionExecuted)).Scan(&done)
 	})
 	return done, classifyReadWriteErr(err)

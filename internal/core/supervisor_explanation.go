@@ -33,7 +33,7 @@ var (
 	// 検査（2）外部の実行の番号（フローの実行の番号）。9 桁以上の数字は、トークンごとに見る。
 	svFlowRunPattern = regexp.MustCompile(`[0-9]{8}-[0-9]{6}-[0-9a-f]{6}`)
 	// 検査（4）ファイルの場所。先頭が / ~/ ./ ../ のものと、/ でつないだ名前が拡張子で終わるもの。
-	svPathStartPattern = regexp.MustCompile(`(?:^|[^0-9A-Za-z_.\-/~])(?:~/|\./|\.\./|/)[0-9A-Za-z]`)
+	svPathStartPattern = regexp.MustCompile(`(?:^|[\s\x{3000}(（\[［「『【〈《"'“‘<、。，．,.;:：；!?！？])(?:~/|\./|\.\./|/)[0-9A-Za-z]`)
 	svPathChainPattern = regexp.MustCompile(`[0-9A-Za-z_.\-]+(?:/[0-9A-Za-z_.\-]+)+\.[A-Za-z][0-9A-Za-z]*`)
 	// 検査（5）URL。
 	svURLPattern = regexp.MustCompile(`https?://`)
