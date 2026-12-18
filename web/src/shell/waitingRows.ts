@@ -45,21 +45,10 @@ export interface WaitingRow {
   // 並べるときだけ使う、問いの一覧が読めないときの課題の待ち始めた時刻（問いの行だけ持つ。表示には使わない）。
   sortFallbackAt?: string | null;
   stalled: boolean;
-  // 取り込み元の Issue の番号と、承認したときの影響（core が導いた値。導けない課題は持たない）。
-  issueNumber?: number;
+  // 承認したときの影響（core が導いた値。導けない課題は持たない）。
   impact?: ChallengeImpact;
-  // 行の先頭に出す課題の番号（#1491 の形。Issue の番号が無ければ課題の番号）。課題に結び付かない行は持たない。
+  // 行の先頭に出す課題の番号（C-xxx。Issue の番号の有無によらない）。課題に結び付かない行は持たない。
   idLabel?: string;
-}
-
-// 課題の番号の表記。行がすでに持つ Issue の番号を優先し、次に一覧の値、どちらも無ければ課題の番号。
-export function challengeIdLabel(
-  challengeId: string,
-  own?: number | null,
-  lookup?: (challengeId: string) => number | null | undefined,
-): string {
-  const n = own ?? lookup?.(challengeId);
-  return n != null ? `#${n}` : challengeId;
 }
 
 interface WaitingQuestion {
@@ -106,8 +95,7 @@ const waitOf = (x: {
 });
 
 // 課題の行の札の値（core が返した値だけ。無い値は持たせない）。
-const marksOf = (c: Challenge): Pick<WaitingRow, "issueNumber" | "impact"> => ({
-  ...(c.issue_number != null ? { issueNumber: c.issue_number } : {}),
+const marksOf = (c: Challenge): Pick<WaitingRow, "impact"> => ({
   ...(c.impact ? { impact: c.impact } : {}),
 });
 
@@ -144,7 +132,6 @@ export function buildWaitingRows(
   nh: StatusNeedsHuman,
   questions: readonly Question[],
   titleOf: (challengeId: string) => string,
-  issueNumberOf?: (challengeId: string) => number | null | undefined,
 ): WaitingRow[] {
   const name = agent.name;
   const entries = waitingEntries(nh);
@@ -292,16 +279,7 @@ export function buildWaitingRows(
     }),
   };
   return WAITING_KINDS.flatMap((k) => rows[k]).map((r) =>
-    r.challengeId === undefined
-      ? r
-      : {
-          ...r,
-          idLabel: challengeIdLabel(
-            r.challengeId,
-            r.issueNumber,
-            issueNumberOf,
-          ),
-        },
+    r.challengeId === undefined ? r : { ...r, idLabel: r.challengeId },
   );
 }
 
@@ -325,7 +303,6 @@ export function buildBlockedOperationRows(
   agent: Pick<Workspace, "name">,
   nh: StatusNeedsHuman,
   titleOf: (challengeId: string) => string,
-  issueNumberOf?: (challengeId: string) => number | null | undefined,
 ): BlockedOperationRow[] {
   return nh.operations
     .filter((o) => !o.approvable)
@@ -334,7 +311,7 @@ export function buildBlockedOperationRows(
       summary: o.summary,
       title: titleOf(o.challenge_id),
       href: challengeHref(agent.name, o.challenge_id),
-      idLabel: challengeIdLabel(o.challenge_id, undefined, issueNumberOf),
+      idLabel: o.challenge_id,
       reason:
         APPROVAL_BLOCKED_REASON_TEXT[o.approval_blocked_reason ?? ""] ??
         "いまは承認できません。",

@@ -123,7 +123,7 @@ it("#1777: 課題の詳細の画面では、上の帯のどの画面にも選ん
   }
 });
 
-it("#1777: 頭はパンくず・題名・判断の箱の順。人の番は橙の箱で、パンくずは「あなた待ち ／ 課題 #<Issue の番号>」、箱に区分・影響・使った額が入る", async () => {
+it("#1777: 頭はパンくず・題名・判断の箱の順。人の番は橙の箱で、パンくずは「あなた待ち ／ 課題 C-1 #<Issue の番号>」、箱に区分・影響・使った額が入る", async () => {
   const { root } = await open(
     show({
       actions: ["approve_plan"],
@@ -154,7 +154,7 @@ it("#1777: 頭はパンくず・題名・判断の箱の順。人の番は橙の
     },
   );
   const crumb = q(root).getByTestId("detail-crumb");
-  expect(crumb).toHaveTextContent("あなた待ち ／ 課題 #1491");
+  expect(crumb).toHaveTextContent("あなた待ち ／ 課題 C-1 #1491");
   expect(
     within(crumb).getByRole("link", { name: "あなた待ち" }),
   ).toHaveAttribute("href", "#/a/alpha/waiting");
@@ -189,6 +189,38 @@ it("#1777: AI が進めている課題は紫の箱で、パンくずは「仕事
   expect(crumb).toHaveTextContent("仕事の状態 ／ 課題 C-1");
   expect(within(crumb).queryByTestId("issue-number")).toBeNull();
   expect(within(judge).queryByTestId("impact")).toBeNull();
+});
+
+it("パンくずの #<Issue の番号> は取り込み元の URL を別のタブで開くリンクになる", async () => {
+  const { root } = await open(
+    show({ tree: { issue_number: 1491 }, source_binding: binding() }),
+  );
+  const crumb = q(root).getByTestId("detail-crumb");
+  expect(crumb).toHaveTextContent("課題 C-1 #1491");
+  const link = within(crumb).getByRole("link", { name: "#1491" });
+  expect(link).toHaveAttribute("href", "https://example.com/issues/1");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+it("パンくずの #<Issue の番号> は、取り込み元の URL が http(s) でないか対応が無ければ、リンクにせず文字だけを出す", async () => {
+  const bad = await open(
+    show({
+      tree: { issue_number: 1491 },
+      source_binding: binding("javascript:alert(1)"),
+    }),
+  );
+  const crumb = q(bad.root).getByTestId("detail-crumb");
+  expect(crumb).toHaveTextContent("課題 C-1 #1491");
+  expect(within(crumb).queryByRole("link", { name: "#1491" })).toBeNull();
+  expect(within(crumb).getByTestId("issue-number").tagName).toBe("SPAN");
+});
+
+it("パンくずに、Issue の番号が無い課題は C-xxx だけを出し、#<番号> を出さない", async () => {
+  const { root } = await open(show({ actions: [] }));
+  const crumb = q(root).getByTestId("detail-crumb");
+  expect(crumb).toHaveTextContent("課題 C-1");
+  expect(crumb.textContent).not.toMatch(/#\d/);
 });
 
 it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかりません」と「あなた待ち」へのリンクが出る", async () => {

@@ -33,7 +33,6 @@ import {
   type WaitingRow,
   buildBlockedOperationRows,
   buildWaitingRows,
-  challengeIdLabel,
   questionsForRows,
 } from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
@@ -502,10 +501,6 @@ export function WaitingScreen({
   if (waiting.state === "ready") {
     for (const c of waiting.needsHuman.challenges) titles.set(c.id, c.title);
   }
-  const issueNumbers = new Map(
-    data?.challenges?.challenges.map((c) => [c.id, c.issue_number]),
-  );
-  const issueNumberOf = (id: string) => issueNumbers.get(id);
   const rows =
     waiting.state === "ready"
       ? buildWaitingRows(
@@ -517,7 +512,6 @@ export function WaitingScreen({
               .some((x) => x !== "none"),
           ),
           (id) => titles.get(id) ?? id,
-          issueNumberOf,
         )
       : [];
   // 押した行は、送っている間と ✓ の間は読み直した一覧から消えても残し、2 秒の後は、受け付けた後の読み直しが成功するまで隠す。
@@ -608,7 +602,6 @@ export function WaitingScreen({
           { name: agentName },
           waiting.needsHuman,
           (id) => titles.get(id) ?? id,
-          issueNumberOf,
         )
       : [];
   const ai = [
@@ -783,7 +776,7 @@ export function WaitingScreen({
                   <li key={c.id} className="waiting-row card">
                     {c.title === c.id ? null : (
                       <span className="waiting-id" data-testid="waiting-id">
-                        {challengeIdLabel(c.id, undefined, issueNumberOf)}
+                        {c.id}
                       </span>
                     )}
                     <span className="hint">{c.reason}</span>
