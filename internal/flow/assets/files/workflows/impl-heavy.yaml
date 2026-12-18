@@ -1,4 +1,4 @@
-# ticket-v2: 新しい並びの標準フロー（Claude 主体だけ。開発中）。ticket.yaml を元に、設計のステップ・E2E をレビューの前へ移した並び・
+# impl-heavy（重い実装。旧名 ticket-v2）: Claude 主体のフロー。ticket.yaml を元に、設計のステップ・E2E をレビューの前へ移した並び・
 # 受入基準と試験の対応表を足したもの。実装・直すステップは claude-harness の実装役（--agent）を使わず、flywheel の指示文を主体に起動する。
 # ticket・ticket-light とその派生は変えない（過去のバージョンとして残す）。
 #
@@ -10,11 +10,11 @@
 #   - e2e を commit の後ではなく implement の後・レビューの前へ移す。fix の後は e2e-route へ戻す。quality は commit → sync の後
 #   - implement・fix・self-review-fix は agent を書かず、model・effort・pin_effort で起動する
 #   - implement の出力に criteria_tests（受入基準と試験の対応表）を持ち、self-review と publish へ渡す
-#   - resolve・integration・commit・sync・publish 以降（ci・linux-ci・review・land・merge・respond・cleanup）は ticket と同じ
+#   - resolve・integration・commit・publish 以降（ci・linux-ci・review・land・merge・respond・cleanup）は ticket と同じ。ただし標準の実装と同じく、検査の場所の宣言（check-where）・取り込みの検査（sync・land-sync・merge-sync と、衝突を解いた後の *-resolved）・keep_open_issue・skip_ci_on_push・時間の上限を持つ
 #   - 失敗の待ち（quality-failed・quality-stalled・implement-stalled・self-review-fix-stalled・respond-stalled）と続ける待ち（review-continue）は ticket と同じ（#1901・#1862）
 schema: harness.workflow/v1
 id: impl-heavy
-description: （開発中）新しい並びの標準の実装フロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む
+description: 重い実装のフロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む
 inputs:
   issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid
   base:     { type: string }        # 省略可。resolve-ticket が I2 の優先順で決める

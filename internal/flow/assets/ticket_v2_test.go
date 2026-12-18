@@ -10,7 +10,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// ticket-v2（新しい並びの標準フロー。開発中）の資材（定義・指示文・出力の型）を検証する。
+// ticket-v2（重い実装の Claude 版）の資材（定義・指示文・出力の型）を検証する。
 
 // ticketV2Materials は ticket-v2 が足した資材。
 var ticketV2Materials = []string{

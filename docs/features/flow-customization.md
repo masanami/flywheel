@@ -58,7 +58,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 
 ### S6 の背景（masanami/flywheel#1826 の移す順の③）
 
-- 実装のステップの中身（設計・TDD・確かめ・レビューの呼び方）は claude-harness のスキルとエージェントの中にあり、flywheel のフローの定義からは見えず、測れず、差し替えられない。#1826 は、部品（実装役・スキル・レビュー役・スクリプト）を flywheel の側へ移すと決め、移す順を ①実装役と TDD → ②レビュー役と、指摘を疑う役 → ③E2E・品質チェック・CI 待ちのスクリプト → ④レビュー対応・マージ → ⑤仕様の下書きの役とスキル とした。S6 はこの③にあたる。①（課題 C-82）は main に入り済みで、新しい標準のフローは `ticket-v2`（`internal/flow/assets/files/workflows/ticket-v2.yaml`。指示文は `prompts/ticket-v2-*.md`。定義の説明は「（開発中）」）。サブエージェントの定義を渡す仕組み（`claude --agents`・`@名前`）は①ではなく②（課題 C-83）で作る。
+- 実装のステップの中身（設計・TDD・確かめ・レビューの呼び方）は claude-harness のスキルとエージェントの中にあり、flywheel のフローの定義からは見えず、測れず、差し替えられない。#1826 は、部品（実装役・スキル・レビュー役・スクリプト）を flywheel の側へ移すと決め、移す順を ①実装役と TDD → ②レビュー役と、指摘を疑う役 → ③E2E・品質チェック・CI 待ちのスクリプト → ④レビュー対応・マージ → ⑤仕様の下書きの役とスキル とした。S6 はこの③にあたる。①（課題 C-82）は main に入り済みで、新しい標準のフローは `ticket-v2`（`internal/flow/assets/files/workflows/ticket-v2.yaml`。指示文は `prompts/ticket-v2-*.md`。S1 の時点の定義の説明は「（開発中）」で、S6 で外した）。サブエージェントの定義を渡す仕組み（`claude --agents`・`@名前`）は①ではなく②（課題 C-83）で作る。
 - `ticket-v2` の E2E のステップ（`e2e`）の指示文 `prompts/ticket-v2-e2e.md` は、`claude-harness:create-e2e` スキル（`/create-e2e`）に頼っている。`prompts/ticket-v2-e2e.md` を指す定義は `ticket-v2` だけ。
 - `ticket-v2` の品質ゲートのステップ（`quality`）は `run: quality-gate`（`scripts/quality-gate.sh`）で、このスクリプトは宣言のゲートをプラグインの `quality-check-runner.sh`（`HARNESS_SCRIPTS_DIR` の下）に渡し、宣言にゲートの `dir` があるときはプラグインの版（5.6.0 以上）を確かめている。実行してよい実行系の一覧も、プラグインの `config/command-allowlist.txt` にある。ワークスペースの `.flywheel/quality-gates.yaml` に対象のリポジトリのリストがあれば、`scripts/workspace-quality-gate.sh` へ回す。
 - `ticket-v2` の CI 待ちのステップ（`ci`）は `run: ci-wait-pr`（`scripts/ci-wait-pr.sh`）で、このスクリプトはプラグインの `ci-wait.sh` と `ci-trigger.sh`（`HARNESS_SCRIPTS_DIR` の下）を呼ぶ包みである。
@@ -386,7 +386,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
   - 品質ゲートのステップ: id `quality`（`kind: command`。いまは `run: quality-gate`。出力 `schemas/quality-gate.json`・`outcome_field: result`）
   - CI 待ちのステップ: id `ci`（`kind: command`。いまは `run: ci-wait-pr`。出力 `schemas/ci-wait.json`・`outcome_field: ci`）
 - **レビュー待ちから後のステップ（`ticket-v2`）**: `review`・`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`・`respond`・`respond-stalled`・`head-check`・`review-human`・`review-continue`・`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`・`human-merge`・`cleanup`（と、CI 待ちの人の待ち `ci-pending`）。最小のフロー `ticket-minimal` はこれらを同じ id・同じ中身で持つ（ただし `respond` と `merge-review` の指示文は除く。`ticket-v2` は `prompts/ticket-v2-respond.md`・`prompts/ticket-v2-merge-review.md`、`ticket-minimal` は従来の `prompts/ticket-respond-continue.md`・`prompts/ticket-merge-review.md` のまま。ほかの欄・遷移は同じ）。
-- **`ticket-v2` は直接直す**: `ticket-v2` は定義の説明が「（開発中）」の新しい標準で、S6 は名前を変えずにその定義と指示文を直す（新しい名前のフローを足さない）。S6 の前に始めた `ticket-v2` の実行は、始めたときの定義の写しで最後まで動く（S1 の決まり）。
+- **`ticket-v2` は直接直す**: `ticket-v2` は（S1 の時点で）定義の説明が「（開発中）」の新しい標準で、S6 は名前を変えずにその定義と指示文を直す（新しい名前のフローを足さない）。S6 の前に始めた `ticket-v2` の実行は、始めたときの定義の写しで最後まで動く（S1 の決まり）。
 - **過去の標準**: `ticket`・`ticket-light` とその派生の `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review`。別のフローとして使い続けられるよう、S6 では定義・指示文・スクリプトを変えない（#1826「バージョンの扱い」）。`reflect`（`scripts/promotion-gate.sh` から `scripts/quality-gate.sh` を呼ぶ）も変えない。
 - **機械が担保する部品**: 承認した中身と同じものを入れる・宛先の最新を含む（どちらもフローを進める仕組みの `pull-request` の種類の `land`）、人の承認（`gate` の種類の関門と、外側の流れの承認）。#1826 の決定で、これらは利用者のスクリプトで差し替えられない。
 - **リポジトリの宣言**: 対象のリポジトリの `.claude-harness/` の下の `quality-gate.json`・`ci.json`（と、宛先に無いときに読む利用者の home の宣言、ワークスペースの `.flywheel/quality-gates.yaml`）。試験の段はリポジトリの宣言で持つ（#1826「待ちと試験」）。S6 は宣言の形と読み方を変えない。
@@ -1076,8 +1076,8 @@ internal/flow/assets/files/workflows/scripts/
 ### 新しい標準のフローを `ticket-v2` とし、その E2E・品質ゲート・CI 待ちの中身を直接差し替える（S6）
 
 - **採用案**: S6 が中身を差し替える新しい標準のフローは、①（課題 C-82）でシステムに入った `ticket-v2`（`internal/flow/assets/files/workflows/ticket-v2.yaml`。指示文は `prompts/ticket-v2-*.md`）。名前を変えずにその定義と指示文を直し、差し替えるステップの id は E2E が `e2e`、品質ゲートが `quality`、CI 待ちが `ci`。最小のフローがそろえるレビュー待ちから後のステップの id は、`ticket-v2` の定義から写した（「S6: 前提と言葉」）。
-- **理由**: ①は main に入り済みで、フローの名前とステップの id をいま仕様へ写してよい（オーナーの添え書き 2026-12-13）。`ticket-v2` は定義の説明が「（開発中）」で、新しい標準として使い続ける形がまだ固まっていないので、別の名前で足すより、同じ名前のまま中身を差し替えるほうが、新しい標準が 2 本並ばない。S6 の前に始めた実行は、始めたときの写しで最後まで動く（S1 の決まり）。
-- **代替案**: (a) 新しい名前（`ticket-v3` など）で足す — 開発中の新しい標準が 2 本並び、どちらを選ぶかの判断が要る。(b) 名前と id を書かずに、S6 に着手する前に写す（これまでの問いと答え 1-3 の当初の答え）— ①が main に入った後なので、待つ理由が無くなった。
+- **理由**: ①は main に入り済みで、フローの名前とステップの id をいま仕様へ写してよい（オーナーの添え書き 2026-12-13）。（決定の時点では）`ticket-v2` は定義の説明が「（開発中）」で、新しい標準として使い続ける形がまだ固まっていないので、別の名前で足すより、同じ名前のまま中身を差し替えるほうが、新しい標準が 2 本並ばない。S6 の前に始めた実行は、始めたときの写しで最後まで動く（S1 の決まり）。
+- **代替案**: (a) 新しい名前（`ticket-v3` など）で足す — 新しい標準が 2 本並び、どちらを選ぶかの判断が要る。(b) 名前と id を書かずに、S6 に着手する前に写す（これまでの問いと答え 1-3 の当初の答え）— ①が main に入った後なので、待つ理由が無くなった。
 - **影響範囲**: `ticket-v2.yaml`（`quality`・`ci` の `run`）、`prompts/ticket-v2-e2e.md`、`ticket-minimal` の定義（レビュー待ちから後を `ticket-v2` とそろえる）、試験。
 - **決めた元**: これまでの問いと答え 1-3・オーナーの添え書き 1
 

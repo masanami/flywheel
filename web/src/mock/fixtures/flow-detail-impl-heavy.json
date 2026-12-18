@@ -17,7 +17,7 @@
     "copyable": true,
     "custom": false,
     "derived": null,
-    "description": "（開発中）新しい並びの標準の実装フロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む",
+    "description": "重い実装のフロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む",
     "diff_summary": null,
     "display_name": "重い",
     "engine": "claude",
