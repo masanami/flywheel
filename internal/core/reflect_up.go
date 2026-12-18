@@ -225,7 +225,7 @@ func (s *Store) submitReflectReview(ctx context.Context, rep *ContractRunReport,
 	// 反映の操作も作らず、契約の実行は waiting のまま開けておく（足す依頼が閉じた後の状態の確認が、同じレビュー待ちを読み直して進める）。
 	var agent *AgentDeclaration
 	if rs != nil {
-		agent = rs.Agent
+		agent = s.liveDeclaration(rs.Agent)
 	}
 	var waits bool
 	if err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -372,7 +372,7 @@ func (s *Store) startIntegrationReflects(ctx context.Context, in DelegateInput) 
 		}
 		only = &n
 	}
-	ids, err := s.reflectCandidates(ctx, only, in.AgentDecl)
+	ids, err := s.reflectCandidates(ctx, only, s.liveDeclaration(in.AgentDecl))
 	if err != nil {
 		return nil, false, err
 	}
@@ -496,7 +496,7 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 	if n, ok := parseCycleID(in.CycleID); ok {
 		cycleIDInt = &n
 	}
-	maxMicros := usdToMicros(agent.MaxRunBudgetUSD)
+	maxMicros := usdToMicros(s.liveDeclaration(agent).MaxRunBudgetUSD) // 起動 1 件ごとに読み直す
 	runIDInt, err := s.beginContractRunMarked(ctx, cid, cycleIDInt, planVersion, sessionID, maxMicros, true, nil, nil, true, budgetBucketImpl, agent.MaxParallelRuns)
 	if reason, ok := cycleRefusal(err); ok {
 		return nil, notStarted(reason, ""), nil
@@ -536,7 +536,8 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 		_, err := s.holdContractChallengeWide(ctx, rep.RunID, challengeID, reflectFailedQuestion(detail), holdReasonReflectFailed)
 		return nil, nil, err
 	}
-	rs := &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, in.AgentDecl), Checks: in.Checks, Compare: in.Compare, Agent: in.AgentDecl}
+	live := s.liveDeclaration(in.AgentDecl)
+	rs := &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, live), Checks: in.Checks, Compare: in.Compare, Agent: live}
 	if err := s.afterContractRead(ctx, rep, connector, rs); err != nil {
 		return nil, nil, err
 	}

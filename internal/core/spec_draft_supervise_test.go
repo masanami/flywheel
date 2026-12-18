@@ -128,7 +128,7 @@ func spqQuestions() string {
 }
 
 func (f *spqFixture) pollInput(cycleID string) ContractPollInput {
-	return ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, Git: f.git, Judgment: f.sv, CycleID: cycleID}
+	return ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, Git: f.git, Judgment: f.sv, CycleID: cycleID}
 }
 
 // poll は新しいサイクル（費用の上限 budget）で状態の確認を 1 回行い、サイクルの ID を返す。
@@ -900,7 +900,7 @@ func TestSpecSupervise_StateChangedDuringTheCall(t *testing.T) {
 			f.sv.during = func() {
 				if _, err := f.s.EditChallenge(context.Background(), ChannelCLI, f.id, EditInput{Spec: &spec,
 					SpecDraftCancel: func() (ContractCancelInput, error) {
-						return ContractCancelInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}, nil
+						return ContractCancelInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}, nil
 					}}); err != nil {
 					t.Errorf("edit --spec: %v", err)
 				}
@@ -920,7 +920,7 @@ func TestSpecSupervise_StateChangedDuringTheCall(t *testing.T) {
 		t.Parallel()
 		f := newSPQFixture(t)
 		f.sv.during = func() {
-			if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.agent,
+			if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.pinned(),
 				ConnDecl: f.conn, Client: f.client}); err != nil {
 				t.Errorf("cancel: %v", err)
 			}

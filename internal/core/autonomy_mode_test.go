@@ -169,17 +169,20 @@ func TestAutonomyMode_SwitchingReadsPendingHoldsWithoutRewritingThem(t *testing.
 func TestAutonomyMode_RewritingTheFileTakesEffectInTheNextCycle(t *testing.T) {
 	t.Parallel()
 	f := newJ5Fixture(t, "brief")
-	base := writeAgentJSON(t, `{"autonomy": "cautious"}`)
+	// 動いているサイクルは、止まりを誰に渡すかを、ストアのワークスペースの宣言を読み直して決める。
+	base := f.s.Workspace()
 	var calls []JudgmentPoint
-	runCycle := func() (skipped bool, holdID string) {
+	runCycle := func(content string) (skipped bool, holdID string) {
 		t.Helper()
+		in := f.cycleInput(cycleS2Invoker("met", &calls))
+		// 入力を組み立てる補助が宣言のファイルへモードを置くので、その後に、この試験が確かめる宣言を置く。
+		writeAgentJSONAt(t, base, content)
 		d, err := LoadAgentDeclaration(base)
 		if err != nil {
 			t.Fatal(err)
 		}
 		agent := *f.agent
 		agent.Autonomy, agent.Supervisor = d.Autonomy, d.Supervisor
-		in := f.cycleInput(cycleS2Invoker("met", &calls))
 		in.AgentDecl = &agent
 		in.OnBegin = func(string) {
 			id, err := holdViaEntrance(t, f.s, StatusVerifying, HoldKindHuman, stopHoldOptions(StopKindVerifyUncertain, d))
@@ -200,11 +203,8 @@ func TestAutonomyMode_RewritingTheFileTakesEffectInTheNextCycle(t *testing.T) {
 		t.Fatal("スーパーバイザーの段が結果に無い")
 		return
 	}
-	skipped1, id1 := runCycle()
-	if err := os.WriteFile(agentFilePath(base), []byte(`{"autonomy": "standard"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	skipped2, id2 := runCycle()
+	skipped1, id1 := runCycle(`{"autonomy": "cautious"}`)
+	skipped2, id2 := runCycle(`{"autonomy": "standard"}`)
 	if !skipped1 || skipped2 {
 		t.Errorf("スーパーバイザーの段の skipped = %v（控えめ）→ %v（標準へ書き換えた後）, want true → false", skipped1, skipped2)
 	}

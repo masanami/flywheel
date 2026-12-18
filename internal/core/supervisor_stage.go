@@ -106,6 +106,8 @@ func (s *Store) reloadSupervisorTarget(ctx context.Context, holdID int64) (*supe
 // superviseStage はスーパーバイザーの段。スーパーバイザー待ちの保留を古い順に 1 件ずつ、判断点 SV へ渡して手を実行する。
 // 待ちが無ければ判断点を呼ばない。起動できなかった保留（枠超過・サイクルの費用の上限）は待ちのまま残す。
 func (s *Store) superviseStage(ctx context.Context, in CycleRunInput, cycleID string, jc *JudgmentCycle) (CyclePhaseResult, error) {
+	// 段を回すかは、決めるときの値で見る（控えめへ変えた後は回さない。任せるへ変えた後は回す）。
+	in = s.liveInput(in)
 	res := CyclePhaseResult{Phase: CyclePhaseSupervise, Skipped: advancePhaseSkipped(in, CyclePhaseSupervise), SuperviseHands: map[SupervisorHand]int{}}
 	if res.Skipped || in.Invoker == nil {
 		return res, nil
@@ -119,6 +121,12 @@ func (s *Store) superviseStage(ctx context.Context, in CycleRunInput, cycleID st
 		return res, err
 	}
 	for _, t := range targets {
+		// 止まり 1 件ごとに見直す。控えめになっていれば、残りは判断点を呼ばず、記録も書かずに、スーパーバイザー待ちのまま人の番に残す
+		// （supervisor_state は書き換えない。標準へ戻せば、まだ誰も判断していないものは再び渡る）。
+		in = s.liveInput(in)
+		if !in.AgentDecl.UsesSupervisor() {
+			break
+		}
 		cur, err := s.reloadSupervisorTarget(ctx, t.HoldID)
 		if err != nil {
 			return res, err
@@ -158,6 +166,10 @@ func (s *Store) superviseStage(ctx context.Context, in CycleRunInput, cycleID st
 		}
 	}
 	// 保留の道の後に、任せるモードの計画の承認の出番（保留を作らない）を回す。
+	in = s.liveInput(in)
+	if !in.AgentDecl.UsesSupervisor() {
+		return res, nil
+	}
 	if err := s.supervisePlanApprovals(ctx, in, cycleID, jc, &res); err != nil {
 		return res, err
 	}

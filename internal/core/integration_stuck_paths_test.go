@@ -82,7 +82,7 @@ func TestStuckPaths_SucceededWithoutLandWritesTheHoldAndTheEndedRecordTogether(t
 	f.sql(t, `CREATE TRIGGER fail_hold BEFORE INSERT ON hold BEGIN SELECT RAISE(ABORT, 'boom'); END`)
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateSucceeded, nil, func(st *ContractStatus) { st.Artifacts = landedArts })}
 	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{
-		AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare,
+		AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare,
 	})
 	if f.count(t, `SELECT COUNT(*) FROM hold`) != 0 {
 		t.Fatal("a hold remains although its write failed")

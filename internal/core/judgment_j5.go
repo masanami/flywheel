@@ -1555,12 +1555,14 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		var outcome string
 		var status *string
 		var finalResult RunResult
+		// 結果の保留を誰に渡すかは、判断が終わった時点の値で決める（1 件の中では同じ写しを渡す）。
+		live := s.liveDeclaration(in.AgentDecl)
 		if vc.TaskScope != nil {
-			outcome, status, finalResult, err = s.finalizeJ5TaskOutput(ctx, res.RunID, res.ChallengeID, structured, vc.TaskScope, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5TaskOutput(ctx, res.RunID, res.ChallengeID, structured, vc.TaskScope, vh, live)
 		} else if vc.ChallengeScope != nil {
-			outcome, status, finalResult, err = s.finalizeJ5ChallengeOutput(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5ChallengeOutput(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, live)
 		} else {
-			outcome, status, finalResult, err = s.finalizeJ5Output(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5Output(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, live)
 		}
 		if err != nil {
 			return nil, nil, err

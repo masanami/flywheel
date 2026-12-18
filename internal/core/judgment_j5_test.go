@@ -99,7 +99,7 @@ func (f *j5Fixture) delegateToVerifying(t *testing.T, id string) {
 }
 
 func (f *j5Fixture) input(cycleID string, id *string) J5AutoInput {
-	return J5AutoInput{ChallengeID: id, AgentDecl: f.agent, Invoker: f.j5, Upstream: f.upstream, Checks: f.checks, Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{}, CycleID: cycleID}
+	return J5AutoInput{ChallengeID: id, AgentDecl: f.pinned(), Invoker: f.j5, Upstream: f.upstream, Checks: f.checks, Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{}, CycleID: cycleID}
 }
 
 func (f *j5Fixture) verify(t *testing.T, id *string) (*JudgmentAutoResult, error) {

@@ -75,7 +75,7 @@ func observeOf(ext string) ContractLaunchOutput {
 func (f *proceedFixture) pollBy(t *testing.T, outs map[string]ContractLaunchOutput) {
 	t.Helper()
 	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{
-		AgentDecl: f.agent, ConnDecl: f.conn, Client: byRunClient{fakeContractClient: f.client, outs: outs}, CycleID: f.cycle(t, 300),
+		AgentDecl: f.pinned(), ConnDecl: f.conn, Client: byRunClient{fakeContractClient: f.client, outs: outs}, CycleID: f.cycle(t, 300),
 		Reconcile: f.branches, Checks: f.checks, Compare: f.compare,
 	}); err != nil {
 		t.Fatalf("PollContractRuns: %v", err)

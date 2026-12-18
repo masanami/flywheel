@@ -140,7 +140,7 @@ func (s *Store) holdPromotionGateStale(ctx context.Context, in J5AutoInput, ch C
 		if err := closeReflectOperations(ctx, tc, tc.id, "", "昇格前の検査の後に PR の先頭が動き、新しい先頭の検査の記録が届かないため、main マージの操作を閉じた"); err != nil {
 			return err
 		}
-		opts := stopHoldOptions(StopKindDelegateStopped, in.AgentDecl)
+		opts := stopHoldOptions(StopKindDelegateStopped, s.liveDeclaration(in.AgentDecl))
 		opts.FallbackTitle = "昇格前の検査をやり直すか"
 		_, err := s.insertHoldWithOccurrenceIDFrom(ctx, tc, question, holdReasonContractStopped, "", StatusInProgress, opts)
 		return err

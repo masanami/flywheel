@@ -552,7 +552,7 @@ func (s *Store) checkCycleBudget(ctx context.Context, cycleIDDisplay string, max
 		return ErrValidation
 	}
 	err := s.writeLaunch(ctx, func(tx *sql.Tx) error {
-		return evalCycleBudgetTx(ctx, tx, cyid, usdToMicros(maxBudgetUSD))
+		return s.evalCycleBudget(ctx, tx, cyid, usdToMicros(maxBudgetUSD), false)
 	})
 	return classifyReadWriteErr(err)
 }
