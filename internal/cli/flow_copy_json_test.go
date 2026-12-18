@@ -74,7 +74,7 @@ func TestFlowCopyJSONAndAddedFieldsThroughTheCLI(t *testing.T) {
 	for _, s := range show.Steps {
 		if s.ID == "implement" {
 			foundImplement = true
-			if s.BudgetUSD == nil || *s.BudgetUSD != 15 || s.Timeout == nil || !strings.HasPrefix(*s.Timeout, "1h30m") {
+			if s.BudgetUSD == nil || *s.BudgetUSD != 15 || s.Timeout == nil || !strings.HasPrefix(*s.Timeout, "2h30m") {
 				t.Errorf("implement = %+v", s)
 			}
 		}

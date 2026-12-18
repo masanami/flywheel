@@ -1,4 +1,4 @@
-# ticket-v2: 新しい並びの標準フロー（Claude 主体だけ。開発中）。ticket.yaml を元に、設計のステップ・E2E をレビューの前へ移した並び・
+# impl-heavy（重い実装。旧名 ticket-v2）: Claude 主体のフロー。ticket.yaml を元に、設計のステップ・E2E をレビューの前へ移した並び・
 # 受入基準と試験の対応表を足したもの。実装・直すステップは claude-harness の実装役（--agent）を使わず、flywheel の指示文を主体に起動する。
 # ticket・ticket-light とその派生は変えない（過去のバージョンとして残す）。
 #
@@ -10,11 +10,11 @@
 #   - e2e を commit の後ではなく implement の後・レビューの前へ移す。fix の後は e2e-route へ戻す。quality は commit → sync の後
 #   - implement・fix・self-review-fix は agent を書かず、model・effort・pin_effort で起動する
 #   - implement の出力に criteria_tests（受入基準と試験の対応表）を持ち、self-review と publish へ渡す
-#   - resolve・integration・commit・sync・publish 以降（ci・linux-ci・review・land・merge・respond・cleanup）は ticket と同じ
+#   - resolve・integration・commit・publish 以降（ci・linux-ci・review・land・merge・respond・cleanup）は ticket と同じ。ただし標準の実装と同じく、検査の場所の宣言（check-where）・取り込みの検査（sync・land-sync・merge-sync と、衝突を解いた後の *-resolved）・keep_open_issue・skip_ci_on_push・時間の上限を持つ
 #   - 失敗の待ち（quality-failed・quality-stalled・implement-stalled・self-review-fix-stalled・respond-stalled）と続ける待ち（review-continue）は ticket と同じ（#1901・#1862）
 schema: harness.workflow/v1
 id: impl-heavy
-description: （開発中）新しい並びの標準の実装フロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む
+description: 重い実装のフロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む
 inputs:
   issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid
   base:     { type: string }        # 省略可。resolve-ticket が I2 の優先順で決める
@@ -24,13 +24,16 @@ inputs:
   uses_integration: { type: string }  # true | false。true なら宛先は統合ブランチ（integration/<challenge_id を小文字にしたもの>）に決まり、integration で確かめて作る（§5.6.3）
   challenge_id:     { type: string }  # uses_integration が true のとき、統合ブランチの名前の鍵（resolve だけが名前の規則を知る）。false・無しのときは受けるだけ
   challenge_issue:  { type: integer }  # 課題の取り込み元の Issue。uses_integration が true のとき、タスクの PR は Refs で書く（閉じるのは昇格の PR）
+  keep_open_issue:  { type: integer }  # 範囲が一部だけの課題の取り込み元の Issue。PR の本文で Closes を書かず Refs で参照するだけにする
   previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
 models:
   main: opus
   implementer: sonnet
+  quick: sonnet
 efforts:
   main: xhigh
   implementer: high                # 実装・直すステップの effort（定義の値で起動時に明示する）
+  quick: low                       # commit だけが使う
 limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
@@ -38,14 +41,19 @@ limits:
   step_continue: 2                  # 時間切れの待ち（implement-stalled・self-review-fix-stalled・respond-stalled）から、同じステップを続ける回数の上限（この unit の累計。尽きたら実行を失敗で終える。#1901）
   continue: 2                       # 続ける待ち（review-continue）から、レビュー対応（respond）へ戻る回数の上限（この unit の累計。step_continue とは別。尽きたら review-human で止まる）
   self_review: 1                    # レビュー（self-review）から直すステップ（self-review-fix）へ戻る回数の上限（この unit の累計）
-  sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync・merge-sync を合わせて数える）
+  sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync・merge-sync と、衝突を解いた後の確かめ〔sync-resolved・land-sync-resolved・merge-sync-resolved〕の conflict を合わせて数える）
 facts:                              # 接続契約の facts に出す値（名前 → $steps.<段>.<欄>）。最後に成功して終わり、その欄を返した段の値になる（#388 の S3-4）
   self_review: [$steps.self-review.self_review]   # レビューのステップが最後まで行えたか（complete になる道でしか PR へ進まない）
 overridable:                        # 上書きで付け替えてよい遷移と候補（quality の省略と、保守側の merge-route）
   routes:
     merge-route.integration: [merge-review, human-merge]   # 統合ブランチ宛も人のマージにできる
-    sync.current: [quality, publish]                # publish は quality の省略
-    sync.synced: [quality, publish]                 # publish は quality の省略（sync.current と対で付け替える）
+    check-route.local: [quality, publish]           # publish は quality の省略（宣言が local のときの行き先。ci は publish のまま）
+    sync-resolved.current: [quality, publish]       # publish は quality の省略（衝突を解いた後。synced と対で付け替える）
+    sync-resolved.synced: [quality, publish]        # publish は quality の省略（sync-resolved.current と対で付け替える）
+    land-sync-resolved.current: [quality, publish]  # publish は quality の省略（レビュー待ちの後に衝突を解いた後。synced と対で付け替える）
+    land-sync-resolved.synced: [quality, publish]   # publish は quality の省略（land-sync-resolved.current と対で付け替える）
+    merge-sync-resolved.current: [quality, publish] # publish は quality の省略（統合ブランチへ入れる道で衝突を解いた後。synced と対で付け替える）
+    merge-sync-resolved.synced: [quality, publish]  # publish は quality の省略（merge-sync-resolved.current と対で付け替える）
     respond.pushed: [quality, ci]                   # ci は quality の省略（respond の push の後は PR が既にあるので publish を経ずに CI へ）
     head-check.moved: [quality, publish]            # publish は quality の省略（レビュー待ちの間に head が動いたあと）
   skips: [quality]                                  # quality（fail へ落ちうる）を省く付け替えを許す
@@ -56,7 +64,8 @@ steps:
     run: resolve-ticket             # scripts/resolve-ticket.sh: gh issue view＋Base:・Refs:・Closes: 行の抽出＋統合ブランチの remote 存在確認
     with: { issue: $inputs.issue, base: $inputs.base, task_file: $inputs.task_file, task_id: $inputs.task_id,
             uses_integration: $inputs.uses_integration, challenge_id: $inputs.challenge_id,
-            challenge_issue: $inputs.challenge_issue }
+            challenge_issue: $inputs.challenge_issue,
+            keep_open_issue: $inputs.keep_open_issue }
     output: schemas/resolve-ticket.json
     timeout: 2m
     on:
@@ -139,7 +148,7 @@ steps:
             e2e_target: $steps.analyze.e2e_target } # yes・no。no のとき E2E のステップは走らないので、対応表で method: e2e を選ばせない
     output: schemas/ticket-v2-implement-result.json
     budget_usd: 15
-    timeout: 90m
+    timeout: 150m
     on:
       pass:      e2e-route
       failure:   { fail: quality_gate }             # 初回 failure は再委譲しない
@@ -177,7 +186,7 @@ steps:
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base,
             critical_design: $steps.analyze.critical_design,
             criteria_tests: $steps.implement.criteria_tests,                            # 受入基準と試験の対応表（implement の出力）
-            fix_threshold: medium,                                                      # 直すべき指摘とみなす重さの境目（high・medium・low）
+            fix_threshold: medium,                                                      # 直すべき指摘とみなす重さの境目（high・medium・low）。low に下げると、軽い指摘は疑う役に渡されないまま直すべき指摘になる
             codex_review: "on" }                                                        # Codex のレビューを並べるか（on・off）
     output: schemas/self-review-result.json
     budget_usd: 8
@@ -203,6 +212,7 @@ steps:
       failure:   { fail: quality_gate }
       deviation: { gate: design-deviation, detail: $steps.self-review-fix.deviation_report }         # 逸脱は再試行しない
       step_timeout: { gate: self-review-fix-stalled }   # #1901
+      invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
 
   implement-stalled:                                 # #1901: 実装が時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
@@ -241,31 +251,58 @@ steps:
       pass:      e2e-route
       failure:   { fail: quality_gate }
       deviation: { gate: design-deviation, detail: $steps.fix.deviation_report }         # 逸脱は再試行しない
+      invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
 
   commit:
     kind: llm
     prompt: prompts/ticket-commit.md                # git で直接コミットする（E2E のテストも含む。品質ゲートは後段の quality が機械で回す）
-    model: $models.main
-    effort: $efforts.main
+    model: $models.quick
+    effort: $efforts.quick
     session: continue:implement
     output: schemas/commit-result.json
     budget_usd: 5
     timeout: 30m
-    on: { committed: sync, failure: { fail: commit } }
+    on:
+      committed: check-where
+      failure: { fail: commit }
+      invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
+
+  check-where:                                      # 重い機械の検査をどこで回すかを、PR の宛先の宣言から読む（flywheel#1974）。外部は呼ばない（git だけ）
+    kind: command
+    run: pr-check-where                             # scripts/pr-check-where.sh: 宛先（origin/<base>）の .claude-harness/pr-check.json の where（ci | local）。無い・読めないなら local
+    with: { base: $steps.resolve.base }
+    output: schemas/pr-check-where.json
+    outcome_field: outcome
+    timeout: 2m
+    on: { ok: skip-ci-mark }
+
+  skip-ci-mark:                                     # flywheel#2010: 宣言の skip_ci_on_push が真なら、まだ push していない先頭のコミットのメッセージに [skip ci] を足す（偽なら何も変えない）。品質ゲートより前に付けるので、品質ゲートが記録する先頭と push する先頭は同じ
+    kind: command
+    run: skip-ci-mark                               # scripts/skip-ci-mark.sh: push 済み・マージのコミット・[skip ci] 済みの先頭は書き換えず、理由を出力に残して進む。git だけ（AI を呼ばない）
+    with: { skip_ci: $steps.check-where.skip_ci }
+    output: schemas/skip-ci-mark.json
+    outcome_field: outcome
+    timeout: 2m
+    on: { ok: sync }
 
   sync:                                             # 最初のレビュー待ちの前に、宛先の最新をマージのコミットで取り込む（push はしない）
     kind: pull-request
     action: sync
-    with: { base: $steps.resolve.base }             # expect_head は渡さない（まだ PR が無く、手元の作業ブランチが正本）
+    with: { base: $steps.resolve.base, skip_ci: $steps.check-where.skip_ci }   # expect_head は渡さない（まだ PR が無く、手元の作業ブランチが正本）
     on:
-      current: quality
-      synced:  quality
+      current: check-route                          # 衝突なし: 手元の品質ゲートを回すかは、宣言（check-where）で決まる
+      synced:  check-route
       conflict: { goto: sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
       diverged:       { fail: branch_diverged }
       head_moved:     { fail: local_head_mismatch } # expect_head を渡さないので、ここでは出ない
       unavailable:    { fail: remote_unavailable }  # 戻るレビュー待ちがまだ無い
+
+  check-route:                                      # 衝突なしで取り込めたとき: 宣言が ci なら手元の品質ゲートを飛ばして PR へ、local なら手元の品質ゲートへ
+    kind: select
+    value: $steps.check-where.where
+    on: { ci: publish, local: quality }
 
   sync-resolve:
     kind: llm
@@ -277,7 +314,21 @@ steps:
     output: schemas/sync-resolve-result.json
     budget_usd: 4
     timeout: 30m
-    on: { resolved: sync, failure: { fail: sync_conflict } }
+    on: { resolved: sync-resolved, failure: { fail: sync_conflict } }
+
+  sync-resolved:                                    # 衝突を解いた後の取り込みの確かめ（sync と同じ action）。衝突を解くと中身が変わるので、宣言に関わらず手元の品質ゲートを通す
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base, skip_ci: $steps.check-where.skip_ci }
+    on:
+      current: quality
+      synced:  quality
+      conflict: { goto: sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch }
+      unavailable:    { fail: remote_unavailable }
 
   quality:                                          # push するコミットに対して品質ゲートを機械で回し、結果を SHA と一緒に残す（PR へ出す先頭のコミットごとに 1 回）
     kind: command
@@ -285,7 +336,7 @@ steps:
     with: { base: $steps.resolve.base }
     output: schemas/quality-gate.json
     outcome_field: result
-    timeout: 30m
+    timeout: 60m
     on:
       pass: publish
       fail: { gate: quality-failed, detail: $steps.quality.failure_excerpt }   # #1901: 失敗で終わらせず、待ちで止める（直しへ回すか、回し直すかを、答える者が選ぶ）
@@ -344,9 +395,9 @@ steps:
     outcome_field: ci
     timeout: 20m
     on:
-      green: linux-ci                               # #1536: Linux で壊れうる変更なら、レビュー待ちの前に Linux の CI を回す（linux-ci）
-      none:  linux-ci                               # PR にチェックが 1 つも現れない（CI 未設定）は止めず、green 相当で次へ進む
-      skipped: linux-ci                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
+      green: { goto: linux-ci, with: { always: "false" } }                        # PR の CI が通った（機械の検査は済んだ）。Linux で壊れうる変更のときだけ、規則どおり linux-ci を回す（#1536）
+      none:  { goto: linux-ci, with: { always: $steps.check-where.ci_always } }   # CI 未設定。宣言が ci なら、linux-ci が規則に関わらず起動を試みる（起動できる CI が無ければ skipped_no_ci の記録を残して進む）
+      skipped: { goto: linux-ci, with: { always: $steps.check-where.ci_always } }   # #363: 宣言が after-merge。PR では CI が走らない。宣言が ci なら、linux-ci が PR の先頭で CI を 1 回回す
       red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt, note: "" },
                limit: rework, exhausted: { fail: ci_red } }
       red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
@@ -355,7 +406,8 @@ steps:
   linux-ci:                                         # #1536: Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）は、レビュー待ちの前に PR の先頭で Linux の CI を回して記録を残す
     kind: command
     run: linux-ci                                   # scripts/linux-ci.sh: 規則（既定は変わったパスと追加した行の語。宛先の .claude-harness/linux-ci.json で上書き）に当たれば workflow_dispatch で起動して待つ。当たらなければ起動しない
-    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, head: $steps.publish.head_sha }
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, head: $steps.publish.head_sha,
+            always: $edge.always }                  # true なら、規則（Linux で壊れうる変更か）に関わらず起動する（重い機械の検査をここで 1 回回す。flywheel#1974）
     output: schemas/linux-ci.json
     outcome_field: outcome
     timeout: 75m                                    # CI は 30〜40 分かかる。スクリプトの待ちの上限（既定 60 分）より長くする
@@ -395,7 +447,7 @@ steps:
   land:                                             # 先頭の一致と宛先の最新を含むことを確かめ、満たすときだけ入れる（squash。確かめと入れる操作は 1 つの段の中）
     kind: pull-request
     action: land
-    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, approved_ref: $edge.approved_ref }
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, approved_ref: $edge.approved_ref, skip_ci: $steps.check-where.skip_ci }   # skip_ci が真なら squash の本文を明示して渡し、題名にも本文にも [skip ci] を含めない
     on:
       landed:   cleanup
       behind:   land-sync
@@ -409,10 +461,10 @@ steps:
   land-sync:                                        # sync と同じ action。land が一致を確かめた PR の先頭（expect_head）から取り込む
     kind: pull-request
     action: sync
-    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
+    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha, skip_ci: $steps.check-where.skip_ci }
     on:
       current: land-push
-      synced:  land-push
+      synced:  check-route                          # 取り込みで中身が変わった（衝突なし）: 宣言が local（宣言なし・読めないを含む）なら取り込んだ先頭を品質ゲート（quality）に通し、ci なら飛ばして、publish（既存の PR なので updated）が push して ci・linux-ci・sync-ci を経てレビュー待ちへ戻る
       conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
@@ -430,9 +482,23 @@ steps:
     output: schemas/sync-resolve-result.json
     budget_usd: 4
     timeout: 30m
-    on: { resolved: land-sync, failure: { fail: sync_conflict } }
+    on: { resolved: land-sync-resolved, failure: { fail: sync_conflict } }
 
-  land-push:                                        # 取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
+  land-sync-resolved:                               # 衝突を解いた後の取り込みの確かめ（land-sync と同じ）。衝突を解いたので、宣言に関わらず手元の品質ゲートを通す
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha, skip_ci: $steps.check-where.skip_ci }
+    on:
+      current: quality
+      synced:  quality
+      conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch }
+      unavailable:    { gate: review, detail: $steps.land-sync-resolved.detail }
+
+  land-push:                                        # 取り込みで何も変わらなかった（land-sync の current）ときの push の段。中身が変わった（synced）ときは quality を通して publish が push する。取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
     kind: pull-request
     action: push
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
@@ -458,7 +524,7 @@ steps:
       step_error:     { gate: review, detail: $steps.land-push.detail }
       invalid_output: { gate: review, detail: $steps.land-push.detail }
 
-  sync-ci:                                          # flywheel#1995: 取り込みで中身が変わった道（land-sync・land-sync-resolved の synced）の最後。取り込みの後の先頭の CI を、land-ci と同じ規則で起動してからレビュー待ちへ戻る
+  sync-ci:                                          # flywheel#1995: 取り込みで中身が変わった道（land-sync・land-sync-resolved・merge-sync・merge-sync-resolved の synced）の最後。取り込みの後の先頭の CI を、land-ci と同じ規則で起動してからレビュー待ちへ戻る
     kind: command
     run: land-ci                                    # scripts/land-ci.sh --from_merge: publish が更新（updated）で、先頭の祖先に手動の run があり、そこから宛先を取り込んだマージが鎖にあるときだけ起動する。それ以外（最初の publish・取り込みの無い push）は not_needed
     with: { base: $steps.resolve.base, head: $steps.publish.head_sha, from_merge: "true", published: $steps.publish.outcome }
@@ -567,7 +633,7 @@ steps:
     kind: pull-request
     action: land
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base,
-            approved_ref: $steps.merge-review.reviewed_head, forbid_default_base: true }   # 規則 7 の例外（internal/flow/README.md）
+            approved_ref: $steps.merge-review.reviewed_head, forbid_default_base: true, skip_ci: $steps.check-where.skip_ci }   # 規則 7 の例外（internal/flow/README.md）
     on:
       landed:   cleanup
       behind:   merge-sync
@@ -581,10 +647,10 @@ steps:
   merge-sync:                                       # land-sync と同じ action。merge が一致を確かめた PR の先頭（expect_head）から取り込む
     kind: pull-request
     action: sync
-    with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha }
+    with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha, skip_ci: $steps.check-where.skip_ci }
     on:
       current: merge-push
-      synced:  merge-push
+      synced:  check-route                          # 取り込みで中身が変わった（衝突なし）: land-sync の synced と同じ（宛先へは入れず、publish が push してレビュー待ちへ戻る）
       conflict: { goto: merge-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
@@ -602,9 +668,23 @@ steps:
     output: schemas/sync-resolve-result.json
     budget_usd: 4
     timeout: 30m
-    on: { resolved: merge-sync, failure: { fail: sync_conflict } }
+    on: { resolved: merge-sync-resolved, failure: { fail: sync_conflict } }
 
-  merge-push:                                       # 取り込んだコミットを push する（強制しない）。宛先へは入れず、レビュー待ちへ戻る
+  merge-sync-resolved:                              # 衝突を解いた後の取り込みの確かめ（merge-sync と同じ）。衝突を解いたので、宣言に関わらず手元の品質ゲートを通す
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha, skip_ci: $steps.check-where.skip_ci }
+    on:
+      current: quality
+      synced:  quality
+      conflict: { goto: merge-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch }
+      unavailable:    { gate: review, detail: $steps.merge-sync-resolved.detail }
+
+  merge-push:                                       # 取り込みで何も変わらなかった（merge-sync の current）ときの push の段。中身が変わった（synced）ときは quality を通して publish が push する。取り込んだコミットを push する（強制しない）。宛先へは入れず、レビュー待ちへ戻る
     kind: pull-request
     action: push
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }

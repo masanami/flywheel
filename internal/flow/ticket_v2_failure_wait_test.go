@@ -110,7 +110,7 @@ func TestTicketV2ImplementTimeoutWaitsAndContinuesTheSameSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.sleepAt(3)
-	name := f.shortTimeoutCopy("    output: schemas/ticket-v2-implement-result.json\n    budget_usd: 15\n    timeout: 90m")
+	name := f.shortTimeoutCopy("    output: schemas/ticket-v2-implement-result.json\n    budget_usd: 15\n    timeout: 150m")
 	id := f.startV2Named(name)
 	f.waitGate(id, "implement-stalled")
 	f.assertPath(id, "implement:step_timeout→implement-stalled")
