@@ -274,7 +274,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 
 実装対象: S1
 
-決定: 宣言を読むフローの範囲は、選択肢 A（`ticket-light-v2`。フローの名前の整理〔masanami/flywheel#1867〕の後の名前を含む）だけ（オーナーの回答 2026-12-14）。重いフロー・標準のフロー（`ticket-v2` など）は S2 として後回しにし、この区切りでは触らない。いま `pr-check.json` を読むのは `ticket-light-v2` だけで（`docs/features/flow-customization.md` の S5 の節）、会社では簡易フローで回すので、これで足りる。触る所が少なく、ほかのフローの決まり（品質ゲートを必ず回す等）を変えない。
+決定: 宣言を読むフローの範囲は、選択肢 A（`ticket-light-v2`。フローの名前の整理〔masanami/flywheel#1867〕の後の名前を含む）だけ（オーナーの回答 2026-12-14）。重いフロー・標準のフロー（`ticket-v2` など）は S2 として後回しにし、この区切りでは触らない。この決定の時点で `pr-check.json` を読むのは `ticket-light-v2` だけだった（`docs/features/flow-customization.md` の S5 の節）。その後、重い実装の両方の版（`impl-heavy`・`impl-heavy-codex`）も読むようになった（`impl-codex` はまだ読まない）。会社では簡易フローで回すので、この時点ではこれで足りた。触る所が少なく、ほかのフローの決まり（品質ゲートを必ず回す等）を変えない。
 - 選択肢 A（採る）: `ticket-light-v2`（#1867 の後の名前を含む）だけ。
 - 選択肢 B（S2。後回し）: 標準のフロー（`ticket-v2`）など、ほかの実装のフローも読む。会社で標準のフローも使うなら要る。ほかのフローには `check-where` が無いので、印の項目だけを読む段を足すことになり、宣言のうち `where` は読まずに `skip_ci_on_push` だけを読む形になる。
 

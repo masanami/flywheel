@@ -108,7 +108,7 @@ func TestTicketV2QualityStepRunsRepoQualityGateAndKeepsItsTransitions(t *testing
 }
 
 // AC-e757de8c・AC-1e4895ce・AC-cddf4cc8: ticket-v2 の CI 待ちのステップ（id ci）は run: pr-ci-wait で、出力は schemas/ci-wait.json の形（outcome_field は ci）。
-// 遷移は S6 の前と同じ: green・none・skipped は linux-ci（none は失敗にせず次へ進む）、red は fix、red_no_log は ci-pending、timeout は 1 回待ち直して尽きたら ci-pending。
+// 遷移は S6 の前と同じ（linux-ci へ always を渡すようになった点だけ違う）: green・none・skipped は linux-ci（none は失敗にせず次へ進む）、red は fix、red_no_log は ci-pending、timeout は 1 回待ち直して尽きたら ci-pending。
 func TestTicketV2CIStepRunsPRCIWaitAndKeepsItsTransitions(t *testing.T) {
 	t.Parallel()
 	step := loadTicketV2(t).Step("ci")
@@ -119,9 +119,9 @@ func TestTicketV2CIStepRunsPRCIWaitAndKeepsItsTransitions(t *testing.T) {
 		t.Fatalf("ci: kind %q run %q output %q outcome_field %q", step.Kind, step.Run, step.Output, step.OutcomeField)
 	}
 	assertTransitions(t, step, map[string]string{
-		"green":      "step:linux-ci",
-		"none":       "step:linux-ci",
-		"skipped":    "step:linux-ci",
+		"green":      "goto:linux-ci",
+		"none":       "goto:linux-ci",
+		"skipped":    "goto:linux-ci",
 		"red":        "goto:fix limit=rework exhausted=(fail:ci_red)",
 		"red_no_log": "gate:ci-pending",
 		"timeout":    "retry:1 exhausted=(gate:ci-pending)",

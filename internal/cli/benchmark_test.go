@@ -370,8 +370,8 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantSteps := map[string][]string{
-		// 定義で先にある integration（pull-request）は通らず、commit の後の sync は始めない。
-		"impl-heavy": {"resolve", "integration-route", "analyze", "workspace", "design-route", "implement", "e2e-route", "self-review", "commit"},
+		// 定義で先にある integration（pull-request）は通らず、commit の後の check-where・skip-ci-mark（command）は通るが、その後の sync（pull-request）は始めない。
+		"impl-heavy": {"resolve", "integration-route", "analyze", "workspace", "design-route", "implement", "e2e-route", "self-review", "commit", "check-where", "skip-ci-mark"},
 		// pull-request のステップに入らないフローは、定義の終わりまで回る。
 		"no-pr": {"workspace"},
 	}
