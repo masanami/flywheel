@@ -171,7 +171,8 @@ func TestPlan_RaisingTheLimitStartsTheWaitingDelegationWhileTheOtherRunKeepsRunn
 	pinMaxParallel(t, f.s, 1)
 	f.candidate(t, "multi", "P0", 11)
 	f.candidate(t, "multi", "P1", 12)
-	g := f.gateIssues(t, []int{11}, 12)
+	// 12 も止めておく。止めないと、起動の知らせの直後に偽の委譲が終わり、「2 件が動いている」ことを数える前に 12 が終わっていることがある。
+	g := f.gateIssues(t, []int{11, 12})
 	cyc := f.cycle(t, 300)
 	cycles := f.count0(t, `SELECT COUNT(*) FROM cycle`)
 	done := f.startPlanAsync(cyc)
@@ -186,6 +187,7 @@ func TestPlan_RaisingTheLimitStartsTheWaitingDelegationWhileTheOtherRunKeepsRunn
 	if n := openDelegateRuns(t, f.delegateFixture); n != 2 {
 		t.Fatalf("open delegate runs = %d, want 2 (the first is still running)", n)
 	}
+	g.release(12)
 	g.release(11)
 	o := <-done
 	if o.err != nil || len(o.res.Items) != 2 || len(o.res.NotStarted) != 0 {
