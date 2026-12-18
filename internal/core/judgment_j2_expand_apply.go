@@ -49,6 +49,8 @@ type j2ExpandValidationContext struct {
 	Criteria *planAcceptanceCriteria
 	// SkipFlowReason は保存済みの足す依頼の spec を回答の段で検査し直すときに真（flow_reason の検査をしない。j2ValidationContext と同じ）。
 	SkipFlowReason bool
+	// PlanOnly が真のとき、`plan` が false の操作を不正にする（出力の確定だけが立てる。回答の段の検査し直しは立てない）。
+	PlanOnly bool
 	// CheckSpecLanding が真のとき（出力の確定だけが立てる）、下書きをリポジトリへ入れると書いたタスクを不正にする
 	// （足す形のタスクは下書きを入れない）。
 	CheckSpecLanding bool
@@ -118,7 +120,7 @@ func validateJ2ExpandOutputReason(data []byte, vc j2ExpandValidationContext) (*j
 	if hasDependencyCycle(inputs, byKey) {
 		return nil, "tasks.depends_on has a cycle"
 	}
-	jc := j2ValidationContext{Agent: vc.Agent, Conn: vc.Conn, HasSource: vc.HasSource, SkipFlowReason: vc.SkipFlowReason}
+	jc := j2ValidationContext{Agent: vc.Agent, Conn: vc.Conn, HasSource: vc.HasSource, SkipFlowReason: vc.SkipFlowReason, PlanOnly: vc.PlanOnly}
 	for i, t := range in {
 		if t.Repo != vc.Repos[0] {
 			return nil, fmt.Sprintf("tasks[%d].repo differs from the repo of the existing tasks", i)
@@ -193,6 +195,7 @@ func (s *Store) finalizeJ2ExpandOutput(ctx context.Context, in J2AutoInput, runI
 			return nil // 承認済みの計画が無い（足せない）
 		}
 		vc.CheckSpecLanding = true
+		vc.PlanOnly = true
 		v, reason := validateJ2ExpandOutputReason(structuredOutput, vc.j2ExpandValidationContext)
 		if reason != "" {
 			invalidReason = reason
