@@ -68,6 +68,14 @@ func TestFromPlans_CarriesBriefAndTasksPerVersion(t *testing.T) {
 	if a["id"] != "a" || a["planned_flow"] != "impl" || a["flow_reason"] != reason || a["budget_impl_usd"] != 1.5 || a["budget_review_usd"] != 0.5 || a["status"] != nil {
 		t.Errorf("version 2 task a = %v", a)
 	}
+	// 枠の無いタスク（版 1 の a・版 2 の b）は、キーがあって値が null。
+	for name, task := range map[string]map[string]any{"version 1 a": v1, "version 2 b": b} {
+		for _, k := range []string{"budget_impl_usd", "budget_review_usd"} {
+			if v, ok := task[k]; !ok || v != nil {
+				t.Errorf("%s %s = %v (present=%v), want present null", name, k, v, ok)
+			}
+		}
+	}
 	if deps := b["depends_on"].([]any); len(deps) != 1 || deps[0] != "a" || b["planned_flow"] != nil || b["flow_reason"] != nil {
 		t.Errorf("version 2 task b = %v", b)
 	}

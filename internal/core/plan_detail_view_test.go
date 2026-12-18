@@ -81,6 +81,17 @@ func TestChallengeDetail_PlanBriefsAndTasksAreReadPerVersion(t *testing.T) {
 		t.Fatal(reason)
 	}
 	insertPlanVersion(t, f, id, 5, string(noFlow.Spec))
+	// 版 6: 枠を書かない 2 タスクの計画（検査は枠なしを通さないので、spec から枠を消して直接書く）。
+	var noBudget map[string]any
+	if err := json.Unmarshal([]byte(planDetailSpec(t, nil, false)), &noBudget); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range noBudget["tasks"].([]any) {
+		delete(task.(map[string]any), "budget_impl_usd")
+		delete(task.(map[string]any), "budget_review_usd")
+	}
+	nb, _ := json.Marshal(noBudget)
+	insertPlanVersion(t, f, id, 6, string(nb))
 	// 版 4: 構造化していない計画（spec なし）。
 	cid, _ := parseChallengeID(id)
 	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
@@ -123,6 +134,20 @@ func TestChallengeDetail_PlanBriefsAndTasksAreReadPerVersion(t *testing.T) {
 	}
 	if v5 := d.PlanTasks[5]; len(v5) != 1 || v5[0].PlannedFlow != "" || v5[0].FlowReason != "" || len(v5[0].DependsOn) != 0 {
 		t.Errorf("PlanTasks[5] = %+v, want one task without a flow", v5)
+	}
+	// 枠: 書いた版 2 の a・b は実装 1.0・レビュー対応 0.5。書かない 2 タスクの版 6 は両方 nil。
+	for _, task := range v2 {
+		if task.BudgetImplUSD == nil || *task.BudgetImplUSD != 1.0 || task.BudgetReviewUSD == nil || *task.BudgetReviewUSD != 0.5 {
+			t.Errorf("PlanTasks[2] %s budgets = %v/%v, want 1.0/0.5", task.Identifier(), task.BudgetImplUSD, task.BudgetReviewUSD)
+		}
+	}
+	if len(d.PlanTasks[6]) != 2 {
+		t.Fatalf("PlanTasks[6] = %+v, want 2 tasks", d.PlanTasks[6])
+	}
+	for _, task := range d.PlanTasks[6] {
+		if task.BudgetImplUSD != nil || task.BudgetReviewUSD != nil {
+			t.Errorf("PlanTasks[6] %s budgets = %v/%v, want nil", task.Identifier(), task.BudgetImplUSD, task.BudgetReviewUSD)
+		}
 	}
 	if _, ok := d.PlanTasks[4]; ok {
 		t.Errorf("PlanTasks[4] = %+v, want none", d.PlanTasks[4])
