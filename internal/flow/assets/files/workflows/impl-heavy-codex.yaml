@@ -206,7 +206,7 @@ steps:
             criteria_tests: $steps.implement.criteria_tests,                            # 受入基準と試験の対応表（implement の出力）
             peer: $edge.peer,                                                           # Claude のレビューの結果（complete・incomplete・step_error・step_timeout・invalid_output）
             peer_report: $edge.peer_report,                                             # Claude のレビューの報告（JSON の文字列。無ければ空文字）
-            fix_threshold: medium }                                                     # 直すべき指摘とみなす重さの境目（high・medium・low）
+            fix_threshold: medium }                                                     # 直すべき指摘とみなす重さの境目（high・medium・low）。low に下げると、軽い指摘は疑われないまま直すべき指摘になる
     output: schemas/impl-heavy-codex-review-result.json
     budget_usd: 8
     timeout: 60m
