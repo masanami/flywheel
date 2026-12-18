@@ -6,7 +6,7 @@ import type {
   ChatSettings,
   ChatUsage,
 } from "../api/types.gen.ts";
-import { CONTEXT_REMAINING_TITLE } from "../labels.ts";
+import { CONTEXT_USED_TITLE } from "../labels.ts";
 import { shortTime } from "../when.ts";
 
 export function useChatRuntime(
@@ -57,14 +57,14 @@ function resetText(reset: number, now: number) {
 }
 
 function limitText(limit: ChatRateLimit | undefined, now: number) {
-  if (!limit) return "不明";
+  if (!limit) return "—";
   const reset = limit.resets_at ? Date.parse(limit.resets_at) : Number.NaN;
   const minutes = Math.ceil((reset - now) / 60_000);
   if (Number.isFinite(minutes) && minutes <= 0) return "更新が必要";
-  const remaining = percent(100 - limit.used_percent);
+  const used = percent(limit.used_percent);
   return Number.isFinite(minutes)
-    ? `${remaining}（${resetText(reset, now)} に戻る・あと ${Math.floor(minutes / 60)}h ${minutes % 60}m）`
-    : `${remaining}（リセット不明）`;
+    ? `${used}（${resetText(reset, now)} に戻る・あと ${Math.floor(minutes / 60)}h ${minutes % 60}m）`
+    : `${used}（リセット —）`;
 }
 
 export function ChatRuntimeControls({
@@ -125,19 +125,26 @@ export function ChatRuntimeControls({
     (m) => m.value === (settings.model || "default"),
   );
   const efforts = selected?.efforts ?? [];
+  // 選択欄の幅は、選んでいるモデルの名前だけで決める（一覧の最長の名前に広げない）。
+  const selectedName = !settings.model
+    ? `既定（${provider} の設定）`
+    : (selected?.name ?? settings.model);
   const context =
     usage?.context_window != null &&
     usage.input_tokens != null &&
     usage.context_window > 0
-      ? percent(100 * (1 - usage.input_tokens / usage.context_window))
-      : "不明";
+      ? percent((100 * usage.input_tokens) / usage.context_window)
+      : "—";
   const measured = info ? Date.parse(info.measured_at) : null;
   const old = measured !== null && (now - measured > 5 * 60_000 || failed);
   return (
     <section className="chat-runtime" aria-label="モデルと使用量">
       <div className="chat-runtime-settings chat-runtime-line">
         {/* 1 行に収めるため、モデルは選択の中の名前で示す（読み上げは aria-label。#1759）。 */}
-        <label>
+        <label className="chat-runtime-model">
+          <span className="chat-runtime-model-size" aria-hidden="true">
+            {selectedName}
+          </span>
           <select
             aria-label="対話モデル"
             disabled={disabled || models.length === 0}
@@ -189,9 +196,9 @@ export function ChatRuntimeControls({
           </select>
         </label>
         <small
-          title={`${CONTEXT_REMAINING_TITLE}${usage?.context_measured_at ? `（${usage.context_measured_at}）` : ""}`}
+          title={`${CONTEXT_USED_TITLE}${usage?.context_measured_at ? `（${usage.context_measured_at}）` : ""}`}
         >
-          残量 {context}
+          ctx {context}
         </small>
         <button
           ref={usageButton}
@@ -207,8 +214,9 @@ export function ChatRuntimeControls({
       {usageOpen ? (
         <div ref={usageBox} id={usageId} className="chat-runtime-usage">
           <small>選択は次の発言に適用。</small>
-          <small>直近の実行モデル: {usage?.model ?? "不明"}</small>
-          <small>実効 effort: {usage?.effort || "不明"}</small>
+          <small>直近の実行モデル: {usage?.model ?? "—"}</small>
+          <small>実効 effort: {usage?.effort || "—"}</small>
+          <small>コンテキスト: {context}</small>
           <div className="chat-runtime-settings">
             <small>
               契約利用枠（{provider} アカウント）{old ? "・古い値" : ""}

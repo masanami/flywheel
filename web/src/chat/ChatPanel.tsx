@@ -479,8 +479,14 @@ export function ChatPanel({
   if (!open) {
     return (
       <aside className="chat-panel chat-collapsed" data-testid="chat-panel">
-        <button type="button" aria-expanded={false} onClick={onToggle}>
-          対話の欄を開く
+        <button
+          type="button"
+          className="chat-fold"
+          aria-label="対話の欄を開く"
+          aria-expanded={false}
+          onClick={onToggle}
+        >
+          «
         </button>
       </aside>
     );

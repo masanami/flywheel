@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 import { type ApiClient, resetApi, setApi } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
@@ -174,11 +174,10 @@ it("AC-2: たたんだ状態で見えるのは、開く操作だけ", async () =
   await open();
   fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   const p = within(screen.getByTestId("chat-panel"));
-  expect(p.getAllByRole("button").map((b) => b.textContent)).toEqual([
-    "対話の欄を開く",
-  ]);
+  expect(p.getAllByRole("button").map((b) => b.textContent)).toEqual(["«"]);
+  expect(p.getByRole("button", { name: "対話の欄を開く" })).toBeVisible();
   expect(screen.queryByLabelText("オーケストレーターへの文")).toBeNull();
-  expect(screen.getByTestId("chat-panel").textContent).toBe("対話の欄を開く");
+  expect(screen.getByTestId("chat-panel").textContent).toBe("«");
 });
 
 it("AC-3: たたんで別の画面へ移ると、たたんだままになっている", async () => {
@@ -912,11 +911,11 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
     panel().getByText("直近の実行モデル: claude-opus-example"),
   ).toBeVisible();
   expect(panel().getByText("実効 effort: low")).toBeVisible();
-  expect(panel().getByTitle(/^会話のコンテキスト残量/)).toHaveTextContent(
-    "残量 75%",
-  );
-  expect(panel().getByText(/5時間: 70%/)).toBeVisible();
-  expect(panel().getByText("週間: 不明")).toBeVisible();
+  expect(
+    panel().getByTitle(/^会話のコンテキストを使った割合/),
+  ).toHaveTextContent("ctx 25%");
+  expect(panel().getByText(/5時間: 30%/)).toBeVisible();
+  expect(panel().getByText("週間: —")).toBeVisible();
   fireEvent.change(model, { target: { value: "sonnet" } });
   fireEvent.change(panel().getByLabelText("対話 effort"), {
     target: { value: "medium" },
@@ -974,7 +973,7 @@ it("送信済みの設定は別タブから更新された会話設定を上書�
   expect(sendBodies[1]).toEqual({ text: "二通目" });
 });
 
-it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と「使用量」で開く。モデルと残量は常に見える", async () => {
+it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と「使用量」で開く。モデルとコンテキストは常に見える", async () => {
   chatBody = chatOf({
     cost_usd: 0.42,
     messages: [msg({ id: 1 })],
@@ -1007,24 +1006,24 @@ it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と
   expect(panel().queryByText(/5時間/)).toBeNull();
   expect(panel().getByLabelText("対話モデル")).toBeVisible();
   expect(panel().getByLabelText("対話 effort")).toBeVisible();
-  expect(panel().getByTitle(/^会話のコンテキスト残量/)).toHaveTextContent(
-    "残量 75%",
-  );
+  expect(
+    panel().getByTitle(/^会話のコンテキストを使った割合/),
+  ).toHaveTextContent("ctx 25%");
   openMenu();
   expect(panel().getByTestId("chat-cost")).toHaveTextContent("$0.42");
   expect(panel().getByRole("button", { name: "会話の一覧" })).toBeVisible();
   expect(panel().getByRole("button", { name: "新しい会話" })).toBeVisible();
   openUsage();
-  const session = panel().getByText(/5時間: 70%.*に戻る/);
+  const session = panel().getByText(/5時間: 30%.*に戻る/);
   expect(session).toBeVisible();
   // 戻る時刻は時刻・日付だけ（秒・年は出さない）
   expect(session.textContent).not.toMatch(/\d{1,2}:\d{2}:\d{2}/);
   expect(session.textContent).not.toMatch(/\d{4}/);
-  expect(panel().getByText("週間: 不明")).toBeVisible();
+  expect(panel().getByText("週間: —")).toBeVisible();
 });
 
-// #1759: 試作 v8 に寄せる。☰ は枠なし、モデル・effort・残量・使用量は 1 行。
-it("#1759: ☰ は枠なしのボタン、モデル・effort・残量・使用量は 1 行に並ぶ", async () => {
+// #1759: 試作 v8 に寄せる。☰ は枠なし、モデル・effort・コンテキスト・使用量は 1 行。
+it("#1759: ☰ は枠なしのボタン、モデル・effort・コンテキスト・使用量は 1 行に並ぶ", async () => {
   await open();
   await panel().findByTestId("chat-log");
   const css = readFileSync(
@@ -1044,7 +1043,9 @@ it("#1759: ☰ は枠なしのボタン、モデル・effort・残量・使用�
   expect(line).not.toBeNull();
   const row = within(line as HTMLElement);
   expect(row.getByLabelText("対話 effort")).toBeVisible();
-  expect(row.getByTitle(/^会話のコンテキスト残量/)).toHaveTextContent(/^残量 /);
+  expect(row.getByTitle(/^会話のコンテキストを使った割合/)).toHaveTextContent(
+    /^ctx /,
+  );
   expect(row.getByRole("button", { name: "使用量" })).toBeVisible();
   expect(ruleOf(".chat-runtime-line")).toMatch(/flex-wrap: nowrap/);
 });
@@ -1226,3 +1227,91 @@ it.each([
     );
   },
 );
+
+describe("使った割合と未取得の「—」", () => {
+  const withUsage = (input: number | null, window: number | null) =>
+    chatOf({
+      session_id: "session1",
+      state: "idle",
+      usage: {
+        model: "m",
+        effort: "low",
+        input_tokens: input,
+        context_window: window,
+        model_measured_at: new Date().toISOString(),
+        effort_measured_at: new Date().toISOString(),
+        context_measured_at: new Date().toISOString(),
+      },
+    });
+  const ctx = () => panel().getByTitle(/^会話のコンテキストを使った割合/);
+
+  it.each([
+    [25000, 100000, "ctx 25%"],
+    [0, 100000, "ctx 0%"],
+    [150000, 100000, "ctx 100%"],
+    [12345, 100000, "ctx 12.3%"],
+  ])("入力 %i・窓 %i は「%s」", async (input, window, text) => {
+    chatBody = withUsage(input, window);
+    await open();
+    await panel().findByTestId("chat-log");
+    expect(ctx()).toHaveTextContent(text);
+    const title = ctx().getAttribute("title") ?? "";
+    expect(title).toContain("使った");
+    expect(title).not.toMatch(/残量|残り/);
+  });
+
+  it("詳細にコンテキストの行が出て、枠は使った割合・リセット時刻の無い枠は「リセット —」", async () => {
+    chatBody = withUsage(25000, 100000);
+    runtimeBody.rate_limits = [
+      {
+        kind: "session",
+        used_percent: 30,
+        resets_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+        measured_at: new Date().toISOString(),
+      },
+      {
+        kind: "weekly_all",
+        used_percent: 62,
+        resets_at: null,
+        measured_at: new Date().toISOString(),
+      },
+      {
+        kind: "extra",
+        used_percent: 10,
+        resets_at: null,
+        measured_at: new Date().toISOString(),
+      },
+    ];
+    await open();
+    openUsage();
+    await waitFor(() => expect(panel().getByText(/5時間: 30%/)).toBeVisible());
+    expect(panel().getByText("コンテキスト: 25%")).toBeVisible();
+    expect(panel().getByText("週間: 62%（リセット —）")).toBeVisible();
+    expect(panel().getByText("extra: 10%（リセット —）")).toBeVisible();
+  });
+
+  it("5 つとも値の無い会話は「—」で出る", async () => {
+    chatBody = chatOf({
+      session_id: "session1",
+      state: "idle",
+      usage: {
+        model: null,
+        effort: null,
+        input_tokens: null,
+        context_window: null,
+        model_measured_at: null,
+        effort_measured_at: null,
+        context_measured_at: null,
+      },
+    });
+    runtimeBody.rate_limits = [];
+    await open();
+    openUsage();
+    expect(ctx()).toHaveTextContent("ctx —");
+    expect(panel().getByText("直近の実行モデル: —")).toBeVisible();
+    expect(panel().getByText("実効 effort: —")).toBeVisible();
+    expect(panel().getByText("コンテキスト: —")).toBeVisible();
+    expect(panel().getByText("5時間: —")).toBeVisible();
+    expect(panel().getByText("週間: —")).toBeVisible();
+  });
+});
