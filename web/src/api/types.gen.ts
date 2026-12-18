@@ -427,6 +427,7 @@ export interface Hold {
   answered_verification: string | null;
   check?: string | null;
   closed_at: string | null;
+  explanation?: HoldExplanation | null;
   from_status: string;
   from_status_label: string;
   hold_id: string;
@@ -445,6 +446,28 @@ export interface Hold {
   supervisor_recommendation: string | null;
   supervisor_state: string | null;
   task_id: string | null;
+}
+
+export interface HoldExplanation {
+  assessment: string;
+  happened: string;
+  options: HoldExplanationOption[];
+  prepared_reason: string;
+  recommendation: HoldExplanationRecommendation | null;
+  source: string;
+  title: string;
+  version: number;
+}
+
+export interface HoldExplanationOption {
+  effect: string;
+  id: string;
+  label: string;
+}
+
+export interface HoldExplanationRecommendation {
+  option_id: string;
+  reason: string;
 }
 
 export interface RunObservationGroup {
@@ -1018,6 +1041,7 @@ export interface Question {
   awaiting_human: boolean;
   challenge_id: string;
   check: string;
+  explanation?: HoldExplanation | null;
   from_status: string;
   hold_id: string;
   options: HoldOption[];

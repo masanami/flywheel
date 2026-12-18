@@ -160,7 +160,7 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 			}
 			// スーパーバイザーへ回せない（宣言の supervisor が偽・判断の呼び出しが無い）。判断点を呼ばずにオーナーへ上げる。
 			// 委譲先からの問いなので、止まり方は委譲の報告の問いと同じ child_question（印は付けない。オーナーの決定 2026-11-23）。
-			held, err := s.holdContractWaitEscalated(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)), nil)
+			held, err := s.holdContractWaitEscalated(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)), nil, preparedReasonNoSV)
 			rep.Held = held
 			return err
 		}
@@ -414,10 +414,14 @@ func (s *Store) holdContractWait(ctx context.Context, rep *ContractRunReport, qu
 // holdContractWaitEscalated は holdContractWait の、スーパーバイザーの入口（answerSupervisorWait）が上げる保留の版。
 // 止まり方は child_question で、スーパーバイザーが上げたとき（esc があるとき）は印が escalated、判断点を呼ばずに上げたときは NULL。
 // 選択肢は、委譲先が返した選択肢だけを使う（スーパーバイザーの options は使わない）。
-func (s *Store) holdContractWaitEscalated(ctx context.Context, rep *ContractRunReport, question string, esc *HoldEscalation) (bool, error) {
+// reason は説明を用意した文にした理由（説明の対象の待ち〔holdExplanationEligible〕にだけ使う）。
+func (s *Store) holdContractWaitEscalated(ctx context.Context, rep *ContractRunReport, question string, esc *HoldEscalation, reason string) (bool, error) {
 	opts := contractHoldOptions(rep.RequestedAction)
 	opts.StopKind = StopKindChildQuestion
 	opts.Escalation = esc
+	if holdExplanationEligible(rep.RequestedAction, rep.Artifacts) {
+		opts.prepared = preparedFromContract(rep.RequestedAction, reason)
+	}
 	return s.holdContractWaitWith(ctx, rep, question, opts)
 }
 
@@ -979,7 +983,7 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 	}
 	if !route.Answered {
 		q := formatChildQuestionHoldReason(route.Reason, waitQuestion)
-		held, err := s.holdContractWaitEscalated(ctx, rep, q, route.Escalation)
+		held, err := s.holdContractWaitEscalated(ctx, rep, q, route.Escalation, preparedReasonOfRoute(route))
 		rep.Held = held
 		return rep, err
 	}

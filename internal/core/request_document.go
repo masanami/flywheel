@@ -59,6 +59,9 @@ const chatPromptPositionSchemaVersion = 78
 // 1 行へまとめて表す列）を追加した版（0079）。
 const observationBundleSchemaVersion = 79
 
+// holdExplanationSchemaVersion は hold.explanation（問いの説明。空を許す JSON）を追加した版（0080）。
+const holdExplanationSchemaVersion = 80
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

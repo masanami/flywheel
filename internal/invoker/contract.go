@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -90,6 +92,9 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 			DelegateInputs []string `json:"delegate_inputs"`
 			// gate_opened_at は任意の文字列（delegate_inputs を持つ待ちだけが出す）。文字列でなければ型が合わない（malformed）。
 			GateOpenedAt string `json:"gate_opened_at"`
+			// owner_text・prior_answers は任意。形が合わないときは、その欄の全体だけを無いものとして読む（契約の読みの成否・もう一方の欄には影響しない）。
+			OwnerText    json.RawMessage `json:"owner_text"`
+			PriorAnswers json.RawMessage `json:"prior_answers"`
 		}
 		if err := json.Unmarshal(raw.RequestedAction, &ra); err != nil {
 			return nil, false
@@ -99,7 +104,8 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 			_ = json.Unmarshal(ra.QuestionTitle, &title)
 		} // 文字列以外は省略扱い
 		st.RequestedAction = &core.ContractRequestedAction{QuestionTitle: title, Kind: ra.Kind, Decider: ra.Decider, Text: ra.Text, Options: ra.Options,
-			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget, RunRecordBasis: ra.RunRecordBasis, DelegateInputs: ra.DelegateInputs, GateOpenedAt: ra.GateOpenedAt}
+			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget, RunRecordBasis: ra.RunRecordBasis, DelegateInputs: ra.DelegateInputs, GateOpenedAt: ra.GateOpenedAt,
+			OwnerText: decodeOwnerText(ra.OwnerText, ra.Options), PriorAnswers: decodePriorAnswers(ra.PriorAnswers)}
 	}
 	for _, a := range raw.Artifacts {
 		art := core.ContractArtifact{Kind: a.Kind, Ref: a.Ref}
@@ -482,4 +488,63 @@ func stepNullableString(raw json.RawMessage) (*string, bool) {
 		return nil, false
 	}
 	return &s, true
+}
+
+// decodeOwnerText は requested_action.owner_text を読む。形が合わなければ nil（欄が無いものとして扱う）。
+// 合わない条件: オブジェクトでない・situation が無いか文字列でない（空白だけを含む）・options がオブジェクトでない・
+// 問いの選択肢に対応する項目が無い・選択肢のどれかの label・effect が無いか文字列でない（空白だけを含む）・exhausted が fail・gate 以外。
+func decodeOwnerText(raw json.RawMessage, options []string) *core.ContractOwnerText {
+	if len(raw) == 0 || isJSONNull(raw) {
+		return nil
+	}
+	var doc struct {
+		Situation *string                       `json:"situation"`
+		Options   map[string]map[string]*string `json:"options"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.Situation == nil || strings.TrimSpace(*doc.Situation) == "" || doc.Options == nil {
+		return nil
+	}
+	out := &core.ContractOwnerText{Situation: *doc.Situation, Options: make(map[string]core.ContractOwnerOption, len(doc.Options))}
+	for value, o := range doc.Options {
+		if o == nil || o["label"] == nil || o["effect"] == nil || strings.TrimSpace(*o["label"]) == "" || strings.TrimSpace(*o["effect"]) == "" {
+			return nil
+		}
+		opt := core.ContractOwnerOption{Label: *o["label"], Effect: *o["effect"]}
+		if ex, ok := o["exhausted"]; ok {
+			if ex == nil || (*ex != "fail" && *ex != "gate") {
+				return nil
+			}
+			opt.Exhausted = *ex
+		}
+		out.Options[value] = opt
+	}
+	// 問いの選択肢のどれかに表示名・効果が無ければ、欄の全体を無いものとして扱う（一部だけ採用しない）。
+	for _, o := range options {
+		if _, ok := out.Options[o]; !ok {
+			return nil
+		}
+	}
+	return out
+}
+
+// decodePriorAnswers は requested_action.prior_answers を読む。形が合わなければ nil（欄が無いものとして扱う）。
+// 合わない条件: オブジェクトでない・値が整数でない・0 以下。
+func decodePriorAnswers(raw json.RawMessage) map[string]int {
+	if len(raw) == 0 || isJSONNull(raw) {
+		return nil
+	}
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(raw, &doc) != nil || len(doc) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(doc))
+	for k, n := range doc {
+		// 数の字句だけを読む（文字列の "1" や 1.5 は整数でないので、形が合わない）。
+		v, err := strconv.ParseInt(string(bytes.TrimSpace(n)), 10, 32)
+		if err != nil || v < 1 {
+			return nil
+		}
+		out[k] = int(v)
+	}
+	return out
 }

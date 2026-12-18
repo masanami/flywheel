@@ -132,7 +132,7 @@ func (s *Store) answerDelegatedGate(ctx context.Context, in ContractPollInput, r
 		return nil, err
 	}
 	if !route.Answered {
-		held, err := s.holdContractWaitEscalated(ctx, rep, formatChildQuestionHoldReason(route.Reason, holdQuestion), route.Escalation)
+		held, err := s.holdContractWaitEscalated(ctx, rep, formatChildQuestionHoldReason(route.Reason, holdQuestion), route.Escalation, preparedReasonOfRoute(route))
 		rep.Held = held
 		return rep, err
 	}
