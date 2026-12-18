@@ -41,8 +41,29 @@ func chatGetHandler(fleet *Fleet) http.HandlerFunc {
 			writeCoreError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, view.FromChat(chat))
+		writeJSON(w, http.StatusOK, view.FromChat(chat, chatRateLimits(r.Context(), st, chat)))
 	}
+}
+
+// chatRateLimits は、残してある 5 時間の枠と週の枠を返す。実行エンジンは開いている会話のもの（ReadChat の会話の実行エンジン。
+// CurrentChatEngine と同じ値）で、無ければ宣言の Engine()。宣言が読めない・枠を読めないときは空（会話の読み取りを壊さない）。
+func chatRateLimits(ctx context.Context, st *core.Store, chat *core.Chat) []core.ChatRateLimit {
+	engine := ""
+	if chat.Session != nil {
+		engine = chat.Session.Engine
+	}
+	if engine == "" {
+		decl, err := core.LoadAgentDeclaration(st.Workspace())
+		if err != nil {
+			return nil
+		}
+		engine = decl.Engine()
+	}
+	limits, err := st.ChatRateLimits(ctx, engine)
+	if err != nil {
+		return nil
+	}
+	return limits
 }
 
 // decodeChatBody は本文の JSON を 1 つだけ読む。知らないキーと、後に続く値は受けない。

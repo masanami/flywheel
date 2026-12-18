@@ -1417,6 +1417,7 @@ export interface ChatResponse {
   cost_usd: number;
   engine?: string;
   messages: ChatMessage[];
+  rate_limits: ChatRateLimit[];
   session_id: string | null;
   settings?: ChatSettings | null;
   started_at: string | null;
@@ -1493,17 +1494,26 @@ export interface ChatQuestionOption {
   label: string;
 }
 
+export interface ChatRateLimit {
+  kind: string;
+  measured_at: string;
+  resets_at: string | null;
+  used_percent: number;
+}
+
 export interface ChatSettings {
   effort: string;
   model: string;
 }
 
 export interface ChatUsage {
-  context_window: number;
-  effort?: string;
-  input_tokens: number;
-  measured_at: string;
-  model: string;
+  context_measured_at: string | null;
+  context_window: number | null;
+  effort: string | null;
+  effort_measured_at: string | null;
+  input_tokens: number | null;
+  model: string | null;
+  model_measured_at: string | null;
 }
 
 export interface ChatRuntimeInfo {
@@ -1517,12 +1527,6 @@ export interface ChatModel {
   efforts: string[];
   name: string;
   value: string;
-}
-
-export interface ChatRateLimit {
-  kind: string;
-  resets_at: string | null;
-  used_percent: number;
 }
 
 export interface ChatPostRequest {
