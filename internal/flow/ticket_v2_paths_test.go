@@ -305,7 +305,10 @@ func TestTicketV2Land(t *testing.T) {
 			t.Fatalf("resume exit %d\n%s", code, errOut)
 		}
 		f.reviewWait(id)
-		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→land-ci", "land-ci:unverified→review")
+		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→check-route", "check-route:local→quality", "quality:pass→publish", "publish:updated→ci", "sync-ci:")
+		if strings.Contains(strings.Join(f.lightEvents(id).all, " "), "land-push") {
+			t.Error("land-push ran although the sync changed the content (the quality gate must come before the push)")
+		}
 		if n := f.merges(); n != 0 {
 			t.Errorf("gh pr merge was called %d times though the head did not contain the base", n)
 		}
@@ -672,7 +675,12 @@ func dropQualityFromCopy(t *testing.T, y string) string {
 		t.Fatal("flow.yaml has no quality step before publish")
 	}
 	y = y[:start] + y[end:]
-	y = replaceOnce(t, y, "      current: quality\n      synced:  quality\n", "      current: publish\n      synced:  publish\n")
+	// 衝突を解いた後の確かめ（sync-resolved・land-sync-resolved・merge-sync-resolved）の 3 か所。
+	const intoQuality = "      current: quality\n      synced:  quality\n"
+	if n := strings.Count(y, intoQuality); n != 3 {
+		t.Fatalf("the definition has %d sync-resolved steps going into quality, want 3", n)
+	}
+	y = strings.ReplaceAll(y, intoQuality, "      current: publish\n      synced:  publish\n")
 	y = replaceOnce(t, y, "on: { ci: publish, local: quality }", "on: { ci: publish, local: publish }")
 	y = replaceOnce(t, y, "      pushed:      quality ", "      pushed:      ci ")
 	y = replaceOnce(t, y, "      moved:   quality ", "      moved:   publish ")
@@ -680,6 +688,8 @@ func dropQualityFromCopy(t *testing.T, y string) string {
 	var kept []string
 	for _, line := range strings.Split(y, "\n") {
 		if t := strings.TrimSpace(line); strings.HasPrefix(t, "check-route.local:") || strings.HasPrefix(t, "sync-resolved.current:") || strings.HasPrefix(t, "sync-resolved.synced:") ||
+			strings.HasPrefix(t, "land-sync-resolved.current:") || strings.HasPrefix(t, "land-sync-resolved.synced:") ||
+			strings.HasPrefix(t, "merge-sync-resolved.current:") || strings.HasPrefix(t, "merge-sync-resolved.synced:") ||
 			strings.HasPrefix(t, "respond.pushed:") || strings.HasPrefix(t, "head-check.moved:") || strings.HasPrefix(t, "skips: [quality]") {
 			continue
 		}

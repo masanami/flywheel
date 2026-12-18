@@ -1912,7 +1912,7 @@
           "outcome": "synced",
           "reason": "",
           "retry": 0,
-          "to": "land-push",
+          "to": "check-route",
           "to_kind": "step"
         },
         {
@@ -2012,7 +2012,7 @@
           "outcome": "resolved",
           "reason": "",
           "retry": 0,
-          "to": "land-sync",
+          "to": "land-sync-resolved",
           "to_kind": "step"
         },
         {
@@ -2023,6 +2023,110 @@
           "retry": 0,
           "to": "",
           "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "land-sync-resolved",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "current",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "synced",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "sync_conflict",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "sync_resolve",
+            "value": 3
+          },
+          "outcome": "conflict",
+          "reason": "",
+          "retry": 0,
+          "to": "land-sync-resolve",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unresolved",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_merge_only",
+          "reason": "sync_not_merge_only",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "diverged",
+          "reason": "branch_diverged",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "head_moved",
+          "reason": "local_head_mismatch",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
         }
       ]
     },
@@ -2729,7 +2833,7 @@
           "outcome": "synced",
           "reason": "",
           "retry": 0,
-          "to": "merge-push",
+          "to": "check-route",
           "to_kind": "step"
         },
         {
@@ -2829,7 +2933,7 @@
           "outcome": "resolved",
           "reason": "",
           "retry": 0,
-          "to": "merge-sync",
+          "to": "merge-sync-resolved",
           "to_kind": "step"
         },
         {
@@ -2840,6 +2944,110 @@
           "retry": 0,
           "to": "",
           "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "merge-sync-resolved",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "current",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "synced",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "sync_conflict",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "sync_resolve",
+            "value": 3
+          },
+          "outcome": "conflict",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-sync-resolve",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unresolved",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_merge_only",
+          "reason": "sync_not_merge_only",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "diverged",
+          "reason": "branch_diverged",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "head_moved",
+          "reason": "local_head_mismatch",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
         }
       ]
     },
