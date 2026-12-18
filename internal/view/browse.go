@@ -208,17 +208,19 @@ func FromNeedsHuman(ov *core.Overview) StatusNeedsHuman {
 // supervisor_findings・supervisor_recommendation は、スーパーバイザーがオーナーへ上げた問いの、調べたことと推奨（無ければ null）。
 // spec_draft_questions は、仕様の下書きの保留のうち理由が問い・回数の上限のもの（課題の詳細で答える保留）のときだけ入る、下書きの記録に残っている問いの数（ほかの保留は null）。null でないことが下書きの保留の印。
 type Question struct {
-	AwaitingHuman bool         `json:"awaiting_human"`
-	ChallengeID   string       `json:"challenge_id"`
-	Check         string       `json:"check"`
-	FromStatus    string       `json:"from_status"`
-	HoldID        string       `json:"hold_id"`
-	Options       []HoldOption `json:"options"`
-	Question      string       `json:"question"`
-	QuestionTitle *string      `json:"question_title"`
-	RaisedAt      string       `json:"raised_at"`
-	RunID         *string      `json:"run_id"`
-	Scope         string       `json:"scope"`
+	AwaitingHuman bool   `json:"awaiting_human"`
+	ChallengeID   string `json:"challenge_id"`
+	Check         string `json:"check"`
+	// Explanation は問いの説明（問いと同じ書き込みで保存したもの）。説明を持たない問い（この機能の前の問い・対象外の問い）は欄ごと出さない。
+	Explanation   *HoldExplanation `json:"explanation,omitempty"`
+	FromStatus    string           `json:"from_status"`
+	HoldID        string           `json:"hold_id"`
+	Options       []HoldOption     `json:"options"`
+	Question      string           `json:"question"`
+	QuestionTitle *string          `json:"question_title"`
+	RaisedAt      string           `json:"raised_at"`
+	RunID         *string          `json:"run_id"`
+	Scope         string           `json:"scope"`
 	// SpecDraftQuestions は、仕様の下書きの保留のうち理由が問い・回数の上限のもの（課題の詳細で答える保留）のときだけ入る、記録に残っている問いの数。ほかの保留は null。
 	SpecDraftQuestions *int `json:"spec_draft_questions"`
 	// SupervisorFindings・SupervisorRecommendation は、スーパーバイザーがオーナーへ上げたときに残した、調べたことと推奨。
@@ -240,7 +242,7 @@ type QuestionsResponse struct {
 func FromUnansweredHold(workspace string, h core.UnansweredHold) Question {
 	return Question{
 		AwaitingHuman: h.AwaitingHuman, QuestionTitle: h.QuestionTitle,
-		ChallengeID: h.ChallengeID, Check: h.Check, FromStatus: string(h.FromStatus), HoldID: h.HoldID, Options: FromHoldOptionsForScreen(h.Options, h.OptionButtons), Question: h.Question,
+		ChallengeID: h.ChallengeID, Check: h.Check, Explanation: FromHoldExplanation(h.Explanation), FromStatus: string(h.FromStatus), HoldID: h.HoldID, Options: FromHoldOptionsForScreen(h.Options, h.OptionButtons), Question: h.Question,
 		RaisedAt: FormatTimestamp(h.RaisedAt), RunID: h.RunID, Scope: h.Scope,
 		SupervisorFindings: strOrNil(h.SupervisorFindings), SupervisorRecommendation: strOrNil(h.SupervisorRecommendation),
 		SpecDraftQuestions: h.SpecDraftQuestions,

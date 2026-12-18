@@ -80,6 +80,12 @@ type ContractRequestedAction struct {
 	// GateOpenedAt は、契約の requested_action.gate_opened_at（任意の文字列。delegate_inputs を持つ待ちだけが出す）。そのゲートが開いた時刻。
 	// 関門を解くコマンドへ渡して、SV が判断する間に別の関門に替わっていないことを照らす。
 	GateOpenedAt string
+	// OwnerText は、契約の requested_action.owner_text（任意。フローの定義が書いた、止まった所の文と選択肢の表示名・選ぶと何が起きるか）。
+	// 欄が無い・形が合わないときは nil（その欄の全体を無いものとして読む。問いの作成・ほかの欄には影響しない）。
+	OwnerText *ContractOwnerText
+	// PriorAnswers は、契約の requested_action.prior_answers（任意。同じ実行・同じ関門に前に答えた値ごとの回数。1 以上）。
+	// 欄が無い・形が合わないときは nil。
+	PriorAnswers map[string]int
 }
 
 // ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と

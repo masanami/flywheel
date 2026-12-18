@@ -123,38 +123,53 @@ type progressSource struct {
 	step         *ProgressStep
 }
 
-func (s *Store) loadProgressSource(ctx context.Context, tx *sql.Tx, cid int64) (*progressSource, error) {
-	version, ok, err := shownPlanVersion(ctx, tx, cid)
+// countShownPlanTasks は課題 cid の、いま表示している計画の版のタスクの数（total は取り消し〔cancelled〕を除く全件、done は done の件数、
+// unfinished は total のうち done でないもの）を数える。表示する版が無ければ ok が偽。進みの導出と、問いの用意した文が同じ数え方を使う。
+func countShownPlanTasks(ctx context.Context, tx *sql.Tx, cid int64) (total, done int, ok bool, err error) {
+	total, done, _, _, ok, err = countShownPlanTasksDetail(ctx, tx, cid)
+	return total, done, ok, err
+}
+
+func countShownPlanTasksDetail(ctx context.Context, tx *sql.Tx, cid int64) (total, done, unfinished int, version int64, ok bool, err error) {
+	version, ok, err = shownPlanVersion(ctx, tx, cid)
 	if err != nil || !ok {
-		return nil, err
+		return 0, 0, 0, 0, false, err
 	}
-	src := &progressSource{}
 	rows, err := tx.QueryContext(ctx, `SELECT status, COUNT(*) FROM task WHERE challenge_id = ? AND plan_version = ? GROUP BY status`, cid, version)
 	if err != nil {
-		return nil, err
+		return 0, 0, 0, 0, false, err
 	}
 	for rows.Next() {
 		var st string
 		var n int
 		if err := rows.Scan(&st, &n); err != nil {
 			_ = rows.Close()
-			return nil, err
+			return 0, 0, 0, 0, false, err
 		}
 		switch TaskStatus(st) {
 		case TaskStatusCancelled:
 		case TaskStatusDone:
-			src.total += n
-			src.done += n
+			total += n
+			done += n
 		default:
-			src.total += n
-			src.unfinished += n
+			total += n
+			unfinished += n
 		}
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return nil, err
+		return 0, 0, 0, 0, false, err
 	}
 	_ = rows.Close()
+	return total, done, unfinished, version, true, nil
+}
+
+func (s *Store) loadProgressSource(ctx context.Context, tx *sql.Tx, cid int64) (*progressSource, error) {
+	total, done, unfinished, version, ok, err := countShownPlanTasksDetail(ctx, tx, cid)
+	if err != nil || !ok {
+		return nil, err
+	}
+	src := &progressSource{total: total, done: done, unfinished: unfinished}
 	srows, err := tx.QueryContext(ctx, `SELECT cr.task_id, st.step, st.attempt FROM contract_run_step st
 		JOIN contract_run cr ON cr.id = st.contract_run_id JOIN task t ON t.id = cr.task_id AND t.challenge_id = cr.challenge_id
 		WHERE cr.challenge_id = ? AND cr.kind = ? AND cr.ended_at IS NULL AND st.state = 'running'
