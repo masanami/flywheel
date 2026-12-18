@@ -290,7 +290,31 @@ type requestedAction struct {
 	GateOpenedAt string `json:"gate_opened_at,omitempty"`
 	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは出さない）。
 	Budget *contractBudget `json:"budget,omitempty"`
+	// OwnerText は、定義が owner_text を書いた（処理の中断は runtime が入れる）答える者を限らない入力型の関門の待ちにだけ出す任意の欄。
+	// 版は 1 のまま。予算の関門・観測の待ち・端末で解く待ちには出さない。
+	OwnerText *contractOwnerText `json:"owner_text,omitempty"`
+	// PriorAnswers は、同じ実行・同じ unit の同じ関門に前に答えた値ごとの回数（監督役と人は区別しない）。0 件なら欄ごと出さない。
+	PriorAnswers map[string]int `json:"prior_answers,omitempty"`
 }
+
+// contractOwnerText は requested_action.owner_text。options のキーは渡す値。
+type contractOwnerText struct {
+	Situation string                         `json:"situation"`
+	Options   map[string]contractOwnerOption `json:"options"`
+}
+
+type contractOwnerOption struct {
+	Label  string `json:"label"`
+	Effect string `json:"effect"`
+	// Exhausted は、選べる回数を使い切った選択肢にだけ入れる行き先: fail（失敗で終わる）か gate（別の関門へ進む）。
+	Exhausted string `json:"exhausted,omitempty"`
+}
+
+// 選択肢の使い切ったときの行き先（contractOwnerOption.Exhausted）。
+const (
+	exhaustedFail = "fail"
+	exhaustedGate = "gate"
+)
 
 // contractBudget は requested_action.budget。上げるときは、answer の raise の添え書きに新しいステップの上限を付ける。
 type contractBudget struct {
@@ -334,6 +358,10 @@ type waitingView struct {
 	OpenedAt        string
 	Detail          string
 	Budget          *runstate.BudgetStop
+	// OwnerText は開いた記録の owner_text（型が合わなければ nil）。Exhausted は渡す値 → 使い切ったときの行き先（使い切っていなければ無い）。
+	OwnerText    *runstate.OwnerText
+	Exhausted    map[string]string
+	PriorAnswers map[string]int
 }
 
 // runView は契約へ写す元: 畳み込んだ状態に、待っているゲートと runner の生死を添える。
@@ -360,11 +388,66 @@ func newView(st *runstate.State) *runView {
 			if u.Gate != nil {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
-					RequestedAction: g.RequestedAction, QuestionTitle: string(g.QuestionTitle), Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs, OpenedAt: g.OpenedAt, Detail: g.Detail, Budget: g.Budget})
+					RequestedAction: g.RequestedAction, QuestionTitle: string(g.QuestionTitle), Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs, OpenedAt: g.OpenedAt, Detail: g.Detail, Budget: g.Budget,
+					OwnerText: validOwnerText(g.OwnerText, g.Inputs), Exhausted: exhaustedOptions(st, u, g, wf), PriorAnswers: u.ResolvedCounts(g.Gate)})
 			}
 		}
 	}
 	return v
+}
+
+// validOwnerText は使える owner_text だけを返す（欄の無い古い記録や型の合わない記録は nil＝欄が無いものとして読む）。
+func validOwnerText(ot *runstate.OwnerText, inputs []string) *runstate.OwnerText {
+	if !ot.Valid(inputs) {
+		return nil
+	}
+	return ot
+}
+
+// exhaustedOptions は、待っているゲートの選択肢のうち、選ぶと回数を使い切っていて失敗か別のゲートへ進むものを返す
+// （渡す値 → fail | gate）。行き先は定義の on の limit・exhausted と、その unit が使った回数から求める。使った回数の数えは
+// 遷移の判定（engine.resolve）と同じ State.LimitExhausted を使う。定義を読めない・使い切っていなければ無い。
+func exhaustedOptions(st *runstate.State, u *runstate.Unit, g *runstate.Gate, wf *workflow.Workflow) map[string]string {
+	if wf == nil || g.Type != workflow.GateInput {
+		return nil
+	}
+	step := wf.Step(g.Gate)
+	if step == nil {
+		return nil
+	}
+	var out map[string]string
+	for _, in := range g.Inputs {
+		t := step.OnFor(in)
+		if t == nil || t.Kind != workflow.TGoto || t.Limit == "" || t.Exhausted == nil || !st.LimitExhausted(u, t.Limit) {
+			continue
+		}
+		var dest string
+		switch t.Exhausted.Kind {
+		case workflow.TFail:
+			dest = exhaustedFail
+		case workflow.TGate:
+			dest = exhaustedGate
+		default:
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[in] = dest
+	}
+	return out
+}
+
+// contractOwnerTextOf は待ちの owner_text を契約の形にする（使い切った選択肢にだけ exhausted を入れる）。無ければ nil。
+func contractOwnerTextOf(w waitingView) *contractOwnerText {
+	if w.OwnerText == nil {
+		return nil
+	}
+	out := &contractOwnerText{Situation: w.OwnerText.Situation, Options: make(map[string]contractOwnerOption, len(w.OwnerText.Options))}
+	for k, o := range w.OwnerText.Options {
+		out.Options[k] = contractOwnerOption{Label: o.Label, Effect: o.Effect, Exhausted: w.Exhausted[k]}
+	}
+	return out
 }
 
 // writeContract は JSON を 1 つ出力する。書けなかったときだけ非 0（1）で終わる。
@@ -668,8 +751,14 @@ func gateAction(runID string, w waitingView) *requestedAction {
 		decider = contractParent
 		runRecordBasis = false // 予算の関門は定義のゲートではない（印を持たない）
 	}
-	return &requestedAction{QuestionTitle: title, Kind: kind, Decider: decider, Options: options(w.Inputs), RunRecordBasis: runRecordBasis, Budget: budget, Text: fmt.Sprintf(
+	act := &requestedAction{QuestionTitle: title, Kind: kind, Decider: decider, Options: options(w.Inputs), RunRecordBasis: runRecordBasis, Budget: budget, Text: fmt.Sprintf(
 		"%s [%s; choices: %s]", lead, where, strings.Join(w.Inputs, "|"))}
+	if budget == nil {
+		// 予算の関門には足さない。owner_text・prior_answers は、定義の関門と処理の中断の関門の入力型の待ちだけ。
+		act.OwnerText = contractOwnerTextOf(w)
+		act.PriorAnswers = w.PriorAnswers
+	}
+	return act
 }
 
 // options は requested_action.options の値: ゲートの inputs の写し。空なら nil にして項目を省く。

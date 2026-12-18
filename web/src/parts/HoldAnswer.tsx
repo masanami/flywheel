@@ -15,6 +15,7 @@ export type AnswerableHold = Pick<
   | "check"
   | "supervisor_findings"
   | "supervisor_recommendation"
+  | "explanation"
 >;
 
 // すべての選択肢を画面のボタンで選べるか。選べるかは core が決めた option.button の値で、ここでは判定し直さない。

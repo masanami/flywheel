@@ -28,7 +28,7 @@ func TestQuestionTitleLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for v := 65; v < holdQuestionTitleSchemaVersion; v++ {
+	for v := 65; v < holdExplanationSchemaVersion; v++ {
 		t.Run(strconv.Itoa(v), func(t *testing.T) {
 			ws := coretest.LegacyQuestionWorkspace(t, v)
 			db, err := store.OpenExisting(storeDBPath(ws), ms[:v])
@@ -45,6 +45,7 @@ func TestQuestionTitleLegacyCompatibility(t *testing.T) {
 			}
 			for _, h := range want {
 				h["question_title"] = nil
+				h["explanation"] = nil // 前の版の問いは説明を持たない（移行・読み込みで NULL。既存の行の他の欄は変わらない）
 			}
 			t.Run("migrate", func(t *testing.T) {
 				r, err := MigrateWorkspace(ctx, ws)

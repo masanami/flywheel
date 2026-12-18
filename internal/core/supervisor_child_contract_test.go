@@ -254,8 +254,9 @@ func TestContractSV_UnfillableResumeIsEscalatedWithTheFixedLine(t *testing.T) {
 func TestContractSV_FourthAnswerGoesToTheOwnerWithoutCalling(t *testing.T) {
 	t.Parallel()
 	f := contractSVFixture(t, contractConnectorsJSON)
-	f.waitFor(t, ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "Q"})
-	f.client.resumeOut = waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "Q-NEXT"}, nil)
+	// 説明の対象でない待ち（人あての答え）。対象の待ち（parent・any）は supervisor_explanation_test.go の上限の試験が見る。
+	f.waitFor(t, ContractRequestedAction{Kind: "answer", Decider: "human", Text: "Q"})
+	f.client.resumeOut = waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "human", Text: "Q-NEXT"}, nil)
 	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON("A|docs/a.md"))}}
 	for i := 0; i < 4; i++ {
 		f.pollSV(t, r)

@@ -24,7 +24,7 @@ import {
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ClampedText } from "../parts/ClampedText.tsx";
-import { HoldAnswer } from "../parts/HoldAnswer.tsx";
+import { AnswerBlock } from "../parts/ExplainedHold.tsx";
 import {
   HoldAnswerNotices,
   SupervisorNote,
@@ -35,6 +35,7 @@ import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { Tag } from "../parts/Tag.tsx";
+import { hasExplanation } from "../parts/explanation.ts";
 import { useKeptList } from "../parts/keptList.ts";
 import { NO_JUDGE_TEXT, WAITING_HEADING } from "../screens/challenge/words.ts";
 import {
@@ -272,16 +273,20 @@ export function Waiting({
             {a === "answer_question"
               ? questions.map((h) => (
                   <div key={h.hold_id} className="detail-question">
-                    <p data-testid="hold-id">保留: {h.hold_id}</p>
-                    <SupervisorNote
-                      findings={h.supervisor_findings}
-                      recommendation={h.supervisor_recommendation}
-                    />
-                    <div data-testid="hold-question">
-                      <ClampedText resetKey={h.question}>
-                        <Markdown text={h.question} />
-                      </ClampedText>
-                    </div>
+                    {hasExplanation(h) ? null : (
+                      <>
+                        <p data-testid="hold-id">保留: {h.hold_id}</p>
+                        <SupervisorNote
+                          findings={h.supervisor_findings}
+                          recommendation={h.supervisor_recommendation}
+                        />
+                        <div data-testid="hold-question">
+                          <ClampedText resetKey={h.question}>
+                            <Markdown text={h.question} />
+                          </ClampedText>
+                        </div>
+                      </>
+                    )}
                     {h.task_id !== null ? (
                       <p>
                         タスク:{" "}
@@ -319,7 +324,7 @@ export function Waiting({
                     {show.slice_split?.hold_id === h.hold_id ? (
                       <SliceSplitHold split={show.slice_split} />
                     ) : null}
-                    <HoldAnswer
+                    <AnswerBlock
                       hold={h}
                       state={answerState}
                       showNote={false}

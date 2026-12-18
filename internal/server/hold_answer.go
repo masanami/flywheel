@@ -51,6 +51,7 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 		id := r.PathValue("id")
 		var (
 			hold *core.Hold
+			expl *core.HoldExplanation
 			cyc  cycleDecision
 			path string
 			np   noticeProbe
@@ -70,6 +71,14 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 			// 回答が成立した後にだけ、CLI と同じ決まりでサイクルを始める。
 			cyc, path = decideCycleStart(ctx, st, core.CycleTriggerAnswer, id, false), st.Workspace()
 			np = probeNotice(ctx, st, id, core.CycleTriggerAnswer, true)
+			// 回答の戻りの保留には説明が無いので、保存した説明を読み直す（知らせの語を表示名にするため）。
+			if d, derr := st.GetChallenge(ctx, id); derr == nil && d != nil {
+				for i := range d.Holds {
+					if d.Holds[i].HoldID == hold.HoldID {
+						expl = d.Holds[i].Explanation
+					}
+				}
+			}
 			return nil
 		})
 		if err != nil {
@@ -80,13 +89,21 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 		started := startDecidedCycle(path, core.CycleTriggerAnswer, cyc, launch)
 		writeJSON(w, http.StatusOK, view.HoldAnswerResponse{
 			Cycle: started, Hold: view.FromHold(*hold),
-			Notice: buildNotice(noticeInput{op: noticeAnswer, probe: np, cycle: started, option: answeredOptionWord(hold, req.Option)}),
+			Notice: buildNotice(noticeInput{op: noticeAnswer, probe: np, cycle: started, option: answeredOptionWord(hold, expl, req.Option)}),
 		})
 	}
 }
 
-// answeredOptionWord は回答で選んだ選択肢の語（保留に記録された答え。無ければ選択肢の識別）。
-func answeredOptionWord(h *core.Hold, optionID string) string {
+// answeredOptionWord は回答で選んだ選択肢の語。説明を持つ問いでは、選んだ選択肢の識別に対応する説明の表示名
+// （画面の ✓ と同じ語）。説明が無い・識別が説明に無い・表示名が空のときは、保留に記録された答え（無ければ選択肢の識別）。
+func answeredOptionWord(h *core.Hold, expl *core.HoldExplanation, optionID string) string {
+	if expl != nil {
+		for _, o := range expl.Options {
+			if o.ID == optionID && o.Label != "" {
+				return o.Label
+			}
+		}
+	}
 	if h != nil && h.Answer != nil && *h.Answer != "" {
 		return *h.Answer
 	}

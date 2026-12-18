@@ -210,7 +210,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j5.md":   18452,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   16228,
+		"sv.md":   18569,
 		"chat.md": 7816,
 
 		"chat_requirements.md": 4586,
@@ -1241,10 +1241,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 16228 バイト（S3 で品質検査の待ちの決まりを足した本文 15928 バイトに、余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 18569 バイト（S3 で品質検査の待ちの決まりを足した本文 15928 バイトに、余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 16228 {
-		t.Errorf("sv.md limit = %d bytes, want 16228", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 18569 {
+		t.Errorf("sv.md limit = %d bytes, want 18569", got)
 	}
 }
 

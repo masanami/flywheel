@@ -160,7 +160,7 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 			}
 			// スーパーバイザーへ回せない（宣言の supervisor が偽・判断の呼び出しが無い）。判断点を呼ばずにオーナーへ上げる。
 			// 委譲先からの問いなので、止まり方は委譲の報告の問いと同じ child_question（印は付けない。オーナーの決定 2026-11-23）。
-			held, err := s.holdContractWaitEscalated(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)), nil)
+			held, err := s.holdContractWaitEscalated(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)), nil, preparedReasonNoSV)
 			rep.Held = held
 			return err
 		}
@@ -414,10 +414,14 @@ func (s *Store) holdContractWait(ctx context.Context, rep *ContractRunReport, qu
 // holdContractWaitEscalated は holdContractWait の、スーパーバイザーの入口（answerSupervisorWait）が上げる保留の版。
 // 止まり方は child_question で、スーパーバイザーが上げたとき（esc があるとき）は印が escalated、判断点を呼ばずに上げたときは NULL。
 // 選択肢は、委譲先が返した選択肢だけを使う（スーパーバイザーの options は使わない）。
-func (s *Store) holdContractWaitEscalated(ctx context.Context, rep *ContractRunReport, question string, esc *HoldEscalation) (bool, error) {
+// reason は説明を用意した文にした理由（説明の対象の待ち〔holdExplanationEligible〕にだけ使う）。
+func (s *Store) holdContractWaitEscalated(ctx context.Context, rep *ContractRunReport, question string, esc *HoldEscalation, reason string) (bool, error) {
 	opts := contractHoldOptions(rep.RequestedAction)
 	opts.StopKind = StopKindChildQuestion
 	opts.Escalation = esc
+	if holdExplanationEligible(rep.RequestedAction, rep.Artifacts) {
+		opts.prepared = preparedFromContract(rep.RequestedAction, reason)
+	}
 	return s.holdContractWaitWith(ctx, rep, question, opts)
 }
 
@@ -932,9 +936,18 @@ func canRouteToSupervisor(j JudgmentInvoker, decl *AgentDeclaration) bool {
 // requested_action.run_record_basis が真のときだけ組み立てる（偽・予算の関門・外部の run の ID が 1 つのパスの要素として正しくないときは空）。
 // 場所は契約の実行の外部の run の ID から flywheel が作る（委譲先が出力に書いた場所は使わない）。接続ツールの形が flow のときだけ作る。
 func contractWaitRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
+	if ra == nil || (!ra.RunRecordBasis && len(ra.DelegateInputs) == 0) {
+		return ""
+	}
+	return contractExplainRunRecordDir(c, ra, externalRunID)
+}
+
+// contractExplainRunRecordDir は、待ち ra の実行の記録の場所を、run_record_basis に関わらず返す（説明のために読む場所。答えの根拠として認める範囲は広げない）。
+// 予算の関門・外部の run の ID が 1 つのパスの要素として正しくないとき、接続ツールの形が flow でないときは空。
+func contractExplainRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
 	// 実行の記録の置き場は、組み込みのフロー（form: flow）の run のものだけ。外部の run の ID は接続ツールごとにしか一意でないので、
 	// form: cli の接続ツールが同じ ID を返しても、組み込みのフローのほかの run の記録を指さない。
-	if c == nil || c.Form != ConnectorFormFlow || ra == nil || (!ra.RunRecordBasis && len(ra.DelegateInputs) == 0) || ra.Budget != nil {
+	if c == nil || c.Form != ConnectorFormFlow || ra == nil || ra.Budget != nil {
 		return ""
 	}
 	dir, ok := runRecordLocation(externalRunID)
@@ -959,8 +972,14 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 	waitQuestion := contractWaitingQuestion(rep.ExternalRunID, rep.Summary, ra, resumeCarriesAnswer(connector))
 	runRecordDir := contractWaitRunRecordDir(connector, ra, rep.ExternalRunID)
 	var command []string
+	var explain *childExplainParams
+	if holdExplanationEligible(ra, rep.Artifacts) {
+		values := ra.Options
+		explain = &childExplainParams{Values: values, OwnerText: ra.OwnerText, RunRecordDir: contractExplainRunRecordDir(connector, ra, rep.ExternalRunID)}
+	}
 	route, err := s.routeChildQuestions(ctx, childRouteParams{
-		Decl: in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
+		Explain: explain,
+		Decl:    in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
 		ChallengeID: row.ChallengeID, TaskID: row.TaskID, Question: waitQuestion,
 		Questions: []ChildQuestion{{Question: text, Options: ra.Options}}, RunRecordDir: runRecordDir,
 		TargetBase: targetBaseOfWorkDir(s.workspace, in.ConnDecl, row.WorkDir),
@@ -979,7 +998,7 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 	}
 	if !route.Answered {
 		q := formatChildQuestionHoldReason(route.Reason, waitQuestion)
-		held, err := s.holdContractWaitEscalated(ctx, rep, q, route.Escalation)
+		held, err := s.holdContractWaitEscalated(ctx, rep, q, route.Escalation, preparedReasonOfRoute(route))
 		rep.Held = held
 		return rep, err
 	}

@@ -229,6 +229,51 @@ func FromHoldOptionsForScreen(opts []core.HoldOption, buttons []bool) []HoldOpti
 	return out
 }
 
+// HoldExplanation は問いの説明（hold.explanation）。assessment は見立て（空は「ありません」）、happened は何が起きたか、
+// prepared_reason は用意した文にした理由（監督役の説明のときは空）、recommendation はおすすめ（無ければ null）、source は prepared か supervisor、
+// title は説明の題名（用意した文では行の題名と同じ）。options は問いの選択肢と同じ並びで、id は問いの選択肢の識別。
+type HoldExplanation struct {
+	Assessment     string                         `json:"assessment"`
+	Happened       string                         `json:"happened"`
+	Options        []HoldExplanationOption        `json:"options"`
+	PreparedReason string                         `json:"prepared_reason"`
+	Recommendation *HoldExplanationRecommendation `json:"recommendation"`
+	Source         string                         `json:"source"`
+	Title          string                         `json:"title"`
+	Version        int                            `json:"version"`
+}
+
+// HoldExplanationOption は説明の選択肢 1 つ。label は表示名、effect は選ぶと何が起きるか。
+type HoldExplanationOption struct {
+	Effect string `json:"effect"`
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+}
+
+// HoldExplanationRecommendation はおすすめ。option_id は問いの選択肢の識別。
+type HoldExplanationRecommendation struct {
+	OptionID string `json:"option_id"`
+	Reason   string `json:"reason"`
+}
+
+// FromHoldExplanation は core の説明を変換する（nil は nil）。
+func FromHoldExplanation(e *core.HoldExplanation) *HoldExplanation {
+	if e == nil {
+		return nil
+	}
+	out := &HoldExplanation{
+		Assessment: e.Assessment, Happened: e.Happened, Options: make([]HoldExplanationOption, 0, len(e.Options)),
+		PreparedReason: e.PreparedReason, Source: e.Source, Title: e.Title, Version: e.Version,
+	}
+	for _, o := range e.Options {
+		out.Options = append(out.Options, HoldExplanationOption{Effect: o.Effect, ID: o.ID, Label: o.Label})
+	}
+	if e.Recommendation != nil {
+		out.Recommendation = &HoldExplanationRecommendation{OptionID: e.Recommendation.OptionID, Reason: e.Recommendation.Reason}
+	}
+	return out
+}
+
 // Hold は保留の形。
 type Hold struct {
 	Answer *string `json:"answer"`
@@ -240,10 +285,12 @@ type Hold struct {
 	AnsweredVerification *string `json:"answered_verification"`
 	// Check は保留の照合の値（問いの文と選択肢から core が作る。画面のボタンの回答は、読んだときの値をそのまま送る）。API だけが入れ、CLI の --json には出さない
 	// （FromHold は入れない。画面の口は FromHoldsForScreen を使う）。
-	Check           *string `json:"check,omitempty"`
-	ClosedAt        *string `json:"closed_at"`
-	FromStatus      string  `json:"from_status"`
-	FromStatusLabel string  `json:"from_status_label"`
+	Check    *string `json:"check,omitempty"`
+	ClosedAt *string `json:"closed_at"`
+	// Explanation は問いの説明（問いと同じ書き込みで保存したもの）。説明を持たない問い（この機能の前の問い・対象外の問い）は欄ごと出さない。
+	Explanation     *HoldExplanation `json:"explanation,omitempty"`
+	FromStatus      string           `json:"from_status"`
+	FromStatusLabel string           `json:"from_status_label"`
 	// HoldID は保留の表示用の ID（"H-<番号>"）。閉じた保留・過去の保留も同じ形で出る。
 	HoldID string `json:"hold_id"`
 	// Kind は保留の種類（human＝人の対応を待つ・parent_direct＝親が直接行う）。
@@ -284,6 +331,7 @@ func FromHold(h core.Hold) Hold {
 		AnsweredChannel:      h.AnsweredChannel,
 		AnsweredVerification: h.AnsweredVerification,
 		ClosedAt:             ts(h.ClosedAt),
+		Explanation:          FromHoldExplanation(h.Explanation),
 		FromStatus:           string(h.FromStatus),
 		FromStatusLabel:      label,
 		HoldID:               h.HoldID,

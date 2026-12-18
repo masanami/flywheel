@@ -156,6 +156,28 @@ type Gate struct {
 	Resolution *GateResolution `json:"resolution,omitempty"`
 }
 
+// LimitExhausted は、unit が limit の名前の回数を使い切っているか。遷移の判定（engine.resolve）と契約の
+// owner_text.options[*].exhausted が同じ数えを使う（limit の値は run の limits、使った数は unit の LimitsUsed）。
+func (s *State) LimitExhausted(u *Unit, name string) bool {
+	return u.LimitsUsed[name] >= int(s.Limits[name])
+}
+
+// ResolvedCounts は、unit が同じゲートで答えた値ごとの回数（その実行の記録の gate_resolved。答えた者は区別しない）。
+// 別のゲートへの答えは数えない。答えが無ければ nil。
+func (u *Unit) ResolvedCounts(gate string) map[string]int {
+	var out map[string]int
+	for _, g := range u.Gates {
+		if g.Gate != gate || g.Resolution == nil || g.Resolution.Outcome == "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]int{}
+		}
+		out[g.Resolution.Outcome]++
+	}
+	return out
+}
+
 // GateResolution はゲートの解決の記録（§5.3: actor・channel を必ず残す）。
 type GateResolution struct {
 	Outcome string `json:"outcome"`

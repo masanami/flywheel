@@ -348,6 +348,7 @@ export function createMockApi(
                 challenge_id: m.c.id,
                 awaiting_human: h.supervisor_state !== "pending",
                 check: h.check ?? "",
+                explanation: h.explanation ?? null,
                 from_status: h.from_status,
                 hold_id: h.hold_id,
                 options: h.options,

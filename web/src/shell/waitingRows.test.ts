@@ -337,3 +337,32 @@ it("#2109: いま承認できない操作の行も、Issue の番号の有無に
   const r = buildBlockedOperationRows({ name: "alpha" }, nh, (id) => id);
   expect(r.map((x) => x.idLabel)).toEqual(["C-3", "C-4"]);
 });
+
+const explained = (source: string, title: string) => ({
+  version: 1,
+  source,
+  prepared_reason: "",
+  title,
+  happened: "x",
+  assessment: "",
+  recommendation: null,
+  options: [],
+});
+
+it("行の題名: 監督役の説明があればその題名、用意した文や説明の無い問いは今までの題名と代わりの決まり", () => {
+  const titleOf = (q: Partial<Question>) => rows(answering, [q])[0]?.title;
+  expect(
+    titleOf({
+      question_title: "旧題名",
+      explanation: explained("supervisor", "監督役の題名"),
+    }),
+  ).toBe("監督役の題名");
+  expect(
+    titleOf({
+      question_title: "旧題名",
+      explanation: explained("prepared", "用意した題名"),
+    }),
+  ).toBe("旧題名");
+  expect(titleOf({ question_title: "旧題名" })).toBe("旧題名");
+  expect(titleOf({ question_title: null })).toBe("課題への問い");
+});
