@@ -317,18 +317,60 @@ func (q *QuestionTitle) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// OwnerText は関門の owner_text（止まった所の文と、渡す値ごとの表示名・選ぶと何が起きるか）を開いた記録へ写したもの。
+// 型の合わない記録は、欄が無いものとして読む（UnmarshalJSON が空にして、Valid が偽になる）。
+type OwnerText struct {
+	Situation string                     `json:"situation"`
+	Options   map[string]OwnerTextOption `json:"options"`
+}
+
+// OwnerTextOption は owner_text.options の 1 件。
+type OwnerTextOption struct {
+	Label  string `json:"label"`
+	Effect string `json:"effect"`
+}
+
+// UnmarshalJSON は型の合わない記録を空（Valid が偽）として復元し、関門の本文と選択肢の復元を続ける。
+func (o *OwnerText) UnmarshalJSON(data []byte) error {
+	type plain OwnerText
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil || p.Situation == "" {
+		*o = OwnerText{}
+		return nil
+	}
+	*o = OwnerText(p)
+	return nil
+}
+
+// Valid は欄として使えるか。situation があり、inputs のすべての値に空でない label・effect があること。
+// 満たさない欄は、その欄の全体を無いものとして扱う。
+func (o *OwnerText) Valid(inputs []string) bool {
+	if o == nil || o.Situation == "" {
+		return false
+	}
+	for _, in := range inputs {
+		opt, ok := o.Options[in]
+		if !ok || opt.Label == "" || opt.Effect == "" {
+			return false
+		}
+	}
+	return true
+}
+
 // GateOpened は unit がゲートで止まったこと。Builtin は runtime の組み込みのゲート（interrupted）。
 type GateOpened struct {
-	QuestionTitle   QuestionTitle `json:"question_title,omitempty"`
-	Unit            string        `json:"unit"`
-	Gate            string        `json:"gate"`
-	Type            string        `json:"type"`
-	Decider         string        `json:"decider"`
-	RequestedAction string        `json:"requested_action"`
-	Inputs          []string      `json:"inputs,omitempty"`
-	Observe         string        `json:"observe,omitempty"`
-	RequiresTTY     bool          `json:"requires_tty"`
-	Builtin         bool          `json:"builtin,omitempty"`
+	QuestionTitle QuestionTitle `json:"question_title,omitempty"`
+	// OwnerText は関門の定義の owner_text（無ければ省く）。契約の requested_action.owner_text の元。
+	OwnerText       *OwnerText `json:"owner_text,omitempty"`
+	Unit            string     `json:"unit"`
+	Gate            string     `json:"gate"`
+	Type            string     `json:"type"`
+	Decider         string     `json:"decider"`
+	RequestedAction string     `json:"requested_action"`
+	Inputs          []string   `json:"inputs,omitempty"`
+	Observe         string     `json:"observe,omitempty"`
+	RequiresTTY     bool       `json:"requires_tty"`
+	Builtin         bool       `json:"builtin,omitempty"`
 	// ContractKind はゲートの定義の contract_kind（§5.6.1・#372。書かれていなければ空）。contract の出力が定義を
 	// 読み直さずに kind を決められるよう、開いたときに写しておく。
 	ContractKind string `json:"contract_kind,omitempty"`

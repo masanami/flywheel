@@ -43,9 +43,21 @@ const (
 	InterruptedAbort = "abort"
 )
 
+// ownerTextRecord は関門の定義の owner_text を、開いた記録へ写す形にする（書いていなければ nil）。
+func ownerTextRecord(ot *workflow.OwnerText) *runstate.OwnerText {
+	if ot == nil {
+		return nil
+	}
+	out := &runstate.OwnerText{Situation: ot.Situation, Options: make(map[string]runstate.OwnerTextOption, len(ot.Options))}
+	for _, o := range ot.Options {
+		out.Options[o.Value] = runstate.OwnerTextOption{Label: o.Label, Effect: o.Effect}
+	}
+	return out
+}
+
 func gateOpenedEvent(unit string, g *workflow.Step, detail string) runstate.Event {
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
-		Unit: unit, Gate: g.ID, Type: g.GateType, Decider: g.Decider, RequestedAction: g.RequestedAction, QuestionTitle: runstate.QuestionTitle(g.QuestionTitle),
+		Unit: unit, Gate: g.ID, Type: g.GateType, Decider: g.Decider, RequestedAction: g.RequestedAction, QuestionTitle: runstate.QuestionTitle(g.QuestionTitle), OwnerText: ownerTextRecord(g.OwnerText),
 		Inputs: g.GateInputs, Observe: g.Observe, RequiresTTY: workflow.RequiresTTY(g.GateType, g.Decider), ContractKind: g.ContractKind, Refresh: g.Refresh, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs,
 		Detail: detail,
 	}}
@@ -180,11 +192,22 @@ func AbandonMarked(run *runstate.Run) (*runstate.State, error) {
 	})
 }
 
+// interruptedOwnerText は処理の中断の関門の owner_text（定義に書けない runtime の関門なので、runtime が入れる）。
+func interruptedOwnerText() *runstate.OwnerText {
+	return &runstate.OwnerText{
+		Situation: "処理が途中で中断しました。",
+		Options: map[string]runstate.OwnerTextOption{
+			InterruptedRerun: {Label: "もう一度実行する", Effect: "中断した処理を実行し直す"},
+			InterruptedAbort: {Label: "やめる", Effect: "この作業を中止し、失敗として終える"},
+		},
+	}
+}
+
 // interruptedGate はシステムの interrupted ゲートを開くイベント（§4.5）。
 func interruptedGate(unit, action string) runstate.Event {
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
 		Unit: unit, Gate: workflow.InterruptedGate, Type: workflow.GateInput, Decider: workflow.DeciderAny,
-		RequestedAction: action, QuestionTitle: "中断した処理を再実行するか", Inputs: []string{InterruptedRerun, InterruptedAbort}, Builtin: true,
+		RequestedAction: action, QuestionTitle: "中断した処理を再実行するか", OwnerText: interruptedOwnerText(), Inputs: []string{InterruptedRerun, InterruptedAbort}, Builtin: true,
 	}}
 }
 
