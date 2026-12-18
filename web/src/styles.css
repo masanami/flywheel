@@ -1591,3 +1591,29 @@ div.hint {
   padding: 0 0 0 0.5rem;
   margin-bottom: 0.25rem;
 }
+
+/* 説明を持つ問い（4 つの欄と「詳しい記録」）。文はすべてふつうの文字で、改行はそのまま出す。 */
+.explained-fields dd {
+  margin: 0 0 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.explained-fields dt {
+  font-weight: 600;
+}
+.explained-heading {
+  margin: 0.5rem 0 0.25rem;
+}
+.explained-options {
+  list-style: none;
+  padding: 0;
+}
+.explained-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin: 0.25rem 0;
+}
+.explained-record {
+  margin-top: 0.5rem;
+}
