@@ -405,6 +405,9 @@ func buildFlowList(entries []FlowListEntry, primaryEngine string, conn *Connecto
 				continue
 			}
 			for _, op := range c.Operations {
+				if !op.IsPlanCandidate() {
+					continue // 計画の候補にしない操作（plan: false）は「使用中」「計画で選べる」を付けない
+				}
 				e := byName[op.Flow]
 				switch {
 				case e == nil:

@@ -314,6 +314,10 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 
 `{"commit": {"outcome", "commit", "detail"}, "connector", "flow", "operation", "version"}`。`connector`・`operation`・`flow` は足した操作の委譲先の ID・操作の ID・フローの内部の名前、`version` は書いた後の宣言の版。`commit` は `settings set` と同じ形（`failed` でも書いた宣言は残る）。
 
+##### 宣言の操作のキー `plan`（計画で使うフローの選択。[plan-flow-selection.md](plan-flow-selection.md)）
+
+`connectors.json` の操作に、任意の真偽値 `plan` を書ける。省略は `true`（計画の候補）。`false` は「新しい計画の候補にしない」で、操作は宣言に残るので、承認済みの計画・未着手のタスク・個別の付け替え（`flywheel task set-flow`）はこの操作で始められる。`form: flow` の委譲先の操作だけが書け、真偽値以外と、`form: flow` 以外の委譲先の `plan` は宣言の誤り（`config_invalid`）。`form: flow` の委譲先が操作を持つのに全部 `plan: false` のときも `config_invalid`（操作が 0 件の宣言はこれまでどおり読める）。計画を作る判断（J2）の入力は `plan: false` の操作を出さず、新しい出力（計画・作り直し・タスクの追加）がその操作を書いたときは、宣言に無い操作と同じく不正な出力にする。承認済みの計画の検査し直しと、回答待ちのタスクの追加の検査し直しは、宣言に操作が在ることだけを見る。
+
 ##### `goal link`・`goal unlink`
 
 `{"attached": true|false, "challenge_id": "C-<n>", "goal_id": "G-<n>"}`（付けたら `true`、外したら `false`）。課題の目標は `show` の `goals`（`goal list` の要素と同じ形。目標の番号の昇順。取り下げた目標も含む。無ければ `[]`）で読む。

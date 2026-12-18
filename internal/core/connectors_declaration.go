@@ -148,6 +148,14 @@ type ConnectorOperation struct {
 	Artifacts      string // "" は省略
 	// Flow は form: flow の委譲先の操作が動かすフローの名前（flow の形だけが持つ。"" は省略）。
 	Flow string
+	// Plan は操作の `plan` キー（form: flow の委譲先の操作だけが書ける）。nil は省略（計画の候補）。
+	// false は「新しい計画の候補にしない」。操作としては残り、承認済みの計画・未着手のタスクはこの操作で始められる。
+	Plan *bool
+}
+
+// IsPlanCandidate は op が、新しい計画（J2）の候補になるか。`plan` の省略は true。
+func (op ConnectorOperation) IsPlanCandidate() bool {
+	return op.Plan == nil || *op.Plan
 }
 
 // Connector は接続ツールの1要素。
@@ -273,7 +281,7 @@ var connectorKeys = map[string]bool{
 }
 var operationKeys = map[string]bool{
 	"id": true, "invocation": true, "interactive": true, "counterpart": true,
-	"child_may_decide": true, "artifacts": true, "flow": true,
+	"child_may_decide": true, "artifacts": true, "flow": true, "plan": true,
 }
 var cliCommandsKeys = map[string]bool{"start": true, "status": true, "resume": true, "cancel": true, "reflect": true}
 var connectorRepoKeys = map[string]bool{
@@ -553,6 +561,16 @@ func parseOperations(raw json.RawMessage) ([]ConnectorOperation, bool, error) {
 			if err := json.Unmarshal(v, &op.Flow); err != nil {
 				return nil, false, fmt.Errorf("[%d].flow: %w", i, err)
 			}
+		}
+		if v, ok := ro["plan"]; ok {
+			if isJSONNull(v) {
+				return nil, false, fmt.Errorf("[%d].plan: must not be null", i)
+			}
+			var b bool
+			if err := json.Unmarshal(v, &b); err != nil {
+				return nil, false, fmt.Errorf("[%d].plan: must be a boolean: %w", i, err)
+			}
+			op.Plan = &b
 		}
 		if v, ok := ro["artifacts"]; ok {
 			if isJSONNull(v) {
@@ -905,6 +923,18 @@ func validateConnector(c Connector, connectorIDs map[string]bool) error {
 // 起動の時に決まる）。
 // 操作の flow は validateOperation が検査する。permission_mode の 3 値の検査は全ての形で済んでいる。
 func validateFlowConnector(c Connector) error {
+	if len(c.Operations) > 0 {
+		candidate := false
+		for _, op := range c.Operations {
+			if op.IsPlanCandidate() {
+				candidate = true
+				break
+			}
+		}
+		if !candidate {
+			return fmt.Errorf("%w: connector %q (form flow) has operations but every operation has plan false (at least one must be a plan candidate)", ErrConfigInvalid, c.ID)
+		}
+	}
 	if v := c.SpecDraftBudgetUSD; v != nil && (!validBudgetAmount(*v) || usdToMicros(*v) <= 0) {
 		return fmt.Errorf("%w: connector %q spec_draft_budget_usd must be a positive number", ErrConfigInvalid, c.ID)
 	}
@@ -1034,6 +1064,9 @@ func validateOperation(c Connector, op ConnectorOperation, opIDs map[string]bool
 		}
 	} else if op.Flow != "" {
 		return fmt.Errorf("%w: connector %q (form %s) operation %q must not have flow (only form flow)", ErrConfigInvalid, c.ID, c.Form, op.ID)
+	}
+	if c.Form != ConnectorFormFlow && op.Plan != nil {
+		return fmt.Errorf("%w: connector %q (form %s) operation %q must not have plan (only form flow)", ErrConfigInvalid, c.ID, c.Form, op.ID)
 	}
 
 	switch c.Form {
