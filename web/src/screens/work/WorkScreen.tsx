@@ -117,10 +117,8 @@ function WorkRow({
         data-work-id={c.id}
         href={detailHref(agentName, c.id)}
       >
-        {/* 番号は取り込み元の Issue の番号（試作 v8 の #1491）。結び付きの無い課題は課題の番号。 */}
-        <span className="work-id">
-          {c.issue_number != null ? `#${c.issue_number}` : c.id}
-        </span>
+        {/* 番号はいつも課題の番号（C-xxx）。Issue の番号は課題の詳細で出す。 */}
+        <span className="work-id">{c.id}</span>
         <span className="work-title" title={c.title}>
           {c.title}
         </span>

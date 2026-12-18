@@ -16,7 +16,7 @@ export const COST_LABEL = "使った額";
 export const BUDGET_LABEL = "上限";
 export const SPEC_COST_NOTE = "（実装の予算には数えません）";
 export const BEFORE_LABEL = "現状";
-// 課題の詳細の頭のパンくずの、課題の語（「あなた待ち ／ 課題 #1491」）。
+// 課題の詳細の頭のパンくずの、課題の語（「あなた待ち ／ 課題 C-12 #1491」）。
 export const CRUMB_CHALLENGE = "課題";
 // 判断の箱の名前（読み上げ）。人の番は判断、AI が進めているときはいまの状態。
 export const JUDGE_HUMAN_LABEL = "あなたの判断";

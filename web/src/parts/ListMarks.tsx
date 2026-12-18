@@ -3,8 +3,27 @@ import { IMPACT_MAIN_MERGE_LABEL, IMPACT_MAIN_MERGE_TITLE } from "../labels.ts";
 import { formatUsd } from "../usd.ts";
 
 // 取り込み元の Issue の番号の札（試作 v8 の .tag-issue。枠だけの灰の小さな札）。番号が無ければ何も出さない。
-export function IssueNumberTag({ number }: { number?: number | null }) {
+// href があれば、別のタブで開くリンクにする（行き先は呼び出し側が safeHref を通した値。無ければ文字だけ）。
+export function IssueNumberTag({
+  number,
+  href,
+}: {
+  number?: number | null;
+  href?: string | null;
+}) {
   if (number == null) return null;
+  if (href)
+    return (
+      <a
+        className="issue-tag"
+        data-testid="issue-number"
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        #{number}
+      </a>
+    );
   return (
     <span className="issue-tag" data-testid="issue-number">
       #{number}
