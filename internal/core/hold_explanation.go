@@ -161,10 +161,18 @@ func buildPreparedExplanation(ctx context.Context, tx *sql.Tx, cid int64, in *pr
 	if ex.PreparedReason == "" {
 		ex.PreparedReason = preparedReasonDefault
 	}
+	ex.Options = explanationOptions(in.OwnerText, options)
+	return ex, nil
+}
+
+// explanationOptions は、問いの選択肢ごとの説明（表示名と、選ぶと何が起きるか）を、フローの定義の文から作る。
+// 監督役の説明でも用意した文でも同じ文を使い、監督役の値は使わない。定義に書かれていない選択肢は、渡す値と「説明はありません」。
+func explanationOptions(ot *ContractOwnerText, options []HoldOption) []HoldExplanationOption {
+	out := []HoldExplanationOption{}
 	for _, o := range options {
 		eo := HoldExplanationOption{ID: o.ID, Label: o.Label, Effect: preparedEffectFallback}
-		if in.OwnerText != nil {
-			if t, ok := in.OwnerText.Options[o.Label]; ok {
+		if ot != nil {
+			if t, ok := ot.Options[o.Label]; ok {
 				eo.Label, eo.Effect = t.Label, t.Effect
 				switch t.Exhausted {
 				case exhaustedFail:
@@ -174,9 +182,30 @@ func buildPreparedExplanation(ctx context.Context, tx *sql.Tx, cid int64, in *pr
 				}
 			}
 		}
-		ex.Options = append(ex.Options, eo)
+		out = append(out, eo)
 	}
-	return ex, nil
+	return out
+}
+
+// buildSupervisorExplanation は、検査を通った監督役の説明 sv から保存する説明を作る（保存の前。options は識別を振った後の問いの選択肢）。
+// 「何が起きたか」の終わりへ、前に試したことの文を core が足す（用意した文と同じ関数）。おすすめは選択肢の識別へ写す。
+func buildSupervisorExplanation(in *preparedExplanationInput, sv *SVExplanation, options []HoldOption) *HoldExplanation {
+	name := func(v string) string { return explanationOptionName(in.OwnerText, v) }
+	ex := &HoldExplanation{
+		Version: holdExplanationVersion, Source: HoldExplanationSourceSupervisor, Title: sv.Title,
+		Happened:   sv.Happened + PriorAnswersSentence(options, in.PriorAnswers, name),
+		Assessment: sv.Assessment,
+		Options:    explanationOptions(in.OwnerText, options),
+	}
+	if sv.RecommendedOption != nil && *sv.RecommendedOption != "" {
+		for _, o := range options {
+			if o.Label == *sv.RecommendedOption {
+				ex.Recommendation = &HoldExplanationRecommendation{OptionID: o.ID, Reason: *sv.RecommendedReason}
+				break
+			}
+		}
+	}
+	return ex
 }
 
 // marshalHoldExplanation は説明を hold.explanation 列へ入れる JSON にする（nil は NULL）。
@@ -207,15 +236,19 @@ func parseHoldExplanation(raw sql.NullString) (*HoldExplanation, error) {
 }
 
 // holdExplanationEligible は、この契約の待ちから作る保留が説明の対象か（S1: 答える者を限らない関門の待ち）。
-// waitsForSupervisor は decider を見ないので、decider も確かめる。
+// waitsForSupervisor は decider を見ないので、decider も確かめる。組み込みのフローの契約（internal/flow の gateAction）は、
+// 答える者を限らない関門（定義が decider: any）も "parent" で出すので、"any" と "parent" を同じに扱う。人あて（"human"）は対象外。
+// 予算の関門は waitsForSupervisor が除く（ra.Budget があれば別の写し先）。
 func holdExplanationEligible(ra *ContractRequestedAction, artifacts []ContractArtifact) bool {
-	return ra != nil && ra.Decider == "any" && waitsForSupervisor(ra, artifacts)
+	return ra != nil && (ra.Decider == "any" || ra.Decider == "parent") && waitsForSupervisor(ra, artifacts)
 }
 
 // preparedReasonOfRoute は、監督役の入口が上げた待ちで、説明を用意した文にした理由。今の道で分かるもの
 // （呼べなかった理由・呼び出しの失敗や出力の不備・説明の無い「上げる」）を入れる。回数の上限に達したときは、保留を作る入口が差し替える。
 func preparedReasonOfRoute(route childRoute) string {
 	switch {
+	case route.ExplainReason != "":
+		return route.ExplainReason
 	case route.Reason != "":
 		return strings.TrimSuffix(route.Reason, "。") + "ため、用意した文を出しています"
 	case route.Escalation != nil && route.Escalation.FailedQuestion:

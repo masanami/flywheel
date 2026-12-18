@@ -936,9 +936,18 @@ func canRouteToSupervisor(j JudgmentInvoker, decl *AgentDeclaration) bool {
 // requested_action.run_record_basis が真のときだけ組み立てる（偽・予算の関門・外部の run の ID が 1 つのパスの要素として正しくないときは空）。
 // 場所は契約の実行の外部の run の ID から flywheel が作る（委譲先が出力に書いた場所は使わない）。接続ツールの形が flow のときだけ作る。
 func contractWaitRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
+	if ra == nil || (!ra.RunRecordBasis && len(ra.DelegateInputs) == 0) {
+		return ""
+	}
+	return contractExplainRunRecordDir(c, ra, externalRunID)
+}
+
+// contractExplainRunRecordDir は、待ち ra の実行の記録の場所を、run_record_basis に関わらず返す（説明のために読む場所。答えの根拠として認める範囲は広げない）。
+// 予算の関門・外部の run の ID が 1 つのパスの要素として正しくないとき、接続ツールの形が flow でないときは空。
+func contractExplainRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
 	// 実行の記録の置き場は、組み込みのフロー（form: flow）の run のものだけ。外部の run の ID は接続ツールごとにしか一意でないので、
 	// form: cli の接続ツールが同じ ID を返しても、組み込みのフローのほかの run の記録を指さない。
-	if c == nil || c.Form != ConnectorFormFlow || ra == nil || (!ra.RunRecordBasis && len(ra.DelegateInputs) == 0) || ra.Budget != nil {
+	if c == nil || c.Form != ConnectorFormFlow || ra == nil || ra.Budget != nil {
 		return ""
 	}
 	dir, ok := runRecordLocation(externalRunID)
@@ -963,8 +972,14 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 	waitQuestion := contractWaitingQuestion(rep.ExternalRunID, rep.Summary, ra, resumeCarriesAnswer(connector))
 	runRecordDir := contractWaitRunRecordDir(connector, ra, rep.ExternalRunID)
 	var command []string
+	var explain *childExplainParams
+	if holdExplanationEligible(ra, rep.Artifacts) {
+		values := ra.Options
+		explain = &childExplainParams{Values: values, OwnerText: ra.OwnerText, RunRecordDir: contractExplainRunRecordDir(connector, ra, rep.ExternalRunID)}
+	}
 	route, err := s.routeChildQuestions(ctx, childRouteParams{
-		Decl: in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
+		Explain: explain,
+		Decl:    in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
 		ChallengeID: row.ChallengeID, TaskID: row.TaskID, Question: waitQuestion,
 		Questions: []ChildQuestion{{Question: text, Options: ra.Options}}, RunRecordDir: runRecordDir,
 		TargetBase: targetBaseOfWorkDir(s.workspace, in.ConnDecl, row.WorkDir),

@@ -194,7 +194,6 @@ func TestHoldExplanation_OutOfScopeWaitsHaveNone(t *testing.T) {
 		ra   func(a *ContractRequestedAction)
 	}{
 		{"human gate", func(a *ContractRequestedAction) { a.Decider, a.OwnerText = "human", gateOwnerText }},
-		{"parent", func(a *ContractRequestedAction) { a.Decider = "parent" }},
 		{"terminal", func(a *ContractRequestedAction) { a.ResolvableBy = "terminal" }},
 		{"approve", func(a *ContractRequestedAction) { a.Kind, a.Decider = "approve", "human" }},
 		{"budget", func(a *ContractRequestedAction) {
