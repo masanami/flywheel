@@ -493,6 +493,7 @@ func (s *Store) runAdvancePhase(ctx context.Context, p CyclePhase, in CycleRunIn
 	judgment := J2AutoInput{
 		AgentDecl: in.AgentDecl,
 		ConnDecl:  in.ConnDecl,
+		liveConn:  true,
 		Invoker:   in.Invoker,
 		Upstream:  in.Upstream,
 		Contract:  in.Contract,
@@ -502,6 +503,7 @@ func (s *Store) runAdvancePhase(ctx context.Context, p CyclePhase, in CycleRunIn
 	delegation := DelegateInput{
 		AgentDecl: in.AgentDecl,
 		ConnDecl:  in.ConnDecl,
+		liveConn:  true,
 		Judgment:  in.Invoker,
 		Delegate:  in.Delegate,
 		Contract:  in.Contract,
