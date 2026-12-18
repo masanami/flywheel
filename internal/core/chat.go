@@ -106,9 +106,10 @@ type ChatSession struct {
 	// EngineStarted は実行エンジンの出力に会話の始まりの行が現れたか。真なら次は続きの指定で起動する。
 	EngineStarted bool
 	Settings      ChatSettings
-	Usage         *ChatUsage
-	StartedAt     time.Time
-	ClosedAt      *time.Time
+	// Usage は会話に残した値。3 項目とも取れていなければ nil。
+	Usage     *ChatSessionUsage
+	StartedAt time.Time
+	ClosedAt  *time.Time
 }
 
 // ChatMessage は会話の中の発言 1 つ。
@@ -163,17 +164,15 @@ type ChatTurn struct {
 	// PostChatMessageWithEngine では空（発言の文は呼び出し元が持っている）。
 	Text string
 
-	// before は、この発言が書き換える前の会話の設定と使用量（CancelChatTurn が戻す）。beforeSet は、
+	// before は、この発言が書き換える前の会話の設定（CancelChatTurn が戻す）。beforeSet は、
 	// PostChatMessageWithEngine が before を読んだか（読んでいない ChatTurn は取り消せない）。
 	before    chatSessionSettingsRow
 	beforeSet bool
 }
 
-// chatSessionSettingsRow は、発言のたびに書き換える会話の行の列の値。
+// chatSessionSettingsRow は、発言のたびに書き換える会話の行の列の値（次の発言の設定だけ）。
 type chatSessionSettingsRow struct {
-	model, effort, actualModel, actualEffort string
-	inputTokens, contextWindow               int64
-	measuredAt                               string
+	model, effort string
 }
 
 // CurrentChatEngine returns the provider of the open conversation, without
@@ -281,11 +280,9 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 		started   int
 		startedAt string
 		closedAt  sql.NullString
-		usage     ChatUsage
-		measured  string
 	)
-	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at, model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at, engine, cost_unknown FROM chat_session WHERE closed_at IS NULL`).
-		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt, &sess.Settings.Model, &sess.Settings.Effort, &usage.Model, &usage.Effort, &usage.InputTokens, &usage.ContextWindow, &measured, &sess.Engine, &sess.CostUnknown)
+	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at, model, effort, engine, cost_unknown FROM chat_session WHERE closed_at IS NULL`).
+		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt, &sess.Settings.Model, &sess.Settings.Effort, &sess.Engine, &sess.CostUnknown)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -296,13 +293,54 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 	if sess.StartedAt, err = parseTimestamp(startedAt); err != nil {
 		return nil, err
 	}
-	if measured != "" {
-		if usage.MeasuredAt, err = parseTimestamp(measured); err != nil {
-			return nil, err
-		}
-		sess.Usage = &usage
+	if sess.Usage, err = readChatSessionUsage(ctx, tx, sess.ID); err != nil {
+		return nil, err
 	}
 	return &sess, nil
+}
+
+// readChatSessionUsage は会話に残した値を読む。取得時刻が空の項目は取れていないものとして nil にし、
+// 3 項目とも取れていなければ nil を返す。
+func readChatSessionUsage(ctx context.Context, tx *sql.Tx, sessionID int64) (*ChatSessionUsage, error) {
+	var (
+		model, effort                string
+		tokens, window               int64
+		modelAt, effortAt, contextAt string
+	)
+	if err := tx.QueryRowContext(ctx, `SELECT actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at, actual_effort_measured_at, context_measured_at FROM chat_session WHERE id = ?`, sessionID).
+		Scan(&model, &effort, &tokens, &window, &modelAt, &effortAt, &contextAt); err != nil {
+		return nil, err
+	}
+	var u ChatSessionUsage
+	var err error
+	if u.Model, err = measuredText(model, modelAt); err != nil {
+		return nil, err
+	}
+	if u.Effort, err = measuredText(effort, effortAt); err != nil {
+		return nil, err
+	}
+	if contextAt != "" {
+		at, err := parseTimestamp(contextAt)
+		if err != nil {
+			return nil, err
+		}
+		u.Context = &ChatMeasuredContext{InputTokens: tokens, ContextWindow: window, MeasuredAt: at}
+	}
+	if u.Model == nil && u.Effort == nil && u.Context == nil {
+		return nil, nil
+	}
+	return &u, nil
+}
+
+func measuredText(value, at string) (*ChatMeasuredText, error) {
+	if at == "" {
+		return nil, nil
+	}
+	t, err := parseTimestamp(at)
+	if err != nil {
+		return nil, err
+	}
+	return &ChatMeasuredText{Value: value, MeasuredAt: t}, nil
 }
 
 // PostChatMessageWithEngine はオーナーの発言を記録し、返事の行（state は replying）を作って返す。開いている会話が無ければ
@@ -370,12 +408,11 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 			t.Settings = *settings
 		}
 		b := &t.before
-		if err := tx.QueryRowContext(ctx, `SELECT model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at FROM chat_session WHERE id = ?`, sess.ID).
-			Scan(&b.model, &b.effort, &b.actualModel, &b.actualEffort, &b.inputTokens, &b.contextWindow, &b.measuredAt); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT model, effort FROM chat_session WHERE id = ?`, sess.ID).Scan(&b.model, &b.effort); err != nil {
 			return err
 		}
 		t.beforeSet = true
-		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = '', actual_effort = '', context_input_tokens = 0, context_window = 0, usage_measured_at = '' WHERE id = ?`, t.Settings.Model, t.Settings.Effort, sess.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ? WHERE id = ?`, t.Settings.Model, t.Settings.Effort, sess.ID); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO chat_message (session_id, role, body, state, viewing_challenge_id, viewing_task_id, viewing_title, created_at, ended_at)
@@ -407,7 +444,7 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 }
 
 // CancelChatTurn は、実行エンジンを起動できなかった発言を取り消す（PostChatMessageWithEngine が書いた発言と返事の行を消し、
-// この発言で作った会話は会話ごと消し、続きの会話は設定と使用量を発言の前の値に戻す）。取り消せるのは、返事が
+// この発言で作った会話は会話ごと消し、続きの会話は設定を発言の前の値に戻す。発言の送信は会話の値〔実行モデル・effort・コンテキスト〕に触れない）。取り消せるのは、返事が
 // 進行中で、本文・道具の一覧・確認がまだ何も無いときだけ（それ以外は ErrValidation で、何も変えない）。
 // turn は PostChatMessageWithEngine が返した値をそのまま渡す（ほかで組み立てた ChatTurn は ErrValidation）。
 func (s *Store) CancelChatTurn(ctx context.Context, turn *ChatTurn) error {
@@ -435,8 +472,7 @@ func (s *Store) CancelChatTurn(ctx context.Context, turn *ChatTurn) error {
 			return err
 		}
 		b := turn.before
-		_, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = ?, actual_effort = ?, context_input_tokens = ?, context_window = ?, usage_measured_at = ? WHERE id = ?`,
-			b.model, b.effort, b.actualModel, b.actualEffort, b.inputTokens, b.contextWindow, b.measuredAt, turn.SessionID)
+		_, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ? WHERE id = ?`, b.model, b.effort, turn.SessionID)
 		return err
 	})
 }
@@ -523,7 +559,33 @@ func setChatCostTotal(ctx context.Context, tx *sql.Tx, sessionID, micros int64) 
 	return err
 }
 
-// FinishChatReplyWithUsage は返事を終え、実測値を一緒に記録する。totalUSD は実行エンジンが返した費用の累計で、返事の費用は会話に記録した
+// recordChatUsage は返事の終わりの観測のうち、取れた項目だけを取得時刻と一緒に置き換える。実行モデルと effort は
+// 空でなければ、コンテキストは入力の量と窓の大きさの両方が取れたとき（窓が 0 より大きく、入力が 0 以上）だけ 1 組で
+// 置き換える。取れなかった項目は前の値と取得時刻のままにする。
+func recordChatUsage(ctx context.Context, tx *sql.Tx, sessionID int64, usage *ChatUsage) error {
+	if usage == nil || usage.MeasuredAt.IsZero() {
+		return nil
+	}
+	at := formatTimestamp(usage.MeasuredAt)
+	if usage.Model != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET actual_model = ?, usage_measured_at = ? WHERE id = ?`, usage.Model, at, sessionID); err != nil {
+			return err
+		}
+	}
+	if usage.Effort != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET actual_effort = ?, actual_effort_measured_at = ? WHERE id = ?`, usage.Effort, at, sessionID); err != nil {
+			return err
+		}
+	}
+	if usage.ContextWindow > 0 && usage.InputTokens >= 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET context_input_tokens = ?, context_window = ?, context_measured_at = ? WHERE id = ?`, usage.InputTokens, usage.ContextWindow, at, sessionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FinishChatReplyWithUsage は返事を終え、実測値を一緒に記録する（終わり方が done のときだけ。recordChatUsage）。totalUSD は実行エンジンが返した費用の累計で、返事の費用は会話に記録した
 // 前の累計との差（累計が前より小さくなったら、返った値そのもの）。会話の累計は返った値にする。終わりの行が届かず
 // 累計が分からないときは nil を渡す（返事の費用は 0 で、会話の累計は変えない。その分は次の返事の差に入る）。
 //
@@ -553,8 +615,8 @@ func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, s
 			}
 		}
 
-		if usage != nil && usage.Model != "" && !usage.MeasuredAt.IsZero() && usage.InputTokens >= 0 && usage.ContextWindow >= 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET actual_model = ?, actual_effort = ?, context_input_tokens = ?, context_window = ?, usage_measured_at = ? WHERE id = ?`, usage.Model, usage.Effort, usage.InputTokens, usage.ContextWindow, formatTimestamp(usage.MeasuredAt), sessionID); err != nil {
+		if state == ChatStateDone {
+			if err := recordChatUsage(ctx, tx, sessionID, usage); err != nil {
 				return err
 			}
 		}

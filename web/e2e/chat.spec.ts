@@ -846,7 +846,7 @@ test("#1462: モデルと effort を選んで送ると、同じ会話に選択�
   await expect(effort).toHaveValue("medium");
   // 使用量の表は欄の上に重ねて開き、外側のクリック（選択の操作を含む）で閉じる（#1771）ので、確かめる直前に開く。
   await panel.getByRole("button", { name: "使用量" }).click();
-  await expect(panel.getByText("5時間: 不明")).toBeVisible();
+  await expect(panel.getByText("5時間: —")).toBeVisible();
 });
 
 test("#1561: 会話の一覧・新しい会話・枠は常には出ず、☰ と「使用量」で開く。モデルは常に見える", async ({
@@ -925,5 +925,213 @@ test("#2109: 対話の欄が既定の幅でも、1024px と 1440px で各画面�
       await page.waitForLoadState("networkidle");
       await expectNoPageOverflow(page);
     }
+  }
+});
+
+// AC-f0d44696・AC-435537a5: モデルを選ぶ欄の幅と、いちばん狭い幅での 1 行。
+async function routeRuntimeChat(
+  page: Page,
+  modelName: string,
+  selected = "long",
+) {
+  const at = new Date().toISOString();
+  await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/chat/runtime")) {
+      await route.fulfill({
+        json: {
+          measured_at: at,
+          engine: "claude",
+          models: [
+            { value: "long", name: modelName, efforts: ["low", "high"] },
+            { value: "default", name: "Default", efforts: [] },
+          ],
+          rate_limits: [],
+        },
+      });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        cost_usd: 0,
+        session_id: "s-1",
+        additions: [],
+        started_at: at,
+        state: "idle",
+        messages: [],
+        settings: { model: selected, effort: "low" },
+        usage: {
+          model: "long",
+          effort: "low",
+          input_tokens: 100000,
+          context_window: 100000,
+          model_measured_at: at,
+          effort_measured_at: at,
+          context_measured_at: at,
+        },
+      },
+    });
+  });
+}
+
+const LONG_NAME = "Claude Opus 4.7 (1M context) とても長いモデル名";
+
+// 選んでいるのが既定（一覧に長い名前があっても短い幅）と長い名前の両方で、既定の幅から欄を広げても幅が変わらない。
+for (const selected of ["", "long"]) {
+  test(`AC-f0d44696: 欄を広げてもモデルを選ぶ欄の幅は変わらず、名前が切れない（選択: ${selected || "既定"}）`, async ({
+    page,
+  }) => {
+    await routeRuntimeChat(page, LONG_NAME, selected);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/?mock=chat-http");
+    const panel = page.getByTestId("chat-panel");
+    const model = panel.getByLabel("対話モデル");
+    await expect(model).toBeEnabled();
+    const separator = page.getByRole("separator", { name: "対話欄の横幅" });
+    const measure = () =>
+      model.evaluate((el) => ({
+        box: el.getBoundingClientRect().width,
+        clipped: el.scrollWidth > el.clientWidth,
+      }));
+    const initial = await measure();
+    // ArrowLeft は欄を広げる
+    for (let i = 0; i < 5; i++) await separator.press("ArrowLeft");
+    await separator.press("End");
+    const wider = await measure();
+    expect(wider.box).toBe(initial.box);
+    expect(initial.clipped).toBe(false);
+    // 幅は選んでいる名前（見えない写し）で決まり、一覧の最長の名前では決まらない。
+    const sizer = panel.locator(".chat-runtime-model-size");
+    await expect(sizer).toHaveText(
+      selected === "" ? "既定（Claude の設定）" : LONG_NAME,
+    );
+    const sizerWidth = await sizer.evaluate(
+      (el) => el.getBoundingClientRect().width,
+    );
+    expect(initial.box).toBeCloseTo(sizerWidth, 0);
+  });
+}
+
+test("AC-435537a5: いちばん狭い幅 280px で、モデル・effort・ctx・使用量の上端がそろい、横にはみ出さない", async ({
+  page,
+}) => {
+  await routeRuntimeChat(
+    page,
+    "Claude Opus 4.7 (1M context) とても長いモデル名",
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?mock=chat-http");
+  const panel = page.getByTestId("chat-panel");
+  const separator = page.getByRole("separator", { name: "対話欄の横幅" });
+  await separator.press("Home");
+  await expect
+    .poll(() => panel.evaluate((el) => el.getBoundingClientRect().width))
+    .toBe(280);
+  const ctx = panel.getByText("ctx 100%");
+  await expect(ctx).toBeVisible();
+  const items = [
+    panel.getByLabel("対話モデル"),
+    panel.getByLabel("対話 effort"),
+    ctx,
+    panel.getByRole("button", { name: "使用量" }),
+  ];
+  const boxes = await Promise.all(items.map((l) => l.boundingBox()));
+  const row = panel.locator(".chat-runtime-line");
+  const rowBox = await row.boundingBox();
+  if (!rowBox || boxes.some((b) => !b)) throw new Error("要素が見つかりません");
+  const tops = boxes.map((b) => Math.round((b?.y ?? 0) + (b?.height ?? 0) / 2));
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(6);
+  for (const b of boxes)
+    expect((b?.x ?? 0) + (b?.width ?? 0)).toBeLessThanOrEqual(
+      rowBox.x + rowBox.width + 1,
+    );
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await expectNoPageOverflow(page);
+});
+
+test("AC-e99e27e4・AC-395bb08d: 開くボタンは「«」だけが見え、読み上げ名は「対話の欄を開く」。「»」で閉じる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await panel.getByRole("button", { name: "対話の欄をたたむ" }).click();
+  const open = panel.getByRole("button", { name: "対話の欄を開く" });
+  await expect(open).toHaveText("«");
+  await open.click();
+  const fold = panel.getByRole("button", { name: "対話の欄をたたむ" });
+  await expect(fold).toHaveText("»");
+});
+
+test("S4: 画面を読み直した後、枠の取り直し（GET …/chat/runtime）の応答を止めたままでも、残した 5 つの値が先に出る", async ({
+  page,
+}) => {
+  const now = Date.now();
+  const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let runtimeAsked = 0;
+  await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/chat/runtime")) {
+      runtimeAsked++;
+      // 取り直しの応答は止めたまま（テストの終わりに放す）。
+      await held;
+      await route.abort();
+      return;
+    }
+    await route.fulfill({
+      json: {
+        cost_usd: 0,
+        session_id: "s-1",
+        additions: [],
+        started_at: iso(-60_000),
+        state: "idle",
+        messages: [],
+        rate_limits: [
+          {
+            kind: "session",
+            used_percent: 30,
+            resets_at: iso(3_600_000),
+            measured_at: iso(-1_000),
+          },
+          {
+            kind: "weekly_all",
+            used_percent: 62,
+            resets_at: iso(7_200_000),
+            measured_at: iso(-1_000),
+          },
+        ],
+        usage: {
+          model: "claude-test-model",
+          effort: "high",
+          input_tokens: 25000,
+          context_window: 100000,
+          model_measured_at: iso(-1_000),
+          effort_measured_at: iso(-1_000),
+          context_measured_at: iso(-1_000),
+        },
+      },
+    });
+  });
+  try {
+    await page.goto("/?mock=chat-http");
+    await page.reload();
+    const panel = page.getByTestId("chat-panel");
+    await expect(panel.getByText("ctx 25%")).toBeVisible();
+    await panel.getByRole("button", { name: "使用量" }).click();
+    await expect(
+      panel.getByText(/^直近の実行モデル: claude-test-model（/),
+    ).toBeVisible();
+    await expect(panel.getByText(/^実効 effort: high（/)).toBeVisible();
+    await expect(panel.getByText(/^コンテキスト: 25%（/)).toBeVisible();
+    await expect(panel.getByText(/^5時間: 30%（/)).toBeVisible();
+    await expect(panel.getByText(/^週間: 62%（/)).toBeVisible();
+    // 取り直しは出ているが応答は止まったまま（その間も値は消えない）。
+    expect(runtimeAsked).toBeGreaterThan(0);
+    await expect(panel.getByRole("button", { name: "取得中…" })).toBeVisible();
+  } finally {
+    release();
   }
 });

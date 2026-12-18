@@ -83,6 +83,8 @@ func (l *Launcher) codexRuntimeInfo(ctx context.Context, dir string) (core.ChatR
 	if c.Call(ctx, "account/rateLimits/read", map[string]any{}, &limits) != nil {
 		return out, nil
 	}
+	// 取得時刻は、枠の値が返った時刻（呼び出しの前の out.MeasuredAt ではない）。
+	limitsAt := time.Now()
 	base := limits.RateLimits
 	if v, ok := limits.ByID["codex"]; ok {
 		base = v
@@ -91,7 +93,7 @@ func (l *Launcher) codexRuntimeInfo(ctx context.Context, dir string) (core.ChatR
 		if w == nil || w.UsedPercent < 0 || w.UsedPercent > 100 {
 			return
 		}
-		r := core.ChatRateLimit{Kind: kind, UsedPercent: w.UsedPercent}
+		r := core.ChatRateLimit{Kind: kind, UsedPercent: w.UsedPercent, MeasuredAt: limitsAt}
 		if w.ResetsAt != nil {
 			r.ResetsAt = time.Unix(*w.ResetsAt, 0)
 		}

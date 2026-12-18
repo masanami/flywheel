@@ -122,3 +122,66 @@ func TestConversation_EffortQueryRetriesAfterStartupTimeout(t *testing.T) {
 		t.Fatalf("retry did not retrieve effort: %+v", u)
 	}
 }
+
+// 2 通目の返事の行（init・assistant・result）。
+func secondReplyLines(t *testing.T) (init, assistant, result string) {
+	t.Helper()
+	var lines []string
+	for _, l := range captureLines(t, "chat_host_two_replies.jsonl") {
+		if l != "" {
+			lines = append(lines, l)
+		}
+	}
+	n := len(lines)
+	return lines[n-3], lines[n-2], lines[n-1]
+}
+
+const (
+	compactBoundaryLine = `{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":900000}}` + "\n"
+	subagentLine        = `{"type":"assistant","parent_tool_use_id":"toolu_sub","message":{"model":"claude-sub","content":[{"type":"text","text":"sub"}],"usage":{"input_tokens":7}}}` + "\n"
+)
+
+// AC-5c14506a: 圧縮の境目の後に主会話の応答が無い返事は、値の無い終わりを渡す（前の値を残すのは core）。
+// 境目の後に応答が届けばその値を渡す。サブエージェントの応答だけが届いても値は渡さない。
+func TestConversation_CompactBoundaryWithoutAMainReplyEndsWithoutValues(t *testing.T) {
+	initLine, assistant, result := secondReplyLines(t)
+	for name, tc := range map[string]struct {
+		body   string
+		values bool
+	}{
+		"reply, boundary, no reply":      {initLine + assistant + compactBoundaryLine + result, false},
+		"boundary, reply":                {initLine + compactBoundaryLine + assistant + result, true},
+		"boundary, subagent reply only":  {initLine + assistant + compactBoundaryLine + subagentLine + result, false},
+		"no boundary":                    {initLine + assistant + result, true},
+		"boundary then reply then again": {initLine + assistant + compactBoundaryLine + assistant + compactBoundaryLine + result, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conv, rec := startFake(t, fakeClaudeFixture{Script: []fakeStep{{Read: true, Out: tc.body}}}, startInput(t))
+			send(t, conv, "go")
+			rec.waitEnds(t, 1)
+			u := rec.ends[0].Usage
+			if tc.values && (u == nil || u.Model != "claude-haiku-5-5" || u.ContextWindow != 1000000 || u.InputTokens != 33050) {
+				t.Errorf("usage = %+v, want the reply's values", u)
+			}
+			if !tc.values && u != nil {
+				t.Errorf("usage = %+v, want none", u)
+			}
+		})
+	}
+}
+
+// 取り直した枠の各要素に取得時刻（取り直しが終わった時刻）が入る。
+func TestChatRuntimeInfo_LimitsCarryTheirMeasurementTime(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	raw := []byte(`{"type":"control_response","response":{"request_id":"id","subtype":"success","response":{"models":[]}}}
+{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"session","percent":55},{"kind":"weekly_all","percent":3}]}}}`)
+	info, err := parseChatRuntimeInfo(raw, "id", now)
+	if err != nil || len(info.RateLimits) != 2 {
+		t.Fatalf("info=%+v err=%v", info, err)
+	}
+	for _, l := range info.RateLimits {
+		if !l.MeasuredAt.Equal(now) {
+			t.Errorf("%s: MeasuredAt = %v, want %v", l.Kind, l.MeasuredAt, now)
+		}
+	}
+}

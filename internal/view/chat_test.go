@@ -22,13 +22,13 @@ func chatJSON(t *testing.T, v any) string {
 
 // 会話が無いとき: session_id・started_at は null、messages は空の配列、state は idle。
 func TestFromChat_NoSession(t *testing.T) {
-	got := chatJSON(t, view.FromChat(&core.Chat{Messages: []core.ChatMessage{}}))
-	want := `{"additions":[],"cost_usd":0,"messages":[],"session_id":null,"started_at":null,"state":"idle"}`
+	got := chatJSON(t, view.FromChat(&core.Chat{Messages: []core.ChatMessage{}}, nil))
+	want := `{"additions":[],"cost_usd":0,"messages":[],"rate_limits":[],"session_id":null,"started_at":null,"state":"idle"}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	// Messages が nil でも `[]` で出る。
-	if got := chatJSON(t, view.FromChat(&core.Chat{})); !strings.Contains(got, `"messages":[]`) {
+	if got := chatJSON(t, view.FromChat(&core.Chat{}, nil)); !strings.Contains(got, `"messages":[]`) {
 		t.Errorf("nil messages: %s", got)
 	}
 }
@@ -44,11 +44,11 @@ func TestFromChat_MessagesViewingActivityAndState(t *testing.T) {
 			{ID: 2, Role: core.ChatRoleOrchestrator, Body: "a", State: core.ChatStateReplying, CostUSD: 1.5, CreatedAt: at, Activity: []core.ChatActivity{{ID: "toolu_1", Tool: "Bash", Target: "flywheel status", State: core.ChatActivityError}}},
 		},
 	}
-	got := chatJSON(t, view.FromChat(chat))
+	got := chatJSON(t, view.FromChat(chat, nil))
 	want := `{"additions":[],"cost_usd":1.5,"messages":[` +
 		`{"activity":[],"body":"q","cost_usd":0,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":1,"prompts":[],"role":"owner","state":"done","viewing":{"challenge_id":"C-1","task_id":null,"title":"題"}},` +
 		`{"activity":[{"id":"toolu_1","state":"error","target":"flywheel status","tool":"Bash"}],"body":"a","cost_usd":1.5,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":2,"prompts":[],"role":"orchestrator","state":"replying","viewing":null}` +
-		`],"session_id":"uuid-1","started_at":"2026-11-22T01:02:03.000Z","state":"replying"}`
+		`],"rate_limits":[],"session_id":"uuid-1","started_at":"2026-11-22T01:02:03.000Z","state":"replying"}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -101,7 +101,7 @@ func TestFromChat_Prompts(t *testing.T) {
 			Answer:    &core.ChatPromptAnswer{Answers: map[string]string{"色は？": "赤"}}, Position: &core.ChatPromptPosition{BodyChars: 5, ActivityCount: 2}},
 		{ID: 4, Kind: core.ChatPromptQuestion, Tool: "AskUserQuestion", State: core.ChatPromptPending, CreatedAt: at, Position: &core.ChatPromptPosition{}},
 	}}}}
-	got := chatJSON(t, view.FromChat(chat).Messages[0].Prompts)
+	got := chatJSON(t, view.FromChat(chat, nil).Messages[0].Prompts)
 	const ts = `"2026-11-25T01:02:03.000Z"`
 	want := `[{"answer":null,"answered_at":null,"created_at":` + ts + `,"id":1,"kind":"permission","position":null,"questions":[],"state":"pending","target":"` + long + `","tool":"Bash"},` +
 		`{"answer":{"answers":null,"decision":"deny","message":"だめ"},"answered_at":` + ts + `,"created_at":` + ts + `,"id":2,"kind":"permission","position":null,"questions":[],"state":"denied","target":"{}","tool":"Write"},` +
@@ -156,5 +156,31 @@ func TestShowChallenge_SpecCostAndChatSessions(t *testing.T) {
 		ChatSessions: []core.ChallengeChatSession{{EngineSession: "u1", StartedAt: at, FirstMessage: "m", CostUSD: 0.42}}}))
 	if !strings.Contains(got, `"chat_sessions":[{"cost_usd":0.42,"first_message":"m","id":"u1","started_at":"2026-11-25T01:02:03.000Z"}]`) || !strings.Contains(got, `"spec_cost_usd":0.42`) {
 		t.Errorf("detail = %s", got)
+	}
+}
+
+// usage は項目ごとに値と取得時刻が組で、取れていない項目は値も取得時刻も null。rate_limits は GET …/chat/runtime と同じ要素の形。
+func TestFromChat_UsageItemsCarryTheirOwnTimesAndLimitsAreListed(t *testing.T) {
+	at := time.Date(2026, 11, 22, 1, 2, 3, 0, time.UTC)
+	later := at.Add(time.Hour)
+	chat := &core.Chat{Session: &core.ChatSession{ID: 1, EngineSession: "uuid-1", StartedAt: at, Usage: &core.ChatSessionUsage{
+		Model:   &core.ChatMeasuredText{Value: "sonnet", MeasuredAt: at},
+		Effort:  nil,
+		Context: &core.ChatMeasuredContext{InputTokens: 10, ContextWindow: 100, MeasuredAt: later},
+	}}}
+	limits := []core.ChatRateLimit{{Kind: "session", UsedPercent: 30, ResetsAt: later, MeasuredAt: at}, {Kind: "weekly_all", UsedPercent: 62, MeasuredAt: later}}
+	got := chatJSON(t, view.FromChat(chat, limits))
+	for _, want := range []string{
+		`"usage":{"context_measured_at":"2026-11-22T02:02:03.000Z","context_window":100,"effort":null,"effort_measured_at":null,"input_tokens":10,"model":"sonnet","model_measured_at":"2026-11-22T01:02:03.000Z"}`,
+		`"rate_limits":[{"kind":"session","measured_at":"2026-11-22T01:02:03.000Z","resets_at":"2026-11-22T02:02:03.000Z","used_percent":30},{"kind":"weekly_all","measured_at":"2026-11-22T02:02:03.000Z","resets_at":null,"used_percent":62}]`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s in\n%s", want, got)
+		}
+	}
+	// 3 項目とも未取得なら usage は省く。
+	chat.Session.Usage = nil
+	if got := chatJSON(t, view.FromChat(chat, nil)); strings.Contains(got, `"usage"`) {
+		t.Errorf("usage present without values: %s", got)
 	}
 }
