@@ -9,42 +9,166 @@ import type {
 import { CONTEXT_USED_TITLE } from "../labels.ts";
 import { shortTime } from "../when.ts";
 
+// 自動の取り直しの間（リセット時刻を過ぎた値が、取り直しても新しくならなかったときの待ち）と、
+// 「・古い値」の印を付ける経過。
+export const AUTO_REFRESH_INTERVAL_MS = 5 * 60_000;
+const STALE_AFTER_MS = 5 * 60_000;
+const AUTO_KINDS = ["session", "weekly_all"];
+
+// 枠ごとに、取得時刻の新しいほうを採る。追加の枠（session・weekly_all 以外）は、
+// 最後に成功した取り直しの応答にあるときだけ出す（ストアには残らない）。
+export function mergeLimits(
+  stored: ChatRateLimit[] | undefined,
+  fetched: ChatRateLimit[] | undefined,
+  now: number = Date.now(),
+): ChatRateLimit[] {
+  const byKind = new Map<string, ChatRateLimit>();
+  const put = (limit: ChatRateLimit) => {
+    const current = byKind.get(limit.kind);
+    // リセット時刻を過ぎた値しか返らなかったときは、前のリセット済みの値を残す。
+    if (current && resetPassed(limit, now) && resetPassed(current, now)) return;
+    if (
+      !current ||
+      Date.parse(limit.measured_at) >= Date.parse(current.measured_at) ||
+      Number.isNaN(Date.parse(current.measured_at))
+    )
+      byKind.set(limit.kind, limit);
+  };
+  for (const l of stored ?? []) if (AUTO_KINDS.includes(l.kind)) put(l);
+  for (const l of fetched ?? []) put(l);
+  return [...byKind.values()];
+}
+
+function resetPassed(limit: ChatRateLimit, now: number) {
+  if (!limit.resets_at) return false;
+  const reset = Date.parse(limit.resets_at);
+  return Number.isFinite(reset) && reset <= now;
+}
+
+// 自動の取り直しのきっかけになる枠（5 時間・週）の、いちばん早いリセット時刻を過ぎたかを返す。
+function dueIn(limits: ChatRateLimit[], now: number) {
+  return limits.some((l) => AUTO_KINDS.includes(l.kind) && resetPassed(l, now));
+}
+
 export function useChatRuntime(
   agent: string,
   open: boolean,
   engineKey?: string,
+  storedLimits?: ChatRateLimit[],
 ) {
-  const [info, setInfo] = useState<ChatRuntimeInfo | null>(null);
+  const [held, setHeld] = useState<{
+    agent: string;
+    info: ChatRuntimeInfo;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [unresolvedAt, setUnresolvedAt] = useState(0);
+  const [visible, setVisible] = useState(
+    () => document.visibilityState !== "hidden",
+  );
   const sequence = useRef(0);
+  const loadingRef = useRef(false);
+  const limitsRef = useRef<ChatRateLimit[]>([]);
+  const storedRef = useRef(storedLimits);
+  storedRef.current = storedLimits;
+  const info =
+    held?.agent === agent &&
+    (!engineKey || (held.info.engine ?? "claude") === engineKey)
+      ? held.info
+      : null;
+  const limits = mergeLimits(storedLimits, info?.rate_limits);
+  limitsRef.current = limits;
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
+    const wasDue = dueIn(limitsRef.current, Date.now());
+    loadingRef.current = true;
     setLoading(true);
     setFailed(false);
+    let unresolved = true;
     try {
       const result = await api.chatRuntime(agent);
-      if (sequence.current === request) setInfo(result);
+      if (sequence.current === request) {
+        setHeld((prev) => ({
+          agent,
+          info: {
+            ...result,
+            // 返らなかった枠は、前の取り直しで得た値を残す。
+            rate_limits: mergeLimits(
+              prev?.agent === agent &&
+                (prev.info.engine ?? "claude") === (result.engine ?? "claude")
+                ? prev.info.rate_limits
+                : undefined,
+              result.rate_limits,
+            ),
+          },
+        }));
+        unresolved = dueIn(
+          mergeLimits(storedRef.current, result.rate_limits),
+          Date.now(),
+        );
+      }
     } catch {
       if (sequence.current === request) setFailed(true);
     } finally {
-      if (sequence.current === request) setLoading(false);
+      if (sequence.current === request) {
+        loadingRef.current = false;
+        setLoading(false);
+        // リセット後の値がある状態で行った取り直しが、新しい値を取れずに終わった時刻から 5 分を数える。
+        if (wasDue) setUnresolvedAt(unresolved ? Date.now() : 0);
+      }
     }
   }, [agent]);
+  // 欄を開いた時（と別のエージェントへ移った時）に 1 回取り直す。
   useEffect(() => {
-    if (open) {
-      setInfo((previous) =>
-        engineKey && (previous?.engine ?? "claude") !== engineKey
-          ? null
-          : previous,
-      );
-      void refresh();
-    }
+    if (open) void refresh();
     return () => {
       sequence.current++;
+      loadingRef.current = false;
+      setLoading(false);
     };
-  }, [open, refresh, engineKey]);
-  return { info, loading, failed, refresh };
+  }, [open, refresh]);
+  // 実行エンジンが替わったら、前の実行エンジンの値を出さずに取り直す。
+  const lastEngine = useRef(engineKey);
+  useEffect(() => {
+    const previous = lastEngine.current;
+    lastEngine.current = engineKey;
+    if (open && previous && engineKey && previous !== engineKey) void refresh();
+  }, [engineKey, open, refresh]);
+  useEffect(() => {
+    const onVisibility = () =>
+      setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  // 自動の取り直し: 欄を開いていて表に出ている間、5 時間の枠か週の枠がリセット時刻を過ぎたら 1 回取り直す。
+  // 取り直しの最中は重ねない。新しい値が取れなければ、5 分あけてまた取り直す。
+  const resetKey = limits
+    .filter((l) => AUTO_KINDS.includes(l.kind))
+    .map((l) => l.resets_at ?? "")
+    .join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey が枠の予定を表す
+  useEffect(() => {
+    if (!open || !visible || loading) return;
+    const now = Date.now();
+    const resets = limits
+      .filter((l) => AUTO_KINDS.includes(l.kind) && l.resets_at)
+      .map((l) => Date.parse(l.resets_at as string))
+      .filter(Number.isFinite);
+    if (resets.length === 0) return;
+    const allowed = unresolvedAt ? unresolvedAt + AUTO_REFRESH_INTERVAL_MS : 0;
+    const due = resets.some((r) => r <= now);
+    const target = due
+      ? allowed
+      : Math.min(...resets.filter((r) => r > now), Number.POSITIVE_INFINITY);
+    if (!Number.isFinite(target)) return;
+    const timer = window.setTimeout(
+      () => void refresh(),
+      Math.min(Math.max(0, target - now), 2 ** 31 - 1),
+    );
+    return () => window.clearTimeout(timer);
+  }, [open, visible, loading, resetKey, unresolvedAt, refresh]);
+  const engine = info?.engine ?? engineKey ?? "claude";
+  return { info, limits, engine, loading, failed, refresh };
 }
 
 function percent(value: number) {
@@ -58,13 +182,21 @@ function resetText(reset: number, now: number) {
 
 function limitText(limit: ChatRateLimit | undefined, now: number) {
   if (!limit) return "—";
-  const reset = limit.resets_at ? Date.parse(limit.resets_at) : Number.NaN;
-  const minutes = Math.ceil((reset - now) / 60_000);
-  if (Number.isFinite(minutes) && minutes <= 0) return "更新が必要";
   const used = percent(limit.used_percent);
-  return Number.isFinite(minutes)
-    ? `${used}（${resetText(reset, now)} に戻る・あと ${Math.floor(minutes / 60)}h ${minutes % 60}m）`
-    : `${used}（リセット —）`;
+  const at = `取得 ${shortTime(limit.measured_at)}`;
+  const reset = limit.resets_at ? Date.parse(limit.resets_at) : Number.NaN;
+  if (!Number.isFinite(reset)) return `${used}（リセット —・${at}）`;
+  const minutes = Math.ceil((reset - now) / 60_000);
+  if (minutes <= 0) return `${used}（リセット済み・${at}）`;
+  return `${used}（${resetText(reset, now)} に戻る・あと ${Math.floor(minutes / 60)}h ${minutes % 60}m・${at}）`;
+}
+
+function withTime(
+  value: string | null | undefined,
+  at: string | null | undefined,
+) {
+  if (!value) return "—";
+  return at ? `${value}（取得 ${shortTime(at)}）` : value;
 }
 
 export function ChatRuntimeControls({
@@ -80,8 +212,9 @@ export function ChatRuntimeControls({
   disabled: boolean;
   onChange: (settings: ChatSettings) => void;
 }) {
-  const { info, loading, failed, refresh } = runtime;
-  const [now, setNow] = useState(Date.now);
+  const { info, limits, engine, loading, failed, refresh } = runtime;
+  const [, setTick] = useState(0);
+  const now = Date.now();
   const [usageOpen, setUsageOpen] = useState(false);
   const usageId = useId();
   const usageBox = useRef<HTMLDivElement>(null);
@@ -116,11 +249,11 @@ export function ChatRuntimeControls({
     };
   }, [usageOpen]);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    const timer = window.setInterval(() => setTick((n) => n + 1), 30_000);
     return () => window.clearInterval(timer);
   }, []);
   const models = info?.models ?? [];
-  const provider = info?.engine === "codex" ? "Codex" : "Claude";
+  const provider = engine === "codex" ? "Codex" : "Claude";
   const selected = models.find(
     (m) => m.value === (settings.model || "default"),
   );
@@ -135,8 +268,13 @@ export function ChatRuntimeControls({
     usage.context_window > 0
       ? percent((100 * usage.input_tokens) / usage.context_window)
       : "—";
-  const measured = info ? Date.parse(info.measured_at) : null;
-  const old = measured !== null && (now - measured > 5 * 60_000 || failed);
+  const old =
+    failed ||
+    limits.some((l) => {
+      const at = Date.parse(l.measured_at);
+      return Number.isFinite(at) && now - at > STALE_AFTER_MS;
+    });
+  const limitOf = (kind: string) => limits.find((l) => l.kind === kind);
   return (
     <section className="chat-runtime" aria-label="モデルと使用量">
       <div className="chat-runtime-settings chat-runtime-line">
@@ -214,9 +352,18 @@ export function ChatRuntimeControls({
       {usageOpen ? (
         <div ref={usageBox} id={usageId} className="chat-runtime-usage">
           <small>選択は次の発言に適用。</small>
-          <small>直近の実行モデル: {usage?.model ?? "—"}</small>
-          <small>実効 effort: {usage?.effort || "—"}</small>
-          <small>コンテキスト: {context}</small>
+          <small>
+            直近の実行モデル: {withTime(usage?.model, usage?.model_measured_at)}
+          </small>
+          <small>
+            実効 effort: {withTime(usage?.effort, usage?.effort_measured_at)}
+          </small>
+          <small>
+            コンテキスト:{" "}
+            {context === "—"
+              ? "—"
+              : withTime(context, usage?.context_measured_at)}
+          </small>
           <div className="chat-runtime-settings">
             <small>
               契約利用枠（{provider} アカウント）{old ? "・古い値" : ""}
@@ -230,31 +377,16 @@ export function ChatRuntimeControls({
               {loading ? "取得中…" : "更新"}
             </button>
           </div>
-          <small>
-            5時間:{" "}
-            {limitText(
-              info?.rate_limits?.find((r) => r.kind === "session"),
-              now,
-            )}
-          </small>
-          <small>
-            週間:{" "}
-            {limitText(
-              info?.rate_limits?.find((r) => r.kind === "weekly_all"),
-              now,
-            )}
-          </small>
-          {info?.rate_limits
-            ?.filter((r) => r.kind !== "session" && r.kind !== "weekly_all")
+          <small>5時間: {limitText(limitOf("session"), now)}</small>
+          <small>週間: {limitText(limitOf("weekly_all"), now)}</small>
+          {limits
+            .filter((r) => r.kind !== "session" && r.kind !== "weekly_all")
             .map((r) => (
               <small key={r.kind}>
                 {r.kind}: {limitText(r, now)}
               </small>
             ))}
-          <small>
-            {failed ? "取得できませんでした。" : ""}
-            {info ? `取得: ${shortTime(info.measured_at)}` : ""}
-          </small>
+          {failed ? <small>取得できませんでした。</small> : null}
         </div>
       ) : null}
     </section>

@@ -47,6 +47,10 @@ let sendHold: Promise<void> | null = null;
 let sendBodies: unknown[] = [];
 let noticesBody: Notice[] = [];
 let runtimeBody: ChatRuntimeInfo;
+let runtimeCount = 0;
+let runtimeFail = false;
+let runtimeHold: Promise<void> | null = null;
+let chatFail = false;
 
 const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
   additions: [],
@@ -68,6 +72,10 @@ beforeEach(() => {
   calls.length = 0;
   sendError = null;
   sendHold = null;
+  runtimeCount = 0;
+  runtimeFail = false;
+  runtimeHold = null;
+  chatFail = false;
   sendBodies = [];
   noticesBody = [];
   runtimeBody = {
@@ -83,8 +91,16 @@ beforeEach(() => {
   const base = createMockApi(new MockStore(), { latencyMs: 0 });
   const api: ApiClient = {
     ...base,
-    chat: async () => structuredClone(chatBody),
-    chatRuntime: async () => structuredClone(runtimeBody),
+    chat: async () => {
+      if (chatFail) throw new Error("down");
+      return structuredClone(chatBody);
+    },
+    chatRuntime: async () => {
+      runtimeCount++;
+      if (runtimeFail) throw new Error("down");
+      if (runtimeHold) await runtimeHold;
+      return structuredClone(runtimeBody);
+    },
     notices: async () => ({ notices: structuredClone(noticesBody) }),
     chatSend: async (_n, req) => {
       calls.push("send");
@@ -908,9 +924,9 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
   const model = panel().getByLabelText("対話モデル");
   await waitFor(() => expect(model).toBeEnabled());
   expect(
-    panel().getByText("直近の実行モデル: claude-opus-example"),
+    panel().getByText(/^直近の実行モデル: claude-opus-example（取得 /),
   ).toBeVisible();
-  expect(panel().getByText("実効 effort: low")).toBeVisible();
+  expect(panel().getByText(/^実効 effort: low（取得 /)).toBeVisible();
   expect(
     panel().getByTitle(/^会話のコンテキストを使った割合/),
   ).toHaveTextContent("ctx 25%");
@@ -1285,9 +1301,9 @@ describe("使った割合と未取得の「—」", () => {
     await open();
     openUsage();
     await waitFor(() => expect(panel().getByText(/5時間: 30%/)).toBeVisible());
-    expect(panel().getByText("コンテキスト: 25%")).toBeVisible();
-    expect(panel().getByText("週間: 62%（リセット —）")).toBeVisible();
-    expect(panel().getByText("extra: 10%（リセット —）")).toBeVisible();
+    expect(panel().getByText(/^コンテキスト: 25%（取得 /)).toBeVisible();
+    expect(panel().getByText(/^週間: 62%（リセット —・取得 /)).toBeVisible();
+    expect(panel().getByText(/^extra: 10%（リセット —・取得 /)).toBeVisible();
   });
 
   it("5 つとも値の無い会話は「—」で出る", async () => {
@@ -1313,5 +1329,257 @@ describe("使った割合と未取得の「—」", () => {
     expect(panel().getByText("コンテキスト: —")).toBeVisible();
     expect(panel().getByText("5時間: —")).toBeVisible();
     expect(panel().getByText("週間: —")).toBeVisible();
+  });
+});
+
+describe("値を出し続ける・リセット済み・自動の取り直し（S4）", () => {
+  const iso = (offsetMs: number) =>
+    new Date(Date.now() + offsetMs).toISOString();
+  const limit = (
+    kind: string,
+    used: number,
+    resetsInMs: number | null,
+    agoMs = 0,
+  ) => ({
+    kind,
+    used_percent: used,
+    resets_at: resetsInMs === null ? null : iso(resetsInMs),
+    measured_at: iso(-agoMs),
+  });
+  const runtimeCalls = () => runtimeCount;
+
+  it("枠の取り直しに失敗しても、残してある枠と会話の値が消えず、「不明」「更新が必要」は出ない", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      rate_limits: [
+        limit("session", 30, 3_600_000),
+        limit("weekly_all", 62, 7_200_000),
+      ],
+      usage: {
+        model: "m1",
+        effort: "low",
+        input_tokens: 25000,
+        context_window: 100000,
+        model_measured_at: iso(0),
+        effort_measured_at: iso(0),
+        context_measured_at: iso(0),
+      },
+    });
+    runtimeFail = true;
+    await open();
+    openUsage();
+    await waitFor(() =>
+      expect(panel().getByText("取得できませんでした。")).toBeVisible(),
+    );
+    expect(panel().getByText(/^5時間: 30%（.*取得 /)).toBeVisible();
+    expect(panel().getByText(/^週間: 62%（.*取得 /)).toBeVisible();
+    expect(panel().getByText(/^コンテキスト: 25%（取得 /)).toBeVisible();
+    expect(panel().getByText(/古い値/)).toBeVisible();
+    expect(screen.getByTestId("chat-panel").textContent).not.toMatch(
+      /不明|更新が必要/,
+    );
+  });
+
+  it("枠の取り直しが終わるのを待たずに、残してある枠が先に出る", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      rate_limits: [limit("session", 30, 3_600_000)],
+    });
+    runtimeHold = new Promise<void>(() => {});
+    await open();
+    openUsage();
+    await waitFor(() => expect(panel().getByText(/^5時間: 30%/)).toBeVisible());
+  });
+
+  it("リセット時刻を過ぎた枠は前の割合のまま「リセット済み」と出て、1 回だけ自動で取り直し、新しい値で外れる", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      chatBody = chatOf({
+        session_id: "s",
+        rate_limits: [limit("session", 30, 60_000, 3_000)],
+      });
+      runtimeBody.rate_limits = [limit("session", 30, 60_000, 3_000)];
+      await open();
+      openUsage();
+      await waitFor(() => expect(runtimeCalls()).toBe(1));
+      runtimeBody.rate_limits = [];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000);
+      });
+      await waitFor(() => expect(runtimeCalls()).toBe(2));
+      // リセット後も古い値しか返らない: 前の値と「リセット済み」のまま、5 分の間は取り直さない。
+      expect(
+        panel().getByText(/^5時間: 30%（リセット済み・取得 /),
+      ).toBeVisible();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4 * 60_000);
+      });
+      expect(runtimeCalls()).toBe(2);
+      runtimeBody.rate_limits = [limit("session", 5, 5 * 3_600_000)];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(61_000);
+      });
+      await waitFor(() => expect(runtimeCalls()).toBe(3));
+      await waitFor(() =>
+        expect(panel().getByText(/^5時間: 5%（/)).toBeVisible(),
+      );
+      expect(panel().queryByText(/リセット済み/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+      });
+      expect(runtimeCalls()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("画面が裏の間は取り直さず、表に戻すと取り直す。変化の知らせでは取り直しが増えない", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      rate_limits: [limit("session", 30, -1_000, 60_000)],
+    });
+    runtimeBody.rate_limits = [limit("session", 30, -1_000, 60_000)];
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    try {
+      await open();
+      await waitFor(() => expect(runtimeCalls()).toBe(1)); // 欄を開いた時の取り直し
+      act(() =>
+        FakeEventSource.latest.send({
+          type: "workspace_changed",
+          workspace: "alpha",
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(runtimeCalls()).toBe(1);
+      visibility.mockReturnValue("visible");
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(runtimeCalls()).toBe(2));
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it("会話の読み直しに失敗しても、出していた会話の値が残る", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      usage: {
+        model: "m1",
+        effort: "low",
+        input_tokens: 25000,
+        context_window: 100000,
+        model_measured_at: iso(0),
+        effort_measured_at: iso(0),
+        context_measured_at: iso(0),
+      },
+    });
+    await open();
+    await waitFor(() =>
+      expect(
+        panel().getByTitle(/^会話のコンテキストを使った割合/),
+      ).toHaveTextContent("ctx 25%"),
+    );
+    chatFail = true;
+    act(() =>
+      FakeEventSource.latest.send({
+        type: "workspace_changed",
+        workspace: "alpha",
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(
+      panel().getByTitle(/^会話のコンテキストを使った割合/),
+    ).toHaveTextContent("ctx 25%");
+  });
+
+  it("枠ごとに 5 分を過ぎると「・古い値」が付く", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      rate_limits: [
+        limit("session", 30, 3_600_000, 1_000),
+        limit("weekly_all", 62, 7_200_000, 6 * 60_000),
+      ],
+    });
+    runtimeBody.rate_limits = [];
+    await open();
+    openUsage();
+    await waitFor(() =>
+      expect(panel().getByText(/契約利用枠.*・古い値/)).toBeVisible(),
+    );
+  });
+
+  it("新しい会話の直後に読み直しが失敗しても、前の会話の値は出ない", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      usage: {
+        model: "m1",
+        effort: "low",
+        input_tokens: 25000,
+        context_window: 100000,
+        model_measured_at: iso(0),
+        effort_measured_at: iso(0),
+        context_measured_at: iso(0),
+      },
+    });
+    await open();
+    await waitFor(() =>
+      expect(
+        panel().getByTitle(/^会話のコンテキストを使った割合/),
+      ).toHaveTextContent("ctx 25%"),
+    );
+    chatFail = true;
+    fireEvent.change(input(), { target: { value: "/clear" } });
+    fireEvent.click(panel().getByRole("button", { name: "送る" }));
+    await waitFor(() => expect(calls).toContain("new"));
+    await waitFor(() =>
+      expect(
+        panel().getByTitle(/^会話のコンテキストを使った割合/),
+      ).toHaveTextContent("ctx —"),
+    );
+  });
+
+  it("リセット済みの枠に、同じ過去のリセット時刻の値が返っても前の値のまま", async () => {
+    const past = iso(-60_000);
+    chatBody = chatOf({
+      session_id: "s",
+      rate_limits: [
+        {
+          kind: "session",
+          used_percent: 30,
+          resets_at: past,
+          measured_at: iso(-120_000),
+        },
+      ],
+    });
+    runtimeBody.rate_limits = [
+      {
+        kind: "session",
+        used_percent: 35,
+        resets_at: past,
+        measured_at: iso(0),
+      },
+    ];
+    await open();
+    openUsage();
+    await waitFor(() => expect(runtimeCalls()).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(panel().getByText(/^5時間: 30%（リセット済み/)).toBeVisible(),
+    );
+  });
+
+  it("Codex の保存済みの枠は、取り直しの前も Codex の枠として出る", async () => {
+    chatBody = chatOf({
+      session_id: "s",
+      engine: "codex",
+      rate_limits: [limit("session", 30, 3_600_000)],
+    });
+    runtimeFail = true;
+    await open();
+    openUsage();
+    await waitFor(() =>
+      expect(panel().getByText(/契約利用枠（Codex アカウント）/)).toBeVisible(),
+    );
   });
 });
