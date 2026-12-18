@@ -61,6 +61,9 @@ interface WaitingQuestion {
 const trimSpace = (s: string) =>
   s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 function questionTitle(q: Question) {
+  // 監督役の説明があるときは、その題名（保存された値をそのまま使う）。
+  if (q.explanation?.source === "supervisor" && q.explanation.title !== "")
+    return q.explanation.title;
   const raw = q.question_title;
   if (typeof raw === "string" && !/[\r\n\u0085\u2028\u2029]/u.test(raw)) {
     const title = trimSpace(raw);

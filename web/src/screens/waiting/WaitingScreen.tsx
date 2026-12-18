@@ -9,7 +9,7 @@ import {
 
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
-import { HoldAnswer } from "../../parts/HoldAnswer.tsx";
+import { AnswerBlock } from "../../parts/ExplainedHold.tsx";
 import {
   HoldAnswerNotices,
   SupervisorNote,
@@ -20,6 +20,7 @@ import { ImpactTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { Tag } from "../../parts/Tag.tsx";
+import { hasExplanation } from "../../parts/explanation.ts";
 import {
   type Judged,
   adjustWaitingCount,
@@ -173,7 +174,10 @@ function QuestionBody({
                       {time}
                     </span>
                   ) : null}
-                  <p className="waiting-question-body">{h.question}</p>
+                  {hasExplanation(h) &&
+                  typeof h.spec_draft_questions !== "number" ? null : (
+                    <p className="waiting-question-body">{h.question}</p>
+                  )}
                   {typeof h.spec_draft_questions === "number" ? (
                     <>
                       <SupervisorNote
@@ -188,7 +192,7 @@ function QuestionBody({
                       </p>
                     </>
                   ) : (
-                    <HoldAnswer
+                    <AnswerBlock
                       hold={h}
                       state={state}
                       draft={

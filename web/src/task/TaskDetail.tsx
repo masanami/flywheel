@@ -44,6 +44,10 @@ import {
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
+import {
+  ExplainedHold,
+  ExplainedHoldHistory,
+} from "../parts/ExplainedHold.tsx";
 import { HoldAnswer } from "../parts/HoldAnswer.tsx";
 import {
   HoldAnswerNotices,
@@ -55,6 +59,7 @@ import {
 import { Loading } from "../parts/Loading.tsx";
 import { Tag } from "../parts/Tag.tsx";
 import { When } from "../parts/When.tsx";
+import { hasExplanation } from "../parts/explanation.ts";
 import { useKeptList } from "../parts/keptList.ts";
 import { safeHref } from "../safeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
@@ -334,26 +339,44 @@ function TaskView({
               className="detail-question"
               data-testid="task-hold-question"
             >
-              <p data-testid="task-hold-id">保留: {h.hold_id}</p>
-              <SupervisorNote
-                findings={h.supervisor_findings}
-                recommendation={h.supervisor_recommendation}
-              />
-              <Markdown text={h.question} />
-              <HoldAnswer
-                hold={h}
-                state={answerState}
-                showNote={false}
-                draft={taskHoldQuestionDraft(
-                  show.challenge.title,
-                  id,
-                  task.title,
-                  task.id,
-                  h.hold_id,
-                  questionTitleOf(questions, agentName, id, h.hold_id),
-                  h.question,
-                )}
-              />
+              {hasExplanation(h) ? (
+                <ExplainedHold
+                  hold={h}
+                  state={answerState}
+                  draft={taskHoldQuestionDraft(
+                    show.challenge.title,
+                    id,
+                    task.title,
+                    task.id,
+                    h.hold_id,
+                    questionTitleOf(questions, agentName, id, h.hold_id),
+                    h.question,
+                  )}
+                />
+              ) : (
+                <>
+                  <p data-testid="task-hold-id">保留: {h.hold_id}</p>
+                  <SupervisorNote
+                    findings={h.supervisor_findings}
+                    recommendation={h.supervisor_recommendation}
+                  />
+                  <Markdown text={h.question} />
+                  <HoldAnswer
+                    hold={h}
+                    state={answerState}
+                    showNote={false}
+                    draft={taskHoldQuestionDraft(
+                      show.challenge.title,
+                      id,
+                      task.title,
+                      task.id,
+                      h.hold_id,
+                      questionTitleOf(questions, agentName, id, h.hold_id),
+                      h.question,
+                    )}
+                  />
+                </>
+              )}
             </div>
           ))}
           {openHolds.length === 0 ? (
@@ -752,11 +775,42 @@ function Holds({ holds }: { holds: Hold[] }) {
       <ol className="task-holds">
         {holds.map((h) => (
           <li key={h.hold_id} data-testid="task-hold">
-            <p data-testid="task-hold-listed-id">保留: {h.hold_id}</p>
-            <div className="detail-question">
-              <Markdown text={h.question} />
-            </div>
-            {h.answer !== null ? (
+            {hasExplanation(h) ? (
+              <ExplainedHoldHistory hold={h} />
+            ) : (
+              <>
+                <p data-testid="task-hold-listed-id">保留: {h.hold_id}</p>
+                <div className="detail-question">
+                  <Markdown text={h.question} />
+                </div>
+              </>
+            )}
+            {hasExplanation(h) ? (
+              h.closed_at !== null && h.answer === null ? (
+                <p>答えないまま閉じました。</p>
+              ) : h.answer === null ? (
+                <p>まだ答えていません。</p>
+              ) : (
+                <>
+                  {answeredBy(h) !== null ? (
+                    <p data-testid="task-hold-by">答えた人: {answeredBy(h)}</p>
+                  ) : null}
+                  {h.relay_quote !== null ? (
+                    <p data-testid="task-hold-quote">
+                      対話での発言の要旨: {h.relay_quote}
+                    </p>
+                  ) : null}
+                  {h.note_undelivered ? (
+                    <p data-testid="task-hold-note-undelivered">
+                      添えた文は作業者へ届いていません
+                    </p>
+                  ) : null}
+                  {h.replan ? (
+                    <p data-testid="task-hold-replan">計画の作り直しへ回した</p>
+                  ) : null}
+                </>
+              )
+            ) : h.answer !== null ? (
               <div data-testid="task-hold-answer">
                 <b>回答:</b>
                 <Markdown text={h.answer} />

@@ -1838,3 +1838,16 @@ func InsertPlanAwaitingApproval(t *testing.T, workspace string, challengeID int,
 		t.Fatalf("coretest: InsertPlanAwaitingApproval(%d): %v", challengeID, err)
 	}
 }
+
+// SetHoldExplanation はテスト専用のフィクスチャとして、課題 challengeID の保留の説明（hold.explanation の JSON）を書き込む。
+func SetHoldExplanation(t *testing.T, workspace string, challengeID int, explanationJSON string) {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE hold SET explanation = ? WHERE challenge_id = ?`, explanationJSON, challengeID)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: SetHoldExplanation: %v", err)
+	}
+}

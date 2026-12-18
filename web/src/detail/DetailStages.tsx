@@ -1,8 +1,10 @@
 import type { Hold, PlanQuestion, ShowCardResponse } from "../api/types.gen.ts";
 import { WHO_ANSWER_UNRECORDED } from "../labels.ts";
 import { ClampedText } from "../parts/ClampedText.tsx";
+import { ExplainedHoldHistory } from "../parts/ExplainedHold.tsx";
 import { NonGoalsView, PairsView } from "../parts/StagesDetail.tsx";
 import { When } from "../parts/When.tsx";
+import { hasExplanation } from "../parts/explanation.ts";
 import {
   ANSWERS_HEADING,
   BEFORE_LABEL,
@@ -15,6 +17,16 @@ import { Body } from "./PlanView.tsx";
 
 // 決めた問いと回答は引用の形（試作 v8 の .st-qa: 左 3px の線・問いは太字・答えた人と日時は補足の灰）。
 function Answer({ hold }: { hold: Hold }) {
+  if (hasExplanation(hold))
+    return (
+      <li data-testid="detail-qa-explained">
+        <ExplainedHoldHistory hold={hold} />
+        <small className="hint">
+          {answeredBy(hold) ?? WHO_ANSWER_UNRECORDED}{" "}
+          {hold.answered_at && <When at={hold.answered_at} />}
+        </small>
+      </li>
+    );
   return (
     <li>
       {hold.question.trim() && (
@@ -137,7 +149,7 @@ export function DetailStages({ show }: { show: ShowCardResponse }) {
           )}
           {latest && (
             <ol className="detail-qa">
-              <Answer hold={latest} />
+              <Answer key={latest.hold_id} hold={latest} />
             </ol>
           )}
           {standaloneDecision && (

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
-import type { Hold, HoldOption } from "../api/types.gen.ts";
+import type { Hold, HoldExplanation, HoldOption } from "../api/types.gen.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { useOperationNotices } from "../shell/operationNotices.tsx";
 import { ErrorText } from "./ErrorText.tsx";
@@ -12,6 +12,7 @@ import {
   failureText,
 } from "./decision.ts";
 import { errorMessage } from "./errorMessage.ts";
+import { explainedOption } from "./explanation.ts";
 
 export const CONVERSATION_ONLY_NOTE = "対話で伝えてください";
 export const HOLD_CHANGED_NOTE =
@@ -221,7 +222,9 @@ export function HoldOptions({
   hold,
   state,
 }: {
-  hold: Pick<Hold, "hold_id" | "options" | "check">;
+  hold: Pick<Hold, "hold_id" | "options" | "check"> & {
+    explanation?: HoldExplanation | null;
+  };
   state: HoldAnswerState;
 }) {
   const [chosen, setChosen] = useState<HoldOption | null>(null);
@@ -230,6 +233,10 @@ export function HoldOptions({
   useEffect(() => present(hold.hold_id), [present, hold.hold_id]);
   const phase = state.phaseOf(hold.hold_id);
   const failure = state.failureOf(hold.hold_id);
+  // 説明を持つ問いは、ボタン・確かめ・知らせを表示名で出し、選ぶと何が起きるかを添える（送る値は選択肢の識別のまま）。
+  const ex = hold.explanation ?? null;
+  const nameOf = (o: HoldOption) =>
+    ex === null ? o.label : explainedOption(ex, o.id).label;
   // 問いが変わっていた後は、読み直した問い（照合の値が変わる）が届くまで押せない。
   const sending =
     phase.kind === "sending" || state.staleChecks[hold.hold_id] === check;
@@ -249,7 +256,11 @@ export function HoldOptions({
         {hold.options.map((o) => {
           // 説明が名前と同じ文のときは、同じ語を 2 回並べない。
           const showDescription =
-            o.description !== "" && o.description.trim() !== o.label.trim();
+            ex === null &&
+            o.description !== "" &&
+            o.description.trim() !== o.label.trim();
+          // 説明を持つ問いの「選ぶと何が起きるか」は、保存された文をふつうの文字で出す。
+          const effect = ex === null ? null : explainedOption(ex, o.id).effect;
           // ボタンで選べる選択肢は、名前をボタンのラベルにだけ出し（見出しを重ねない）、説明は補足としてボタンの下に出す。
           return hasOptions(hold) && o.button === true ? (
             <li key={o.id} className="card" data-option={o.id}>
@@ -259,8 +270,16 @@ export function HoldOptions({
                 disabled={sending}
                 onClick={() => setChosen(o)}
               >
-                {o.label}
+                {nameOf(o)}
               </button>
+              {effect !== null ? (
+                <p
+                  className="hold-option-note"
+                  data-testid="hold-option-effect"
+                >
+                  {effect}
+                </p>
+              ) : null}
               {showDescription ? (
                 <div
                   className="hold-option-note"
@@ -272,7 +291,10 @@ export function HoldOptions({
             </li>
           ) : (
             <li key={o.id} className="card" data-option={o.id}>
-              <b>{o.label}</b>
+              <b>{nameOf(o)}</b>
+              {effect !== null ? (
+                <p data-testid="hold-option-effect">{effect}</p>
+              ) : null}
               {showDescription ? <Markdown text={o.description} /> : null}
               <p data-testid="hold-option-conversation">
                 {CONVERSATION_ONLY_NOTE}
@@ -287,7 +309,7 @@ export function HoldOptions({
           aria-label="回答の確かめ"
           data-testid="hold-confirm"
         >
-          <p>「{chosen.label}」で答えます。よろしいですか？</p>
+          <p>「{nameOf(chosen)}」で答えます。よろしいですか？</p>
           <button
             type="button"
             data-testid="hold-confirm-send"
@@ -296,7 +318,7 @@ export function HoldOptions({
               const o = chosen;
               // 確かめの箱は、応答が返るまで開いたままにする。
               void state
-                .answer(hold.hold_id, o.id, check, o.label)
+                .answer(hold.hold_id, o.id, check, nameOf(o))
                 .finally(() => setChosen(null));
             }}
           >
