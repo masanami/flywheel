@@ -906,8 +906,10 @@ it("通常 URL でも計画の本文とツリーを同時に読める", async ()
 
 const plan = (version: number, body: string) => ({
   body,
+  brief: null,
   created_at: "2026-11-01T00:00:00Z",
   spec: null,
+  tasks: [],
   topics: [],
   version,
 });

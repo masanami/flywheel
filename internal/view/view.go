@@ -121,19 +121,27 @@ func FromPlan(p core.Plan) Plan {
 
 // PlanDetail は show の plans の要素（Plan に J2 の構造化した出力 spec を足した形）。
 type PlanDetail struct {
-	Body      string          `json:"body"`
-	CreatedAt string          `json:"created_at"`
-	Spec      json.RawMessage `json:"spec"` // 無ければ null
+	Body string `json:"body"`
+	// Brief は計画の承認の本文（core の検査を通ったものだけ。書かれていない・検査に外れた・過去の形の計画では null）。
+	Brief     *ApprovalPlanBrief `json:"brief"`
+	CreatedAt string             `json:"created_at"`
+	Spec      json.RawMessage    `json:"spec"` // 無ければ null
+	// Tasks は版ごとの計画のタスク（計画に書かれた順。無ければ []）。
+	Tasks []PlanDetailTask `json:"tasks"`
 	// Topics は計画の論点と、論点ごとの回答（FromPlanTopics と同じ形。spec は J2 の出力そのままで回答を含まない）。無ければ []。
 	Topics  []PlanTopic `json:"topics"`
 	Version int         `json:"version"`
 }
 
 // FromPlans は show の plans を変換する。
-func FromPlans(ps []core.Plan, topics map[int][]core.PlanTopicView) []PlanDetail {
+func FromPlans(ps []core.Plan, topics map[int][]core.PlanTopicView, briefs map[int]*core.PlanBrief, tasks map[int][]core.PlanTaskView) []PlanDetail {
 	out := make([]PlanDetail, 0, len(ps))
 	for _, p := range ps {
-		d := PlanDetail{Body: p.Body, CreatedAt: FormatTimestamp(p.CreatedAt), Topics: FromPlanTopics(topics[p.Version]), Version: p.Version}
+		d := PlanDetail{Body: p.Body, Tasks: FromPlanDetailTasks(tasks[p.Version]), Topics: FromPlanTopics(topics[p.Version]), Version: p.Version}
+		d.CreatedAt = FormatTimestamp(p.CreatedAt)
+		if b := briefs[p.Version]; b != nil {
+			d.Brief = &ApprovalPlanBrief{What: b.What, Why: b.Why}
+		}
 		if p.Spec != nil {
 			d.Spec = json.RawMessage(*p.Spec)
 		}
@@ -900,7 +908,7 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		ObservationGroups:    FromRunObservationGroups(d.ObservationGroups),
 		Operations:           FromOperations(d.Operations),
 		Pairs:                FromPairs(core.Pairs(d.Expected, d.Actual)),
-		Plans:                FromPlans(d.Plans, d.PlanTopics),
+		Plans:                FromPlans(d.Plans, d.PlanTopics, d.PlanBriefs, d.PlanTasks),
 		RequestDocument:      FromRequestDocument(d.RequestDocument),
 		Requirement:          FromRequirement(d.Requirement),
 		Runs:                 FromShowRuns(d.Runs),

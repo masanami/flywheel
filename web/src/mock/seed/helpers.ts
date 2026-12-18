@@ -214,8 +214,10 @@ export const op = (
 
 export const plan = (version: number, body: string): PlanDetail => ({
   body,
+  brief: null,
   created_at: iso(300),
   spec: null,
+  tasks: [],
   topics: [],
   version,
 });

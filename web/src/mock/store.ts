@@ -51,6 +51,7 @@ import {
 } from "./seed/human-wait.ts";
 import { alphaInProgress } from "./seed/in-progress.ts";
 import { alphaPlanApproval } from "./seed/plan-approval.ts";
+import { alphaPlanScenes } from "./seed/plan-scenes.ts";
 import { alphaUnstarted } from "./seed/unstarted.ts";
 
 // 他のファイルが store.ts から読んでいる部品は、置き場を移したあともここから読める。
@@ -92,6 +93,12 @@ const ALPHA_ORDER = [
   "C-32",
   "C-33",
   "C-34",
+  "C-35",
+  "C-36",
+  "C-37",
+  "C-38",
+  "C-39",
+  "C-40",
 ];
 
 // workspace alpha の課題。課題の種類ごとのファイル（./seed/*.ts）から集め、ALPHA_ORDER の並びにそろえる。
@@ -99,6 +106,7 @@ function alphaItems(): MockChallenge[] {
   const all = [
     ...alphaUnstarted(),
     ...alphaPlanApproval(),
+    ...alphaPlanScenes(),
     ...alphaInProgress(),
     ...alphaCompletionApproval(),
     ...alphaHumanWait(),

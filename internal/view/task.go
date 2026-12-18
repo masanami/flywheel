@@ -418,3 +418,33 @@ func FromPlanView(p *core.PlanView) PlanOverviewResponse {
 type TaskCompleteResponse struct {
 	Task Task `json:"task"`
 }
+
+// PlanDetailTask は課題の詳細の plans[].tasks[] の 1 件（計画の版のタスク）。
+// id は承認の前の版では計画の中の識別子（key と同じ）、承認の後の版ではタスクの ID（"T-<n>"）で、depends_on の要素も同じ種類の値
+// （画面が前提を id と突き合わせられる）。status は承認の後の版だけ（承認の前は null）。
+// budget_impl_usd・budget_review_usd は実装の枠・レビュー対応の枠（計画が書いたときだけ。書いていなければ null）。
+type PlanDetailTask struct {
+	BudgetImplUSD   *float64 `json:"budget_impl_usd"`
+	BudgetReviewUSD *float64 `json:"budget_review_usd"`
+	DependsOn       []string `json:"depends_on"`
+	FlowReason      *string  `json:"flow_reason"`
+	ID              string   `json:"id"`
+	Key             string   `json:"key"`
+	PlannedFlow     *string  `json:"planned_flow"`
+	Status          *string  `json:"status"`
+	Title           string   `json:"title"`
+}
+
+// FromPlanDetailTasks は版のタスクを変換する（空でも `[]`）。
+func FromPlanDetailTasks(ts []core.PlanTaskView) []PlanDetailTask {
+	out := make([]PlanDetailTask, 0, len(ts))
+	for _, t := range ts {
+		d := PlanDetailTask{BudgetImplUSD: t.BudgetImplUSD, BudgetReviewUSD: t.BudgetReviewUSD, DependsOn: append([]string{}, t.DependsOn...), FlowReason: strOrNil(t.FlowReason), ID: t.Identifier(), Key: t.Key, PlannedFlow: strOrNil(t.PlannedFlow), Title: t.Title}
+		if t.Status != "" {
+			st := string(t.Status)
+			d.Status = &st
+		}
+		out = append(out, d)
+	}
+	return out
+}
