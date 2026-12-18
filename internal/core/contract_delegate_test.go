@@ -46,6 +46,8 @@ type fakeContractClient struct {
 	resumeOut ContractLaunchOutput
 	// onResume は resume のコマンドが動いている間に行うこと（nil なら何もしない）。
 	onResume func()
+	// onStatus は status のコマンドが動いている間に行うこと（nil なら何もしない）。
+	onStatus func()
 	// resumeFn が nil でなければ、resume の引数から返す値を決める（resumeOut より先に使う）。
 	resumeFn  func(cmd []string) ContractLaunchOutput
 	cancelOut ContractLaunchOutput
@@ -115,6 +117,9 @@ func (f *fakeContractClient) Status(_ context.Context, in ContractLaunchInput) (
 	defer f.mu.Unlock()
 	f.statuses = append(f.statuses, in.Command)
 	f.recordWorkDir("status", in.WorkDir)
+	if f.onStatus != nil {
+		f.onStatus()
+	}
 	if f.echoRunning {
 		return contractOut(ContractStateRunning, nil, func(st *ContractStatus) { st.RunID = in.Command[2] }), nil
 	}

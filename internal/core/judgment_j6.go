@@ -505,6 +505,9 @@ func prepareJ6(jc *j6Context, memoryIndex string) []JudgmentDataSection {
 			groups = append(groups, g)
 		}
 		g.count++
+		if r.ObservationUnchanged && r.ObservationCount > 1 {
+			g.count += int(r.ObservationCount) - 1 // 束の行は、寄せた確認の件数を足して数える
+		}
 		if n < g.minN {
 			g.min, g.minN = r.ID, n
 		}
