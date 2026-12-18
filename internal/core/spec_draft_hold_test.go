@@ -301,8 +301,8 @@ func TestHoldSpecDraft_ClosedSetsAreUnchanged(t *testing.T) {
 	if n := len(HoldKindValues()); n != 2 { // AC-295
 		t.Errorf("hold kinds = %d, want 2", n)
 	}
-	sum := sha256.Sum256(SVOutputSchema()) // answers の要素を、オブジェクトか null にし、任意の choice を足し、手の列挙に approve_plan（計画の承認の出番）を足したスキーマの要約値。
-	if got := hex.EncodeToString(sum[:]); got != "e34f41e2b5741f8cd161fe1f677661f3fd2951e57881b2513743fe94fe21e96c" {
+	sum := sha256.Sum256(SVOutputSchema()) // answers の要素を、オブジェクトか null にし、任意の choice を足し、手の列挙に approve_plan（計画の承認の出番）を足し、任意の explanation（人へ上げる説明）を足したスキーマの要約値。
+	if got := hex.EncodeToString(sum[:]); got != "204c5423a1b525db333a2c40a239a7d117eefd2878b9c07164f3192118087937" {
 		t.Errorf("supervisor output schema changed: sha256 = %s", got)
 	}
 }

@@ -663,6 +663,10 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 			if reached {
 				answerLimitHit = true
 				question = prefixSupervisorAnswerLimitQuestion(question)
+				if e := opts.Escalation; e != nil {
+					// 上限に達した待ちで、説明だけを書かせて上げたとき: 印は付けず（上限が優先）、調べたことと推奨は「詳しい記録」のために残す。
+					findingsColumn, recommendationColumn, actionColumn = e.Findings, e.Recommendation, e.ActionID
+				}
 			} else if e := opts.Escalation; e != nil {
 				supervisorStateColumn = string(SupervisorStateEscalated)
 				findingsColumn, recommendationColumn, actionColumn = e.Findings, e.Recommendation, e.ActionID
@@ -694,14 +698,27 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 	var explanationColumn any
 	if opts.prepared != nil {
 		prep := *opts.prepared
-		if answerLimitHit {
+		if answerLimitHit && (prep.Reason == "" || prep.Reason == preparedReasonDefault) {
 			prep.Reason = preparedReasonLimit
 		}
-		title, _ := titleColumn.(string)
-		ex, err := buildPreparedExplanation(ctx, tc.tx, tc.id, &prep, resolvedOptions, title)
-		if err != nil {
-			return 0, err
+		var sv *SVExplanation
+		if opts.Escalation != nil {
+			sv = opts.Escalation.explanation
 		}
+		var ex *HoldExplanation
+		if sv != nil {
+			ex = buildSupervisorExplanation(&prep, sv, resolvedOptions)
+			if kind == HoldKindHuman {
+				titleColumn = sv.Title // 監督役の説明があるときの題名は、監督役が書いたもの
+			}
+		} else {
+			title, _ := titleColumn.(string)
+			var err error
+			if ex, err = buildPreparedExplanation(ctx, tc.tx, tc.id, &prep, resolvedOptions, title); err != nil {
+				return 0, err
+			}
+		}
+		var err error
 		if explanationColumn, err = marshalHoldExplanation(ex); err != nil {
 			return 0, err
 		}

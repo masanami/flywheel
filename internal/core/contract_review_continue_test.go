@@ -454,22 +454,30 @@ func TestReviewContinue_SupervisorOffHoldsAsChildQuestion(t *testing.T) {
 	}
 }
 
-// AC-30b49d7c: 最後のオーナーの回答より後に、手が answer で結果が executed の対処の記録が 3 件ある課題では、続ける待ちは判断点を呼ばずにオーナーへ上がる。
+// AC-30b49d7c: 最後のオーナーの回答より後に、手が answer で結果が executed の対処の記録が 3 件ある課題では、続ける待ちはオーナーへ上がる。
+// 上限の後は、選べる手が「上げる」だけの説明だけの呼び出しを 1 回する（委譲先への再開は 3 回のまま・答えた回数も 3 のまま・「上げる」の記録が 1 件）。
 func TestReviewContinue_ThirdAnswerThenTheOwnerWithoutCalling(t *testing.T) {
 	t.Parallel()
 	f := continueFixture(t, continueWaitAction())
 	next := continueWaitAction()
 	next.Text = "REPORT-NEXT [gate review-continue, unit main]"
 	f.client.resumeOut = waitingOut(&next, nil)
-	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON("respond|.flywheel/flow/runs/ext-1/events.jsonl"))}}
+	answers := svJSON(answerJSON("respond|.flywheel/flow/runs/ext-1/events.jsonl"))
+	r := &seqRouter{seq: []JudgmentLaunchOutput{answers, answers, answers, svJSON(svEscalateWithExplanation(nil))}}
 	for i := 0; i < 4; i++ {
-		f.pollSV(t, r)
+		f.pollSeq(t, r)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM supervisor_action WHERE hand = 'answer' AND result = 'executed'`); n != 3 {
 		t.Fatalf("executed answers = %d, want 3", n)
 	}
-	if len(r.svSeen) != 3 || len(f.client.resumes) != 3 {
-		t.Fatalf("SV calls = %d resumes = %d, want 3 and 3 (the 4th wait is not given to the supervisor)", len(r.svSeen), len(f.client.resumes))
+	if n := f.count(t, `SELECT COUNT(*) FROM supervisor_action WHERE hand = 'escalate' AND result = 'executed'`); n != 1 {
+		t.Errorf("escalate records = %d, want 1", n)
+	}
+	if len(r.svSeen) != 4 || len(f.client.resumes) != 3 {
+		t.Fatalf("SV calls = %d resumes = %d, want 4 (3 answers + one explain-only call) and 3", len(r.svSeen), len(f.client.resumes))
+	}
+	if text := sectionsText(r.svSeen[3].Sections); !strings.Contains(text, "説明だけを書く呼び出し") || strings.Contains(text, "- answer:") {
+		t.Errorf("the 4th call is explain-only:\n%s", text)
 	}
 	if f.status(t, f.cid) != StatusAwaitingHuman || f.count(t, `SELECT COUNT(*) FROM hold`) != 1 {
 		t.Errorf("status = %s holds = %d, want the owner's hold", f.status(t, f.cid), f.count(t, `SELECT COUNT(*) FROM hold`))

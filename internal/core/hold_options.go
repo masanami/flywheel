@@ -52,6 +52,8 @@ type HoldEscalation struct {
 	Recommendation string
 	ActionID       int64
 	FailedQuestion bool
+	// explanation は、検査を通った監督役の説明（core の中だけが渡す。説明の対象の待ちだけ）。あれば、用意した文でなくこれを保存する。
+	explanation *SVExplanation
 }
 
 // ErrHoldOptionInvalid は、保留を作る入口が受けた選択肢が誤っている（識別の重なり・形の不正・見出しが空か複数行）ことを示す。
