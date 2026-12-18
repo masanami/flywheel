@@ -600,14 +600,17 @@ func (s *Store) expandAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult
 		return nil, ErrValidation
 	}
 	result := &J2AutoResult{}
-	if _, err := s.createExpandAdditions(ctx, in.AgentDecl); err != nil {
+	// 足す依頼を作る所と対象を選ぶ所は、枠の記録が無い古いタスクの見込みが分かるかを大きさごとの枠で決める。
+	// 足す処理 1 回の始めに読み直した写しを、この 2 つに渡す（判断 1 件ごとの読み直しは runJ2ExpandOnce）。
+	live := s.liveDeclaration(in.AgentDecl)
+	if _, err := s.createExpandAdditions(ctx, live); err != nil {
 		return nil, err
 	}
 	var targets []expandTarget
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		var ex []NotStarted
-		targets, ex, err = selectJ2ExpandTargets(ctx, tx, in.AgentDecl)
+		targets, ex, err = selectJ2ExpandTargets(ctx, tx, live)
 		result.NotStarted = append(result.NotStarted, ex...)
 		return err
 	})
@@ -661,6 +664,9 @@ func (s *Store) runJ2ExpandOnce(ctx context.Context, in J2AutoInput, jc *Judgmen
 	if jc.RateLimited() {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
 	}
+	// 1 回の実行の上限と大きさごとの枠は、足す判断 1 件ごとに読み直す。入力の組み立てと結果の検査に同じ写しを渡し、
+	// 1 件の中で値を変えない（docs/features/settings-apply-to-running-cycle.md）。呼び出し元の入力は書き換えない。
+	in.AgentDecl = s.liveDeclaration(in.AgentDecl)
 	maxBudget := in.AgentDecl.JudgmentBudgetFor(JudgmentJ2)
 	if err := s.checkCycleBudget(ctx, in.CycleID, maxBudget); err != nil {
 		if reason, ok := cycleRefusal(err); ok {

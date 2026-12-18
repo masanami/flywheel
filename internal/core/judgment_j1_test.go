@@ -28,7 +28,7 @@ func newAgentDeclForJ1Test(t *testing.T, s *Store, positionContent string) *Agen
 // beginJ1Cycle は classify --auto 相当の周を開始し、Y-<n> の ID を返す。
 func beginJ1Cycle(t *testing.T, s *Store, budgetUSD float64) string {
 	t.Helper()
-	c, err := s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "classify --auto", BudgetUSD: budgetUSD, Exclusive: false})
+	c, err := s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "classify --auto", BudgetUSD: budgetUSD, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}

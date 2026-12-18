@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -55,6 +56,13 @@ type planOne struct {
 // （selectLaunchTasks が決める）。承認済みの計画が今の宣言と合わない（委譲できない）課題は ok=false で、reason に人が読む
 // 理由を返す。
 func (s *Store) loadPlanCandidates(ctx context.Context, in DelegateInput, cid int64) (ones []planOne, ok bool, reason string, err error) {
+	ones, ok, reason, _, err = s.loadPlanCandidatesDetail(ctx, in, cid)
+	return ones, ok, reason, err
+}
+
+// loadPlanCandidatesDetail は loadPlanCandidates の本体。承認の後に足したタスクの実装の枠が 1 回の実行の上限を超えて、
+// そのタスクだけ始めないときは、候補（ones）からそのタスクを外し、始めない理由を dropped に返す（課題の残りは進める）。
+func (s *Store) loadPlanCandidatesDetail(ctx context.Context, in DelegateInput, cid int64) (ones []planOne, ok bool, reason string, dropped *NotStarted, err error) {
 	var ch *Challenge
 	var plan approvedPlan
 	var planOK bool
@@ -62,6 +70,7 @@ func (s *Store) loadPlanCandidates(ctx context.Context, in DelegateInput, cid in
 	var sel *launchSelection
 	var doneCovers map[string]bool
 	var onGoal bool
+	var facts planRunLimitFacts
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		if ch, err = loadChallenge(ctx, tx, cid); err != nil {
@@ -79,36 +88,56 @@ func (s *Store) loadPlanCandidates(ctx context.Context, in DelegateInput, cid in
 		if doneCovers, err = loadDoneTaskCovers(ctx, tx, cid); err != nil {
 			return err
 		}
+		if facts, err = loadPlanRunLimitFacts(ctx, tx, cid, int64(plan.Version)); err != nil {
+			return err
+		}
 		binding, err = loadSourceBindingByChallengeID(ctx, tx, cid)
 		return err
 	})
 	if err = classifyReadWriteErr(err); err != nil {
-		return nil, false, "", err
+		return nil, false, "", nil, err
 	}
 	if ch == nil || !planOK {
-		return nil, false, "承認済みの計画を引けない", nil
+		return nil, false, "承認済みの計画を引けない", nil, nil
 	}
-	validated, vok := validateJ2Output([]byte(plan.Spec), j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: binding != nil, SkipFlowReason: true, RecheckCriteria: true, DoneCovers: doneCovers})
+	validated, vok := validateJ2Output([]byte(plan.Spec), j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: binding != nil, SkipFlowReason: true, SkipRunLimit: true, RecheckCriteria: true, DoneCovers: doneCovers})
 	if !vok {
-		return nil, false, "承認済みの計画の構造化した出力が今の宣言と合わない", nil
+		return nil, false, "承認済みの計画の構造化した出力が今の宣言と合わない", nil, nil
 	}
 	if validated.Verdict != J2VerdictPlan {
-		return nil, false, "承認済みの計画の verdict が plan でない", nil
+		return nil, false, "承認済みの計画の verdict が plan でない", nil, nil
 	}
 	// 起動するタスクごとに候補を作る。対象のリポジトリはタスクの行のもの。
 	if len(sel.Tasks) == 0 {
-		return nil, false, "起動できるタスクが無い", nil
+		return nil, false, "起動できるタスクが無い", nil, nil
 	}
 	for i := range sel.Tasks {
 		repo, _ := in.ConnDecl.findConnectorRepo(sel.Tasks[i].Repo)
 		if repo == nil {
-			return nil, false, "起動するタスクのリポジトリが今の宣言に無い", nil
+			return nil, false, "起動するタスクのリポジトリが今の宣言に無い", nil, nil
+		}
+	}
+	// 実装の枠と 1 回の実行の上限の比べ（1 回の実行の上限は、いまの値を読み直す）。
+	verdict := decidePlanRunLimit(facts, validated, s.liveDeclaration(in.AgentDecl))
+	var blocked []planRunLimitBlock
+	for i := range sel.Tasks {
+		repo, _ := in.ConnDecl.findConnectorRepo(sel.Tasks[i].Repo)
+		if bl := verdict.blocksFor(taskIntID(&sel.Tasks[i])); len(bl) > 0 {
+			blocked = append(blocked, bl...)
+			continue
 		}
 		c := planCandidate{ID: ch.ID, Rank: priorityRank(ch.Priority), OffGoal: !onGoal, Seq: cid, TaskSeq: taskIntID(&sel.Tasks[i]),
 			SpecDraft: sel.SpecDrafts[sel.Tasks[i].ID]}
 		ones = append(ones, planOne{cand: c, repo: repo.Name})
 	}
-	return ones, true, "", nil
+	if len(blocked) > 0 {
+		detail := planRunLimitDetail(dedupePlanRunLimitBlocks(blocked))
+		if len(ones) == 0 {
+			return nil, false, detail, nil, nil
+		}
+		dropped = &NotStarted{ChallengeID: ch.ID, Reason: NotStartedPlanUnavailable, Detail: detail}
+	}
+	return ones, true, "", dropped, nil
 }
 
 // repoIdleWorkDir は契約のコマンドの作業ディレクトリ（リポジトリ単位）を返す。worktree は元のクローン、clone は
@@ -149,9 +178,12 @@ func (s *Store) planDelegation(ctx context.Context, in DelegateInput, targets []
 	byRepo := map[string][]planCandidate{}
 	var notStarted []NotStarted
 	for _, cid := range targets {
-		ones, ok, reason, err := s.loadPlanCandidates(ctx, in, cid)
+		ones, ok, reason, dropped, err := s.loadPlanCandidatesDetail(ctx, in, cid)
 		if err != nil {
 			return nil, err
+		}
+		if dropped != nil {
+			notStarted = append(notStarted, *dropped)
 		}
 		if ok {
 			for _, one := range ones {
@@ -696,6 +728,13 @@ func (s *Store) executePlan(ctx context.Context, in DelegateInput, jc *JudgmentC
 			}
 			item, ns, err := s.delegateOne(ctx, in, jc, *ch, &delegateRun{sch: sch, w: w, waitCtx: waitCtx, taskID: c.TaskSeq, draft: c.SpecDraft})
 			if err != nil {
+				// 起動の直前に 1 回の実行の上限が下がって枠を超えたときは、読み飛ばさず、始めなかった理由として残す。
+				var rl *planRunLimitError
+				if errors.As(err, &rl) {
+					record(delegateOutcome{rank: c.Rank, offGoal: c.OffGoal, seq: c.Seq, taskSeq: c.TaskSeq,
+						ns: &NotStarted{ChallengeID: c.ID, Reason: NotStartedPlanUnavailable, Detail: rl.Detail}})
+					return
+				}
 				// 1 件の課題の問題（承認済みの計画が今の宣言と合わない等）で、他の課題の委譲を
 				// 止めない。ストアの障害など、それ以外のエラーだけが全体を打ち切る。
 				if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrValidation) {
@@ -724,7 +763,15 @@ func (s *Store) executePlan(ctx context.Context, in DelegateInput, jc *JudgmentC
 		return outcomes[i].taskSeq < outcomes[j].taskSeq
 	})
 	result := &DelegateResult{}
+	seen := map[NotStarted]bool{}
 	for _, o := range outcomes {
+		// 同じ計画の同じ超過の理由は、候補ごとに重ねず 1 件にする。
+		if o.ns != nil && o.ns.Reason == NotStartedPlanUnavailable && strings.HasPrefix(o.ns.Detail, planRunLimitDetailPrefix) {
+			if seen[*o.ns] {
+				continue
+			}
+			seen[*o.ns] = true
+		}
 		appendDelegateOutcome(result, o.item, o.ns)
 	}
 	return result, nil
@@ -787,7 +834,17 @@ func (s *Store) runSingleDelegation(ctx context.Context, in DelegateInput, ch Ch
 	}
 	result := &DelegateResult{NotStarted: sel.NotStarted}
 	pcs := plan.candidatesOf(ch.ID)
+	if len(pcs) > 0 {
+		// 承認の後に足したタスクが 1 回の実行の上限を超えて外れたときの理由（残りのタスクは起動する）。
+		result.NotStarted = append(result.NotStarted, plan.notStarted...)
+	}
 	if len(pcs) == 0 {
+		// 全部のタスクが 1 回の実行の上限を超えて外れたときは、その理由（枠の額・上限・直し方）を誤りの文にする。
+		for _, n := range plan.notStarted {
+			if n.ChallengeID == ch.ID && n.Reason == NotStartedPlanUnavailable && strings.HasPrefix(n.Detail, planRunLimitDetailPrefix) {
+				return nil, &planRunLimitError{Detail: n.Detail}
+			}
+		}
 		// 委譲できない課題（承認済みの計画が宣言と合わない等）。従来どおりの検査でエラーにする。
 		item, ns, err := s.delegateOne(ctx, in, nil, ch, nil)
 		if err != nil {

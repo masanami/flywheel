@@ -253,7 +253,7 @@ func (s *Store) holdTaskJ5FormatLimit(ctx context.Context, in J5AutoInput, ch Ch
 			return errReconcileNotEligible
 		}
 		tc.taskID = &tid
-		opts, err := taskStopOptions(ctx, tc, stopHoldOptions(StopKindJudgmentFailed, in.AgentDecl))
+		opts, err := taskStopOptions(ctx, tc, stopHoldOptions(StopKindJudgmentFailed, s.liveDeclaration(in.AgentDecl)))
 		if err != nil {
 			return err
 		}

@@ -507,7 +507,7 @@ func TestChallengeRejection_IntegrationKeepsTheTasksClosesTheOperationFeedsJ2And
 		t.Fatal(err)
 	}
 	ch := f.detail(t, f.id).Challenge
-	prepared, ns, err := f.s.prepareJ2(context.Background(), ch, J2AutoInput{AgentDecl: f.agent, Upstream: f.upstream, ConnDecl: f.conn})
+	prepared, ns, err := f.s.prepareJ2(context.Background(), ch, J2AutoInput{AgentDecl: f.pinned(), Upstream: f.upstream, ConnDecl: f.conn})
 	if err != nil || ns != nil {
 		t.Fatalf("prepareJ2: ns %+v err %v", ns, err)
 	}
@@ -540,7 +540,7 @@ func TestChallengeRejection_ARejectionBeforeTheLatestPlanIsNotPassedToJ2(t *test
 		t.Fatal(err)
 	}
 	ch := f.detail(t, f.id).Challenge
-	prepared, _, err := f.s.prepareJ2(context.Background(), ch, J2AutoInput{AgentDecl: f.agent, Upstream: f.upstream, ConnDecl: f.conn})
+	prepared, _, err := f.s.prepareJ2(context.Background(), ch, J2AutoInput{AgentDecl: f.pinned(), Upstream: f.upstream, ConnDecl: f.conn})
 	if err != nil {
 		t.Fatal(err)
 	}

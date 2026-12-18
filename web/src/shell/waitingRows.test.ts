@@ -280,7 +280,7 @@ it("人待ちの先頭だけで見出しと時刻を決める", () => {
   expect(result[0]?.questions).toHaveLength(2);
 });
 
-it("#2109: 課題に結び付く行は先頭の番号を持つ。行の Issue の番号、一覧の値、課題の番号の順で選び、結び付かない行は持たない", () => {
+it("#2109: 課題に結び付く行は Issue の番号の有無によらず課題の番号（C-xxx）を先頭の番号に持ち、結び付かない行は持たない", () => {
   const nh = {
     ...emptyStatus.needs_human,
     challenges: [
@@ -312,7 +312,6 @@ it("#2109: 課題に結び付く行は先頭の番号を持つ。行の Issue �
     nh as unknown as StatusNeedsHuman,
     [],
     (id) => id,
-    (id) => ({ "C-1": 9999, "C-3": 1200 })[id],
   );
   const label = (kind: string, challengeId?: string) =>
     r.find(
@@ -320,14 +319,14 @@ it("#2109: 課題に結び付く行は先頭の番号を持つ。行の Issue �
         x.kind === kind &&
         (challengeId === undefined || x.challengeId === challengeId),
     )?.idLabel;
-  expect(label("plan_approval")).toBe("#1491");
+  expect(label("plan_approval")).toBe("C-1");
   expect(label("completion_approval")).toBe("C-2");
-  expect(label("operation", "C-3")).toBe("#1200");
+  expect(label("operation", "C-3")).toBe("C-3");
   expect(label("operation", "C-4")).toBe("C-4");
   expect(r.find((x) => x.kind === "slot")?.idLabel).toBeUndefined();
 });
 
-it("#2109: いま承認できない操作の行も、一覧の Issue の番号か課題の番号を持つ", () => {
+it("#2109: いま承認できない操作の行も、Issue の番号の有無によらず課題の番号を持つ", () => {
   const nh = {
     ...emptyStatus.needs_human,
     operations: [
@@ -335,11 +334,6 @@ it("#2109: いま承認できない操作の行も、一覧の Issue の番号�
       { id: "OP-2", challenge_id: "C-4", summary: "b", approvable: false },
     ],
   } as unknown as StatusNeedsHuman;
-  const r = buildBlockedOperationRows(
-    { name: "alpha" },
-    nh,
-    (id) => id,
-    (id) => (id === "C-3" ? 77 : undefined),
-  );
-  expect(r.map((x) => x.idLabel)).toEqual(["#77", "C-4"]);
+  const r = buildBlockedOperationRows({ name: "alpha" }, nh, (id) => id);
+  expect(r.map((x) => x.idLabel)).toEqual(["C-3", "C-4"]);
 });

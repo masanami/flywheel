@@ -46,6 +46,8 @@ type fakeContractClient struct {
 	resumeOut ContractLaunchOutput
 	// onResume は resume のコマンドが動いている間に行うこと（nil なら何もしない）。
 	onResume func()
+	// onStatus は status のコマンドが動いている間に行うこと（nil なら何もしない）。
+	onStatus func()
 	// resumeFn が nil でなければ、resume の引数から返す値を決める（resumeOut より先に使う）。
 	resumeFn  func(cmd []string) ContractLaunchOutput
 	cancelOut ContractLaunchOutput
@@ -115,6 +117,9 @@ func (f *fakeContractClient) Status(_ context.Context, in ContractLaunchInput) (
 	defer f.mu.Unlock()
 	f.statuses = append(f.statuses, in.Command)
 	f.recordWorkDir("status", in.WorkDir)
+	if f.onStatus != nil {
+		f.onStatus()
+	}
 	if f.echoRunning {
 		return contractOut(ContractStateRunning, nil, func(st *ContractStatus) { st.RunID = in.Command[2] }), nil
 	}
@@ -191,14 +196,14 @@ func newContractFixtureWith(t *testing.T, connectorsJSON string) *contractFixtur
 func (f *contractFixture) start(t *testing.T) (*ContractRunReport, error) {
 	t.Helper()
 	return f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5, Reconcile: f.branches,
 	})
 }
 
 func (f *contractFixture) poll(t *testing.T) []ContractRunReport {
 	t.Helper()
-	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
+	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
 	if err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
 	}
@@ -298,14 +303,14 @@ func TestStartContractDelegation_RejectsNonCLIConnectorAndNotInProgress(t *testi
 	f := newContractFixture(t)
 	other := newDelegateFixture(t)
 	_, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: f.cid, ConnectorID: "harness", AgentDecl: f.agent, ConnDecl: other.conn, Client: f.client, MaxBudgetUSD: 5,
+		ChallengeID: f.cid, ConnectorID: "harness", AgentDecl: f.pinned(), ConnDecl: other.conn, Client: f.client, MaxBudgetUSD: 5,
 	})
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("non-cli connector err = %v, want ErrValidation", err)
 	}
 	ch, _ := f.s.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "N", Description: "d", DoneCriteria: "c"})
 	_, err = f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: ch.ID, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, MaxBudgetUSD: 5,
+		ChallengeID: ch.ID, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, MaxBudgetUSD: 5,
 	})
 	if !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("not in progress err = %v, want ErrInvalidTransition", err)
@@ -527,7 +532,7 @@ func TestContractCommands_RunInTheChallengeRepoWorkDir(t *testing.T) {
 			f.client.last = contractOut(ContractStateRunning, nil, nil)
 			f.client.cancelOut = contractOut(ContractStateCancelled, nil, nil)
 			if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{
-				ChallengeID: f.cid, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}); err != nil {
+				ChallengeID: f.cid, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}); err != nil {
 				t.Fatalf("cancel: %v", err)
 			}
 			for _, name := range []string{"start", "status", "resume", "cancel"} {
@@ -617,7 +622,7 @@ func TestContractCommands_UseTheWorkDirRecordedAtStart(t *testing.T) {
 			f.client.last = contractOut(ContractStateRunning, nil, nil)
 			f.client.cancelOut = contractOut(ContractStateCancelled, nil, nil)
 			if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{
-				ChallengeID: f.cid, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}); err != nil {
+				ChallengeID: f.cid, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}); err != nil {
 				t.Fatalf("cancel: %v", err)
 			}
 			for _, name := range []string{"status", "resume", "cancel"} {

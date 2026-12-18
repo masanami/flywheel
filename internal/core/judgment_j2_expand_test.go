@@ -506,7 +506,7 @@ func TestExpand_RunCycleCreatesTheAdditionAndCallsJ2InThePlanPhase(t *testing.T)
 	f.setTaskStatus(t, "a", TaskStatusDone)
 	inv := &expandRecorder{out: []byte(expandAskOutput)}
 	cin := CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream,
 		Delegate: &fakeDelegator{}, Git: newFakeSlotGit(), Reconcile: newFakeBranchSource(), Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
 		WorkspaceGit: &fakeWorkspaceGit{},
 	}

@@ -115,7 +115,7 @@ func TestFinishSpecDraft_PollsAClassifiedChallengeInTheRecordedWorkDir(t *testin
 	}
 	// 呼び出し元が作業ディレクトリを渡しても、記録の値を使う。
 	f.client.last = sfOut(ContractStateRunning, "")
-	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		Git: f.git, CycleID: f.cycle(t, 100), WorkDir: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestFinishSpecDraft_PollsAClassifiedChallengeInTheRecordedWorkDir(t *testin
 	}
 	f.requireRecord(t, f.id, SpecDraftStateRunning, 1)
 	f.client.cancelOut = sfOut(ContractStateCancelled, "")
-	if _, err := f.s.CancelOpenSpecDraftRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.agent,
+	if _, err := f.s.CancelOpenSpecDraftRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.pinned(),
 		ConnDecl: f.conn, Client: f.client, WorkDir: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestFinishSpecDraft_RequiredFactsAreNotCounted(t *testing.T) {
 		st.RequestedAction = &ContractRequestedAction{Kind: contractRequestedKindReview, Decider: "human", Text: "見て", Options: []string{"land"}}
 		st.Artifacts = []ContractArtifact{{Kind: "pr", Ref: "https://github.com/o/r/pull/1"}, {Kind: "commit", Ref: "abc"}}
 	})
-	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		Git: f.git, CycleID: f.cycle(t, 100)}); err != nil {
 		t.Fatal(err)
 	}

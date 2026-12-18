@@ -363,7 +363,7 @@ func TestOverBudget_OnlyTheExceedingTasksRunIsCancelledAndHeldForThatTask_AC51_A
 	setBudgetTaskStatus(t, f.s, b, "verifying") // 起動できるタスクを a だけにする
 	// a は start で起動する（b は a の後なので、b の実行は直に足す）。
 	if _, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: id, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: id, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5, Reconcile: f.branches,
 	}); err != nil {
 		t.Fatalf("StartContractDelegation: %v", err)

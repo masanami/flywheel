@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -285,5 +287,76 @@ func TestCycleStatusText_UnreadableDeclarationReasonEscapesControlCharacters(t *
 	out := cycleStatusText(cs, time.Now(), 0)
 	if strings.Contains(out, "\x1b") || strings.Contains(out, "\nfake line") || !strings.Contains(out, "最後に読めた値で動いています") || strings.Contains(out, "件 / 上限") {
 		t.Errorf("output:\n%q", out)
+	}
+}
+
+// AC-03ffc9c3・AC-cf452006: サイクルが走っている間に出す上限は、周の記録の額（300）ではなく宣言の額で、テキスト・--json の
+// running（全体と側ごと）と shared_budget.limit_usd が同じ額になる。宣言を読めない間は、どこにも額を出さない。
+func TestCycleStatus_RunningShowsTheDeclaredCycleBudget(t *testing.T) {
+	ws, _ := runningCycleWorkspace(t, time.Second)
+	now := time.Now().UTC().Format(csTimeLayout)
+	sideID := coretest.InsertCycle(t, ws, "manual", 300_000_000, now)
+	coretest.Exec(t, ws, `UPDATE cycle SET side = 'exec' WHERE id = ?`, sideID)
+	coretest.InsertNamedLock(t, ws, "cycle_exec", sideID, 1, "host", now, now)
+
+	for _, limit := range []string{"33", "47.5"} { // 変えた直後ごとに、同じ額になる
+		writeAgentDeclaration(t, ws, `{"cycle_budget_usd": `+limit+`}`)
+		want, _ := strconv.ParseFloat(limit, 64)
+		code, out, errOut := runCLIRaw(t, "cycle", "status", "--workspace", ws)
+		if code != 0 {
+			t.Fatalf("exit = %d (%s)", code, errOut)
+		}
+		if wantText := fmt.Sprintf("上限 %.2f USD", want); !strings.Contains(out, wantText) {
+			t.Errorf("text lacks %q:\n%s", wantText, out)
+		}
+		doc := runJSON(t, ws, "cycle", "status")
+		if v := doc["running"].(map[string]any)["budget_usd"]; v != want {
+			t.Errorf("running.budget_usd = %v, want %v", v, want)
+		}
+		if v := doc["shared_budget"].(map[string]any)["limit_usd"]; v != want {
+			t.Errorf("shared_budget.limit_usd = %v, want %v", v, want)
+		}
+		sides := 0
+		for _, side := range doc["sides"].([]any) {
+			if sr, ok := side.(map[string]any)["running"].(map[string]any); ok {
+				sides++
+				if sr["budget_usd"] != want {
+					t.Errorf("side running.budget_usd = %v, want %v", sr["budget_usd"], want)
+				}
+			}
+		}
+		if sides < 1 {
+			t.Fatalf("sides = %v; want at least one running side", doc["sides"])
+		}
+	}
+
+	// 次の起動は周の記録の額を宣言の額へ合わせる（evalCycleBudgetTx）。その後も表示は同じ額（周の記録の額に依らない）。
+	coretest.Exec(t, ws, `UPDATE cycle SET budget_usd = 47500000`)
+	if code, out, _ := runCLIRaw(t, "cycle", "status", "--workspace", ws); code != 0 || !strings.Contains(out, "上限 47.50 USD") {
+		t.Errorf("after the launch: exit %d\n%s", code, out)
+	}
+	if doc := runJSON(t, ws, "cycle", "status"); doc["running"].(map[string]any)["budget_usd"] != 47.5 || doc["shared_budget"].(map[string]any)["limit_usd"] != 47.5 {
+		t.Errorf("after the launch: %v", doc["running"])
+	}
+
+	writeAgentDeclaration(t, ws, `{"cycle_budget_usd": `)
+	code, out, errOut := runCLIRaw(t, "cycle", "status", "--workspace", ws)
+	if code != 0 {
+		t.Fatalf("unreadable: exit = %d (%s)", code, errOut)
+	}
+	if strings.Contains(out, "/ 上限") {
+		t.Errorf("text shows a limit while the declaration is unreadable:\n%s", out)
+	}
+	doc := runJSON(t, ws, "cycle", "status")
+	if v, ok := doc["running"].(map[string]any)["budget_usd"]; !ok || v != nil {
+		t.Errorf("running.budget_usd = %v (present=%v), want null", v, ok)
+	}
+	if v, ok := doc["shared_budget"].(map[string]any)["limit_usd"]; !ok || v != nil {
+		t.Errorf("shared_budget.limit_usd = %v (present=%v), want null", v, ok)
+	}
+	for _, side := range doc["sides"].([]any) {
+		if sr, ok := side.(map[string]any)["running"].(map[string]any); ok && sr["budget_usd"] != nil {
+			t.Errorf("side running.budget_usd = %v, want null", sr["budget_usd"])
+		}
 	}
 }

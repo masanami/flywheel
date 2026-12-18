@@ -10,7 +10,7 @@ export const SETTINGS_CHANGE_EXAMPLE =
 
 export const RELOAD_LABEL = "読み直す";
 export const EDIT_EFFECT_NOTE =
-  "保存した値は、次に設定を読んだ時点（承認の後の判定・次のサイクル）から効きます。走っているサイクルは、前の値のまま終わります。";
+  "保存した値は、走っているサイクルでも、次に始めるものと次の判断から効きます。動いているタスクはそのまま続きます。";
 export const AMOUNT_INVALID_TEXT = "上限は 0 より大きい数にしてください。";
 export const CONFLICT_TEXT =
   "ほかの経路で設定が先に変わっています。読み直してから、もう一度変えてください。";

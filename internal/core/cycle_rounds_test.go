@@ -82,7 +82,7 @@ func (f *roundsFixture) input(inv JudgmentInvoker) CycleRunInput {
 	pr.Mergeable = &mergeable
 	f.j5.checks.prs["o/r#1"] = pr
 	return CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
 		Reconcile: f.branches, Checks: f.j5.checks, Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{}, Contract: f.client,
 		WorkspaceGit: f.wg, Wait: f.wait,
 	}
@@ -376,7 +376,7 @@ func TestProgressFingerprint_AC11_FailedJudgmentRecordsAreNotProgress(t *testing
 	inv := &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
 		return JudgmentLaunchOutput{Result: RunResultErrored, ErrorSummary: "boom"}
 	}}
-	cyc, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "t", BudgetUSD: 10})
+	cyc, err := f.s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "t", BudgetUSD: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestProgressFingerprint_AC11_FailedJudgmentRecordsAreNotProgress(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.s.ClassifyAutoJ1(ctx, J1AutoInput{AgentDecl: f.agent, Invoker: inv, CycleID: cyc.ID})
+	res, err := f.s.ClassifyAutoJ1(ctx, J1AutoInput{AgentDecl: f.pinned(), Invoker: inv, CycleID: cyc.ID})
 	if err != nil || len(res.Items) != 1 || res.Items[0].Result != RunResultErrored {
 		t.Fatalf("ClassifyAutoJ1 = %+v, %v, want one errored item", res, err)
 	}
@@ -573,7 +573,7 @@ func (f *delegateFixture) delegateCycleInput(c ContractClient, wait func(context
 	inv := &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput { return JudgmentLaunchOutput{Result: RunResultErrored} }}
 	f.agent.CyclePollIntervalSec = 5 // 待ちは 5 秒ごとに区切られる。1 回の待ちで 1 つの間隔になるよう、区切りの長さに合わせる
 	return CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
 		Reconcile: f.branches, Checks: checks, Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{}, Contract: c,
 		WorkspaceGit: &fakeWorkspaceGit{}, Wait: wait,
 	}
