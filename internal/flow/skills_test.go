@@ -496,4 +496,7 @@ func TestARunRecordWithoutTheSkillsFieldIsReopened(t *testing.T) {
 	if code := Resume(env, ResumeOptions{ID: *d.RunID, Input: "go", HasInput: true, PermissionMode: "auto", DelegatedRun: "R-ws"}); code != ExitOK {
 		t.Fatalf("resume exit %d: %s", code, out)
 	}
+	// 再開した runner が書き終えるのを待つ（待たないと、一時ディレクトリの片付けと重なって落ちる）。
+	f.waitState(*d.RunID, "succeeded")
+	f.waitRunnerExit(*d.RunID)
 }
