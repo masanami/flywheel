@@ -358,3 +358,86 @@ func TestTaskProgressSentence(t *testing.T) {
 		}
 	}
 }
+
+// 委譲の報告の問い（questions）から作る保留も、止まり方が同じ child_question でも説明を持たない（S1 の対象外）。
+func TestHoldExplanation_DelegationReportQuestionHasNone(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t)
+	id := f.newInProgress(t, "t", "P1", planSpec(nil))
+	f.deleg.result = JudgmentLaunchOutput{Result: RunResultSucceeded, StructuredOutput: reportJSON(func(m map[string]any) {
+		m["outcome"] = "questions"
+		m["questions"] = []any{map[string]any{"kind": "scope", "text": "QUESTION-ONE", "options": []string{"A", "B"}, "recommendation": nil}}
+	})}
+	f.runDelegation(t, id)
+	if n := f.count0(t, `SELECT COUNT(*) FROM hold`); n != 1 {
+		t.Fatalf("holds = %d, want 1", n)
+	}
+	if n := f.count0(t, `SELECT COUNT(*) FROM hold WHERE explanation IS NOT NULL`); n != 0 {
+		t.Fatalf("explanation was saved for a delegation report question")
+	}
+	if h := f.detail(t, id).Holds[0]; h.Explanation != nil {
+		t.Fatalf("explanation = %+v, want nil", h.Explanation)
+	}
+}
+
+// 説明のあり・なしで照合の値は同じ: 同じ問いの行の explanation を NULL にして読み直しても Check は変わらない。
+func TestHoldExplanation_CheckValueSameWithAndWithoutExplanation(t *testing.T) {
+	t.Parallel()
+	f := newGateWaitFixture(t, gateWait(func(a *ContractRequestedAction) {
+		a.OwnerText, a.PriorAnswers = gateOwnerText, map[string]int{"fix": 1}
+	}))
+	before, err := f.s.ListUnansweredHolds(context.Background())
+	if err != nil || len(before) != 1 || before[0].Explanation == nil {
+		t.Fatalf("before = %+v: %v", before, err)
+	}
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE hold SET explanation = NULL`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.s.ListUnansweredHolds(context.Background())
+	if err != nil || len(after) != 1 {
+		t.Fatalf("after = %+v: %v", after, err)
+	}
+	if after[0].Explanation != nil {
+		t.Fatalf("explanation = %+v, want nil", after[0].Explanation)
+	}
+	if before[0].Check == "" || before[0].Check != after[0].Check {
+		t.Fatalf("check differs: %q vs %q", before[0].Check, after[0].Check)
+	}
+}
+
+// 添えた文ありで答えても、記録される値と再開の引数は、説明の有無（owner_text の有無）で変わらない。
+func TestHoldExplanation_AnswerValuesWithNoteAreUnchanged(t *testing.T) {
+	t.Parallel()
+	var resumes, answers [2]string
+	for i, withTxt := range []bool{true, false} {
+		f := newGateWaitFixture(t, gateWait(func(a *ContractRequestedAction) {
+			if withTxt {
+				a.OwnerText = gateOwnerText
+			}
+		}))
+		f.answerChosenOption(t, "o1", "fix。落ちたのは lint")
+		var ans, opt string
+		if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT answer, answer_option FROM hold`).Scan(&ans, &opt)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if opt != "o1" || !strings.Contains(ans, "fix。落ちたのは lint") {
+			t.Fatalf("withTxt=%v: answer = %q (%q)", withTxt, ans, opt)
+		}
+		answers[i] = ans
+		f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
+		f.client.queue = []ContractLaunchOutput{gateWait(nil)}
+		f.poll(t)
+		resumes[i] = lastResume(t, f)
+	}
+	if answers[0] != answers[1] {
+		t.Fatalf("answers differ: %q vs %q", answers[0], answers[1])
+	}
+	if resumes[0] != resumes[1] || !strings.Contains(resumes[0], "--input fix --note fix。落ちたのは lint") {
+		t.Fatalf("resume args differ: %q vs %q", resumes[0], resumes[1])
+	}
+}
