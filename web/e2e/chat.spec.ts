@@ -1062,3 +1062,76 @@ test("AC-e99e27e4・AC-395bb08d: 開くボタンは「«」だけが見え、読
   const fold = panel.getByRole("button", { name: "対話の欄をたたむ" });
   await expect(fold).toHaveText("»");
 });
+
+test("S4: 画面を読み直した後、枠の取り直し（GET …/chat/runtime）の応答を止めたままでも、残した 5 つの値が先に出る", async ({
+  page,
+}) => {
+  const now = Date.now();
+  const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let runtimeAsked = 0;
+  await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/chat/runtime")) {
+      runtimeAsked++;
+      // 取り直しの応答は止めたまま（テストの終わりに放す）。
+      await held;
+      await route.abort();
+      return;
+    }
+    await route.fulfill({
+      json: {
+        cost_usd: 0,
+        session_id: "s-1",
+        additions: [],
+        started_at: iso(-60_000),
+        state: "idle",
+        messages: [],
+        rate_limits: [
+          {
+            kind: "session",
+            used_percent: 30,
+            resets_at: iso(3_600_000),
+            measured_at: iso(-1_000),
+          },
+          {
+            kind: "weekly_all",
+            used_percent: 62,
+            resets_at: iso(7_200_000),
+            measured_at: iso(-1_000),
+          },
+        ],
+        usage: {
+          model: "claude-test-model",
+          effort: "high",
+          input_tokens: 25000,
+          context_window: 100000,
+          model_measured_at: iso(-1_000),
+          effort_measured_at: iso(-1_000),
+          context_measured_at: iso(-1_000),
+        },
+      },
+    });
+  });
+  try {
+    await page.goto("/?mock=chat-http");
+    await page.reload();
+    const panel = page.getByTestId("chat-panel");
+    await expect(panel.getByText("ctx 25%")).toBeVisible();
+    await panel.getByRole("button", { name: "使用量" }).click();
+    await expect(
+      panel.getByText(/^直近の実行モデル: claude-test-model（/),
+    ).toBeVisible();
+    await expect(panel.getByText(/^実効 effort: high（/)).toBeVisible();
+    await expect(panel.getByText(/^コンテキスト: 25%（/)).toBeVisible();
+    await expect(panel.getByText(/^5時間: 30%（/)).toBeVisible();
+    await expect(panel.getByText(/^週間: 62%（/)).toBeVisible();
+    // 取り直しは出ているが応答は止まったまま（その間も値は消えない）。
+    expect(runtimeAsked).toBeGreaterThan(0);
+    await expect(panel.getByRole("button", { name: "取得中…" })).toBeVisible();
+  } finally {
+    release();
+  }
+});

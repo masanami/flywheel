@@ -240,8 +240,8 @@ func TestChatRuntime_LimitsAreSeparatedByEngine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.ws, ".flywheel", "agent.json"), []byte(`{"primary_engine":"codex"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if c := getChat(t, e.port); len(c.RateLimits) != 0 {
-		t.Fatalf("the Codex field shows the Claude limits: %+v", c.RateLimits)
+	if c := getChat(t, e.port); len(c.RateLimits) != 0 || c.SessionID != nil || c.Engine != "codex" {
+		t.Fatalf("the Codex field shows the Claude limits, or no engine without a conversation: %+v", c)
 	}
 	e.inv.setRuntime(claudeLimits(
 		core.ChatRateLimit{Kind: "weekly_all", UsedPercent: 5, MeasuredAt: now},
@@ -262,7 +262,7 @@ func TestChatRuntime_LimitsAreSeparatedByEngine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.ws, ".flywheel", "agent.json"), []byte(`{"primary_engine":"claude"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if c := getChat(t, e.port); len(c.RateLimits) != 1 || c.RateLimits[0].Kind != "session" || c.RateLimits[0].UsedPercent != 30 {
+	if c := getChat(t, e.port); c.Engine != "claude" || len(c.RateLimits) != 1 || c.RateLimits[0].Kind != "session" || c.RateLimits[0].UsedPercent != 30 {
 		t.Fatalf("claude GET chat: %+v", c.RateLimits)
 	}
 }
@@ -343,7 +343,7 @@ func TestChatRuntime_TheOpenConversationsEngineWinsOverTheDeclaration(t *testing
 	if err := os.WriteFile(filepath.Join(e.ws, ".flywheel", "agent.json"), []byte(`{"primary_engine":"codex"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if c := getChat(t, e.port); len(c.RateLimits) != 1 || c.RateLimits[0].Kind != "session" || c.RateLimits[0].UsedPercent != 30 {
+	if c := getChat(t, e.port); c.Engine != "claude" || len(c.RateLimits) != 1 || c.RateLimits[0].Kind != "session" || c.RateLimits[0].UsedPercent != 30 {
 		t.Fatalf("GET chat with a Claude conversation under a Codex declaration: %+v", c.RateLimits)
 	}
 	e.inv.setRuntime(claudeLimits(core.ChatRateLimit{Kind: "weekly_all", UsedPercent: 5, MeasuredAt: now}))
