@@ -152,7 +152,11 @@ type ApprovalSummary struct {
 	OtherPendingOperations []ApprovalOtherOperation `json:"other_pending_operations"`
 	Pairs                  []StagePair              `json:"pairs"`
 	Plan                   *ApprovalPlan            `json:"plan"`
-	Releases               []ApprovalRelease        `json:"releases"`
+	// ProvisionalIDs は、完了確認待ちで、人が承認すると認めたことになる監督役の見てほしいもの（仮決め）の ID（"PD-<n>"）の組
+	// （無ければ空の配列。計画の承認待ちでも空）。行の中身は載せない。② の要求本文の provisional_ids へ、見せた組をそのまま返す
+	// （② の時点の組と違えば conflict）。
+	ProvisionalIDs []string          `json:"provisional_ids"`
+	Releases       []ApprovalRelease `json:"releases"`
 	// SpecDraftAnswers は下書きづくりの記録の答えと添え書き（課題の詳細の spec_draft.answers と同じ要素。記録が無ければ []）。
 	// SpecPath は仕様の文書の場所（無ければ null）。
 	SpecDraftAnswers []SpecDraftAnswer        `json:"spec_draft_answers"`
@@ -214,6 +218,7 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 		Kind:                   string(p.Kind),
 		OtherPendingOperations: make([]ApprovalOtherOperation, 0, len(p.OtherPendingOperations)),
 		Pairs:                  FromPairs(p.Pairs),
+		ProvisionalIDs:         p.ProvisionalIDs(),
 		Releases:               make([]ApprovalRelease, 0, len(decisions)),
 		SpecDraftAnswers:       fromSpecDraftAnswers(p.SpecDraftAnswers),
 		SpecPath:               p.SpecPath,

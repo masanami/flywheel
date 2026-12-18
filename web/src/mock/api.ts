@@ -438,6 +438,7 @@ export function createMockApi(
             .filter((o) => o.state === "pending" && o.kind !== "release")
             .map((o) => ({ id: o.id, kind: o.kind, summary: o.summary })),
           pairs: pairsOf(m.stages),
+          provisional_ids: [],
           plan:
             kind === "plan" && plan
               ? {
