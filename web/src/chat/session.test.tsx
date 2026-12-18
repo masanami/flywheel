@@ -112,6 +112,7 @@ const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
   additions: [],
   cost_usd: 0,
   messages: [],
+  rate_limits: [],
   session_id: null,
   started_at: null,
   state: "idle",

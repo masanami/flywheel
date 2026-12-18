@@ -156,13 +156,15 @@ type ChatResponse struct {
 	CostUnknown bool           `json:"cost_unknown,omitempty"`
 	CostUSD     float64        `json:"cost_usd"`
 
-	Engine    string        `json:"engine,omitempty"`
-	Messages  []ChatMessage `json:"messages"`
-	SessionID *string       `json:"session_id"`
-	Settings  *ChatSettings `json:"settings,omitempty"`
-	StartedAt *string       `json:"started_at"`
-	State     string        `json:"state"`
-	Usage     *ChatUsage    `json:"usage,omitempty"`
+	Engine   string        `json:"engine,omitempty"`
+	Messages []ChatMessage `json:"messages"`
+	// RateLimits は、残してある 5 時間の枠と週の枠（実行エンジンごと。無ければ []）。会話が無いときも返す。
+	RateLimits []ChatRateLimit `json:"rate_limits"`
+	SessionID  *string         `json:"session_id"`
+	Settings   *ChatSettings   `json:"settings,omitempty"`
+	StartedAt  *string         `json:"started_at"`
+	State      string          `json:"state"`
+	Usage      *ChatUsage      `json:"usage,omitempty"`
 }
 
 // ChatPostViewing は `POST …/chat/messages` の入力の viewing（欄が見せていた課題とタスク。題名は core が読む）。
@@ -195,9 +197,9 @@ type ChatAddition struct {
 	Viewing   *ChatViewing `json:"viewing"`
 }
 
-// FromChat は読んだ会話を ChatResponse へ変換する。
-func FromChat(c *core.Chat) ChatResponse {
-	out := ChatResponse{Additions: make([]ChatAddition, 0, len(c.Additions)), CostUSD: c.CostUSD, Messages: make([]ChatMessage, 0, len(c.Messages)), State: ChatStateIdle}
+// FromChat は読んだ会話と、残してある枠の値（limits）を ChatResponse へ変換する。
+func FromChat(c *core.Chat, limits []core.ChatRateLimit) ChatResponse {
+	out := ChatResponse{Additions: make([]ChatAddition, 0, len(c.Additions)), CostUSD: c.CostUSD, Messages: make([]ChatMessage, 0, len(c.Messages)), RateLimits: fromChatRateLimits(limits), State: ChatStateIdle}
 	for _, a := range c.Additions {
 		v := ChatAddition{Body: a.Body, CreatedAt: FormatTimestamp(a.CreatedAt), ID: a.ID, State: string(a.State)}
 		if a.Viewing != nil {
@@ -217,7 +219,7 @@ func FromChat(c *core.Chat) ChatResponse {
 			out.Settings = &ChatSettings{Model: c.Session.Settings.Model, Effort: c.Session.Settings.Effort}
 		}
 		if u := c.Session.Usage; u != nil {
-			out.Usage = &ChatUsage{Model: u.Model, Effort: u.Effort, InputTokens: u.InputTokens, ContextWindow: u.ContextWindow, MeasuredAt: FormatTimestamp(u.MeasuredAt)}
+			out.Usage = fromChatSessionUsage(u)
 		}
 	}
 	for _, m := range c.Messages {

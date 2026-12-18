@@ -52,6 +52,7 @@ const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
   additions: [],
   cost_usd: 0,
   messages: [],
+  rate_limits: [],
   session_id: null,
   started_at: null,
   state: "idle",
@@ -890,7 +891,9 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
       effort: "low",
       input_tokens: 25000,
       context_window: 100000,
-      measured_at: new Date().toISOString(),
+      model_measured_at: new Date().toISOString(),
+      effort_measured_at: new Date().toISOString(),
+      context_measured_at: new Date().toISOString(),
     },
   });
   runtimeBody.rate_limits = [
@@ -898,6 +901,7 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
       kind: "session",
       used_percent: 30,
       resets_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+      measured_at: new Date().toISOString(),
     },
   ];
   await open();
@@ -979,7 +983,9 @@ it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と
       effort: "low",
       input_tokens: 25000,
       context_window: 100000,
-      measured_at: new Date().toISOString(),
+      model_measured_at: new Date().toISOString(),
+      effort_measured_at: new Date().toISOString(),
+      context_measured_at: new Date().toISOString(),
     },
   });
   runtimeBody.rate_limits = [
@@ -987,6 +993,7 @@ it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と
       kind: "session",
       used_percent: 30,
       resets_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+      measured_at: new Date().toISOString(),
     },
   ];
   await open();

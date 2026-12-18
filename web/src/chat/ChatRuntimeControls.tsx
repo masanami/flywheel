@@ -126,7 +126,9 @@ export function ChatRuntimeControls({
   );
   const efforts = selected?.efforts ?? [];
   const context =
-    usage && usage.context_window > 0
+    usage?.context_window != null &&
+    usage.input_tokens != null &&
+    usage.context_window > 0
       ? percent(100 * (1 - usage.input_tokens / usage.context_window))
       : "不明";
   const measured = info ? Date.parse(info.measured_at) : null;
@@ -187,7 +189,7 @@ export function ChatRuntimeControls({
           </select>
         </label>
         <small
-          title={`${CONTEXT_REMAINING_TITLE}${usage?.measured_at ? `（${usage.measured_at}）` : ""}`}
+          title={`${CONTEXT_REMAINING_TITLE}${usage?.context_measured_at ? `（${usage.context_measured_at}）` : ""}`}
         >
           残量 {context}
         </small>

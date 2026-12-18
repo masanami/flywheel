@@ -1241,7 +1241,10 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO chat_message (session_id, role, body, state, created_at, ended_at) VALUES (1, 'flywheel', '待ちと仮決め', 'done', ?, ?)`, []any{at, at}},
 			{`INSERT INTO chat_waiting_notified (waiting_key, message_id, notified_at) VALUES ('["w","plan","C-1"]', 3, ?)`, []any{at}},
 			{`INSERT INTO chat_provisional_prompt (message_id) VALUES (3)`, nil},
-			{`UPDATE chat_session SET engine_cost_total = 1250000 WHERE id = 1`, nil},
+			{`UPDATE chat_session SET engine_cost_total = 1250000, actual_model = 'm', actual_effort = 'high', context_input_tokens = 10, context_window = 100,
+			  usage_measured_at = ?, actual_effort_measured_at = ?, context_measured_at = ? WHERE id = 1`, []any{at, at, at}},
+			{`INSERT INTO chat_rate_limit (engine, kind, used_percent, resets_at, measured_at) VALUES ('claude', 'session', 30.5, ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_rate_limit (engine, kind, used_percent, resets_at, measured_at) VALUES ('codex', 'weekly_all', 62, NULL, ?)`, []any{at}},
 			{`UPDATE chat_message SET charged_challenge_id = 1 WHERE id = 2`, nil},
 			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at, position_body_chars, position_activity_count)
 			  VALUES (2, 'req-1', 'question', 'AskUserQuestion', '', '[{"question":"どちら \"q\"","options":[{"label":"A","description":"d"}],"multi_select":false}]', 'answered', '{"answers":{"どちら \"q\"":"A"}}', ?, ?, 2, 1)`, []any{at, at}},
