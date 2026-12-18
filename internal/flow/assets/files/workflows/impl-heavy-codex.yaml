@@ -240,6 +240,11 @@ steps:
   implement-stalled:                                 # #1901: 実装が時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
     question_title: 時間切れになった実装を続けるか
+    owner_text:
+      situation: 実装が時間の上限に達して止まりました。そこまでの作業は残っています。
+      options:
+        continue: { label: 続ける, effect: 止まった所から残りの実装を進める }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     requested_action: 実装のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
@@ -251,6 +256,11 @@ steps:
   self-review-fix-stalled:                                 # #1901: セルフレビューの指摘を直すが時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
     question_title: 時間切れになった指摘の修正を続けるか
+    owner_text:
+      situation: 指摘の修正が時間の上限に達して止まりました。そこまでの作業は残っています。
+      options:
+        continue: { label: 続ける, effect: 止まった所から残りの修正を進める }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     requested_action: セルフレビューの指摘を直すのステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
@@ -372,6 +382,12 @@ steps:
   quality-failed:                                   # #1901: 品質ゲートが落ちた。実行を失敗で終わらせず、ここで止める（落ちた出力は待ちの詳細に載る）
     kind: gate
     question_title: 品質検査の失敗を直すか、再実行するか
+    owner_text:
+      situation: 変更の品質検査が落ちたため、作業を止めています。
+      options:
+        fix: { label: 試験を直す, effect: 落ちた原因を直してから検査をやり直す }
+        rerun: { label: もう一度検査する, effect: 直さずに回し直す }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     run_record_basis: true                          # 監督役がこの待ちを出した実行の記録（検査のログなど）を根拠に示せる（その待ちを出した実行のものだけ）
@@ -386,6 +402,11 @@ steps:
   quality-stalled:                                  # #1901: 品質ゲートが時間切れになった・結果を返さずに止まった（落ちた出力は無い）
     kind: gate
     question_title: 止まった品質検査を再実行するか
+    owner_text:
+      situation: 変更の品質検査が、結果を出さずに止まりました。試験の不合格とは限りません。
+      options:
+        rerun: { label: もう一度検査する, effect: 検査だけを回し直す }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     run_record_basis: true                          # 監督役がこの待ちを出した実行の記録（検査のログなど）を根拠に示せる（その待ちを出した実行のものだけ）
@@ -449,6 +470,11 @@ steps:
   ci-pending:                                       # CI を待ちきれなかった・失敗ログの無い red（新情報が無いので fix へは送らない。W1）
     kind: gate
     question_title: CI の結果を再確認するか
+    owner_text:
+      situation: 検査の結果から、直すべき失敗を読み取れませんでした。
+      options:
+        recheck: { label: もう一度確かめる, effect: 検査の結果を読み直す }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     requested_action: CI の結果から直すべき失敗を読み取れなかった（時間内に終わらなかった、または失敗ログが空だった）。CI を確かめてから recheck を渡して resume（止めるなら abort）
@@ -587,6 +613,11 @@ steps:
   respond-stalled:                                 # #1901: レビュー対応が時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
     question_title: 時間切れになったレビュー対応を続けるか
+    owner_text:
+      situation: レビュー対応が時間の上限に達して止まりました。そこまでの作業は残っています。
+      options:
+        continue: { label: 続ける, effect: 止まった所から残りのレビュー対応を進める }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     requested_action: レビュー対応のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
@@ -626,6 +657,11 @@ steps:
   review-continue:                                  # 続ける・やり直すだけで進む待ち。答える者を問わない（decider: any）。人あての review-human とは別のゲート
     kind: gate
     question_title: レビュー対応を続けるか、やり直すか
+    owner_text:
+      situation: レビュー対応が、変更を加えずに途中で止まりました。
+      options:
+        respond: { label: 続ける, effect: レビュー対応の残りの作業を行う }
+        abort: { label: やめる, effect: この作業を中止し、失敗として終える }
     type: input
     decider: any
     run_record_basis: true                          # 答える者は、この待ちを出した実行の記録を根拠に示してよい

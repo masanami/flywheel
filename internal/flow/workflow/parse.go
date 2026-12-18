@@ -79,7 +79,7 @@ type kindSpec struct {
 var kinds = map[string]kindSpec{
 	"command": {keys: []string{"kind", "description", "run", "with", "output", "outcome_field", "exit", "timeout", "slot", "on"}},
 	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "pin_effort", "allow_pr_merge", "read_only", "session", "add_dirs", "tools", "skills", "with", "output", "budget_usd", "timeout", "slot", "on"}},
-	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "question_title", "inputs", "observe", "contract_kind", "refresh", "run_record_basis", "delegate_inputs", "with", "on"}},
+	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "question_title", "owner_text", "inputs", "observe", "contract_kind", "refresh", "run_record_basis", "delegate_inputs", "with", "on"}},
 	// select は参照 1 つの enum 値をそのまま outcome にする（副作用なし）。with・output は持たない。
 	"select": {keys: []string{"kind", "description", "value", "on"}},
 	// workspace と pull-request は出力の形を Go が決める（output を書かせない。builtin.go）。
@@ -733,6 +733,9 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 			}
 		case "requested_action":
 			s.RequestedAction, _ = p.str(f.val, fw)
+		case "owner_text":
+			s.OwnerText = p.ownerText(f.val, fw)
+			s.OwnerTextLine = f.knode.Line
 		case "inputs":
 			s.GateInputs = p.outcomeList(f.val, fw)
 		case "observe":
@@ -1169,4 +1172,43 @@ func ParseRef(s string) (*Ref, error) {
 		return &Ref{Kind: RefGate, Name: strings.TrimPrefix(s, "$gate."), Raw: s}, nil
 	}
 	return nil, fmt.Errorf("%q is not a reference; the only forms are $inputs.<name>, $steps.<step>.<field>[.<field>...], $edge.<name>, $gate.note, $gate.approved_ref (no operators, concatenation, indexing or defaults, see §3.3)", s)
+}
+
+// ownerText は関門の owner_text（situation と options）を読む。形の誤りはここで、中身の検査（inputs との突き合わせ・
+// 長さ・重なり）は validate が行う。
+func (p *parser) ownerText(n *yaml.Node, what string) *OwnerText {
+	pairs, ok := p.mapping(n, what)
+	if !ok || !p.allowKeys(pairs, what, "situation", "options") {
+		return nil
+	}
+	ot := &OwnerText{}
+	for _, pr := range pairs {
+		switch pr.key {
+		case "situation":
+			ot.Situation, _ = p.str(pr.val, what+".situation")
+		case "options":
+			opts, ok := p.mapping(pr.val, what+".options")
+			if !ok {
+				continue
+			}
+			for _, o := range opts {
+				ow := what + ".options." + o.key
+				fields, ok := p.mapping(o.val, ow)
+				if !ok || !p.allowKeys(fields, ow, "label", "effect") {
+					continue
+				}
+				oo := &OwnerOption{Value: o.key, Line: o.knode.Line}
+				for _, f := range fields {
+					switch f.key {
+					case "label":
+						oo.Label, _ = p.str(f.val, ow+".label")
+					case "effect":
+						oo.Effect, _ = p.str(f.val, ow+".effect")
+					}
+				}
+				ot.Options = append(ot.Options, oo)
+			}
+		}
+	}
+	return ot
 }

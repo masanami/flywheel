@@ -519,8 +519,7 @@ func (e *Engine) resolve(st *runstate.State, u *runstate.Unit, step *workflow.St
 		tr.Action, tr.To, tr.Retry = "step", step.ID, true
 	case workflow.TGoto:
 		if t.Limit != "" {
-			limit := int(st.Limits[t.Limit])
-			if u.LimitsUsed[t.Limit] >= limit {
+			if st.LimitExhausted(u, t.Limit) {
 				tr.Exhausted = "limit"
 				return e.resolve(st, u, step, t.Exhausted, cur, tr)
 			}
