@@ -52,11 +52,14 @@ export function answerMock(ctx: MockContext): Pick<ApiClient, "answerHold"> {
       const rest = m.holds.filter(
         (x) => x.answer === null && x.closed_at === null,
       ).length;
+      // 知らせの語は、説明を持つ問いでは選んだ選択肢の表示名（サーバーと同じ決まり）。記録する答えは元の値のまま。
+      const shown =
+        h.explanation?.options.find((o) => o.id === opt.id)?.label || opt.label;
       return {
         cycle: { started: true, reason: "" },
         hold: { ...h },
         notice: {
-          done: `「${m.c.title}」の問いに「${opt.label}」で答えました。`,
+          done: `「${m.c.title}」の問いに「${shown}」で答えました。`,
           needs_start: "",
           next:
             rest > 0

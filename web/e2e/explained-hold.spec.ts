@@ -105,6 +105,21 @@ test("「あなた待ち」と課題の詳細で 4 つの欄の文が一致し�
   await expect(page.getByTestId("decision-accepted")).toContainText("やめる");
 });
 
+test("受け付けの知らせ: 押した場所の ✓ と右下の知らせが表示名で出て、元の値は出ない", async ({
+  page,
+}) => {
+  await page.goto("/?mock=explained#/a/alpha/challenges/C-210");
+  const hold = page.getByTestId("explained-hold");
+  await hold.getByRole("button", { name: "試験を直す" }).click();
+  await page.getByTestId("hold-confirm-send").click();
+  const accepted = page.getByTestId("decision-accepted");
+  await expect(accepted).toContainText("「試験を直す」で答えました");
+  const notice = page.getByTestId("operation-text");
+  await expect(notice).toContainText("の問いに「試験を直す」で答えました。");
+  await expect(accepted).not.toContainText("fix");
+  await expect(notice).not.toContainText("fix");
+});
+
 // 4 つの欄: 何が起きたか・見立て・おすすめ・選択肢（表示名と、選ぶと何が起きるか）
 const FIELDS = [
   "explained-happened",
