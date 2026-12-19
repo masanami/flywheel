@@ -489,7 +489,7 @@ it.each(["in_progress", "done"])(
         ],
         stages: {
           actual: null,
-          expected: ["期待する結果の文"],
+          expected: [{ after: "後", before: "前", kind: "ui", scene: "場面" }],
           figure: null,
           issues: null,
           issues_answer: null,
