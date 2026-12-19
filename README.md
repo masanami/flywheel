@@ -168,8 +168,8 @@ git clone https://github.com/example/app.git "$workspace/.flywheel/repos/app"
       "form": "flow",
       "permission_mode": "default",
       "operations": [
-        {"id": "impl", "flow": "ticket", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
-        {"id": "light", "flow": "ticket-light", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
+        {"id": "impl", "flow": "impl", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
+        {"id": "impl-heavy", "flow": "impl-heavy", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
       ],
       "required_facts": {"self_review": ["complete"]}
     }
@@ -186,15 +186,17 @@ git clone https://github.com/example/app.git "$workspace/.flywheel/repos/app"
 }
 ```
 
+この例のとおりに始めると、標準の実装（`impl`）と重い実装（`impl-heavy`）の両方が選ばれた状態になり、計画を作るとき作業ごとに AI がどちらで進めるかを選ぶ。1 つだけ選べば固定できる。たとえば `flywheel settings set --flow impl` は、これから計画する作業をすべて標準の実装で進める。
+
 ### 開発主体を Codex に切り替える
 
 既存の `.flywheel/agent.json` に `"primary_engine": "codex"` を追加する（既存の設定は残す）。未指定または `"claude"` は従来どおり。Codex CLI の認証と、ワークスペースの Codex 用規約（`AGENTS.md`）を確認する。
 
 - オーケストレーターの判断点と、新しく開始する対話は Codex を使う。進行中の対話は同じ実行主体を使い、切り替えるには新しい会話を開始する。
-- 通常の `ticket`（標準開発）・`ticket-light`（簡略開発）・`reflect`（反映）・`spec-draft`（仕様の下書き）は Codex 用のシステム YAML を選ぶ。標準開発では、分析・差分レビューと懐疑確認・必要な E2E を行う。仕様の下書きは既存の課題から計画への流れで自動的に選ばれ、個別の委譲操作に設定しない。
-- Claude でも独立レビューする場合は、委譲操作の `flow` を `ticket-codex-claude-review`（標準）または `ticket-light-codex-claude-review`（簡略）に変更する。Claude の利用上限時は別系統レビューなしの `ticket` または `ticket-light` を使う。
+- 通常の `impl-heavy`（重い実装）・`impl`（標準の実装）・`merge-to-default`（既定ブランチへの反映）・`spec-draft`（仕様の下書き）は Codex 用のシステム YAML（`impl-heavy-codex`・`impl-codex`・`merge-to-default-codex`・`spec-draft-codex`）を選ぶ。重い実装では、分析・差分レビューと懐疑確認・必要な E2E を行う。仕様の下書きは既存の課題から計画への流れで自動的に選ばれ、個別の委譲操作に設定しない。
+- Codex 主体の `impl-codex`・`impl-heavy-codex` は、別系統のレビューに Claude を使う（使えなければ Codex が自分でレビューする）。委譲操作の `flow` を変える必要はない。
 - 独自のフロー YAML では llm ステップの `engine: codex` または `engine: claude` を明示し、モデル・effort を既存の変数で指定する。Codex 主体のワークスペースでは曖昧な旧形式の YAML を暗黙に Claude で実行しない。別の主体へ既存セッションを引き継がない。
-- `flywheel flow export ticket` または `flywheel flow export ticket-light` は選択したシステムの定義を出力する。Codex ではそれぞれ `ticket-codex.yaml`・`ticket-light-codex.yaml` になる。実行前に `flywheel flow check ticket` または `flywheel flow check ticket-light` を実行する。
+- `flywheel flow export impl-heavy` または `flywheel flow export impl` は選択したシステムの定義を出力する。Codex ではそれぞれ `impl-heavy-codex.yaml`・`impl-codex.yaml` になる。実行前に `flywheel flow check impl-heavy` または `flywheel flow check impl` を実行する。
 - Codex の費用はトークン内訳と API Standard 単価の概算で、実請求額ではない。モデル単価は `.flywheel/provider-prices.json` で更新できる（[既定の形式・単価](internal/adapters/codex/prices.json)）。計算根拠を記録し、不明な費用は不明と表示する。非標準速度・混在モデルなど単純な換算ができない場合は不明になる。予算超過時の停止は概算で、通知の遅れによる超過を許容する。
 - Codex の権限は利用者の設定を尊重する。判断点は read-only、無人のフローステップでは実行時の追加権限確認を自動許可しない。対話ではホストから受けた許可要求を表示する。Flywheel の反映承認・機械品質ゲートは従来どおり。
 
@@ -295,7 +297,7 @@ flywheel update --download-to "$candidate"
 選んだフローを同じ題材で回して成績を比べる仕組み（`docs/features/benchmark.md`）。題材の組は DeepSWE v1.1 の「デフォルト」（10 題材）と「フル」（30 題材。3 回ずつ）が flywheel のバイナリに入っていて、題材ごとの判定は、コンテナのイメージ（digest で固定）から起動したコンテナの中で試験を走らせて行う。そのため `docker`（または Docker 互換の CLI）が要る。ベンチマークを使わなければ要らない。イメージは `linux/amd64` だけで、初めて使うときに取得する（ネットワークとディスクの空きが要る）。
 
 ```
-flywheel benchmark start --flows ticket,ticket-light --set default --budget-usd 200   # 始める（識別を返す）
+flywheel benchmark start --flows impl-heavy,impl --set default --budget-usd 200   # 始める（識別を返す）
 flywheel benchmark status [<識別>]                                                    # 進み具合・状態・費用の累計と上限
 flywheel benchmark stop <識別>                                                        # 止める
 flywheel benchmark resume <識別> [--budget-usd <額>]                                  # 続きから再開する
@@ -342,7 +344,7 @@ repositories:
       - [make, -f, "${workspace}/quality/Makefile", check]
 ```
 
-- `quality` は必須の空でないリスト。標準実装（ticket / ticket-light）と直接 PR の反映時に使う。統合ブランチの反映前は `promotion` を使い、省略時は `quality` を実行する。
+- `quality` は必須の空でないリスト。標準実装（impl / impl-heavy）と直接 PR の反映時に使う。統合ブランチの反映前は `promotion` を使い、省略時は `quality` を実行する。
 - コマンドは空白区切りの文字列、または引数の配列。空白を含む引数は配列で書く。シェル展開やパイプを暗黙に行わない。複雑な処理は既存の Makefile やワークスペースで管理するスクリプト等へまとめ、明示的に呼び出す。引数の先頭の `${workspace}/` はワークスペースの絶対パスに置き換える。
 - フローの開始時に選択したリストと宣言のハッシュを記録し、再開・再試行でもそのリストを使う。個々の終了コード、実行時間、結果は品質ステップの記録と実行ログに残る。途中で中断した場合も完了済みコマンドの結果をログで確認できる。検査はコミット済みの作業ツリーで行い、検査が失敗したり検査対象を変更したりした場合は通過扱いにしない。
 - 対象の設定がある場合はワークスペース側を優先する。ファイルがない、または対象リポジトリの設定がない場合は従来の `.claude-harness/quality-gate.json` / `.claude-harness/promotion-gate.json` に従う。不正な YAML や空の品質リストはフローを開始しない。
@@ -360,7 +362,7 @@ repositories:
 make check
 ```
 
-ブラウザの試験（Playwright。偽の API の上で画面を操作する）は `make e2e`。タスクの PR のゲート（claude-harness の品質ゲートの宣言 `.claude-harness/quality-gate.json`）は `make gate-pr`（宛先が統合ブランチなら変えた所だけの軽い検査、ほかは `make gate`）。フルのゲートは `make gate`（`make check` の後に `make e2e`）で、統合ブランチを main へ上げるシステムの `reflect` フローで回す（宣言 `.claude-harness/promotion-gate.json`）。ワークスペースのフロー定義で検査を省くこともできる。
+ブラウザの試験（Playwright。偽の API の上で画面を操作する）は `make e2e`。タスクの PR のゲート（claude-harness の品質ゲートの宣言 `.claude-harness/quality-gate.json`）は `make gate-pr`（宛先が統合ブランチなら変えた所だけの軽い検査、ほかは `make gate`）。フルのゲートは `make gate`（`make check` の後に `make e2e`）で、統合ブランチを main へ上げるシステムの `merge-to-default` フローで回す（宣言 `.claude-harness/promotion-gate.json`）。ワークスペースのフロー定義で検査を省くこともできる。
 初回は Playwright のブラウザを用意する。
 
 ```sh
@@ -371,7 +373,7 @@ PLAYWRIGHT_CHANNEL=chrome make e2e                 # 落とせない環境では
 ブラウザが無いまま `make e2e` を流すと、上の手順を示して失敗する。
 
 CI（GitHub Actions）は PR の push では走らない。main へのマージの後と、手動の起動（`workflow_dispatch`）だけで走る。main の保護の必須チェックは置かない。
-claude-harness の ticket の流れが CI を待たないよう、`.claude-harness/ci.json` で `after-merge` を宣言している（`{"trigger": "after-merge"}`）。
+claude-harness の 1 チケット実装の流れが CI を待たないよう、`.claude-harness/ci.json` で `after-merge` を宣言している（`{"trigger": "after-merge"}`）。
 main への push の CI は軽い範囲（`make check-light`＝`make check` から Go の全試験を除いたもの・`make e2e`・`make e2e-real`）。Go の全試験を含むフル（`make check`・`make e2e`・`make e2e-real`）は手動の起動で回す（`gh workflow run ci.yml --ref main`。軽い範囲は `-f scope=light`）。
 リリースの準備（`.github/workflows/release.yml`）は、対象のコミット（入力 `commit`。省くと main の先頭）でフルが成功していることが条件。
 フルの起動と、落ちたときに原因のマージを絞る手順（`scripts/find-bad-merge.sh`）は [docs/ci-full-run.md](docs/ci-full-run.md)。

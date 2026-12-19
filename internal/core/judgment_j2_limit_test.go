@@ -125,7 +125,12 @@ func TestValidateJ2Output_ExpandAfter(t *testing.T) {
 
 func newLimitFixture(t *testing.T, mut func(m map[string]any)) *paFixture {
 	t.Helper()
-	f := newJ2Fixture(t)
+	return newLimitFixtureOn(t, newJ2Fixture(t), mut)
+}
+
+// newLimitFixtureOn は newLimitFixture の本体（宣言などを差し替えた j2Fixture の上で計画を作る）。
+func newLimitFixtureOn(t *testing.T, f *j2Fixture, mut func(m map[string]any)) *paFixture {
+	t.Helper()
 	ch := f.newClassified(t, "limit", "P1")
 	out := j2OutputFor(false, func(m map[string]any) {
 		m["size"] = "M"

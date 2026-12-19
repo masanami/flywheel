@@ -122,14 +122,14 @@ func TestProvisionalConfirm_ChatRouteRecordsRouteChat(t *testing.T) {
 	}
 }
 
-// 本人確認が別の対象向け・画面の経路（ui）のものは断り、何も変えない。
-func TestProvisionalConfirm_AttestationForAnotherIDOrTheUIRouteIsRejected(t *testing.T) {
+// 本人確認が別の対象向け・経路 invoker のものは断り、何も変えない。
+func TestProvisionalConfirm_AttestationForAnotherIDOrTheInvokerRouteIsRejected(t *testing.T) {
 	t.Parallel()
 	s := pdStore(t, 2)
 	before := coretest.DumpTables(t, s.workspace, "provisional_decision", "activity")
 	for name, att := range map[string]Attestation{
-		"別の ID": verifiedAttestationForTest(t, "PD-2"),
-		"ui":    uiAttestationForTest(t, "PD-1"),
+		"別の ID":   verifiedAttestationForTest(t, "PD-2"),
+		"invoker": invokerAttestationForTest("PD-1"),
 	} {
 		if _, err := s.ConfirmProvisionalDecision(context.Background(), "PD-1", att); !errors.Is(err, ErrVerificationRejected) {
 			t.Errorf("%s: err = %v, want ErrVerificationRejected", name, err)
@@ -235,23 +235,6 @@ func TestProvisional_StaysPendingWhenTheChallengeIsWithdrawn(t *testing.T) {
 	}
 	if ids := pdPendingIDs(t, s); len(ids) != 2 {
 		t.Errorf("pending = %v, want PD-1 and PD-2", ids)
-	}
-}
-
-// AC-2eee55d5: オーナーが課題の完了確認を承認しても、その課題の未確認の仮決めは pending のまま残る。
-func TestProvisional_StaysPendingWhenTheOwnerApprovesCompletion(t *testing.T) {
-	t.Parallel()
-	s := newStoreForTest(t)
-	fixedActor(t, "alice")
-	c, _, _ := setUpChallengeAwaitingCompletionWithOperations(t, s)
-	cyc := coretest.InsertCycle(t, s.workspace, "manual", 100_000_000, "2026-01-01T00:00:00.000Z")
-	cid, _ := parseChallengeID(c.ID)
-	coretest.SeedProvisionalDecision(t, s.workspace, cyc, int(cid), "answer", `["q"]`, "a", "2026-01-01T00:00:01.000Z")
-	if got, _, err := approveCompletion(t, s, c.ID, false, verifiedAttestationForTest(t, c.ID)); err != nil || got.Status != StatusDone {
-		t.Fatalf("approveCompletion = %+v, %v; want done", got, err)
-	}
-	if ids := pdPendingIDs(t, s); len(ids) != 1 {
-		t.Errorf("pending = %v, want PD-1", ids)
 	}
 }
 

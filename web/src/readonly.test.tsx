@@ -278,6 +278,7 @@ function awaitingApproval(): Record<string, unknown> {
         kind: "plan",
         other_pending_operations: [],
         pairs: S4_PAIRS,
+        provisional_ids: [],
         plan: {
           body: "承認する計画",
           brief: null,

@@ -22,7 +22,7 @@ func TestChatWaitingConcurrentRoundTrip(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			m, err := s.RecordChatWaiting(ctx, items, false, "claude")
+			m, err := s.RecordChatWaiting(ctx, items, false, "claude", "w")
 			results <- result{m, err}
 		}()
 	}
@@ -42,7 +42,7 @@ func TestChatWaitingConcurrentRoundTrip(t *testing.T) {
 	dst, _ := newWorkspaceStore(t)
 	_, err := dst.Import(ctx, data)
 	must(t, err)
-	msg, err := dst.RecordChatWaiting(ctx, items, false, "claude")
+	msg, err := dst.RecordChatWaiting(ctx, items, false, "claude", "w")
 	must(t, err)
 	if msg != nil || !bytes.Equal(data, mustExport(t, dst)) {
 		t.Fatal("import or replay changed state")
@@ -53,7 +53,7 @@ func TestChatWaitingValidatesBeforeRemovingKeys(t *testing.T) {
 	s, _ := newWorkspaceStore(t)
 	ctx := t.Context()
 	a := ChatWaitingItem{Key: "a", KindLabel: "既知"}
-	_, err := s.RecordChatWaiting(ctx, []ChatWaitingItem{a}, false, "claude")
+	_, err := s.RecordChatWaiting(ctx, []ChatWaitingItem{a}, false, "claude", "w")
 	must(t, err)
 	before := mustExport(t, s)
 	b := ChatWaitingItem{Key: "b", KindLabel: "新規"}
@@ -74,7 +74,7 @@ func TestChatWaitingValidatesBeforeRemovingKeys(t *testing.T) {
 		{[]ChatWaitingItem{{Key: "b", KindLabel: "種類", ChallengeID: &long}}, "claude"},
 		{[]ChatWaitingItem{{Key: "b", KindLabel: "種類", ChallengeTitle: &long}}, "claude"},
 	} {
-		if m, err := s.RecordChatWaiting(ctx, tc.items, false, tc.engine); !errors.Is(err, ErrValidation) || m != nil || !bytes.Equal(before, mustExport(t, s)) {
+		if m, err := s.RecordChatWaiting(ctx, tc.items, false, tc.engine, "w"); !errors.Is(err, ErrValidation) || m != nil || !bytes.Equal(before, mustExport(t, s)) {
 			t.Fatalf("invalid snapshot (len %d): message %v, err %v", len(tc.items), m, err)
 		}
 	}
@@ -83,13 +83,13 @@ func TestChatWaitingValidatesBeforeRemovingKeys(t *testing.T) {
 func TestChatWaitingInsertFailureRollsBackSessionAndDelta(t *testing.T) {
 	s, dir := newWorkspaceStore(t)
 	ctx := t.Context()
-	_, err := s.RecordChatWaiting(ctx, []ChatWaitingItem{{Key: "old", KindLabel: "既知"}}, false, "claude")
+	_, err := s.RecordChatWaiting(ctx, []ChatWaitingItem{{Key: "old", KindLabel: "既知"}}, false, "claude", "w")
 	must(t, err)
 	must(t, s.CloseChat(ctx))
 	coretest.Exec(t, dir, `CREATE TRIGGER reject_key BEFORE INSERT ON chat_waiting_notified
 WHEN NEW.waiting_key='fail' BEGIN SELECT RAISE(ABORT,'reject key'); END`)
 	before := mustExport(t, s)
-	m, err := s.RecordChatWaiting(ctx, []ChatWaitingItem{{Key: "new", KindLabel: "回答"}, {Key: "fail", KindLabel: "承認"}}, false, "claude")
+	m, err := s.RecordChatWaiting(ctx, []ChatWaitingItem{{Key: "new", KindLabel: "回答"}, {Key: "fail", KindLabel: "承認"}}, false, "claude", "w")
 	if err == nil || !strings.Contains(err.Error(), "reject key") || m != nil || !bytes.Equal(before, mustExport(t, s)) {
 		t.Fatalf("rollback failed: message %v err %v", m, err)
 	}

@@ -79,6 +79,7 @@ function summary(over: Partial<ApprovalSummary> = {}): {
         { id: "O-2", kind: "delete", summary: "古いデータの削除" },
       ],
       pairs: [],
+      provisional_ids: [],
       plan: null,
       spec_draft_answers: [],
       spec_path: null,

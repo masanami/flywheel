@@ -27,6 +27,7 @@ import type {
   Workspace,
 } from "../api/types.gen.ts";
 import { type DiscrepancyKind, HOLD_KIND_PARENT_DIRECT } from "../labels.ts";
+import { pendingReviewCount } from "./decisions.ts";
 import { type DepSeed, seedDeps } from "./deps.ts";
 import { alphaCompletionApproval } from "./seed/completion-approval.ts";
 import { alphaEnded, requirementChallenge } from "./seed/ended.ts";
@@ -581,7 +582,7 @@ export function statusOf(w: MockWorkspace): StatusResponse {
       ),
     },
     parent_agent: { challenges: parentAgent.map((m) => m.c) },
-    provisional_pending: 0,
+    provisional_pending: pendingReviewCount(w.meta.name),
     supervisor_checking: {
       challenges: supervisorChecking.map((m) => m.c),
       count: supervisorChecking.length,

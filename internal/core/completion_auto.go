@@ -13,9 +13,12 @@ package core
 //   - main マージのうち 1 件でも、検証した中身で承認できないものがある（先頭を読めない・宣言に無いリポジトリ・検証の後に中身が変わった・
 //     承認し直せない）。一部だけを承認しない
 //   - main マージに、検証した中身の記録が無い（何を確かめたかを照らせない）
+//   - 計画にまだ入っていない直し（仮決めの直しのうち、計画を作り直す効果で、最新の計画より後のもの）が残っている。人の承認と同じく
+//     完了を成立させず、人の確認に残す（差し戻せば計画を作り直せる）
 //   - 書き込みが通らない（確かめた後に課題が動いた等）
 //
 // main マージ以外の不可逆操作（削除・外部への送信・その他）は承認しない（今までどおり、承認待ちのまま残る）。
+// 未確認の見てほしいもの（仮決め）は、あっても止めない。経路 invoker の承認は仮決めの状態を変えず、一覧に未確認のまま残す（決定 17）。
 
 import (
 	"context"
@@ -38,7 +41,7 @@ func (s *Store) completeAfterVerification(ctx context.Context, id string, src Re
 		}
 		return false, err
 	}
-	if p.Kind != ApprovalKindCompletion {
+	if p.Kind != ApprovalKindCompletion || p.CheckApprovable() != nil {
 		return false, nil
 	}
 	// どの main マージを承認するかの決め方は、人の完了確認と同じ（リポジトリが宣言にあるかは、検証の段が読んだ宣言 conn で見る）。

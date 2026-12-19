@@ -236,7 +236,7 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 - `planned_flow` は、計画を作ったときの値をタスクの記録に持つ（画面の表示のたびに宣言から引かない。core の読み取りの口〔課題の詳細・計画の見え方〕は宣言を受け取らないため、そこを変えずに済み、オーナーが承認したものがそのまま残る）
 - `planned_flow` は、委譲の実行の記録の `flow`（S1 の `delegate.flow`。実際に走らせたフロー）とは別の欄。委譲を始めるときは `planned_flow` のフローを始めるので、両者は同じ値になる（画面は、タスクの詳細では `planned_flow` を、「委譲先の実行」の区画では `delegate.flow` を出す）
 - core の型: 課題の詳細のタスク・計画の見え方のタスク（`PlanTaskView`）に、計画が選んだフローと `flow_reason` を足し、`internal/view` は写すだけにする
-- **計画の承認の後の付け替え（2026-12-13 のオーナーの決定で追加）**: 未着手（pending）のタスクに限り、オーナーの指示（本人確認つき。端末か、対話で受けたことの記録）で、タスクの記録の `operation`・`planned_flow`・`flow_reason` を付け替えられる（`flywheel task set-flow <T-ID> --operation <操作の id> --reason <理由>`。形と誤りは [m1-core.md](m1-core.md) のコマンドの表）。フローは、付け替えるときの宣言の、その操作の `flow`。計画の承認は取り消さず（範囲・達成条件を変えないため）、計画の版の中身（`task_plan.spec` の `planned_flow`）は書き換えない。作業中・済みのタスクは付け替えられない。作業ログに前後の値と理由が残る
+- **計画の承認の後の付け替え（2026-12-13 のオーナーの決定で追加）**: 未着手（pending）のタスクに限り、オーナーの指示（本人確認つき。端末か、対話で受けたことの記録）で、タスクの記録の `operation`・`planned_flow`・`flow_reason` を付け替えられる（`flywheel task set-flow <T-ID> --operation <操作の id> --reason <理由>`。形と誤りは [m1-core.md](m1-core.md) のコマンドの表）。フローは、付け替えるときの宣言の、その操作の `flow`。計画の承認は取り消さず（範囲・達成条件を変えないため）、計画の版の中身（`task_plan.spec` の `planned_flow`）は書き換えない。作業中・済みのタスクは付け替えられない。作業ログに前後の値と理由が残る。付け替え先は宣言に在る操作で、`plan: false`（計画の候補から外したフロー）の操作へも付け替えられる（付け替えの検査は `plan` を見ない。人が 1 件ずつ明示する例外）。使うフローを 1 つに「固定」するのは、計画が選ぶフローについての約束で、この付け替えは縛らない（[plan-flow-selection.md](plan-flow-selection.md)）
 
 ## 画面・API設計（S1・実装済み）
 

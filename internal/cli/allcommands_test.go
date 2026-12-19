@@ -660,6 +660,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"op", "exec", "OP-1", "--challenge", "C-1"},                                                    // --challenge と <OP-ID> の同時指定
 	{"show", "OP-1", "--plan"},                                                                      // --plan は課題の ID だけで使える
 	{"settings", "set"},                                                                             // 変える欄が 1 つも無い
+	{"settings", "set", "--flow", "impl", "--auto-cycle", "off"},                                    // --flow と agent.json の欄の同時指定
 	{"goal", "list", "--status", "bogus"},                                                           // --status が active・withdrawn・all のいずれでもない
 	{"goal", "edit", "G-1"},                                                                         // 直す項目が 1 つも無い
 	{"goal", "edit", "G-1", "--due", "2027-01-01", "--clear-due"},                                   // --due と --clear-due の同時指定

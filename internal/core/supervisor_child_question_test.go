@@ -444,8 +444,9 @@ func TestChildQuestion_AnswerRecordKeepsQuestionsAnswersAndBasis(t *testing.T) {
 		t.Errorf("action = %+v, want an executed answer without a hold", a)
 	}
 	want := []SupervisorQuestion{
-		{Question: "どちらにするか", Answer: "A", Basis: []SupervisorBasis{{Path: "docs/a.md", Locator: "節"}}},
-		{Question: "名前は", Answer: "foo", Basis: []SupervisorBasis{{Path: "docs/link-in.md", Locator: "節"}}},
+		// 申告が無い答えは、区分が見てほしいもの（S5。答えたときに対処の記録の questions の要素へ持たせる）。
+		{Question: "どちらにするか", Answer: "A", Basis: []SupervisorBasis{{Path: "docs/a.md", Locator: "節"}}, ReviewClass: "review"},
+		{Question: "名前は", Answer: "foo", Basis: []SupervisorBasis{{Path: "docs/link-in.md", Locator: "節"}}, ReviewClass: "review"},
 	}
 	if !reflect.DeepEqual(a.Questions, want) { // AC-51
 		t.Errorf("questions = %+v, want %+v", a.Questions, want)

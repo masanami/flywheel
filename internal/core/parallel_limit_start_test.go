@@ -171,7 +171,8 @@ func TestPlan_RaisingTheLimitStartsTheWaitingDelegationWhileTheOtherRunKeepsRunn
 	pinMaxParallel(t, f.s, 1)
 	f.candidate(t, "multi", "P0", 11)
 	f.candidate(t, "multi", "P1", 12)
-	g := f.gateIssues(t, []int{11, 12}) // 12 も止める（数える前に終わると、動いている数が 1 に見える）
+	// 12 も止めておく。止めないと、起動の知らせの直後に偽の委譲が終わり、「2 件が動いている」ことを数える前に 12 が終わっていることがある。
+	g := f.gateIssues(t, []int{11, 12})
 	cyc := f.cycle(t, 300)
 	cycles := f.count0(t, `SELECT COUNT(*) FROM cycle`)
 	done := f.startPlanAsync(cyc)
@@ -183,8 +184,13 @@ func TestPlan_RaisingTheLimitStartsTheWaitingDelegationWhileTheOtherRunKeepsRunn
 	}
 	pinMaxParallel(t, f.s, 2)
 	awaitClosed(t, g.started[12], "the waiting delegation starting after the limit was raised")
-	if n := openDelegateRuns(t, f.delegateFixture); n != 2 {
-		t.Fatalf("open delegate runs = %d, want 2 (the first is still running)", n)
+	// 開始の合図（started）は run の記録より先に届きうるので、2 件になるまで待つ（先の子はまだ動いている）。
+	deadline := time.Now().Add(10 * time.Second)
+	for openDelegateRuns(t, f.delegateFixture) != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("open delegate runs = %d, want 2 (the first is still running)", openDelegateRuns(t, f.delegateFixture))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	g.release(11)
 	g.release(12)

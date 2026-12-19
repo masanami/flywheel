@@ -123,6 +123,10 @@ type Store struct {
 	parallelMu sync.Mutex
 	lastLive   liveSettings
 	lastLiveOK bool
+	// liveConnMu・lastLiveOps・lastLiveOpsOK は、最後に読めた form: flow の委譲先の操作の並び（live_connectors.go）。
+	liveConnMu    sync.Mutex
+	lastLiveOps   liveFlowOperations
+	lastLiveOpsOK bool
 	// namedLockPoll は順番を決める排他（backup・base_sync）の空きを待つ間隔（0 なら defaultNamedLockPoll。テストが差し替える）。
 	namedLockPoll time.Duration
 	// backupInterruptedWait は中断された周が書き出しの順番を待つ長さ（0 なら backupTimeout。テストが差し替える）。

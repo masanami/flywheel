@@ -257,3 +257,32 @@ func TestPurposeOfAnOldLineage(t *testing.T) {
 		t.Errorf("old-copy = purpose %v lineage %v derived_state %v", got["purpose"], got["lineage"], got["derived_state"])
 	}
 }
+
+// flow list の renamed_from は、その行のフローへ読み替わる古い名前を表（names.go）から返す。ワークスペースに同じ名前の定義がある
+// 古い名前は含まず（その名前は自分の行を持つ）、古い名前の無い行は []。
+func TestListRenamedFrom(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	// このフィクスチャのワークスペースには、引退した名前の定義（ticket・ticket-light など）が置いてあり、古い名前と同じ名前の自作の
+	// 定義として、読み替えの対象から外れる。
+	flows := f.listFlows()
+	names := func(name string) []string {
+		var out []string
+		for _, v := range listed(t, flows, name)["renamed_from"].([]any) {
+			out = append(out, v.(string))
+		}
+		return out
+	}
+	if got := names("impl"); strings.Join(got, ",") != "ticket-light-v2" {
+		t.Errorf("impl renamed_from = %v, want [ticket-light-v2] (ticket-light has its own definition)", got)
+	}
+	if got := names("impl-heavy"); strings.Join(got, ",") != "ticket-v2" {
+		t.Errorf("impl-heavy renamed_from = %v", got)
+	}
+	if got := names("merge-to-default"); strings.Join(got, ",") != "reflect" {
+		t.Errorf("merge-to-default renamed_from = %v", got)
+	}
+	if got := names("ticket-light"); len(got) != 0 {
+		t.Errorf("ticket-light renamed_from = %v, want []", got)
+	}
+}

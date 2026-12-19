@@ -25,30 +25,43 @@ type provisionalCorrectionNote struct {
 	Spent       bucketSpend
 }
 
-// loadProvisionalCorrectionNote は、課題の直された仮決めのうち、直した時刻が最新の計画の作成時刻より後のもの
-// （計画が無ければ全部）を、直した順に返す。該当が無ければ nil（区画を入れない）。
-func loadProvisionalCorrectionNote(ctx context.Context, tx *sql.Tx, challengeID int64) (*provisionalCorrectionNote, error) {
-	var n provisionalCorrectionNote
+// provisionalCorrectionsNotInPlan は、課題の「計画にまだ入っていない直し」を ID の昇順で返す。正本の判定を持つ 1 か所で、
+// 計画を作る判断点の区画「仮決めの直し」・人の完了の承認と自動の完了の断り・完了の差し戻し（T15）の行き先が、すべてこれを使う（決定 16）。
+// 該当するのは、効果が replan の直し（status が corrected）のうち、直した時刻が最新の計画の作成時刻より後のもの（計画が無ければ全部）。
+// 効果が new_challenge・none の直しは数えない。時刻の比べ方は、同時刻の直しを計画に入っている側に数える（`>`）。
+func provisionalCorrectionsNotInPlan(ctx context.Context, tx *sql.Tx, challengeID int64) ([]ProvisionalDecision, error) {
 	var planCreatedAt string
 	err := tx.QueryRowContext(ctx,
-		`SELECT version, body, created_at FROM task_plan WHERE challenge_id = ? ORDER BY version DESC LIMIT 1`, challengeID).Scan(&n.PlanVersion, &n.PlanBody, &planCreatedAt)
+		`SELECT created_at FROM task_plan WHERE challenge_id = ? ORDER BY version DESC LIMIT 1`, challengeID).Scan(&planCreatedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	hasPlan := err == nil
-	where := `WHERE p.challenge_id = ? AND p.status = ?`
-	args := []any{challengeID, string(ProvisionalStatusCorrected)}
-	if hasPlan {
+	where := `WHERE p.challenge_id = ? AND p.status = ? AND p.correction_effect = ?`
+	args := []any{challengeID, string(ProvisionalStatusCorrected), string(ProvisionalCorrectionReplan)}
+	if err == nil {
 		where += ` AND p.confirmed_at > ?`
 		args = append(args, planCreatedAt)
 	}
-	items, err := queryProvisionalDecisions(ctx, tx, where, args...)
+	return queryProvisionalDecisions(ctx, tx, where, args...)
+}
+
+// loadProvisionalCorrectionNote は、課題の計画にまだ入っていない直し（provisionalCorrectionsNotInPlan）を、直した順に返す。
+// 該当が無ければ nil（区画を入れない）。
+func loadProvisionalCorrectionNote(ctx context.Context, tx *sql.Tx, challengeID int64) (*provisionalCorrectionNote, error) {
+	items, err := provisionalCorrectionsNotInPlan(ctx, tx, challengeID)
 	if err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
 		return nil, nil
 	}
+	var n provisionalCorrectionNote
+	err = tx.QueryRowContext(ctx,
+		`SELECT version, body FROM task_plan WHERE challenge_id = ? ORDER BY version DESC LIMIT 1`, challengeID).Scan(&n.PlanVersion, &n.PlanBody)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	hasPlan := err == nil
 	// 直した順。時刻はミリ秒精度で同時刻がありうるので、直した操作の作業ログの行の順で並べる。
 	order := map[string]int64{}
 	rows, err := tx.QueryContext(ctx,
