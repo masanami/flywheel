@@ -225,8 +225,8 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 
 // AC-212
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
-	added := addedSectionBytes(t, chatInstructions(t), "## 仮決めの確認")
-	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta+chatRequirementsDelta+chatFlywheelSectionDelta+added; got != want {
+	// 仮決めの確認の節を件数とリンクだけの形に直したが、上限は上げない（節の置き換えで収める）。
+	if got, want := judgmentPromptLimit[chatPromptFile], 7816; got != want {
 		t.Errorf("chat.md limit %d bytes, want %d", got, want)
 	}
 	if got, want := len(chatInstructions(t)), judgmentPromptLimit[chatPromptFile]; got > want {

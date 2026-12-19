@@ -343,24 +343,28 @@ func seedChatPending(t *testing.T, e *chatEnvT) int64 {
 	return cycle
 }
 
-// AC-fa2c98c3, AC-ac843a32, AC-3abb3cec, AC-830d9fbe
-func TestChatWaitingReturnedOldest(t *testing.T) {
+const decisionsLink = "[任せた判断](#/a/w/decisions)"
+
+// AC-d1933995: 文は見てほしいものの件数・一覧へのリンク・急ぎではないことだけ。問い・決めたこと・根拠・ID・記録だけのものの件数は出ない。実行エンジンは起動しない。
+func TestChatWaitingReturnedCountAndLinkOnly(t *testing.T) {
 	e := newChatEnv(t)
 	cycle := seedChatPending(t, e)
-	coretest.Exec(t, e.ws, `UPDATE provisional_decision SET basis='[{"path":"docs/a.md","locator":"第3節"},{"path":"docs/b.md","locator":"第4節"}]'`)
+	coretest.Exec(t, e.ws, `UPDATE provisional_decision SET basis='[{"path":"docs/a.md","locator":"第3節"}]'`)
 	coretest.SeedProvisionalDecision(t, e.ws, cycle, 1, "answer", `["誰が？"]`, "担当者", "2026-01-01T00:00:02.000Z")
+	// 記録だけのもの（件数にも文にも入らない）
+	coretest.SeedProvisionalDecision(t, e.ws, cycle, 1, "answer", `["記録だけの問い"]`, "記録だけの決定", "2026-01-01T00:00:03.000Z")
+	coretest.Exec(t, e.ws, `UPDATE provisional_decision SET review_class='record_only' WHERE id=3`)
 	m := notifyWaiting(t, e, returnedEmpty)
-	for _, want := range []string{"2 件", "PD-1", "対象の課題", "どこで？", "いつ？", "東京で明日", "docs/a.md", "第3節", "docs/b.md", "第4節", "認める", "直す"} {
-		if !strings.Contains(m.Body, want) {
-			t.Errorf("%q lacks %q", m.Body, want)
-		}
+	want := "代わりに決めたことが 2 件あります。急ぎではないので、時間のあるときに" + decisionsLink + "で確かめてください。"
+	if m.Body != want {
+		t.Fatalf("body %q, want %q", m.Body, want)
 	}
-	if strings.Contains(m.Body, "PD-2") || strings.Contains(m.Body, "誰が？") || e.inv.starts() != 0 {
-		t.Fatalf("body %q, starts %d", m.Body, e.inv.starts())
+	if e.inv.starts() != 0 {
+		t.Fatalf("starts %d", e.inv.starts())
 	}
 }
 
-// AC-63c9968a, AC-936ff392
+// AC-63c9968a, AC-936ff392, AC-81eed44e
 func TestChatWaitingReturnedNoPending(t *testing.T) {
 	e := newChatEnv(t)
 	waitingNull(t, e, returnedEmpty)
@@ -375,7 +379,7 @@ func TestChatWaitingReturnedCombined(t *testing.T) {
 	seedChatPending(t, e)
 	body := `{"returned":true,"waiting":[` + planItem + `]}`
 	m := notifyWaiting(t, e, body)
-	if !strings.Contains(m.Body, "PD-1") || !strings.Contains(m.Body, "計画の承認") {
+	if !strings.Contains(m.Body, decisionsLink) || !strings.Contains(m.Body, "計画の承認") || strings.Contains(m.Body, "PD-1") {
 		t.Fatal(m.Body)
 	}
 	if rows := coretest.QueryRows(t, e.ws, "SELECT message_id FROM chat_provisional_prompt"); !reflect.DeepEqual(rows, [][]any{{m.ID}}) {
@@ -383,7 +387,7 @@ func TestChatWaitingReturnedCombined(t *testing.T) {
 	}
 	waitingNull(t, e, body)
 	m = notifyWaiting(t, e, `{"returned":true,"waiting":[`+planItem+","+doneItem+`]}`)
-	if strings.Contains(m.Body, "PD-1") || !strings.Contains(m.Body, "完了の承認") {
+	if strings.Contains(m.Body, decisionsLink) || !strings.Contains(m.Body, "完了の承認") {
 		t.Fatal(m.Body)
 	}
 	waitingNull(t, e, returnedEmpty)
@@ -395,12 +399,12 @@ func TestChatWaitingReturnedNullSnapshot(t *testing.T) {
 	seedChatPending(t, e)
 	waitingNull(t, e, waitingBody())
 	m := notifyWaiting(t, e, waitingBody(planItem))
-	if strings.Contains(m.Body, "PD-1") || !strings.Contains(m.Body, "計画の承認") {
+	if strings.Contains(m.Body, decisionsLink) || !strings.Contains(m.Body, "計画の承認") {
 		t.Fatal(m.Body)
 	}
 	before := coretest.DumpTables(t, e.ws, "chat_waiting_notified")
 	m = notifyWaiting(t, e, `{"returned":true,"waiting":null}`)
-	if !strings.Contains(m.Body, "PD-1") || coretest.DumpTables(t, e.ws, "chat_waiting_notified") != before {
+	if !strings.Contains(m.Body, decisionsLink) || coretest.DumpTables(t, e.ws, "chat_waiting_notified") != before {
 		t.Fatal(m.Body)
 	}
 }
@@ -411,7 +415,7 @@ func TestChatWaitingReturnedAfterOwnerOrNewSession(t *testing.T) {
 	seedChatPending(t, e)
 	check := func() {
 		t.Helper()
-		if m := notifyWaiting(t, e, returnedEmpty); !strings.Contains(m.Body, "PD-1") {
+		if m := notifyWaiting(t, e, returnedEmpty); !strings.Contains(m.Body, decisionsLink) {
 			t.Fatal(m.Body)
 		}
 		waitingNull(t, e, returnedEmpty)

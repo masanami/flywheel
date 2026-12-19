@@ -88,15 +88,15 @@ func TestProvisionalDecisionsAPI_ClassBodyEqualsTheCLIJSON(t *testing.T) {
 	}
 }
 
-// 対話の欄の文の件数と 1 件目は、見てほしいものだけ。記録だけのものが先にあっても、1 件目にしない。記録だけなら文が出ない。
+// 対話の欄の文の件数は、見てほしいものだけ。記録だけのものは数えず、文にも出さない。記録だけなら文が出ない。
 func TestChatWaitingReturnedCountsOnlyTheUnconfirmedReview(t *testing.T) {
 	e := newChatEnv(t)
 	cycle := seedChatPending(t, e) // PD-1（proceed）
 	coretest.SeedProvisionalDecision(t, e.ws, cycle, 1, "answer", `["誰が？"]`, "担当者", "2026-01-01T00:00:02.000Z")
 	coretest.SetProvisionalReviewClass(t, e.ws, "PD-1", "record_only", "", "", "")
 	m := notifyWaiting(t, e, returnedEmpty)
-	if !strings.Contains(m.Body, "1 件") || !strings.Contains(m.Body, "PD-2") || strings.Contains(m.Body, "PD-1") || strings.Contains(m.Body, "どこで？") {
-		t.Errorf("body %q, want one pending decision, PD-2 as the first, no PD-1", m.Body)
+	if !strings.Contains(m.Body, "代わりに決めたことが 1 件あります") || strings.Contains(m.Body, "PD-") || strings.Contains(m.Body, "どこで？") || strings.Contains(m.Body, "誰が？") {
+		t.Errorf("body %q, want a count of 1 and no individual decision", m.Body)
 	}
 }
 

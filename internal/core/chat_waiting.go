@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 )
@@ -31,9 +32,9 @@ type ChatWaitingItem struct {
 	KindLabel      string
 }
 
-// RecordChatWaiting は戻ったときに確かめる仮決めと今回初めて知らせる待ちを 1 発言にまとめる。
-func (s *Store) RecordChatWaiting(ctx context.Context, waiting []ChatWaitingItem, returned bool, engine string) (*ChatMessage, error) {
-	if (engine != "claude" && engine != "codex") || len(waiting) > MaxChatWaitingItems || (waiting == nil && !returned) {
+// RecordChatWaiting は戻ったときの見てほしい仮決めの件数と一覧へのリンク（agent は画面の行き先の名前）と今回初めて知らせる待ちを 1 発言にまとめる。
+func (s *Store) RecordChatWaiting(ctx context.Context, waiting []ChatWaitingItem, returned bool, engine, agent string) (*ChatMessage, error) {
+	if (engine != "claude" && engine != "codex") || (returned && strings.TrimSpace(agent) == "") || len(waiting) > MaxChatWaitingItems || (waiting == nil && !returned) {
 		return nil, ErrValidation
 	}
 	for _, item := range waiting {
@@ -49,7 +50,7 @@ func (s *Store) RecordChatWaiting(ctx context.Context, waiting []ChatWaitingItem
 		}
 		var prompt string
 		if returned {
-			prompt, err = chatProvisionalPrompt(ctx, tx)
+			prompt, err = chatProvisionalPrompt(ctx, tx, agent)
 			if err != nil {
 				return err
 			}
@@ -86,7 +87,7 @@ func (s *Store) RecordChatWaiting(ctx context.Context, waiting []ChatWaitingItem
 	return msg, nil
 }
 
-func chatProvisionalPrompt(ctx context.Context, tx *sql.Tx) (string, error) {
+func chatProvisionalPrompt(ctx context.Context, tx *sql.Tx, agent string) (string, error) {
 	var unanswered bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM chat_session s
@@ -101,28 +102,13 @@ func chatProvisionalPrompt(ctx context.Context, tx *sql.Tx) (string, error) {
 		return "", err
 	}
 
-	// 未確認の件数に上限はないので、問いと根拠を読み込むのは最古の 1 件だけ。
+	// 文に出すのは見てほしいものの件数と一覧へのリンクだけ。個々の問い・決めたこと・根拠・ID は読み込まない。
 	var count int
-	var oldest sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT count(*), min(p.id) FROM provisional_decision p WHERE `+reviewPendingCondition).Scan(&count, &oldest)
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM provisional_decision p WHERE `+reviewPendingCondition).Scan(&count)
 	if err != nil || count == 0 {
 		return "", err
 	}
-	d, _, err := loadProvisionalDecision(ctx, tx, formatProvisionalDecisionID(oldest.Int64))
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "確かめていない仮決めが %d 件あります。1 件目は %s（%s）です。", count, d.ID, d.ChallengeTitle)
-	for _, q := range d.Questions {
-		fmt.Fprintf(&b, "\n問い: %s", q)
-	}
-	fmt.Fprintf(&b, "\n決めたこと: %s", d.Decision)
-	for _, basis := range d.Basis {
-		fmt.Fprintf(&b, "\n根拠: %s（%s）", basis.Path, basis.Locator)
-	}
-	b.WriteString("\n認める場合は「はい」、直す場合はどう直すかを文で答えてください。")
-	return b.String(), nil
+	return fmt.Sprintf("代わりに決めたことが %d 件あります。急ぎではないので、時間のあるときに[任せた判断](#/a/%s/decisions)で確かめてください。", count, url.PathEscape(agent)), nil
 }
 
 // chatWaitingDelta は集まりから消えた鍵を外し、新しい鍵の先頭の要素を入力順に返す。

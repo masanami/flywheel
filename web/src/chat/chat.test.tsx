@@ -1234,6 +1234,40 @@ it("flywheel の文は、札「flywheel」つきの専用の要素で出て、�
   expect(within(el).queryByTestId("chat-delivery")).toBeNull();
 });
 
+const decisionsChat = (role: "flywheel" | "orchestrator") =>
+  chatOf({
+    started_at: "2026-11-22T00:00:00.000Z",
+    session_id: "s",
+    messages: [
+      msg({
+        id: 1,
+        role,
+        body: "代わりに決めたことが 3 件あります。[任せた判断](#/a/alpha/decisions)で確かめてください。",
+        created_at: "2026-11-22T01:00:00.000Z",
+      }),
+    ],
+  });
+
+it("flywheel の文の「任せた判断」のリンクを押すと、一覧の画面へ移る", async () => {
+  chatBody = decisionsChat("flywheel");
+  await open();
+  const link = await within(
+    await panel().findByTestId("chat-message-flywheel"),
+  ).findByRole("link", { name: "任せた判断" });
+  expect(link).toHaveAttribute("href", "#/a/alpha/decisions");
+  expect(link).not.toHaveAttribute("target");
+  fireEvent.click(link);
+  await waitFor(() => expect(window.location.hash).toBe("#/a/alpha/decisions"));
+  expect(await screen.findByTestId("decisions-screen")).toBeInTheDocument();
+});
+
+it("実行エンジンの返事の中の同じ形のリンクは、リンクにしない", async () => {
+  chatBody = decisionsChat("orchestrator");
+  await open();
+  const el = await panel().findByTestId("chat-message-orchestrator");
+  expect(within(el).queryByRole("link")).toBeNull();
+});
+
 // AC-af149cf7
 it("最後の発言が flywheel の文のとき、入力欄と送るボタンは使える状態のまま", async () => {
   chatBody = flywheelChat();
