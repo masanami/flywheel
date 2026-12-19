@@ -52,7 +52,7 @@ func TestTicketLightV2SkipCIMarksTheHeadPublishPushes(t *testing.T) {
 	id := lightV2ToReview(t, f, extra)
 
 	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "commit:committed→check-where", "check-where:ok→skip-ci-mark", "skip-ci-mark:ok→sync",
-		"check-route:local→quality", "quality:pass→publish", "publish:opened→ci")
+		"check-route:local→quality", "quality:pass→publish", "publish:opened→ci-decide")
 	if got := f.originMessage(); got != "feat: add the widget\n\n[skip ci]" {
 		t.Errorf("the pushed head's message = %q", got)
 	}
@@ -89,7 +89,7 @@ func TestTicketLightV2SkipCIWithWhereCIMarksTheHeadToo(t *testing.T) {
 	f.fakeCIAtTheBranchHead("success")
 	f.commitsAs(3, "widget.txt", "feat: add the widget")
 	id := lightV2ToReview(t, f, extra)
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "check-route:ci→publish", "ci:skipped→linux-ci", "linux-ci:passed→sync-ci")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "check-route:ci→publish", "ci:skipped→ci-head", "linux-ci:passed→review")
 	if got := f.originMessage(); got != "feat: add the widget\n\n[skip ci]" {
 		t.Errorf("the pushed head's message = %q", got)
 	}
@@ -103,7 +103,7 @@ func TestTicketLightV2SkipCIMarksTheCommitAfterSelfReviewFix(t *testing.T) {
 	f.commitsAs(4, "widget.txt", "feat: add the widget")
 	id := lightV2ToReview(t, f, extra)
 	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "self-review:findings→self-review-fix", "self-review-fix:pass→commit", "commit:committed→check-where",
-		"skip-ci-mark:ok→sync", "publish:opened→ci")
+		"skip-ci-mark:ok→sync", "publish:opened→ci-decide")
 	if got := f.originMessage(); got != "feat: add the widget\n\n[skip ci]" {
 		t.Errorf("the pushed head's message = %q", got)
 	}
@@ -120,7 +120,7 @@ func TestTicketLightV2SkipCIMarksTheCommitAfterFix(t *testing.T) {
 	f.commitsAs(5, "fix.txt", "fix: the CI failure")
 	id := lightV2ToReview(t, f, extra)
 
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "linux-ci-red:failed→fix", "fix:pass→commit", "commit:committed→check-where", "skip-ci-mark:ok→sync", "linux-ci:passed→sync-ci")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "linux-ci-red:failed→fix", "fix:pass→commit", "commit:committed→check-where", "skip-ci-mark:ok→sync", "linux-ci:passed→review")
 	if got := f.originMessage(); got != "fix: the CI failure\n\n[skip ci]" {
 		t.Errorf("the pushed head's message = %q", got)
 	}
@@ -174,7 +174,7 @@ func TestTicketLightV2SkipCIMarksTheMergeCommitOfALandSync(t *testing.T) {
 	f.landByResume(id, head)
 	f.reviewWait(id)
 
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→check-route", "check-route:local→quality", "quality:pass→publish", "publish:updated→ci")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→check-route", "check-route:local→quality", "quality:pass→publish", "publish:updated→ci-decide")
 	if n := f.merges(); n != 0 {
 		t.Errorf("gh pr merge was called %d times", n)
 	}

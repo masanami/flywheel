@@ -382,7 +382,12 @@ var minimalSyncDifferences = map[string]map[string][2]string{ // ステップ �
 	"merge-sync":         {"synced": {"step:check-route", "step:merge-push"}},
 	"land-sync-resolve":  {"resolved": {"step:land-sync-resolved", "step:land-sync"}},
 	"merge-sync-resolve": {"resolved": {"step:merge-sync-resolved", "step:merge-sync"}},
+	// 重い実装は land-ci を外し、取り込んだ先頭を決めるステップ ci-decide へ送る（ci-wait-once-before-main S1）。最小の実装は変えない。
+	"land-push": {"pushed": {"goto:ci-decide with.head=$steps.land-push.head_sha", "step:land-ci"}},
 }
+
+// 重い実装が外した、取り込みの後の CI の起動（land-ci・sync-ci）。最小の実装は持ち続ける（impl-minimal は対象の外）。
+var minimalOnlySteps = map[string]bool{"land-ci": true, "sync-ci": true}
 
 func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // AC-318ca80d・AC-6a86eb39・AC-bee3d7db
 	t.Parallel()
@@ -394,6 +399,12 @@ func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // 
 	}
 	for _, id := range ids {
 		a, b := stepByID(v2, id), stepByID(minimalWF, id)
+		if minimalOnlySteps[id] {
+			if a != nil || b == nil {
+				t.Errorf("%s: v2 %v, minimal %v (want minimal only)", id, a != nil, b != nil)
+			}
+			continue
+		}
 		if a == nil || b == nil {
 			t.Errorf("%s: v2 %v, minimal %v", id, a != nil, b != nil)
 			continue

@@ -65,6 +65,8 @@
     → self-review ⇄ self-review-fix
     → commit → sync → quality（品質ゲートの全体）
     → publish（PR）→ ci → linux-ci → review（レビュー待ち）→ respond / land / merge / human-merge → cleanup
+
+> **CI を待つかの決め方（`docs/features/ci-wait-once-before-main.md`。S1）**: 組み込みの実装のフロー 4 つ（`impl`・`impl-codex`・`impl-heavy`・`impl-heavy-codex`）は、`publish` の直後に決めるステップ `ci-decide` を通る。待つ作業は `ci → ci-head → linux-ci → review`、待たない作業は `review` へ直接進む。課題の統合先へ入れる作業は、作業ごとに待つ宣言（`pr-check.json` の `where: ci`・`ci.json` の `after-merge` でない `trigger`）が無ければ待たない。宛先が main の作業と、人が選んだほかのブランチ宛ての作業は、これまでどおり待つ。以下の並びは、待つ道の並び。取り込みの後の `land-ci`・`sync-ci` は組み込みの定義から外れた（スクリプト `land-ci.sh` は複製したフローのために残る）。
   ```
 
   この並びは S1 の時点のもの。S6 で、`commit` から `publish` までの間が変わる（「標準の実装とそろえる点（S6）」の「S6 の後の並び」）。
@@ -144,8 +146,8 @@ merge が behind を返したときも同じ形（merge-sync・merge-sync-resolv
 - 検査が通るまで、取り込みのコミットを PR のブランチへ push しない。検査が落ちたときの待ち（`quality-failed`・`quality-stalled`）と回数の上限は、最初の PR を出す前と同じものを使い、新しい上限は足さない。待ちで `fix` を選ぶと、重い実装の並びのとおり、E2E（要るとき）とレビューを通り直してから `commit` へ進む。
 - 取り込みの後は、どの道でも宛先へは入れずにレビュー待ちへ戻る（いまのまま）。`merge` の道も、もう一度 `ready` を受けて `merge-review` からやり直す。
 - 使う宣言の値は、その実行で最後に `check-where` を通ったときに読んだもの。取り込みの時点では読み直さない（標準と同じ）。
-- 中身が変わった取り込みの後のレビュー待ちには、`land-push`・`merge-push` が付けていた取り込みの説明（`detail`）が付かない（標準と同じ。レビュー待ちが `sync-ci` から開くため）。
-- `land`・`ready` の後に runner が落ちたら実行を失敗（`interrupted_after_land`）で終える区間が、取り込みの後の `quality`・`publish`・`ci`・`linux-ci`・`sync-ci` まで延びる（標準の `land` と同じ帰結。待ちに入ったところで区間は終わる）。
+- 中身が変わった取り込みの後のレビュー待ちには、`land-push`・`merge-push` が付けていた取り込みの説明（`detail`）が付かない（標準と同じ。レビュー待ちが `linux-ci` から開くため。S1 より前は `sync-ci` から開いていた）。
+- `land`・`ready` の後に runner が落ちたら実行を失敗（`interrupted_after_land`）で終える区間が、取り込みの後の `quality`・`publish`・`ci-decide`・`ci`・`ci-head`・`linux-ci` まで延びる（S1 より前は `sync-ci` まで）（標準の `land` と同じ帰結。待ちに入ったところで区間は終わる）。
 - 「レビュー待ちから後のステップは、最小の実装（`impl-minimal`）と重い実装で同じ」という決まり（`internal/flow/README.md` と、両者の遷移を比べる試験）を改める。S6 の後は、`land-sync`・`land-sync-resolve`・`merge-sync`・`merge-sync-resolve` の遷移と、確かめのステップ `land-sync-resolved`・`merge-sync-resolved` の有無、取り込みと入れる段へ渡す `skip_ci` を除いて同じ、とする。最小の実装の側は変えない。
 
 **push で CI を動かさない印**

@@ -1492,13 +1492,80 @@
           "outcome": "opened",
           "reason": "",
           "retry": 0,
+          "to": "ci-decide",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "updated",
+          "reason": "",
+          "retry": 0,
+          "to": "ci-decide",
+          "to_kind": "goto"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "ci-decide",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "ci-wait-decide",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "5m0s",
+      "timeout_seconds": 300,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "wait",
+          "reason": "",
+          "retry": 0,
           "to": "ci",
           "to_kind": "step"
         },
         {
           "exhausted": null,
           "limit": null,
-          "outcome": "updated",
+          "outcome": "skip",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_timeout",
+          "reason": "",
+          "retry": 0,
+          "to": "ci",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_error",
+          "reason": "",
+          "retry": 0,
+          "to": "ci",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "invalid_output",
           "reason": "",
           "retry": 0,
           "to": "ci",
@@ -1532,7 +1599,7 @@
           "outcome": "green",
           "reason": "",
           "retry": 0,
-          "to": "linux-ci",
+          "to": "ci-head",
           "to_kind": "goto"
         },
         {
@@ -1541,7 +1608,7 @@
           "outcome": "none",
           "reason": "",
           "retry": 0,
-          "to": "linux-ci",
+          "to": "ci-head",
           "to_kind": "goto"
         },
         {
@@ -1550,7 +1617,7 @@
           "outcome": "skipped",
           "reason": "",
           "retry": 0,
-          "to": "linux-ci",
+          "to": "ci-head",
           "to_kind": "goto"
         },
         {
@@ -1607,6 +1674,37 @@
       "contract_kind": null,
       "description": "",
       "engine": "",
+      "id": "ci-head",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "ci-head",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "1m0s",
+      "timeout_seconds": 60,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "ok",
+          "reason": "",
+          "retry": 0,
+          "to": "linux-ci",
+          "to_kind": "goto"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
       "id": "linux-ci",
       "kind": "command",
       "locked": false,
@@ -1625,7 +1723,7 @@
           "outcome": "not_needed",
           "reason": "",
           "retry": 0,
-          "to": "sync-ci",
+          "to": "review",
           "to_kind": "step"
         },
         {
@@ -1634,7 +1732,7 @@
           "outcome": "disabled",
           "reason": "",
           "retry": 0,
-          "to": "sync-ci",
+          "to": "review",
           "to_kind": "step"
         },
         {
@@ -1643,7 +1741,7 @@
           "outcome": "skipped_no_ci",
           "reason": "",
           "retry": 0,
-          "to": "sync-ci",
+          "to": "review",
           "to_kind": "step"
         },
         {
@@ -1652,7 +1750,7 @@
           "outcome": "passed",
           "reason": "",
           "retry": 0,
-          "to": "sync-ci",
+          "to": "review",
           "to_kind": "step"
         },
         {
@@ -1661,7 +1759,7 @@
           "outcome": "unverified",
           "reason": "",
           "retry": 0,
-          "to": "sync-ci",
+          "to": "review",
           "to_kind": "step"
         },
         {
@@ -1670,7 +1768,7 @@
           "outcome": "failed_no_log",
           "reason": "",
           "retry": 0,
-          "to": "sync-ci",
+          "to": "review",
           "to_kind": "step"
         },
         {
@@ -2156,8 +2254,8 @@
           "outcome": "pushed",
           "reason": "",
           "retry": 0,
-          "to": "land-ci",
-          "to_kind": "step"
+          "to": "ci-decide",
+          "to_kind": "goto"
         },
         {
           "exhausted": null,
@@ -2185,176 +2283,6 @@
           "retry": 0,
           "to": "",
           "to_kind": "fail"
-        }
-      ]
-    },
-    {
-      "agent": null,
-      "allow_pr_merge": null,
-      "budget_usd": null,
-      "condition": null,
-      "contract_kind": null,
-      "description": "",
-      "engine": "",
-      "id": "land-ci",
-      "kind": "command",
-      "locked": false,
-      "observe": null,
-      "prompt": null,
-      "quality_gate": false,
-      "run": "land-ci",
-      "select_value": "",
-      "subagents": [],
-      "timeout": "5m0s",
-      "timeout_seconds": 300,
-      "transitions": [
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "started",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "not_needed",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "disabled",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "unverified",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "step_timeout",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "step_error",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "invalid_output",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
-        }
-      ]
-    },
-    {
-      "agent": null,
-      "allow_pr_merge": null,
-      "budget_usd": null,
-      "condition": null,
-      "contract_kind": null,
-      "description": "",
-      "engine": "",
-      "id": "sync-ci",
-      "kind": "command",
-      "locked": false,
-      "observe": null,
-      "prompt": null,
-      "quality_gate": false,
-      "run": "land-ci",
-      "select_value": "",
-      "subagents": [],
-      "timeout": "5m0s",
-      "timeout_seconds": 300,
-      "transitions": [
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "started",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "not_needed",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "disabled",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "unverified",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "step_timeout",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "step_error",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "invalid_output",
-          "reason": "",
-          "retry": 0,
-          "to": "review",
-          "to_kind": "step"
         }
       ]
     },
