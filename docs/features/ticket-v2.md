@@ -65,9 +65,9 @@
     → self-review ⇄ self-review-fix
     → commit → sync → quality（品質ゲートの全体）
     → publish（PR）→ ci → linux-ci → review（レビュー待ち）→ respond / land / merge / human-merge → cleanup
+  ```
 
 > **CI を待つかの決め方（`docs/features/ci-wait-once-before-main.md`。S1）**: 組み込みの実装のフロー 4 つ（`impl`・`impl-codex`・`impl-heavy`・`impl-heavy-codex`）は、`publish` の直後に決めるステップ `ci-decide` を通る。待つ作業は `ci → ci-head → linux-ci → review`、待たない作業は `review` へ直接進む。課題の統合先へ入れる作業は、作業ごとに待つ宣言（`pr-check.json` の `where: ci`・`ci.json` の `after-merge` でない `trigger`）が無ければ待たない。宛先が main の作業と、人が選んだほかのブランチ宛ての作業は、これまでどおり待つ。以下の並びは、待つ道の並び。取り込みの後の `land-ci`・`sync-ci` は組み込みの定義から外れた（スクリプト `land-ci.sh` は複製したフローのために残る）。
-  ```
 
   この並びは S1 の時点のもの。S6 で、`commit` から `publish` までの間が変わる（「標準の実装とそろえる点（S6）」の「S6 の後の並び」）。
 
