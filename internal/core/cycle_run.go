@@ -338,7 +338,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 	if in.Continue != nil && endReason == CycleEndSettled {
 		if decl, fresh := s.startDeclaration(in.AgentDecl); decl.AutoCycle {
 			// そのサイクルで見送った保留は数えない（見送りだけで次のサイクルを始めない）。
-			work, werr := s.countRoundWork(endCtx, decl, in.ConnDecl, cycleDBIDOf(cyc.ID))
+			work, werr := s.countRoundWork(endCtx, decl, s.liveConnectors(in.ConnDecl), cycleDBIDOf(cyc.ID))
 			switch {
 			case werr != nil:
 				res.ContinueErr = werr

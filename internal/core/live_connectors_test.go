@@ -8,8 +8,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func writeLiveConnectors(t *testing.T, s *Store, js string) {
@@ -222,5 +225,52 @@ func TestLiveConnectors_TaskOfAnOperationAddedMidwayStartsInTheSameCycle(t *test
 	}
 	if len(f.client.starts) != 1 || lastArg(f.client.starts[0]) != "ticket-light" {
 		t.Fatalf("starts = %q, want one start with ticket-light", f.client.starts)
+	}
+}
+
+// midwayAddClient は、最初の start の中で操作 light を足した宣言を書く（途中の変更）。
+type midwayAddClient struct {
+	*fakeContractClient
+	t    *testing.T
+	s    *Store
+	once sync.Once
+}
+
+func (c *midwayAddClient) Start(ctx context.Context, in ContractLaunchInput) (ContractLaunchOutput, error) {
+	c.once.Do(func() { writeLiveConnectors(c.t, c.s, planFlowTwoOps("", "")) })
+	return c.fakeContractClient.Start(ctx, in)
+}
+
+// AC3: 最初の委譲の段が終わった後に足された操作のタスクは、ほかに始められるものも作業中の実行も無くても、サイクルを終えずに
+// 次の回りで始まる（回りの終わりの数えが、読み直した操作の並びで見る）。
+func TestLiveConnectors_CycleContinuesToTaskOfAnOperationAddedMidway(t *testing.T) {
+	t.Parallel()
+	f := newContractFixtureWith(t, flowOneRepoConnectorsJSON(""))
+	// 先の課題（番号が小さく、先に見る）は、始めの宣言に無い操作 light の計画。最初の回りの委譲の段は、これを始められない。
+	if _, err := f.exec(`UPDATE task SET planned_flow = 'ticket-light', operation = 'light'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE task_plan SET spec = ?`, planSpec(func(m map[string]any) { m["operation"] = "light" })); err != nil {
+		t.Fatal(err)
+	}
+	// 後の課題は、始めの宣言にある操作 impl。その start の中で light が足される。start は起動の失敗で終わり、後に残る仕事を作らない。
+	f.newInProgress(t, "T2", "P2", planSpec(nil))
+	f.client.startOut = ContractLaunchOutput{Result: RunResultLaunchFailed}
+	in := CycleRunInput{
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: f.j3, Upstream: f.upstream,
+		Contract: &midwayAddClient{fakeContractClient: f.client, t: t, s: f.s},
+		Delegate: f.deleg, Git: f.git, Reconcile: f.branches, Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
+		WorkspaceGit: &fakeWorkspaceGit{},
+		Wait:         func(context.Context, time.Duration) error { return nil },
+	}
+	if _, err := f.s.RunCycle(context.Background(), in); err != nil {
+		t.Fatalf("RunCycle: %v", err)
+	}
+	var flows []string
+	for _, c := range f.client.starts {
+		flows = append(flows, lastArg(c))
+	}
+	if !slices.Contains(flows, "ticket-light") {
+		t.Fatalf("starts = %q, want a start with ticket-light", flows)
 	}
 }
