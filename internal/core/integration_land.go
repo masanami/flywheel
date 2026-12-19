@@ -71,7 +71,7 @@ func (s *Store) loadContractRunRow(ctx context.Context, id int64) (*contractRunR
 
 func checksFailedQuestion(runID, ref string) string {
 	return fmt.Sprintf("委譲先の実行（%s）の、検証した中身（%s）のチェックに失敗がある。統合先へ入れずに止めた。", runID, ref) +
-		"チェックを直してから回答すると、もう一度チェックを確かめて、通っていれば委譲先へ「入れてよい」を返す。課題を取り下げることもできる。"
+		"チェックを直してから回答すると、もう一度チェックを確かめて、失敗が無ければ委譲先へ「入れてよい」を返す（終わっていないチェックの終わりは待たない）。課題を取り下げることもできる。"
 }
 
 // checksNotStartedLimit は、取り込みだけで動いた中身のチェックが 0 件のまま（前の中身にはチェックがあった）待つ時間の上限。
@@ -86,15 +86,15 @@ const (
 
 func checksNotStartedQuestion(runID, ref string) string {
 	return fmt.Sprintf("委譲先の実行（%s）の、検証した中身（%s）のチェックが、%d 分たっても始まらない。", runID, ref, int(checksNotStartedLimit/time.Minute)) +
-		"この中身は、宛先の最新を取り込んだだけで動いた PR の先頭で、取り込む前の先頭にはチェックがあった。統合先へ入れずに止めた。\n" +
+		"この中身は、宛先の最新を取り込んだだけで動いた PR の先頭で、取り込む前の先頭のチェックは通っていなかった（失敗していた）。統合先へ入れずに止めた。\n" +
 		"チェックを手で起動してから（CI を手動で起動するリポジトリなら、PR のブランチで起動する）「チェックを確かめ直す」を選ぶと、もう一度チェックを確かめて、" +
-		"通っていれば委譲先へ「入れてよい」を返す。チェックを回さずに入れてよければ「チェック無しで進める」を選ぶ。課題を取り下げることもできる。"
+		"失敗が無ければ委譲先へ「入れてよい」を返す（終わっていないチェックの終わりは待たない）。チェックを回さずに入れてよければ「チェック無しで進める」を選ぶ。課題を取り下げることもできる。"
 }
 
 // checksNotStartedOptions は、チェックが始まらない保留の決まった選択肢。
 func checksNotStartedOptions() []HoldOption {
 	return []HoldOption{
-		{ID: checksNotStartedOptionRecheck, Label: "チェックを確かめ直す", Description: fmt.Sprintf("チェックを手で起動した後に選ぶ。チェックが終わるのを待ち、通っていれば統合先へ入れる（%d 分たっても 0 件のままなら、もう一度この保留になる）。選択肢を選ばず文だけで答えても確かめ直す", int(checksNotStartedLimit/time.Minute))},
+		{ID: checksNotStartedOptionRecheck, Label: "チェックを確かめ直す", Description: fmt.Sprintf("チェックを手で起動した後に選ぶ。もう一度チェックを確かめ、失敗が無ければ統合先へ入れる（終わっていないチェックの終わりは待たない。%d 分たっても 0 件のままなら、もう一度この保留になる）。選択肢を選ばず文だけで答えても確かめ直す", int(checksNotStartedLimit/time.Minute))},
 		{ID: checksNotStartedOptionProceed, Label: "チェック無しで進める", Description: "この中身に限り、チェックが 0 件のまま統合先へ入れる（「入れてよい」を返す前にチェックが付いたときは、その結果に従う）"},
 	}
 }
@@ -168,7 +168,7 @@ func (s *Store) landVerifiedReview(ctx context.Context, in ContractPollInput, ro
 	} else if cur.LandDelivered && cur.LandRef == got {
 		return hold(landRefusedQuestion(cur.ExternalRunID, got, rep.Summary, ra.Text), holdReasonLandRefused, "")
 	}
-	verdict, err := s.checkVerifiedContent(ctx, rs, cur)
+	verdict, err := s.checkVerifiedContent(ctx, rs, cur, rep)
 	if err != nil {
 		return nil, err
 	}
@@ -274,11 +274,14 @@ const (
 	checkVerdictNotStarted
 )
 
-// checkVerifiedContent は検証した中身（cur.VerifiedRef）のチェックを、上流の口で確かめる。チェックが 0 件のときの扱いは、反映の操作の
-// 実行と同じ（取り込みだけで動いた後の中身なら、前の中身にもチェックが 0 件だったと確かめられたときだけ通す。前の中身は、列を足さずに、
-// このタスクの契約の読みが残した成果物の履歴から引く）。前の中身にチェックがあったときは、始まりかけのチェックを待つが、
-// 待つ時間の上限（checksNotStartedLimit）を超えたら checkVerdictNotStarted を返す（unstartedChecksVerdict）。
-func (s *Store) checkVerifiedContent(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow) (checkVerdict, error) {
+// checkVerifiedContent は検証した中身（cur.VerifiedRef）のチェックを、上流の口で確かめる。統合先へ入れる作業は、作業ごとには CI の終わりを
+// 待たない（main へ入れる前に 1 回だけ待つ。docs/features/ci-wait-once-before-main.md）。
+//   - 失敗がある: checkVerdictFailed（未完了が一緒でも止める）。
+//   - 未完了がある: 待たずに進む。ただし GitHub の保護の規則が止めている間（成果物の PR の mergeable_state が blocked・unknown）は待つ
+//     （進めても委譲先が断り、失敗の保留になるだけのため）。PR を読めなければ待つ（次の状態の確認でやり直す）。
+//   - 0 件: 取り込みだけで動いた後の中身なら、取り込む前の中身（earlierContentVerdict）を根拠にする。
+//   - すべて通った: 進む。
+func (s *Store) checkVerifiedContent(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow, rep *ContractRunReport) (checkVerdict, error) {
 	cs, ok := rs.Checks.(UpstreamCommitChecksSource)
 	if !ok {
 		return checkVerdictWait, nil
@@ -291,21 +294,136 @@ func (s *Store) checkVerifiedContent(ctx context.Context, rs *contractReleaseSou
 	if err != nil {
 		return checkVerdictWait, nil // 読めなかった。次の状態の確認でやり直す
 	}
-	failed, pending := summarizeChecks(checks)
-	switch {
-	case failed:
+	switch classifyHeadChecks(checks) {
+	case headChecksFailed:
 		return checkVerdictFailed, nil
-	case pending:
-		return checkVerdictWait, nil
+	case headChecksPending:
+		if landHeldByProtection(context.WithoutCancel(ctx), rs.Checks, rep.Artifacts, cur.VerifiedRef) {
+			return checkVerdictWait, nil
+		}
+		// 取り込みだけで動いた中身なら、取り込む前の中身に失敗があるときは進めない（その中身が失敗したのに、新しい中身のチェックが未完了だからと
+		// 入れない）。取り込む前の中身が未完了か読めないときは、統合先は未完了の終わりを待たない（AC-7c171510）ので進める。
+		return s.earlierContentVerdictWhilePending(ctx, rs, cur, repo)
+	case headChecksNone:
+		return s.earlierContentVerdict(ctx, rs, cur, repo)
 	}
-	if len(checks) == 0 {
-		blocked, err := s.earlierContentHadChecks(ctx, rs, cur, repo)
+	return checkVerdictPass, nil
+}
+
+// landHeldByProtection は、統合先へ入れる PR（成果物のうち、head が head のもの。無ければすべての PR）の GitHub の保護の規則が、未完了の
+// チェックの終わりを求めて止めているとみなせるか（holdsMergeForChecks）。未完了のチェックがあるときにだけ呼ぶ。読めなければ真（待つ）。
+// 成果物に PR が無ければ偽（進む）。
+func landHeldByProtection(ctx context.Context, src UpstreamCheckSource, arts []ContractArtifact, head string) bool {
+	var urls []string
+	for _, a := range arts {
+		if a.Kind == string(artifactKindPR) {
+			urls = append(urls, a.Ref)
+		}
+	}
+	var held []bool
+	for _, u := range urls {
+		repo, n, ok := parsePullRequestURL(u)
+		if !ok {
+			return true
+		}
+		pr, err := src.GetPullRequestChecks(ctx, repo, n)
 		if err != nil {
-			return checkVerdictWait, err
+			return true
 		}
-		if blocked {
+		if pr.HeadSHA != head {
+			continue
+		}
+		held = append(held, holdsMergeForChecks(pr.MergeableState))
+	}
+	for _, h := range held {
+		if h {
+			return true
+		}
+	}
+	return false
+}
+
+// earlierContentVerdict は、検証した中身（cur.VerifiedRef）のチェックが 0 件のときの扱いを決める。前の中身のうち、いまの中身まで
+// 衝突の無い取り込みだけで動いたものを新しい順に見る（前の中身は、列を足さずに、このタスクの契約の読みが残した成果物の履歴から引く）。
+//   - 取り込みだけで動いた前の中身が無い（検証し直した別の中身だけ・最初の中身）: 何も見ていないのは最初からなので進む。
+//   - 前の中身のチェックが読めない・手段が無い: 待つ（10 分の待ちに入らない）。
+//   - 失敗している: 始まりかけのチェックを待つ。待つ時間の上限（checksNotStartedLimit）を超えたら checkVerdictNotStarted（unstartedChecksVerdict）。
+//   - すべて通っている: 進む。
+//   - 未完了: 見終わったら待つ（10 分の待ちに入らない）。
+//   - 0 件: さらに前の中身を見る。
+func (s *Store) earlierContentVerdict(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow, repo string) (checkVerdict, error) {
+	return s.walkEarlierContents(ctx, rs, cur, repo, false)
+}
+
+// earlierContentVerdictWhilePending は、検証した中身のチェックが未完了のときの、取り込む前の中身の見方。取り込みだけで動いた前の中身を
+// 新しい順に見て、失敗していれば待つ（新しい中身のチェックの結果を見てから決める。進めない）、通っていれば進む、未完了・読めない・
+// 手段が無いときは、統合先は未完了の終わりを待たないので進む、0 件ならさらに前の中身を見る。見終わって決まらなければ進む。
+func (s *Store) earlierContentVerdictWhilePending(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow, repo string) (checkVerdict, error) {
+	return s.walkEarlierContents(ctx, rs, cur, repo, true)
+}
+
+// walkEarlierContents は earlierContentVerdict（pendingNow が偽。新しい中身が 0 件）と earlierContentVerdictWhilePending（真。新しい中身が未完了）の本体。
+func (s *Store) walkEarlierContents(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow, repo string, pendingNow bool) (checkVerdict, error) {
+	var earlier []string
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT a.ref FROM run_artifact a JOIN run r ON r.id = a.run_id
+			WHERE r.challenge_id = ? AND r.kind = 'contract' AND COALESCE(r.task_id, 0) = COALESCE(?, 0)
+			AND a.kind = 'commit' AND COALESCE(a.role, '') = '' AND a.ref <> ?
+			GROUP BY a.ref ORDER BY MAX(a.id) DESC`, cur.ChallengeID, cur.TaskID, cur.VerifiedRef)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var ref string
+			if err := rows.Scan(&ref); err != nil {
+				return err
+			}
+			earlier = append(earlier, ref)
+		}
+		return rows.Err()
+	})
+	if err = classifyReadWriteErr(err); err != nil {
+		return checkVerdictWait, err
+	}
+	if rs.Compare == nil {
+		return checkVerdictPass, nil
+	}
+	dest, err := s.challengeIntegrationRef(ctx, cur.ChallengeID)
+	if err != nil || dest == "" {
+		return checkVerdictPass, err
+	}
+	wctx := context.WithoutCancel(ctx)
+	sawPending := false
+	for _, p := range earlier {
+		if classifyContentMove(ClassifyHeadChange(wctx, rs.Compare, repo, dest, p, cur.VerifiedRef)) != contentMoveMergeInOnly {
+			continue // 取り込みだけで動いた前の中身ではない（検証し直した別の中身など）
+		}
+		// 入れ物は前の中身ごとに作る（1 つを使い回すと、最初に読んだ中身の結果が、ほかの中身の結果として返る。取り込みが 2 回続いたとき、
+		// 直前の中身にチェックが無いと、その前の中身にあったチェックを見落とす）。
+		st, _ := (&approvedHeadChecks{}).read(wctx, rs.Checks, repo, p)
+		if pendingNow {
+			switch st {
+			case headChecksFailed:
+				return checkVerdictWait, nil
+			case headChecksPassed, headChecksPending, headChecksUnreadable, headChecksUnsupported:
+				return checkVerdictPass, nil
+			}
+			continue
+		}
+		switch st {
+		case headChecksUnreadable, headChecksUnsupported:
+			return checkVerdictWait, nil
+		case headChecksFailed:
 			return s.unstartedChecksVerdict(ctx, cur)
+		case headChecksPassed:
+			return checkVerdictPass, nil
+		case headChecksPending:
+			sawPending = true
 		}
+	}
+	if sawPending {
+		return checkVerdictWait, nil
 	}
 	return checkVerdictPass, nil
 }
@@ -354,53 +472,6 @@ func (s *Store) unstartedChecksVerdict(ctx context.Context, cur *contractRunRow)
 		return checkVerdictNotStarted, nil
 	}
 	return checkVerdictWait, nil
-}
-
-// earlierContentHadChecks は、検証した中身（cur.VerifiedRef。チェックが 0 件）が、前の中身から取り込みだけで動いた中身で、前の中身に
-// チェックが 1 件以上あった（か、あったか確かめられない）か。チェックがまだ始まっていないだけかもしれないので、真なら待つ。
-// 前の中身は、このタスクの契約の読みが成果物に残した、役割の無い commit（中身の識別）のうち、検証した中身と違うもの。
-func (s *Store) earlierContentHadChecks(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow, repo string) (bool, error) {
-	var earlier []string
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT a.ref FROM run_artifact a JOIN run r ON r.id = a.run_id
-			WHERE r.challenge_id = ? AND r.kind = 'contract' AND COALESCE(r.task_id, 0) = COALESCE(?, 0)
-			AND a.kind = 'commit' AND COALESCE(a.role, '') = '' AND a.ref <> ?
-			GROUP BY a.ref ORDER BY MAX(a.id) DESC`, cur.ChallengeID, cur.TaskID, cur.VerifiedRef)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var ref string
-			if err := rows.Scan(&ref); err != nil {
-				return err
-			}
-			earlier = append(earlier, ref)
-		}
-		return rows.Err()
-	})
-	if err = classifyReadWriteErr(err); err != nil {
-		return false, err
-	}
-	if rs.Compare == nil {
-		return false, nil
-	}
-	dest, err := s.challengeIntegrationRef(ctx, cur.ChallengeID)
-	if err != nil || dest == "" {
-		return false, err
-	}
-	wctx := context.WithoutCancel(ctx)
-	for _, p := range earlier {
-		if classifyContentMove(ClassifyHeadChange(wctx, rs.Compare, repo, dest, p, cur.VerifiedRef)) != contentMoveMergeInOnly {
-			continue // 取り込みだけで動いた前の中身ではない（検証し直した別の中身など）
-		}
-		// 入れ物は前の中身ごとに作る（1 つを使い回すと、最初に読んだ中身の結果が、ほかの中身の結果として返る。取り込みが 2 回続いたとき、
-		// 直前の中身にチェックが無いと、その前の中身にあったチェックを見落とす）。
-		if none, _ := (&approvedHeadChecks{}).noChecks(wctx, rs.Checks, repo, p); !none {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // sendLand は「入れてよい」を commands.resume で返す。呼ぶ前に通す中身（land_ref）を書き、届いた記録（land_delivered）は resume が

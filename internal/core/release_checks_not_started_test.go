@@ -14,11 +14,34 @@ import (
 type notStartedFixture struct {
 	*fixCheckFixture
 	now time.Time
+	// approved は、承認した先頭のチェック（commitChecksFake が返す）。既定は通っている 1 件。取り込む前の中身が通っていれば、新しい先頭が 0 件でも
+	// 待たずに進むので、「始まらない」待ちへ届く試験は、通っていないチェックに替える。
+	approved []UpstreamCheck
+	// bySHA が nil でなければ、コミットごとに違うチェックを返す（承認した先頭と通した先頭で結果が違う場面）。無いコミットは 0 件。
+	bySHA map[string][]UpstreamCheck
+}
+
+// shaChecksFake は GetCommitChecks が、コミットごとに違うチェックを返す偽の口。
+type shaChecksFake struct {
+	*fakeRelease
+	bySHA map[string][]UpstreamCheck
+}
+
+func (c *shaChecksFake) GetCommitChecks(_ context.Context, _, sha string) ([]UpstreamCheck, error) {
+	return c.bySHA[sha], nil
+}
+
+// checksSource は、反映の段へ渡すチェックの口。
+func (f *notStartedFixture) checksSource() UpstreamCheckSource {
+	if f.bySHA != nil {
+		return &shaChecksFake{fakeRelease: f.fake, bySHA: f.bySHA}
+	}
+	return &commitChecksFake{fakeRelease: f.fake, checks: f.approved}
 }
 
 func newNotStartedFixture(t *testing.T) *notStartedFixture {
 	t.Helper()
-	f := &notStartedFixture{fixCheckFixture: newFixCheckFixture(t)}
+	f := &notStartedFixture{fixCheckFixture: newFixCheckFixture(t), approved: []UpstreamCheck{checkDone}}
 	f.now = f.s.currentTime()
 	return f
 }
@@ -29,7 +52,7 @@ func (f *notStartedFixture) at(t *testing.T, d time.Duration, head string) Relea
 	f.moveHeadTo(head)
 	at := f.now.Add(d)
 	res, err := f.s.ExecuteReleases(context.Background(), []string{"OP-1"}, ReleaseExecOptions{
-		Checks:  &commitChecksFake{fakeRelease: f.fake, checks: []UpstreamCheck{checkDone}},
+		Checks:  f.checksSource(),
 		Compare: f.cmp, Connectors: f.conn, Agent: &AgentDeclaration{FailureLimit: 3}, Contract: f.client, Trigger: ReleaseExecTriggerOpExec,
 		Now: func() time.Time { return at },
 	})
@@ -66,6 +89,7 @@ func (f *notStartedFixture) notStarted(t *testing.T) bool {
 func TestReleaseChecksNotStarted_MergeInOnlyHeadStopsWaitingSilentlyAtTheLimit(t *testing.T) {
 	t.Parallel()
 	f := newNotStartedFixture(t)
+	f.approved = []UpstreamCheck{checkDone, checkFailed} // 承認した先頭のチェックは通っていなかった（通っていたら、待たずに進む）
 	f.mergeInMove(f.head, "h1")
 	f.fake.pr.Checks = nil
 
@@ -122,6 +146,7 @@ func TestReleaseChecksNotStarted_MergeInOnlyHeadStopsWaitingSilentlyAtTheLimit(t
 func TestReleaseChecksNotStarted_TheLimitIsCountedPerHead(t *testing.T) {
 	t.Parallel()
 	f := newNotStartedFixture(t)
+	f.approved = []UpstreamCheck{checkDone, checkFailed}
 	f.mergeInMove(f.head, "h1")
 	f.mergeInMove(f.head, "h2")
 	f.fake.pr.Checks = nil
@@ -179,7 +204,7 @@ func (f *notStartedFixture) fixWait(t *testing.T, d time.Duration, head string) 
 	f.moveHeadTo(head)
 	at := f.now.Add(d)
 	res, err := f.s.ExecuteReleases(context.Background(), []string{"OP-1"}, ReleaseExecOptions{
-		Checks:  &commitChecksFake{fakeRelease: f.fake, checks: []UpstreamCheck{checkDone}},
+		Checks:  f.checksSource(),
 		Compare: f.cmp, Connectors: f.conn, Agent: &AgentDeclaration{FailureLimit: 3}, Contract: f.client, Trigger: ReleaseExecTriggerOpExec,
 		Now: func() time.Time { return at },
 	})

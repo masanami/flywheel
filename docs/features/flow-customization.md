@@ -325,7 +325,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 - [ ] いまのマージのステップが行っている確かめ（CI の結果・レビューの指摘の残り・宛先の確認など）は、この仕様の「統合ブランチへ入れる確かめの一覧」に、実物（`ticket-merge.md`・`codex-ticket-merge.md`・claude-harness の `pr-merge`）から書き出してある
 - [ ] 「統合ブランチへ入れる確かめの一覧」の各項目に、置き換えた後に行うステップがあり、置き換えた後のフローでそのステップがその確かめを行う（1 つも落ちていない）
 - [ ] PR の実際の宛先が `merge` に渡した `base` と違うと、`merge` は入れずに `base_changed`（失敗）を返す
-- [ ] PR のチェックに失敗・取り消し・未完了のものがあると、`merge` は入れずに `blocked` を返す
+- [ ] PR のチェックに失敗・取り消しのものがある・チェックを読めないと、`merge` は入れずに `blocked` を返す。未完了のチェックだけでは `blocked` を返さず入れ、未完了だったチェックの名前を結果の詳細に残す（待つかは「入れてよい」を返す core が決め終えている。[ci-wait-once-before-main.md](ci-wait-once-before-main.md)）
 - [ ] PR が宛先の最新を含まないと、`merge` は入れずに `behind` を返す
 - [ ] GitHub が入れる命令を拒むと、`merge` は `blocked` を返す
 - [ ] 入れた後に PR の状態・宛先・先頭を読み直して入っていなければ、`merge` は `not_confirmed`（失敗）を返す
@@ -740,7 +740,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 |---|---|---|---|
 | 1 | PR の実際の宛先が `inputs.base` と同じ（違えば入れない） | ticket-merge.md・codex-ticket-merge.md | `merge`（`land` の確かめ: 違えば `base_changed` で失敗） |
 | 2 | PR の宛先がリポジトリの既定ブランチでない（既定ブランチ宛てなら入れない。pr-merge では本番ゲートとして人の承認を求める） | ticket-merge.md・codex-ticket-merge.md・pr-merge の Phase 0-1（preflight のゲート判定） | `merge`（`forbid_default_base`: 既定ブランチ宛てなら `blocked`） |
-| 3 | CI のチェックが失敗していない（`ci_failed`） | pr-merge の Phase 0-1（preflight）・codex-ticket-merge.md（チェック結果） | `merge`（`land` の確かめ: 失敗・取り消し・未完了のチェックがあれば `blocked`。宛先の CI の宣言が after-merge なら見ない）と `merge-review`（preflight を実行し、`blocking` なら `blocked`） |
+| 3 | CI のチェックが失敗していない（`ci_failed`） | pr-merge の Phase 0-1（preflight）・codex-ticket-merge.md（チェック結果） | `merge`（`land` の確かめ: 失敗・取り消しのチェックがある・チェックを読めないときは `blocked`。未完了だけでは止めず、名前を結果の詳細に残す。宛先の CI の宣言が after-merge なら見ない）と `merge-review`（preflight を実行し、`blocking` なら `blocked`） |
 | 4 | 宛先と衝突していない（`conflicting`。いまは Phase 2 で LLM が rebase して push する） | pr-merge の Phase 0-1・Phase 2 | `merge`（`land` の確かめ: 宛先の最新を含まなければ `behind` → `merge-sync` でマージのコミットで取り込み、衝突は `merge-sync-resolve` が直し、push してレビュー待ちへ戻る） |
 | 5 | 変更を求めるレビュー（`CHANGES_REQUESTED`）が無い | pr-merge の Phase 0-1（preflight） | `merge-review`（preflight の `blocking`） |
 | 6 | GitHub がマージを止めていない（`merge_blocked`。ブランチ保護など） | pr-merge の Phase 0-1（preflight）・codex-ticket-merge.md（マージ可否） | `merge-review`（preflight の `blocking`）と `merge`（GitHub が入れる命令を拒めば `blocked`） |
