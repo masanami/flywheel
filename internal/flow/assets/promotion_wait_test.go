@@ -77,8 +77,8 @@ func TestReflectFlowsStopAtAWaitWhenThePromotionGateFails(t *testing.T) {
 			t.Fatalf("%s: promotion-push = %+v", id, push)
 		}
 		for _, outcome := range []string{"pushed", "unchanged"} {
-			if tr := push.OnFor(outcome); tr == nil || tr.Kind != workflow.TGate || tr.Target != "review" || tr.Detail == nil || tr.Detail.Raw != "$steps.promotion-gate.message" {
-				t.Errorf("%s: promotion-push.on.%s = %s, want the review wait with the gate message", id, outcome, transitionText(tr))
+			if tr := push.OnFor(outcome); tr == nil || tr.Kind != workflow.TStep || tr.Target != "ci-route" {
+				t.Errorf("%s: promotion-push.on.%s = %s, want the step ci-route (Linux CI before the review wait; PR runs go straight on to review from there)", id, outcome, transitionText(tr))
 			}
 		}
 		for outcome, reason := range map[string]string{"rejected": "push_rejected", "unavailable": "push_failed"} {
