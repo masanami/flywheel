@@ -52,8 +52,8 @@ func TestRelease_WaitNotResolving(t *testing.T) {
 		{"checks running", func(f *landFixture) UpstreamCheckSource {
 			return &commitChecksFake{fakeRelease: f.fake, err: errors.New("auth expired")}
 		}, []UpstreamCheck{checkRunning}, false},
-		{"no checks yet (approved head had checks)", func(f *landFixture) UpstreamCheckSource {
-			return &commitChecksFake{fakeRelease: f.fake, checks: []UpstreamCheck{checkDone}}
+		{"no checks yet (approved head had checks that did not all pass)", func(f *landFixture) UpstreamCheckSource {
+			return &commitChecksFake{fakeRelease: f.fake, checks: []UpstreamCheck{checkDone, checkFailed}}
 		}, nil, false},
 	}
 	for _, tc := range cases {

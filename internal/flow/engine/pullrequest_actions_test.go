@@ -600,7 +600,7 @@ func TestLandFetchOrAncestryFailureIsBlocked(t *testing.T) {
 	}
 }
 
-// 8: 下書き・失敗か未完了のチェック・チェックを読めない → blocked。チェック 0 件は通す。宛先の CI の運用が after-merge なら見ない。
+// 8: 下書き・失敗か取り消しのチェック・チェックを読めない → blocked。未完了だけでは止めない（名前を詳細に残す）。チェック 0 件は通す。宛先の CI の運用が after-merge なら見ない。
 func TestLandChecks(t *testing.T) {
 	merged := func(p *prEnv) { p.tl.write(p.tl.gh, "merge.then", p.view("MERGED", p.head, "main", "mc01", false)) }
 	cases := []struct {
@@ -615,9 +615,12 @@ func TestLandChecks(t *testing.T) {
 		{"cancelled check", func(p *prEnv) {
 			p.tl.write(p.tl.gh, "checks", `[{"name":"test","state":"CANCELLED","bucket":"cancel"}]`)
 		}, "blocked"},
+		{"failed and pending checks", func(p *prEnv) {
+			p.tl.write(p.tl.gh, "checks", `[{"name":"test","state":"FAILURE","bucket":"fail"},{"name":"linux","state":"PENDING","bucket":"pending"}]`)
+		}, "blocked"},
 		{"pending check", func(p *prEnv) {
 			p.tl.write(p.tl.gh, "checks", `[{"name":"test","state":"PENDING","bucket":"pending"}]`)
-		}, "blocked"},
+		}, "landed"},
 		{"unreadable checks", func(p *prEnv) { p.tl.write(p.tl.gh, "checks", `not json`) }, "blocked"},
 		{"no checks, as an empty array", func(p *prEnv) { p.tl.write(p.tl.gh, "checks", `[]`) }, "landed"},
 		{"no checks, as gh reports them", func(p *prEnv) { p.tl.write(p.tl.gh, "checks.none", "1") }, "landed"},
@@ -672,6 +675,44 @@ func TestLandChecks(t *testing.T) {
 			t.Fatalf("reason %s; gh calls:\n%s", st.Reason, p.ghCalls())
 		}
 	})
+}
+
+// 未完了のチェックだけでは止めず、入れて、未完了だったチェックの名前を詳細に残す。入れる命令の引数（--match-head-commit）は変えない。
+func TestLandPendingChecksAreNamedInTheDetail(t *testing.T) {
+	p := newPREnv(t)
+	p.tl.write(p.tl.gh, "pr-view.1", p.openView())
+	p.tl.write(p.tl.gh, "merge.then", p.view("MERGED", p.head, "main", "mc07", false))
+	p.tl.write(p.tl.gh, "checks", `[{"name":"unit","state":"SUCCESS","bucket":"pass"},{"name":"linux-e2e","state":"PENDING","bucket":"pending"}]`)
+	st, _ := p.land(p.head)
+	out := landOut(t, st)
+	if st.Reason != "landed" || p.merges() != 1 || !strings.Contains(fmt.Sprint(out["detail"]), "linux-e2e") || strings.Contains(fmt.Sprint(out["detail"]), "unit") {
+		t.Fatalf("reason %s output %v merges %d", st.Reason, out, p.merges())
+	}
+	if !strings.Contains(p.ghCalls(), "--match-head-commit\t"+p.head) {
+		t.Fatalf("the merge must still pin the approved head; gh calls:\n%s", p.ghCalls())
+	}
+
+	// 入れる命令が断られたときも、blocked の詳細に未完了の名前が残る。
+	p = newPREnv(t)
+	p.tl.write(p.tl.gh, "pr-view.json", p.openView())
+	p.tl.write(p.tl.gh, "merge.code", "1")
+	p.tl.write(p.tl.gh, "merge.err", "base branch policy prohibits the merge")
+	p.tl.write(p.tl.gh, "checks", `[{"name":"linux-e2e","state":"PENDING","bucket":"pending"}]`)
+	st, _ = p.land(p.head)
+	out = landOut(t, st)
+	if st.Reason != "blocked" || p.merges() != 1 || !strings.Contains(fmt.Sprint(out["detail"]), "linux-e2e") || !strings.Contains(fmt.Sprint(out["detail"]), "base branch policy") {
+		t.Fatalf("reason %s output %v merges %d", st.Reason, out, p.merges())
+	}
+
+	// 失敗と未完了が混ざるときは入れず、理由に両方の名前がある。
+	p = newPREnv(t)
+	p.tl.write(p.tl.gh, "pr-view.json", p.openView())
+	p.tl.write(p.tl.gh, "checks", `[{"name":"unit","state":"FAILURE","bucket":"fail"},{"name":"linux-e2e","state":"PENDING","bucket":"pending"}]`)
+	st, _ = p.land(p.head)
+	out = landOut(t, st)
+	if st.Reason != "blocked" || p.merges() != 0 || !strings.Contains(fmt.Sprint(out["detail"]), "unit") || !strings.Contains(fmt.Sprint(out["detail"]), "linux-e2e") {
+		t.Fatalf("reason %s output %v merges %d", st.Reason, out, p.merges())
+	}
 }
 
 // 9: gh pr merge <pr> --squash --match-head-commit <approved_ref> が通ったら、PR を読み直す。MERGED・宛先が with.base・先頭が

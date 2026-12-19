@@ -120,7 +120,7 @@ func TestMergeReviewBlockedStopsAtTheHumanGateWithoutLanding(t *testing.T) {
 	}
 }
 
-// merge は確かめを満たさなければ入れない。レビュー待ちへ戻す結果は review-human で止まり、ほかは失敗で終わる。
+// merge は確かめを満たさなければ入れない（未完了のチェックだけでは止めない）。レビュー待ちへ戻す結果は review-human で止まり、ほかは失敗で終わる。
 func TestMergeStepDoesNotLandWhenACheckFails(t *testing.T) {
 	t.Parallel()
 	otherHead := strings.Repeat("a", 40)
@@ -148,9 +148,10 @@ func TestMergeStepDoesNotLandWhenACheckFails(t *testing.T) {
 		{name: "a cancelled check", arrange: func(f *fixture, _ string) {
 			f.ghFile("checks", `[{"name":"test","state":"CANCELLED","bucket":"cancel"}]`)
 		}, outcome: "blocked", gate: true},
-		{name: "a pending check", arrange: func(f *fixture, _ string) {
+		// 未完了のチェックだけでは止めない（待つかは core が決め終えている）。入れる命令まで進み、読み直しで入ったと確かめられなければ not_confirmed。
+		{name: "a pending check does not stop the merge command", arrange: func(f *fixture, _ string) {
 			f.ghFile("checks", `[{"name":"test","state":"PENDING","bucket":"pending"}]`)
-		}, outcome: "blocked", gate: true},
+		}, outcome: "not_confirmed", reason: "merge_not_confirmed", merges: 1},
 		{name: "GitHub refuses the merge", arrange: func(f *fixture, _ string) {
 			f.ghFile("merge.code", "1")
 			f.ghFile("merge.err", "GraphQL: Base branch was modified (mergePullRequest)\n")
