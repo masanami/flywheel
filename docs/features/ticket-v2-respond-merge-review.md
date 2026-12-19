@@ -38,7 +38,7 @@
 - マージ前の確かめのステップ（`merge-review`。種類 `llm`、指示文 `prompts/ticket-merge-review.md`、出力の型 `schemas/merge-review-result.json`〔`outcome` は `approve`・`blocked`、`summary`、`reviewed_head`〕、`session: new`、`budget_usd: 3`、`timeout: 30m`）
   - `approve` → `merge`、`blocked` → `review-human`。
 - 入れる段（`merge`。種類 `pull-request`、`action: land`、`with.approved_ref: $steps.merge-review.reviewed_head`、`forbid_default_base: true`）
-  - PR の先頭が `reviewed_head` と同じで、宛先の最新を含み、宛先が既定ブランチでないときだけ入れる（`landed` → `cleanup`）。`mismatch`・`blocked` → `review-human`。`behind` → `merge-sync`。何も変わらなければ `merge-push` → `review`。衝突なしで中身が変われば `check-route`（宣言が `local`・無い・読めないなら `quality`、`ci` なら飛ばす）→ `publish` → `ci` → `linux-ci` → `sync-ci` → `review`。衝突を解いたら `merge-sync-resolve` → `merge-sync-resolved` → `quality` → `publish` → … → `review`（宣言に関わらず品質ゲートを通る）。どの道も宛先へは入れず、もう一度 `ready` を受けて `merge-review` からやり直す。
+  - PR の先頭が `reviewed_head` と同じで、宛先の最新を含み、宛先が既定ブランチでないときだけ入れる（`landed` → `cleanup`）。`mismatch`・`blocked` → `review-human`。`behind` → `merge-sync`。何も変わらなければ `merge-push` → `review`。衝突なしで中身が変われば `check-route`（宣言が `local`・無い・読めないなら `quality`、`ci` なら飛ばす）→ `publish` → `ci-decide`（待つ作業は `ci` → `ci-head` → `linux-ci` → `review`。待たない作業は `review` へ直接進む。衝突の無い取り込みだけなら、前に `linux-ci` を確かめた先頭から動いただけなので CI を待ち直さない）。`sync-ci` は組み込みの定義に無い。衝突を解いたら `merge-sync-resolve` → `merge-sync-resolved` → `quality` → `publish` → … → `review`（宣言に関わらず品質ゲートを通る）。どの道も宛先へは入れず、もう一度 `ready` を受けて `merge-review` からやり直す。
 - 既定ブランチ宛は `human-merge`（種類 `gate`・`type: observe`・`decider: human`。人がマージする）。
 - 入れる段（`land`）は、通した中身（`approved_ref`）と PR の先頭が一致し、宛先の最新を含むときだけ PR を入れる。一致しなければ `mismatch` でレビュー待ちへ戻る。
 
