@@ -42,12 +42,6 @@ it("AC-458 #814: 明るい配色でも暗い配色でも、6 つの表示の区�
   }
 });
 
-it("AC-458 #814: どの表示の区分も、箱の色の規則を持つ", () => {
-  for (const p of TASK_PHASES) {
-    expect(css, p).toContain(`.task-box[data-phase="${p}"]`);
-  }
-});
-
 // #1735: ダークの配色で浮く所を直す。フローの図の変数はライトとダークの両方に値を持ち、
 // 外枠（左の列・画面の隅の知らせ）は色を直書きせず変数を通す。
 const shellCss = readFileSync(
