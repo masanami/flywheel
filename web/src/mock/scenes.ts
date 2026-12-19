@@ -168,7 +168,7 @@ export const TEN_TASKS: SceneTask[] = [
 
 type Rich = Omit<ApprovalPlan, "version">;
 
-const NO_BINDING = { has_source_binding: false, source_issue_scope: null };
+const NO_BINDING = { has_source_binding: false, request_differences: null, request_summary: null, source_issue_scope: null };
 
 const rich = (p: Partial<Rich> & Pick<Rich, "body" | "tasks">): Rich => ({
   brief: null,

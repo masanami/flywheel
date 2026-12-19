@@ -96,8 +96,12 @@ type ApprovalPreview struct {
 	// 端末の approve の要約と --json はどちらも使わない。
 	PlanSummary *string
 	// PlanBrief は計画の承認の本文（無ければ nil）。
-	PlanBrief     *PlanBrief
-	PlanBudgetUSD *float64
+	PlanBrief *PlanBrief
+	// PlanRequestSummary・PlanRequestDifferences は承認を待つ最新の版の依頼の要約と違う点（書かれていなければ nil。違う点が無いと書かれていれば非 nil の空の一覧）。
+	// 前の版の値で補わない。端末の approve の要約と --json は使わない（API だけ）。
+	PlanRequestSummary     *string
+	PlanRequestDifferences []RequestDifference
+	PlanBudgetUSD          *float64
 	// PlanSourceIssueScope は最新の計画が書いた取り込み元の範囲（"whole"・"partial"。書かなかった・null の計画は nil で、whole と同じに扱う）。
 	// HasSourceBinding は課題に取り込み元の対応（source binding）があるか。承認の画面は、対応がある課題にだけ取り込み元の Issue の範囲を出す。
 	PlanSourceIssueScope *string
@@ -364,6 +368,7 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 					preview.PlanTopics, preview.PlanTasks, preview.PlanUsesIntegration = pv.Topics, pv.Tasks, pv.UsesIntegration
 					preview.PlanIssueRepo = pv.IssueRepo
 					preview.PlanBrief = pv.Brief
+					preview.PlanRequestSummary, preview.PlanRequestDifferences = pv.RequestSummary, pv.RequestDifferences
 					preview.PlanSourceIssueScope = pv.SourceIssueScope
 					preview.PlanTaskPhases, preview.PlanSummary, preview.PlanBudgetUSD = planTaskPhases(pv.Tasks), pv.Summary, pv.BudgetUSD
 					if pv.BudgetUSD != nil {
