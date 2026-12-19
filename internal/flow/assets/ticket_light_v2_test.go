@@ -33,11 +33,11 @@ var ticketLightV2Materials = []string{
 
 // implStepIDs は impl（元の ticket-light-v2）のステップの集合（昇順）。比べる元だった ticket-light は flywheel#1867 で引退したので、
 // 集合そのものを固定して、ステップの増減に気付けるようにする。
-var implStepIDs = []string{"branch", "check-route", "check-where", "ci", "ci-pending", "cleanup", "codex-review", "commit", "design-deviation", "fix",
+var implStepIDs = []string{"branch", "check-route", "check-where", "ci", "ci-decide", "ci-head", "ci-pending", "cleanup", "codex-review", "commit", "design-deviation", "fix",
 	"head-check", "human-merge", "implement", "implement-deviation", "implement-fix", "implement-stalled", "integration", "integration-route", "land",
-	"land-ci", "land-push", "land-sync", "land-sync-resolve", "land-sync-resolved", "linux-ci", "linux-ci-red", "publish", "quality", "quality-failed",
+	"land-push", "land-sync", "land-sync-resolve", "land-sync-resolved", "linux-ci", "linux-ci-red", "publish", "quality", "quality-failed",
 	"quality-stalled", "resolve", "respond", "respond-stalled", "review", "review-continue", "review-human", "self-review", "self-review-fix",
-	"self-review-fix-stalled", "skip-ci-mark", "sync", "sync-ci", "sync-resolve", "sync-resolved", "workspace"}
+	"self-review-fix-stalled", "skip-ci-mark", "sync", "sync-resolve", "sync-resolved", "workspace"}
 
 // 埋め込んだ ticket-light-v2 の定義は、定義の検査を誤りなしで通る。
 func TestEmbeddedTicketLightV2PassesValidation(t *testing.T) { validateEmbedded(t, "impl") }
@@ -228,12 +228,12 @@ func TestTicketLightV2RunsTheHeavyCheckOnceAndTheLocalGateOnlyAfterAConflict(t *
 	}
 	ci := v2.Step("ci")
 	for outcome, with := range map[string]string{"green": `always="false"`, "none": "always=$steps.check-where.ci_always", "skipped": "always=$steps.check-where.ci_always"} {
-		if tr := ci.OnFor(outcome); tr == nil || tr.Target != "linux-ci" || bindingText(tr.With) != with {
-			t.Errorf("ci.%s = %s, want linux-ci with %s", outcome, transitionText(tr), with)
+		if tr := ci.OnFor(outcome); tr == nil || tr.Target != "ci-head" || bindingText(tr.With) != with {
+			t.Errorf("ci.%s = %s, want ci-head with %s", outcome, transitionText(tr), with)
 		}
 	}
 	lc := v2.Step("linux-ci")
-	if got := bindingText(lc.With); got != "pr=$steps.publish.pr_number,base=$steps.resolve.base,head=$steps.publish.head_sha,always=$edge.always" {
+	if got := bindingText(lc.With); got != "pr=$steps.publish.pr_number,base=$steps.resolve.base,head=$steps.ci-head.head_sha,always=$edge.always" {
 		t.Errorf("linux-ci with = %s", got)
 	}
 	if tr := lc.OnFor("failed"); tr == nil || tr.Kind != workflow.TRetry || tr.Retry != 1 || tr.Exhausted == nil || tr.Exhausted.Target != "linux-ci-red" {

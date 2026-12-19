@@ -52,7 +52,7 @@ func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 // （時間切れ・スクリプトの誤り・型に合わない出力）でも、取り込みの説明を添えてレビュー待ちへ戻る（push まで済んだ実行を失敗で終えない・
 // ほかの待ちへ移らない）。land-push の unchanged は、これまでどおりレビュー待ちへ戻る。
 func TestTicketFlowsDispatchCIAfterTheLandPushAndAlwaysReturnToReview(t *testing.T) {
-	for _, id := range append(append([]string{}, ticketFlows...), "impl-heavy", "impl-minimal") {
+	for _, id := range append(append([]string{}, ticketFlows...), "impl-minimal") {
 		wf := parseEmbedded(t, id)
 		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
 			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)

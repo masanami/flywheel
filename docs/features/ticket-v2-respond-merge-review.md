@@ -30,7 +30,7 @@
   - `ready` → `merge-route`（`select`。`$steps.resolve.base_kind` が `integration` なら `merge-review`、`default` なら `human-merge`）。
   - `land` → 入れる段（`land`。種類 `pull-request`、`action: land`）。`$gate.approved_ref` を `approved_ref` で渡す。
 - 対応のステップ（`respond`。種類 `llm`、指示文 `prompts/ticket-respond-continue.md`、出力の型 `schemas/respond-result-continue.json`〔`outcome` は `pushed`・`no_change`・`needs_human`・`continue_only`〕、`session: new`、`budget_usd: 8`、`timeout: 60m`）
-  - `pushed` → `quality`（品質ゲート）→ `publish`（既存の PR なので `updated`）→ `ci` → `linux-ci` → `review`。
+  - `pushed` → `quality`（品質ゲート）→ `publish`（既存の PR なので `updated`）→ `ci-decide`（CI を待つかを決める。統合先へ入れる作業で、作業ごとに待つ宣言が無ければ `review` へ直接戻る）→ `ci` → `ci-head` → `linux-ci` → `review`。
   - `no_change` → `head-check`（PR の先頭が品質ゲートを通らずに動いていれば `quality` へ、動いていなければ `review` へ）。
   - `needs_human` → `review-human`（人の判断待ち。`respond`・`abort`）。
   - `continue_only` → `review-continue`（続ける・やり直すだけで進む待ち。答える者を問わない。`respond` を渡すと `respond` へ戻り、上限〔`continue`: 2〕が尽きたら `review-human`）。`step_timeout` → `respond-stalled`（`continue` で同じ会話の続きから `respond` を続ける）。flywheel#1919 で入った。この課題では変えない。
@@ -120,7 +120,7 @@
 ### 対応の後の並び（`ticket-v2.yaml`）
 
 - `respond` の段は、新しい対応の指示文 `prompts/ticket-v2-respond.md` を指す。出力の型（`schemas/respond-result-continue.json`）・`session`・予算・時間の上限・`with`・遷移は、いまの `ticket-v2.yaml` の `respond` のまま変えない。
-- `respond` の `pushed` は、`quality`（品質ゲート）→ `publish`（既存の PR なので `updated`）→ `ci`（PR の CI があれば待つ。無ければ素通り）→ `linux-ci` を通ってから `review` へ戻る。レビューのステップ（セルフレビュー）は通らない（`quality` が `pass` のとき）。
+- `respond` の `pushed` は、`quality`（品質ゲート）→ `publish`（既存の PR なので `updated`）→ `ci-decide` →（待つ作業だけ）`ci`（PR の CI があれば待つ。無ければ素通り）→ `ci-head` → `linux-ci` を通ってから `review` へ戻る。統合先へ入れる作業で、作業ごとに待つ宣言（`pr-check.json` の `where: ci`・`ci.json` の `after-merge` でない `trigger`）が無ければ、`ci-decide` が `review` へ直接戻す（`docs/features/ci-wait-once-before-main.md`）。レビューのステップ（セルフレビュー）は通らない（`quality` が `pass` のとき）。
 - `respond` の `no_change` は `head-check` へ進み、PR の先頭が品質ゲートを通らずに動いていれば `quality` へ、動いていなければ `review` へ戻る。
 - `respond` の `needs_human` は `review-human`（人の判断待ち）で止まる。
 - `respond` の `continue_only` は `review-continue`、時間切れ（`step_timeout`）は `respond-stalled` へ進む（いまのまま。#1919・#1901）。

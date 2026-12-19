@@ -165,14 +165,14 @@ func TestTicketV2RespondStepAndTransitions(t *testing.T) {
 	if !toFix {
 		t.Error("quality-failed has no fix transition to the fix step")
 	}
-	if tr := on("publish", "updated"); tr.Target != "ci" {
-		t.Errorf("publish.updated = %+v, want ci", tr)
+	if tr := on("publish", "updated"); tr.Target != "ci-decide" {
+		t.Errorf("publish.updated = %+v, want ci-decide", tr)
 	}
-	if tr := on("ci", "green"); tr.Target != "linux-ci" {
-		t.Errorf("ci.green = %+v, want linux-ci", tr)
+	if tr := on("ci", "green"); tr.Target != "ci-head" {
+		t.Errorf("ci.green = %+v, want ci-head (then linux-ci)", tr)
 	}
-	if tr := on("linux-ci", "not_needed"); tr.Target != "sync-ci" {
-		t.Errorf("linux-ci.not_needed = %+v, want sync-ci (flywheel#1995: sync-ci → review)", tr)
+	if tr := on("linux-ci", "not_needed"); tr.Target != "review" {
+		t.Errorf("linux-ci.not_needed = %+v, want review (the land-ci・sync-ci steps are gone from the built-in flows)", tr)
 	}
 	// respond の後（pushed 〜 review）に、レビューのステップ（self-review）への遷移は無い。
 	for _, step := range []string{"respond", "quality", "publish", "ci", "linux-ci"} {

@@ -144,7 +144,7 @@ func TestImplHeavyMarksTheFirstPushedHeadOnlyWhenSkipCIOnPushIsTrue(t *testing.T
 				}
 				id := r.start()
 				mustContainAll(t, strings.Join(r.f.lightEvents(id).all, " "), "commit:committed→check-where", "check-where:ok→skip-ci-mark", "skip-ci-mark:ok→sync",
-					"check-route:local→quality", "quality:pass→publish", "publish:opened→ci")
+					"check-route:local→quality", "quality:pass→publish", "publish:opened→ci-decide")
 				if got := r.f.originMessage(); got != c.want {
 					t.Errorf("the pushed head's message = %q, want %q", got, c.want)
 				}
@@ -184,7 +184,7 @@ func TestImplHeavyRunsTheLocalGateBeforeThePRUnlessWhereIsCI(t *testing.T) {
 					r.f.fakeCIAtTheBranchHead("success")
 				}
 				id := r.start()
-				mustContainAll(t, strings.Join(r.f.lightEvents(id).all, " "), "sync:current→check-route", c.route, "publish:opened→ci")
+				mustContainAll(t, strings.Join(r.f.lightEvents(id).all, " "), "sync:current→check-route", c.route, "publish:opened→ci-decide")
 				if n := r.f.qualityRuns(id); n != c.gateRuns {
 					t.Errorf("the local quality gate ran %d times, want %d", n, c.gateRuns)
 				}
@@ -222,12 +222,12 @@ func TestImplHeavyStartsCIOnlyWhenWhereIsCIAndThePRRunsNone(t *testing.T) {
 		ciDispatchs int
 		want        string
 	}{
-		{"ci and skipped", `{"where": "ci"}`, true, 1, "ci:skipped→linux-ci"},
-		{"local and skipped", `{"where": "local"}`, true, 0, "ci:skipped→linux-ci"},
-		{"ci and green", `{"where": "ci"}`, false, 0, "ci:green→linux-ci"},
-		{"local and green", `{"where": "local"}`, false, 0, "ci:green→linux-ci"},
-		{"ci and none", `{"where": "ci"}`, false, 1, "ci:none→linux-ci"},
-		{"local and none", `{"where": "local"}`, false, 0, "ci:none→linux-ci"},
+		{"ci and skipped", `{"where": "ci"}`, true, 1, "ci:skipped→ci-head"},
+		{"local and skipped", `{"where": "local"}`, true, 0, "ci:skipped→ci-head"},
+		{"ci and green", `{"where": "ci"}`, false, 0, "ci:green→ci-head"},
+		{"local and green", `{"where": "local"}`, false, 0, "ci:green→ci-head"},
+		{"ci and none", `{"where": "ci"}`, false, 1, "ci:none→ci-head"},
+		{"local and none", `{"where": "local"}`, false, 0, "ci:none→ci-head"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,8 +121,8 @@ func (r *heavyRun) declare(c syncCase) {
 
 const mergeMessage = "Merge remote-tracking branch 'origin/"
 
-// afterPushSteps は、取り込みの後の push（publish が updated）から後の CI の道のステップ。
-var afterPushSteps = []string{"ci", "linux-ci", "sync-ci"}
+// afterPushSteps は、取り込みの後の push（publish が updated）から後の、CI を待つかの決めるステップと CI の道のステップ。
+var afterPushSteps = []string{"ci-decide", "ci", "linux-ci"}
 
 // attemptsOf は、ステップを始めた回数（取り込みの前後で比べる。最初の PR の前の道の回数と区別するため）。
 func (f *fixture) attemptsOf(id string, steps ...string) map[string]int {
@@ -133,23 +134,68 @@ func (f *fixture) attemptsOf(id string, steps ...string) map[string]int {
 	return out
 }
 
-// assertCIPathAfterSync は、取り込みの前後で ci・linux-ci・sync-ci がそれぞれちょうど 1 回増え、最後の publish:updated の後に ci → linux-ci → sync-ci → レビュー待ちの順で並ぶことを確かめる。
-func assertCIPathAfterSync(t *testing.T, f *fixture, id string, before map[string]int) {
+// lastLinuxCIOutcome は、同じ実行で最後に終わった linux-ci の結果（無ければ空）。
+func (f *fixture) lastLinuxCIOutcome(id string) string {
+	f.t.Helper()
+	var out struct {
+		Outcome string `json:"outcome"`
+	}
+	if raw := f.load(id).Unit(mainUnit).Outputs["linux-ci"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return out.Outcome
+}
+
+// expectWaitAfterCleanMerge は、衝突の無い取り込みの後に ci・linux-ci を通り直すか。前に Linux の CI を確かめた結果が passed・not_needed・disabled なら通り直さない
+// （decide が merge_only で待たない）。ほかの結果（failed・unverified・failed_no_log・skipped_no_ci）や記録なしなら待ち直す。
+func expectWaitAfterCleanMerge(prevOutcome string) bool {
+	switch prevOutcome {
+	case "passed", "not_needed", "disabled":
+		return false
+	}
+	return true
+}
+
+// waitAfterSync は、取り込みの後に待つか。統合ブランチ宛て（merge の道）で where: ci でなければ、作業ごとの CI は宣言されていないので
+// main の前にまとめて確かめる側へ回り（AC-51e7621a）、取り込みの種類に関わらず待たない。それ以外は defaultWait（前の結果で決まる）に従う。
+func waitAfterSync(route syncRoute, c syncCase, defaultWait bool) bool {
+	if route.name == "merge" && !c.ci {
+		return false
+	}
+	return defaultWait
+}
+
+// assertCIPathAfterSync は、取り込みの前後で、決めるステップ（ci-decide）がちょうど 1 回増え、最後の publish:updated の後が次のどちらかであることを確かめる。
+//   - wait: ci-decide:wait→ci の後に ci → ci-head → linux-ci → レビュー待ちの順で並び、ci・linux-ci がそれぞれちょうど 1 回増える
+//   - skip（衝突の無い取り込みだけ）: ci-decide:skip→review でレビュー待ちへ戻り、ci・linux-ci は増えない
+func assertCIPathAfterSync(t *testing.T, f *fixture, id string, before map[string]int, wait bool) {
 	t.Helper()
 	after := f.attemptsOf(id, afterPushSteps...)
+	wantMore := map[string]int{"ci-decide": 1, "ci": 0, "linux-ci": 0}
+	if wait {
+		wantMore["ci"], wantMore["linux-ci"] = 1, 1
+	}
 	for _, st := range afterPushSteps {
-		if after[st] != before[st]+1 {
-			t.Errorf("%s started %d times after the sync, want exactly 1 more than the %d before", st, after[st], before[st])
+		if after[st] != before[st]+wantMore[st] {
+			t.Errorf("%s started %d times after the sync, want %d more than the %d before (wait=%v)", st, after[st], wantMore[st], before[st], wait)
 		}
 	}
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	i := strings.LastIndex(joined, "publish:updated→ci")
+	i := strings.LastIndex(joined, "publish:updated→ci-decide")
 	if i < 0 {
-		t.Fatalf("no publish:updated→ci: %s", joined)
+		t.Fatalf("no publish:updated→ci-decide: %s", joined)
 	}
 	rest := joined[i:]
+	if !wait {
+		if !strings.Contains(rest, "ci-decide:skip→review") || strings.Contains(rest, "ci-decide:wait") {
+			t.Errorf("after the push, want ci-decide:skip→review (a clean merge is not waited on again): %s", rest)
+		}
+		return
+	}
 	prev := 0
-	for _, w := range []string{"ci:", "linux-ci:", "sync-ci:", "→review"} {
+	for _, w := range []string{"ci-decide:wait→ci", "ci:", "ci-head:ok→linux-ci", "linux-ci:", "→review"} {
 		j := strings.Index(rest[prev:], w)
 		if j < 0 {
 			t.Errorf("after the push, %q does not follow in order: %s", w, rest)
@@ -197,17 +243,18 @@ func TestImplHeavySyncAfterReviewWithoutConflictRoutesByWhere(t *testing.T) {
 					id, head, base := r.toReviewBehind(t, route, false)
 					gateBefore := r.f.qualityRuns(id)
 					ciBefore := r.f.attemptsOf(id, afterPushSteps...)
+					prevOutcome := r.f.lastLinuxCIOutcome(id)
 					r.enter(route, id, head)
 					r.f.reviewWait(id)
 
-					want := []string{route.sync + ":synced→check-route", "publish:updated→ci"}
+					want := []string{route.sync + ":synced→check-route", "publish:updated→ci-decide"}
 					if c.ci {
 						want = append(want, "check-route:ci→publish")
 					} else {
 						want = append(want, "check-route:local→quality", "quality:pass→publish")
 					}
 					r.f.assertPath(id, want...)
-					assertCIPathAfterSync(t, r.f, id, ciBefore)
+					assertCIPathAfterSync(t, r.f, id, ciBefore, waitAfterSync(route, c, expectWaitAfterCleanMerge(prevOutcome)))
 					joined := strings.Join(r.f.lightEvents(id).all, " ")
 					if strings.Contains(joined, route.pushStep) {
 						t.Errorf("%s ran although the sync changed the content: %s", route.pushStep, joined)
@@ -250,8 +297,8 @@ func TestImplHeavySyncAfterReviewWithAResolvedConflictAlwaysRunsTheGate(t *testi
 					r.enter(route, id, head)
 					r.f.reviewWait(id)
 
-					r.f.assertPath(id, route.sync+":conflict→"+route.resolve, route.resolve+":resolved→"+route.resolved, route.resolved+":synced→quality", "quality:pass→publish", "publish:updated→ci")
-					assertCIPathAfterSync(t, r.f, id, ciBefore)
+					r.f.assertPath(id, route.sync+":conflict→"+route.resolve, route.resolve+":resolved→"+route.resolved, route.resolved+":synced→quality", "quality:pass→publish", "publish:updated→ci-decide")
+					assertCIPathAfterSync(t, r.f, id, ciBefore, waitAfterSync(route, c, true))
 					joined := strings.Join(r.f.lightEvents(id).all, " ")
 					if strings.Contains(joined, "check-route:") && strings.Contains(joined, route.resolved+":synced→check-route") {
 						t.Errorf("the resolved path went through check-route: %s", joined)
@@ -268,6 +315,9 @@ func TestImplHeavySyncAfterReviewWithAResolvedConflictAlwaysRunsTheGate(t *testi
 					}
 					if got := r.f.lastQualitySHA(id); got != pushed {
 						t.Errorf("quality_gate.commit_sha = %s, want the pushed head %s", got, pushed)
+					}
+					if g := r.f.status(id).LinuxCI; waitAfterSync(route, c, true) && (g == nil || g.CommitSHA != pushed) {
+						t.Errorf("linux_ci = %+v, want commit_sha = the pushed head %s (a conflict fix is waited on again)", g, pushed)
 					}
 					git(t, r.f.origin, "merge-base", "--is-ancestor", head, pushed)
 					if msg := git(t, r.f.origin, "log", "-1", "--format=%B", pushed); strings.Contains(msg, "[skip ci]") != c.skip {
