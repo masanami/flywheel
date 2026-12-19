@@ -245,6 +245,28 @@ func TestReleaseCIWait_FixVerifiedContentIsTheOriginOfALaterMergeIn(t *testing.T
 			t.Fatalf("item = %+v, want land_sent", item)
 		}
 	})
+	// 通した中身のチェックが失敗していれば、承認した中身が 0 件でも、新しい先頭のチェックを待つ（0 件のまま上限を超えたら、待っても解けない
+	// 待ちになる）。チェックが付いて通れば、承認し直さずに進む。
+	t.Run("a failed fix-verified origin does not proceed even when the approved content has no checks", func(t *testing.T) {
+		for _, origin := range [][]UpstreamCheck{{checkDone, checkFailed}, {checkFailed, checkRunning}} {
+			f := setup(t, nil)
+			f.bySHA = map[string][]UpstreamCheck{"h1": origin}
+			if item := f.at(t, 0, "h2"); item.Result != ExecutionResultWaitingChecks || item.WaitNotResolving || len(f.client.resumes) != 0 {
+				t.Fatalf("origin %v: item = %+v resumes %v, want a resolving waiting_checks", origin, item, f.client.resumes)
+			}
+			if item := f.at(t, checksNotStartedLimit, "h2"); item.Result != ExecutionResultWaitingChecks || !item.WaitNotResolving || !f.notStarted(t) || len(f.client.resumes) != 0 {
+				t.Fatalf("origin %v, at the limit: item = %+v resumes %v, want the not-started wait", origin, item, f.client.resumes)
+			}
+			f.fake.pr.Checks = []UpstreamCheck{checkRunning}
+			if item := f.at(t, checksNotStartedLimit+time.Minute, "h2"); item.Result != ExecutionResultWaitingChecks || item.WaitNotResolving || len(f.client.resumes) != 0 {
+				t.Fatalf("origin %v, pending: item = %+v resumes %v, want a resolving waiting_checks", origin, item, f.client.resumes)
+			}
+			f.fake.pr.Checks = []UpstreamCheck{checkDone}
+			if item := f.at(t, checksNotStartedLimit+2*time.Minute, "h2"); item.Result != ExecutionResultLandSent || len(f.client.resumes) != 1 {
+				t.Fatalf("origin %v, passed: item = %+v resumes %v, want land_sent", origin, item, f.client.resumes)
+			}
+		}
+	})
 	t.Run("the fix-verified head itself with pending checks still waits", func(t *testing.T) {
 		f := setup(t, []UpstreamCheck{checkDone})
 		f.fake.pr.Checks = []UpstreamCheck{checkRunning}

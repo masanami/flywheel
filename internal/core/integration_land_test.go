@@ -534,6 +534,12 @@ func TestLandVerified_UnstartedChecksHoldAfterTheLimit(t *testing.T) {
 		t.Fatalf("question = %q", q)
 	}
 	opts := f.text(t, `SELECT options FROM hold ORDER BY id DESC LIMIT 1`)
+	// この保留の後は、起動したチェックの終わりを待つ（取り込む前の中身が失敗しているため）。問いと選択肢も、そう書く。
+	for _, text := range []string{q, opts} {
+		if !strings.Contains(text, "終わるまで待") || strings.Contains(text, "終わりは待たない") {
+			t.Fatalf("the hold does not say that the started checks are waited for: %q", text)
+		}
+	}
 	if !strings.Contains(opts, `"id":"`+checksNotStartedOptionRecheck+`"`) || !strings.Contains(opts, `"id":"`+checksNotStartedOptionProceed+`"`) {
 		t.Fatalf("options = %s", opts)
 	}
@@ -572,6 +578,13 @@ func TestLandVerified_UnstartedChecksRecheckWaitsAgainThenLandsOrHolds(t *testin
 		t.Fatalf("after the second limit: open holds = %d", f.openHolds(t))
 	}
 	f.answerOption(t, checksNotStartedOptionRecheck)
+	// 起動したチェックが終わるまでは、待つ時間の上限を超えても待つ（取り込む前の中身が失敗しているため。保留の文もそう書く）。
+	f.checks.commits[newContent] = []UpstreamCheck{checkRunning}
+	c.at = c.at.Add(2 * checksNotStartedLimit)
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if len(f.client.resumes) != 0 || f.openHolds(t) != 0 {
+		t.Fatalf("while the started checks run: resumes = %d, open holds = %d, want a wait", len(f.client.resumes), f.openHolds(t))
+	}
 	f.checks.commits[newContent] = igPassingChecks
 	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
 	if len(f.client.resumes) != 1 || !strings.Contains(strings.Join(f.lastResume(t), " "), "--approved "+newContent) {

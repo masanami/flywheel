@@ -71,7 +71,8 @@ func (s *Store) loadContractRunRow(ctx context.Context, id int64) (*contractRunR
 
 func checksFailedQuestion(runID, ref string) string {
 	return fmt.Sprintf("委譲先の実行（%s）の、検証した中身（%s）のチェックに失敗がある。統合先へ入れずに止めた。", runID, ref) +
-		"チェックを直してから回答すると、もう一度チェックを確かめて、失敗が無ければ委譲先へ「入れてよい」を返す（終わっていないチェックの終わりは待たない）。課題を取り下げることもできる。"
+		"チェックを直してから回答すると、もう一度チェックを確かめて、失敗が無ければ委譲先へ「入れてよい」を返す。終わっていないチェックの終わりは、ふつうは待たない" +
+		"（宛先の最新を取り込んだだけで動いた中身で、取り込む前の中身のチェックも失敗しているときと、宛先の保護の決まりが止めている間は、終わるまで待つ）。課題を取り下げることもできる。"
 }
 
 // checksNotStartedLimit は、取り込みだけで動いた中身のチェックが 0 件のまま（前の中身にはチェックがあった）待つ時間の上限。
@@ -87,14 +88,14 @@ const (
 func checksNotStartedQuestion(runID, ref string) string {
 	return fmt.Sprintf("委譲先の実行（%s）の、検証した中身（%s）のチェックが、%d 分たっても始まらない。", runID, ref, int(checksNotStartedLimit/time.Minute)) +
 		"この中身は、宛先の最新を取り込んだだけで動いた PR の先頭で、取り込む前の先頭のチェックは通っていなかった（失敗していた）。統合先へ入れずに止めた。\n" +
-		"チェックを手で起動してから（CI を手動で起動するリポジトリなら、PR のブランチで起動する）「チェックを確かめ直す」を選ぶと、もう一度チェックを確かめて、" +
-		"失敗が無ければ委譲先へ「入れてよい」を返す（終わっていないチェックの終わりは待たない）。チェックを回さずに入れてよければ「チェック無しで進める」を選ぶ。課題を取り下げることもできる。"
+		"チェックを手で起動してから（CI を手動で起動するリポジトリなら、PR のブランチで起動する）「チェックを確かめ直す」を選ぶと、もう一度チェックを確かめる。" +
+		"取り込む前の先頭のチェックが失敗しているので、起動したチェックが終わるまで待ち、すべて通れば委譲先へ「入れてよい」を返す（失敗があれば、入れずにもう一度止める）。チェックを回さずに入れてよければ「チェック無しで進める」を選ぶ。課題を取り下げることもできる。"
 }
 
 // checksNotStartedOptions は、チェックが始まらない保留の決まった選択肢。
 func checksNotStartedOptions() []HoldOption {
 	return []HoldOption{
-		{ID: checksNotStartedOptionRecheck, Label: "チェックを確かめ直す", Description: fmt.Sprintf("チェックを手で起動した後に選ぶ。もう一度チェックを確かめ、失敗が無ければ統合先へ入れる（終わっていないチェックの終わりは待たない。%d 分たっても 0 件のままなら、もう一度この保留になる）。選択肢を選ばず文だけで答えても確かめ直す", int(checksNotStartedLimit/time.Minute))},
+		{ID: checksNotStartedOptionRecheck, Label: "チェックを確かめ直す", Description: fmt.Sprintf("チェックを手で起動した後に選ぶ。もう一度チェックを確かめ、起動したチェックが終わるまで待って、すべて通れば統合先へ入れる（失敗があれば、入れずにもう一度止める。%d 分たっても 0 件のままなら、もう一度この保留になる）。選択肢を選ばず文だけで答えても確かめ直す", int(checksNotStartedLimit/time.Minute))},
 		{ID: checksNotStartedOptionProceed, Label: "チェック無しで進める", Description: "この中身に限り、チェックが 0 件のまま統合先へ入れる（「入れてよい」を返す前にチェックが付いたときは、その結果に従う）"},
 	}
 }
@@ -278,7 +279,8 @@ const (
 // 待たない（main へ入れる前に 1 回だけ待つ。docs/features/ci-wait-once-before-main.md）。
 //   - 失敗がある: checkVerdictFailed（未完了が一緒でも止める）。
 //   - 未完了がある: 待たずに進む。ただし GitHub の保護の規則が止めている間（成果物の PR の mergeable_state が blocked・unknown）は待つ
-//     （進めても委譲先が断り、失敗の保留になるだけのため）。PR を読めなければ待つ（次の状態の確認でやり直す）。
+//     （進めても委譲先が断り、失敗の保留になるだけのため）。PR を読めなければ待つ（次の状態の確認でやり直す）。取り込みだけで動いた中身で、
+//     取り込む前の中身に失敗があるときも、新しい中身のチェックが終わるまで待つ（earlierContentVerdictWhilePending）。
 //   - 0 件: 取り込みだけで動いた後の中身なら、取り込む前の中身（earlierContentVerdict）を根拠にする。
 //   - すべて通った: 進む。
 func (s *Store) checkVerifiedContent(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow, rep *ContractRunReport) (checkVerdict, error) {
