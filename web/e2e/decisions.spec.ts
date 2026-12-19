@@ -8,8 +8,8 @@ test("上の帯から「任せた判断」を開き、課題ごとの見てほ�
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "画面" });
   const link = nav.getByRole("link", { name: "任せた判断" });
-  // 未確認の見てほしいものは 4 件（PD-901・902・904・905）。記録だけのもの（PD-903・906）は数えない。
-  await expect(link.getByTestId("top-decisions-count")).toHaveText("4");
+  // 未確認の見てほしいものは 6 件（PD-901・902・904・905・907・908）。記録だけのもの（PD-903・906・909）は数えない。
+  await expect(link.getByTestId("top-decisions-count")).toHaveText("6");
   await link.click();
   await expect(page).toHaveURL(/#\/a\/alpha\/decisions$/);
   await expect(
@@ -17,8 +17,8 @@ test("上の帯から「任せた判断」を開き、課題ごとの見てほ�
   ).toBeVisible();
 
   const groups = page.getByTestId("decision-group");
-  // 最も古い未確認が古い順: C-8（12/10）・C-4（12/11）・C-3（12/12）。
-  await expect(groups).toHaveCount(3);
+  // 最も古い未確認が古い順: C-8（12/10）・C-4（12/11）・C-3（12/12）・C-7（12/13）。
+  await expect(groups).toHaveCount(4);
   await expect(groups.nth(0)).toHaveAttribute("data-challenge-id", "C-8");
   await expect(groups.nth(1)).toHaveAttribute("data-challenge-id", "C-4");
   await expect(groups.nth(2)).toHaveAttribute("data-challenge-id", "C-3");
@@ -50,7 +50,7 @@ test("上の帯から「任せた判断」を開き、課題ごとの見てほ�
     .nth(0)
     .getByRole("button", { name: "残りの 2 件をまとめて認める" })
     .click();
-  await expect(groups).toHaveCount(2);
+  await expect(groups).toHaveCount(3);
   await expect(groups.nth(0)).toHaveAttribute("data-challenge-id", "C-4");
   // 記録だけの C-8 は、見てほしいものが無い課題として下にまとまる。
   await expect(page.getByTestId("decision-record-only-only")).toContainText(
