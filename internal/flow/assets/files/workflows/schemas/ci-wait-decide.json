@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/ci-wait-decide.sh の出力（実装のフローの決めるステップ ci-decide。この作業で CI〔ci・linux-ci〕を待つか）。outcome は decision フィールド（wait: 待つ＝ci へ。skip: 待たない＝レビュー待ちへ）",
+  "type": "object",
+  "required": ["decision", "reason", "head_sha", "uses_integration", "detail"],
+  "properties": {
+    "decision": { "type": "string", "enum": ["wait", "skip"] },
+    "reason": { "type": "string", "description": "理由の印（skip: merge_only・integration_deferred。wait: not_integration・declaration_unreadable・where_ci・ci_trigger_not_after_merge）" },
+    "head_sha": { "type": "string", "description": "判定した今の先頭のコミット" },
+    "uses_integration": { "type": "boolean", "description": "宛先が flywheel が作った統合ブランチ（uses_integration が true）の実行か" },
+    "detail": { "type": "string", "description": "理由の説明。skip のとき、実行の記録に残る（統合先へ入れる作業では「main の前にまとめて確かめる」旨を含む）" }
+  },
+  "additionalProperties": false
+}

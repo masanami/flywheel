@@ -431,7 +431,23 @@ steps:
       review_unverified: $steps.self-review.unverified          # レビューのステップの未検証（Codex が完了しなかった等）
       cross_repo: $steps.implement.cross_repo_attestation
       criteria_tests: $steps.implement.criteria_tests            # 受入基準と試験の対応表（PR の本文の「受入基準と試験の対応」の節）
-    on: { opened: ci, updated: ci }
+    on:
+      opened:  { goto: ci-decide, with: { head: $steps.publish.head_sha } }
+      updated: { goto: ci-decide, with: { head: $steps.publish.head_sha } }
+
+  ci-decide:                                        # この作業で CI（ci・linux-ci）を待つかを決める（docs/features/ci-wait-once-before-main.md）。待つ → ci、待たない → レビュー待ち。時間切れ・誤り・型に合わない出力は ci（待つ側）へ進める
+    kind: command
+    run: ci-wait-decide                             # scripts/ci-wait-decide.sh: 統合先へ入れる作業（uses_integration が真）で、作業ごとの待ちを選ぶ宣言（pr-check.json の where: ci・ci.json の after-merge でない trigger）が無ければ待たない。衝突の無い取り込みだけで動いた先頭も待たない。判定できないときは待つ。pr-check-where の結果は使わない
+    with: { base: $steps.resolve.base, head: $edge.head, uses_integration: $inputs.uses_integration }   # head: publish の head_sha か、取り込んだ先頭を push した land-push の head_sha
+    output: schemas/ci-wait-decide.json
+    outcome_field: decision
+    timeout: 5m
+    on:
+      wait: ci
+      skip: { gate: review, detail: $steps.ci-decide.detail }   # CI を待たなかった理由は、この出力の detail に残る（統合先へ入れる作業では「main の前にまとめて確かめる」）
+      step_timeout: ci
+      step_error: ci
+      invalid_output: ci
 
   ci:
     kind: command
@@ -441,29 +457,39 @@ steps:
     outcome_field: ci
     timeout: 20m
     on:
-      green: { goto: linux-ci, with: { always: "false" } }                        # PR の CI が通った（機械の検査は済んだ）。Linux で壊れうる変更のときだけ、規則どおり linux-ci を回す（#1536）
-      none:  { goto: linux-ci, with: { always: $steps.check-where.ci_always } }   # CI 未設定。宣言が ci なら、linux-ci が規則に関わらず起動を試みる（起動できる CI が無ければ skipped_no_ci の記録を残して進む）
-      skipped: { goto: linux-ci, with: { always: $steps.check-where.ci_always } }   # #363: 宣言が after-merge。PR では CI が走らない。宣言が ci なら、linux-ci が PR の先頭で CI を 1 回回す
+      green: { goto: ci-head, with: { always: "false" } }                        # PR の CI が通った（機械の検査は済んだ）。Linux で壊れうる変更のときだけ、規則どおり linux-ci を回す（#1536）
+      none:  { goto: ci-head, with: { always: $steps.check-where.ci_always } }   # CI 未設定。宣言が ci なら、linux-ci が規則に関わらず起動を試みる（起動できる CI が無ければ skipped_no_ci の記録を残して進む）
+      skipped: { goto: ci-head, with: { always: $steps.check-where.ci_always } }   # #363: 宣言が after-merge。PR では CI が走らない。宣言が ci なら、linux-ci が PR の先頭で CI を 1 回回す
       red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt, note: "" },
                limit: rework, exhausted: { fail: ci_red } }
       red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
       timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
 
+  ci-head:                                          # linux-ci へ渡す今の先頭を、作業ツリーの HEAD から読む（publish の head_sha は、取り込んだ先頭を push した道では古い）。ci-decide の出力は、時間切れ・誤りで ci へ進む道があるので、linux-ci は読めない
+    kind: command
+    run: ci-head                                    # scripts/ci-head.sh: git だけ。--always は ci から受けた値をそのまま返す
+    with: { always: $edge.always }
+    output: schemas/ci-head.json
+    outcome_field: outcome
+    timeout: 1m
+    on:
+      ok: { goto: linux-ci, with: { always: $steps.ci-head.always } }
+
   linux-ci:                                         # #1536: Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）は、レビュー待ちの前に PR の先頭で Linux の CI を回して記録を残す
     kind: command
     run: linux-ci                                   # scripts/linux-ci.sh: 規則（既定は変わったパスと追加した行の語。宛先の .claude-harness/linux-ci.json で上書き）に当たれば workflow_dispatch で起動して待つ。当たらなければ起動しない
-    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, head: $steps.publish.head_sha,
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, head: $steps.ci-head.head_sha,
             always: $edge.always }                  # true なら、規則（Linux で壊れうる変更か）に関わらず起動する（重い機械の検査をここで 1 回回す。flywheel#1974）
     output: schemas/linux-ci.json
     outcome_field: outcome
     timeout: 75m                                    # CI は 30〜40 分かかる。スクリプトの待ちの上限（既定 60 分）より長くする
     on:
-      not_needed: sync-ci                            # Linux で壊れうる変更に当たらない（起動していない）
-      disabled: sync-ci                              # 当たったが、宛先の宣言が enabled: false（Linux では確かめていない。記録を残してレビュー待ちへ）
-      skipped_no_ci: sync-ci                         # 当たったが、起動できる CI が宛先に無い（Linux では確かめていない。記録を残してレビュー待ちへ）
-      passed: sync-ci                                # 記録（run の URL・結論・コミット）を残してレビュー待ちへ
-      unverified: sync-ci                            # Linux 未確認（起動できない・結果が取れない・待ちきれない）。止めずに、記録を残して人の判断へ回す（#1490）
-      failed_no_log: sync-ci                         # 落ちたが失敗ログが無い。直す入力が無いので fix へは送らず、記録を残して人の判断へ回す
+      not_needed: review                            # Linux で壊れうる変更に当たらない（起動していない）
+      disabled: review                              # 当たったが、宛先の宣言が enabled: false（Linux では確かめていない。記録を残してレビュー待ちへ）
+      skipped_no_ci: review                         # 当たったが、起動できる CI が宛先に無い（Linux では確かめていない。記録を残してレビュー待ちへ）
+      passed: review                                # 記録（run の URL・結論・コミット）を残してレビュー待ちへ
+      unverified: review                            # Linux 未確認（起動できない・結果が取れない・待ちきれない）。止めずに、記録を残して人の判断へ回す（#1490）
+      failed_no_log: review                         # 落ちたが失敗ログが無い。直す入力が無いので fix へは送らず、記録を残して人の判断へ回す
       failed: { goto: fix, with: { failure: $steps.linux-ci.failure_log_excerpt, note: "" },
                 limit: rework, exhausted: { fail: linux_ci_red } }
 
@@ -515,7 +541,7 @@ steps:
     with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha, skip_ci: $steps.check-where.skip_ci }
     on:
       current: land-push
-      synced:  check-route                          # 取り込みで中身が変わった（衝突なし）: 宣言が local（宣言なし・読めないを含む）なら取り込んだ先頭を品質ゲート（quality）に通し、ci なら飛ばして、publish（既存の PR なので updated）が push して ci・linux-ci・sync-ci を経てレビュー待ちへ戻る
+      synced:  check-route                          # 取り込みで中身が変わった（衝突なし）: 宣言が local（宣言なし・読めないを含む）なら取り込んだ先頭を品質ゲート（quality）に通し、ci なら飛ばして、publish（既存の PR なので updated）が push して ci-decide（ci・linux-ci か、待たずに）を経てレビュー待ちへ戻る
       conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
@@ -555,42 +581,10 @@ steps:
     action: push
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
     on:
-      pushed:    land-ci                            # flywheel#1915: 新しい先頭の CI を起動してから、レビュー待ちへ戻る
+      pushed:    { goto: ci-decide, with: { head: $steps.land-push.head_sha } }   # 取り込んだ先頭を push した。新しい先頭で、この作業で CI を待つかを決める（待つなら ci・linux-ci へ、待たないならレビュー待ちへ戻る）
       unchanged: { gate: review, detail: $steps.land-push.detail }
       rejected:    { fail: push_rejected }
       unavailable: { fail: push_failed }
-
-  land-ci:                                          # flywheel#1915: 取り込みで動いた新しい先頭の CI を起動する（取り込む前の先頭に、手動で起動した run があったときだけ）
-    kind: command
-    run: land-ci                                    # scripts/land-ci.sh: 結果は待たない（呼び出し元が、新しい先頭のチェックが終わるのを待ってから入れる）。linux-ci の規則は使わない
-    with: { base: $steps.resolve.base, head: $steps.land-push.head_sha, prev: $steps.land.head_sha }
-    output: schemas/land-ci.json
-    outcome_field: outcome
-    timeout: 5m
-    on:                                             # どの結果でも、取り込みの説明を添えてレビュー待ちへ戻る（起動できなくても止めない）
-      started:    { gate: review, detail: $steps.land-push.detail }
-      not_needed: { gate: review, detail: $steps.land-push.detail }
-      disabled:   { gate: review, detail: $steps.land-push.detail }
-      unverified: { gate: review, detail: $steps.land-push.detail }
-      step_timeout:   { gate: review, detail: $steps.land-push.detail }   # 時間切れ・スクリプトの誤り・型に合わない出力でも、push まで済んだ実行を失敗で終えない
-      step_error:     { gate: review, detail: $steps.land-push.detail }
-      invalid_output: { gate: review, detail: $steps.land-push.detail }
-
-  sync-ci:                                          # flywheel#1995: 取り込みで中身が変わった道（land-sync・land-sync-resolved・merge-sync・merge-sync-resolved の synced）の最後。取り込みの後の先頭の CI を、land-ci と同じ規則で起動してからレビュー待ちへ戻る
-    kind: command
-    run: land-ci                                    # scripts/land-ci.sh --from_merge: publish が更新（updated）で、先頭の祖先に手動の run があり、そこから宛先を取り込んだマージが鎖にあるときだけ起動する。それ以外（最初の publish・取り込みの無い push）は not_needed
-    with: { base: $steps.resolve.base, head: $steps.publish.head_sha, from_merge: "true", published: $steps.publish.outcome }
-    output: schemas/land-ci.json
-    outcome_field: outcome
-    timeout: 5m
-    on:                                             # どの結果でもレビュー待ちへ戻る（結果は待たない。契約の linux_ci には写さない）
-      started: review
-      not_needed: review
-      disabled: review
-      unverified: review
-      step_timeout: review
-      step_error: review
-      invalid_output: review
 
   respond:
     kind: llm

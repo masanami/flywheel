@@ -201,10 +201,10 @@ echo "gate stderr" >&2
 	}
 }
 
-// flywheel#1922: reflect が受けた PR に、入れる操作（land）の後で宛先の最新を取り込んで push したとき、取り込む前の先頭に手動で起動した
-// CI の run があれば、新しい先頭でも同じ CI を PR のブランチで起動してから（結果は待たない）、昇格前の検査を通ってレビュー待ちへ戻る。
-// 作業ツリーは detached なので、起動する先は受けた PR のブランチの名前。宛先へは入れない（新しい先頭の承認を待つ）。
-func TestReflectLandPushDispatchesCIAtTheNewHead(t *testing.T) {
+// ci-wait-once-before-main（S1）: reflect が受けた統合ブランチに、入れる操作（land）の後で宛先の最新を取り込んで push したとき、
+// land-ci は通らない（ステップが無い）。昇格前の検査を通った後、前に Linux の CI を確かめた先頭から衝突の無い取り込みだけで動いた先頭なので、
+// Linux の CI を起動も待ちもせず（gh workflow run を呼ばない）、レビュー待ちへ戻る。宛先へは入れない（新しい先頭の承認を待つ）。
+func TestReflectLandPushOfAMergeOnlyHeadDoesNotRunLinuxCIAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.branch = "integration/c-1"
@@ -233,12 +233,7 @@ func TestReflectLandPushDispatchesCIAtTheNewHead(t *testing.T) {
 	git(t, f.repo, "commit", "-qm", "advance base")
 	git(t, f.repo, "push", "-q", "origin", "main")
 	f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
-	f.setToolEnv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
-	f.setRunnerEnv("LINUX_CI_DISCOVER_TIMEOUT", "30")
-	old := fmt.Sprintf(`{"databaseId":21,"headSha":%q,"status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/21"}`, head)
-	f.ghFile("run-list.before", "["+old+"]")
-	f.ghFile("run-list.after", `[{"databaseId":22,"headSha":"@HEAD@","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/22"},`+old+"]")
-	f.ghFile("run-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+	f.setToolEnv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh")) // 起動されたら calls に残る（起動されないことを確かめる）
 
 	if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: head}); code != ExitOK {
 		t.Fatalf("resume %d: %s", code, errOut)
@@ -251,26 +246,54 @@ func TestReflectLandPushDispatchesCIAtTheNewHead(t *testing.T) {
 		t.Fatalf("head: %s -> %s merges=%d, want a pushed merge commit and no merge into the base", head, merged, f.merges())
 	}
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→land-ci", "land-ci:started→promotion-gate"} {
+	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→promotion-gate", "promotion-push:unchanged→ci-route", "ci-route:integration→merge-only", "merge-only:merge_only→review"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
 	}
 	calls, _ := os.ReadFile(filepath.Join(f.ghDir, "calls"))
-	if !strings.Contains(string(calls), "workflow\trun\tCI\t--ref\t"+f.branch+"\n") {
-		t.Errorf("CI was not dispatched at the branch of the pull request:\n%s", calls)
+	if strings.Contains(string(calls), "workflow\trun") {
+		t.Errorf("CI was dispatched for a head that only merged the base in:\n%s", calls)
+	}
+	// linux-ci を通ったのは、最初の（レビュー待ちの前の）1 回だけ。取り込みの後は通らない。
+	if strings.Contains(joined, "land-ci") || strings.Count(joined, "linux-ci:") != 1 {
+		t.Errorf("the path went through land-ci, or through linux-ci after the merge-only check (want exactly the first linux-ci): %s", joined)
 	}
 	var doc struct {
-		Outcome     string `json:"outcome"`
-		CommitSHA   string `json:"commit_sha"`
-		PreviousSHA string `json:"previous_sha"`
-		Branch      string `json:"branch"`
+		Outcome      string `json:"outcome"`
+		HeadSHA      string `json:"head_sha"`
+		PreviousSHA  string `json:"previous_sha"`
+		MergeCommits int    `json:"merge_commits"`
 	}
 	u := f.load(id).Unit(mainUnit)
-	if err := json.Unmarshal(u.Outputs["land-ci"], &doc); err != nil || doc.Outcome != "started" || doc.CommitSHA != merged || doc.PreviousSHA != head || doc.Branch != f.branch {
-		t.Fatalf("land-ci output = %s (%v), want started at the merged head %s after %s on %s", u.Outputs["land-ci"], err, merged, head, f.branch)
+	if err := json.Unmarshal(u.Outputs["merge-only"], &doc); err != nil || doc.Outcome != "merge_only" || doc.HeadSHA != merged || doc.PreviousSHA != head || doc.MergeCommits != 1 {
+		t.Fatalf("merge-only output = %s (%v), want merge_only at the merged head %s after %s", u.Outputs["merge-only"], err, merged, head)
 	}
 	if u.Gate == nil || u.Gate.Gate != "review" {
-		t.Fatalf("after the land-ci = %+v, want the review wait", u.Gate)
+		t.Fatalf("after the merge-only check = %+v, want the review wait", u.Gate)
+	}
+
+	// 宛先がもう 1 回動いて、2 回目の取り込み。Linux の CI を確かめた先頭は最初の head のまま、取り込みのマージが 2 件になっても、起動も待ちもしない。
+	f.setPR("OPEN", merged, "")
+	writeFile(t, filepath.Join(f.repo, "base2.txt"), "newer base\n", 0644)
+	git(t, f.repo, "add", "base2.txt")
+	git(t, f.repo, "commit", "-qm", "advance base again")
+	git(t, f.repo, "push", "-q", "origin", "main")
+	if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: merged}); code != ExitOK {
+		t.Fatalf("second resume %d: %s", code, errOut)
+	}
+	f.waitState(id, "waiting")
+	f.waitRunnerExit(id)
+	merged2 := f.originHead()
+	if merged2 == merged {
+		t.Fatalf("the second merge commit was not pushed")
+	}
+	u = f.load(id).Unit(mainUnit)
+	if err := json.Unmarshal(u.Outputs["merge-only"], &doc); err != nil || doc.Outcome != "merge_only" || doc.HeadSHA != merged2 || doc.PreviousSHA != head || doc.MergeCommits != 2 {
+		t.Fatalf("second merge-only output = %s (%v), want merge_only at %s after %s with 2 merges", u.Outputs["merge-only"], err, merged2, head)
+	}
+	calls, _ = os.ReadFile(filepath.Join(f.ghDir, "calls"))
+	if strings.Contains(string(calls), "workflow\trun") {
+		t.Errorf("CI was dispatched after the second merge-in:\n%s", calls)
 	}
 }

@@ -21,7 +21,9 @@ type igLandChecks struct {
 	commits        map[string][]UpstreamCheck
 	prs            map[string]UpstreamPullRequestChecks
 	err            error
-	calls          []string
+	// errFor は、特定のコミットのチェックだけを読めなくする（err が空のとき）。
+	errFor map[string]error
+	calls  []string
 }
 
 func newIgLandChecks() *igLandChecks {
@@ -37,6 +39,9 @@ func (l *igLandChecks) GetCommitChecks(_ context.Context, _, sha string) ([]Upst
 	l.calls = append(l.calls, sha)
 	if l.err != nil {
 		return nil, l.err
+	}
+	if err := l.errFor[sha]; err != nil {
+		return nil, err
 	}
 	return l.commits[sha], nil
 }
@@ -192,17 +197,61 @@ func TestLandVerified_WithoutVerifiedRefReturnsNoLand(t *testing.T) {
 	}
 }
 
-// AC-113・AC-114: 終わっていないチェックがあれば、何も返さず待つ（課題は進行中のまま）。
-func TestLandVerified_PendingChecksWait(t *testing.T) {
+// AC-7c171510: 終わっていないチェックがあっても、終わりを待たずに land を {approved_ref} つきで返す（検証した中身のまま。保留は作らない）。
+func TestLandVerified_PendingChecksDoNotWait(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)
 	f.checks.commits[landContent] = []UpstreamCheck{checkDone, checkRunning}
 	f.read(t, intakeOut(integOptsWithLd, landReviewArts, nil))
-	if len(f.client.resumes) != 0 {
-		t.Fatalf("resumes = %d, want 0", len(f.client.resumes))
+	if len(f.client.resumes) != 1 || !strings.Contains(strings.Join(f.lastResume(t), " "), "--approved "+landContent) {
+		t.Fatalf("resumes = %v, want one land for the verified content", f.client.resumes)
 	}
-	if got := f.status(t, f.cid); got != StatusInProgress {
-		t.Fatalf("status = %s", got)
+	if got := f.status(t, f.cid); got != StatusInProgress || f.openHolds(t) != 0 {
+		t.Fatalf("status = %s, open holds = %d", got, f.openHolds(t))
+	}
+}
+
+// 未完了のチェックがある PR を GitHub の保護の規則が止めている間（mergeable_state が blocked・unknown）は、待つ（進めても断られ、失敗の保留になるだけ）。
+// チェックが終われば進む。保護が止めていない（clean・空・blocked でも未完了が無い）ときは待たない。
+func TestLandVerified_PendingChecksHeldByBranchProtectionWait(t *testing.T) {
+	t.Parallel()
+	arts := append([]ContractArtifact{{Kind: "pr", Ref: landPRURL}}, landReviewArts...)
+	for _, tc := range []struct {
+		state   string
+		resumes int
+	}{{"blocked", 0}, {"unknown", 0}, {"clean", 1}, {"", 1}} {
+		t.Run("mergeable_state="+tc.state, func(t *testing.T) {
+			f := newIgLandFixture(t)
+			f.checks.commits[landContent] = []UpstreamCheck{checkDone, checkRunning}
+			f.checks.prs[releaseKey(7)] = UpstreamPullRequestChecks{URL: landPRURL, State: "open", HeadSHA: landContent, MergeableState: tc.state, Checks: []UpstreamCheck{checkDone, checkRunning}}
+			f.read(t, intakeOut(integOptsWithLd, arts, nil))
+			if len(f.client.resumes) != tc.resumes || f.openHolds(t) != 0 {
+				t.Fatalf("resumes = %d (want %d), open holds = %d (want a silent wait, no land_refused hold)", len(f.client.resumes), tc.resumes, f.openHolds(t))
+			}
+			if tc.resumes == 0 {
+				f.checks.commits[landContent] = igPassingChecks
+				f.checks.prs[releaseKey(7)] = UpstreamPullRequestChecks{URL: landPRURL, State: "open", HeadSHA: landContent, MergeableState: "clean", Checks: igPassingChecks}
+				f.read(t, intakeOut(integOptsWithLd, arts, nil))
+				if len(f.client.resumes) != 1 {
+					t.Fatalf("resumes = %d after the checks finished, want 1", len(f.client.resumes))
+				}
+			}
+		})
+	}
+	// 失敗が見えていれば、blocked の PR でも未完了のチェックと一緒でも、失敗の保留（checks_failed）。
+	f := newIgLandFixture(t)
+	f.checks.commits[landContent] = []UpstreamCheck{checkFailed, checkRunning}
+	f.checks.prs[releaseKey(7)] = UpstreamPullRequestChecks{URL: landPRURL, State: "open", HeadSHA: landContent, MergeableState: "blocked"}
+	f.read(t, intakeOut(integOptsWithLd, arts, nil))
+	if len(f.client.resumes) != 0 || f.lastHoldReason(t) != string(holdReasonChecksFailed) {
+		t.Fatalf("resumes = %d, hold reason = %q", len(f.client.resumes), f.lastHoldReason(t))
+	}
+	// PR を読めないときは、未完了のチェックがあるあいだ待つ（保留にしない）。
+	f = newIgLandFixture(t)
+	f.checks.commits[landContent] = []UpstreamCheck{checkRunning}
+	f.read(t, intakeOut(integOptsWithLd, arts, nil)) // f.checks.prs が空: 取得に失敗する
+	if len(f.client.resumes) != 0 || f.openHolds(t) != 0 {
+		t.Fatalf("resumes = %d, open holds = %d", len(f.client.resumes), f.openHolds(t))
 	}
 }
 
@@ -363,17 +412,20 @@ func TestLandVerified_MergeInOnlyUpdatesVerifiedRefAndLands(t *testing.T) {
 	}
 }
 
-// AC-120・AC-121（待つ間）: 取り込みだけでも、新しい中身のチェックが終わっていない間は land を返さない。それでも検証した中身は
-// その場で新しい中身になり、同じ周の後の検証の段（J5 の対象選び）が、検証し直さない（J5 を呼ばない）。チェックが通れば、次の読みで land を返す。
+// AC-120・AC-121（待つ間）: 取り込みだけで、新しい中身のチェックが終わっていなくても、GitHub の保護の規則が止めている間（blocked）は land を返さない。
+// それでも検証した中身はその場で新しい中身になり、同じ周の後の検証の段（J5 の対象選び）が、検証し直さない（J5 を呼ばない）。
+// チェックが通れば、次の読みで land を返す。
 func TestLandVerified_MergeInOnlyWhileChecksPendingKeepsJ5OutAndLandsLater(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)
 	f.setMergeInOnly()
 	f.checks.commits[newContent] = []UpstreamCheck{checkRunning}
+	f.checks.prs[releaseKey(7)] = UpstreamPullRequestChecks{URL: landPRURL, State: "open", HeadSHA: newContent, MergeableState: "blocked", Checks: []UpstreamCheck{checkRunning}}
+	movedArts := append([]ContractArtifact{{Kind: "pr", Ref: landPRURL}}, movedArts...)
 	before := f.j5Calls()
 	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
 	if len(f.client.resumes) != 0 {
-		t.Fatalf("resumes = %d, want 0 while the checks are pending", len(f.client.resumes))
+		t.Fatalf("resumes = %d, want 0 while the checks are pending and the protection holds the merge", len(f.client.resumes))
 	}
 	if got := f.ref(t, "verified_ref"); got != newContent {
 		t.Fatalf("verified_ref = %q, want the new content", got)
@@ -395,13 +447,13 @@ func TestLandVerified_MergeInOnlyWhileChecksPendingKeepsJ5OutAndLandsLater(t *te
 	}
 }
 
-// 取り込みだけで、新しい中身のチェックが 0 件のときは、前の中身（成果物の履歴から引く）にチェックがあった間は待ち、J5 も呼ばない。
-// 新しい中身にチェックが付いて通れば、land を返す。
+// 取り込みだけで、新しい中身のチェックが 0 件のときは、前の中身（成果物の履歴から引く）のチェックが未完了の間は待ち（10 分の「始まらない」待ちには入らない）、
+// J5 も呼ばない。新しい中身にチェックが付いて通れば、land を返す。
 func TestLandVerified_MergeInOnlyWithNoChecksWaitsAcrossReadsWithoutJ5(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)
 	f.setMergeInOnly()
-	f.checks.commits[landContent] = igPassingChecks
+	f.checks.commits[landContent] = []UpstreamCheck{checkRunning}
 	before := f.j5Calls()
 	for i := 0; i < 2; i++ {
 		f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
@@ -446,14 +498,14 @@ func (f *igLandFixture) openHolds(t *testing.T) int64 {
 	return f.count(t, `SELECT COUNT(*) FROM hold WHERE answered_at IS NULL AND closed_at IS NULL`)
 }
 
-// unstartedChecksHold は、取り込みだけで動いた中身のチェックが 0 件のまま（前の中身にはチェックがあった）、待つ時間の上限を超えて
+// unstartedChecksHold は、取り込みだけで動いた中身のチェックが 0 件のまま（前の中身にはチェックがあったが、通っていなかった）、待つ時間の上限を超えて
 // 保留になった状態を作る。
 func unstartedChecksHold(t *testing.T) (*igLandFixture, *landClock) {
 	t.Helper()
 	f := newIgLandFixture(t)
 	c := f.clock()
 	f.setMergeInOnly()
-	f.checks.commits[landContent] = igPassingChecks
+	f.checks.commits[landContent] = []UpstreamCheck{checkDone, checkFailed} // 前の中身は通っていなかった（通っていたら、待たずに進む）
 	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
 	c.at = c.at.Add(checksNotStartedLimit - time.Second)
 	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
@@ -482,6 +534,12 @@ func TestLandVerified_UnstartedChecksHoldAfterTheLimit(t *testing.T) {
 		t.Fatalf("question = %q", q)
 	}
 	opts := f.text(t, `SELECT options FROM hold ORDER BY id DESC LIMIT 1`)
+	// この保留の後は、起動したチェックの終わりを待つ（取り込む前の中身が失敗しているため）。問いと選択肢も、そう書く。
+	for _, text := range []string{q, opts} {
+		if !strings.Contains(text, "終わるまで待") || strings.Contains(text, "終わりは待たない") {
+			t.Fatalf("the hold does not say that the started checks are waited for: %q", text)
+		}
+	}
 	if !strings.Contains(opts, `"id":"`+checksNotStartedOptionRecheck+`"`) || !strings.Contains(opts, `"id":"`+checksNotStartedOptionProceed+`"`) {
 		t.Fatalf("options = %s", opts)
 	}
@@ -520,6 +578,13 @@ func TestLandVerified_UnstartedChecksRecheckWaitsAgainThenLandsOrHolds(t *testin
 		t.Fatalf("after the second limit: open holds = %d", f.openHolds(t))
 	}
 	f.answerOption(t, checksNotStartedOptionRecheck)
+	// 起動したチェックが終わるまでは、待つ時間の上限を超えても待つ（取り込む前の中身が失敗しているため。保留の文もそう書く）。
+	f.checks.commits[newContent] = []UpstreamCheck{checkRunning}
+	c.at = c.at.Add(2 * checksNotStartedLimit)
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if len(f.client.resumes) != 0 || f.openHolds(t) != 0 {
+		t.Fatalf("while the started checks run: resumes = %d, open holds = %d, want a wait", len(f.client.resumes), f.openHolds(t))
+	}
 	f.checks.commits[newContent] = igPassingChecks
 	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
 	if len(f.client.resumes) != 1 || !strings.Contains(strings.Join(f.lastResume(t), " "), "--approved "+newContent) {
@@ -532,18 +597,21 @@ func TestLandVerified_UnstartedChecksProceedLandsWithoutChecks(t *testing.T) {
 	t.Parallel()
 	f, _ := unstartedChecksHold(t)
 	f.answerOption(t, checksNotStartedOptionProceed)
-	f.checks.commits[newContent] = []UpstreamCheck{checkRunning}
-	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
-	if len(f.client.resumes) != 0 {
-		t.Fatalf("resumes = %d, want 0 while a check that appeared later is pending", len(f.client.resumes))
-	}
-	delete(f.checks.commits, newContent)
 	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
 	if len(f.client.resumes) != 1 || !strings.Contains(strings.Join(f.lastResume(t), " "), "--approved "+newContent) {
 		t.Fatalf("resumes = %v", f.client.resumes)
 	}
 	if f.openHolds(t) != 0 {
 		t.Fatalf("open holds = %d", f.openHolds(t))
+	}
+
+	// 回答の後でチェックが付いて失敗したら、その結果に従う（入れずに、失敗の保留）。
+	f, _ = unstartedChecksHold(t)
+	f.answerOption(t, checksNotStartedOptionProceed)
+	f.checks.commits[newContent] = []UpstreamCheck{checkFailed}
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if len(f.client.resumes) != 0 || f.lastHoldReason(t) != string(holdReasonChecksFailed) {
+		t.Fatalf("resumes = %d, hold reason = %q, want a checks_failed hold", len(f.client.resumes), f.lastHoldReason(t))
 	}
 }
 

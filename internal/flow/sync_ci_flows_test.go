@@ -31,8 +31,15 @@ func ticketFlowsWithLandCI(t *testing.T) []string {
 		}
 	}
 	sort.Strings(ids)
-	if len(ids) != 5 {
-		t.Fatalf("flows with land-ci = %v, want the 5 impl flows", ids)
+	// ci-wait-once-before-main S1: 実装のフロー 4 つは land-ci・sync-ci を外した（スクリプト land-ci.sh は複製したフローのために残る）。残るのは impl-minimal だけ。
+	if len(ids) != 1 || ids[0] != "impl-minimal" {
+		t.Fatalf("flows with land-ci = %v, want only impl-minimal", ids)
+	}
+	for _, id := range []string{"impl", "impl-codex", "impl-heavy", "impl-heavy-codex"} {
+		wf := loadSystemFlow(t, id)
+		if stepByID(wf, "land-ci") != nil || stepByID(wf, "sync-ci") != nil {
+			t.Errorf("%s still has land-ci or sync-ci", id)
+		}
 	}
 	return ids
 }

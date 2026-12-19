@@ -305,7 +305,7 @@ func TestTicketV2Land(t *testing.T) {
 			t.Fatalf("resume exit %d\n%s", code, errOut)
 		}
 		f.reviewWait(id)
-		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→check-route", "check-route:local→quality", "quality:pass→publish", "publish:updated→ci", "sync-ci:")
+		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→check-route", "check-route:local→quality", "quality:pass→publish", "publish:updated→ci-decide", "ci-decide:")
 		if strings.Contains(strings.Join(f.lightEvents(id).all, " "), "land-push") {
 			t.Error("land-push ran although the sync changed the content (the quality gate must come before the push)")
 		}
@@ -347,7 +347,7 @@ func TestTicketV2RespondPushRunsQualityPublishAndCIThenReturnsToReview(t *testin
 		"echo responded > respond.txt && git add respond.txt && git commit -q -m 'fix: respond' && git push -q origin HEAD:"+f.branch+"\n", 0o644)
 	f.respondByResume(id)
 	f.reviewWait(id)
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "review:respond→respond", "respond:pushed→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "review:respond→respond", "respond:pushed→quality", "quality:pass→publish", "publish:updated→ci-decide", "ci:green→ci-head", "linux-ci:not_needed→review")
 	pushed := f.originHead()
 	if pushed == before {
 		t.Fatal("respond did not push")
@@ -521,7 +521,7 @@ func TestTicketV2UncommittedE2ETestIsCommittedByCommitStep(t *testing.T) {
 		f := arrange("git status --porcelain > \"$FAKE_CLAUDE_DIR/status-before-commit\"\ngit add -A && git commit -q -m 'feat: widget と E2E'\n")
 		id := f.startV2()
 		f.reviewWait(id)
-		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "e2e:pass→self-review", "commit:committed→check-where", "quality:pass→publish", "publish:opened→ci")
+		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "e2e:pass→self-review", "commit:committed→check-where", "quality:pass→publish", "publish:opened→ci-decide")
 		// commit の始まりの時点では、E2E のテストは追跡していないファイルだった。
 		if b, _ := os.ReadFile(filepath.Join(f.fdir, "status-before-commit")); !strings.Contains(string(b), "?? e2e/") {
 			t.Errorf("the E2E test was not uncommitted before commit: %q", b)
@@ -564,7 +564,7 @@ func TestTicketV2UnverifiedFromImplementDoesNotStopTheFlowAndIsInThePRBody(t *te
 	f := newV2Fixture(t, analyzeV2("no", "no"), claudeStructured(result, 2.0), reviewCleanV2(), commitOK())
 	id := f.startV2()
 	f.reviewWait(id)
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "implement:pass→e2e-route", "self-review:clean→commit", "publish:opened→ci")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "implement:pass→e2e-route", "self-review:clean→commit", "publish:opened→ci-decide")
 	body := f.prBody()
 	i := strings.Index(body, "## 未検証")
 	if i < 0 {
@@ -709,7 +709,7 @@ func TestTicketV2CopyWithoutQualityPassesCheckAndSkipsIt(t *testing.T) {
 	id := f.startV2Named(name)
 	f.reviewWait(id)
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "commit:committed→check-where", "check-route:local→publish", "publish:opened→ci")
+	mustContainAll(t, strings.Join(l.all, " "), "commit:committed→check-where", "check-route:local→publish", "publish:opened→ci-decide")
 	if got := l.transitions["sync"]; got != "current→check-route" && got != "synced→check-route" {
 		t.Errorf("sync: %s, want it to go to check-route", got)
 	}

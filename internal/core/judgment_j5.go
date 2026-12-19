@@ -8,6 +8,7 @@ package core
 //	① 課題・承認済みの計画・直前の委譲の run と成果物を読む
 //	② 成果物に PR があれば、その PR のチェックを取得する（GET だけ）。完了していないものが
 //	   1 つでもあれば J5 を起動せず、課題の状態と版を変えずに waiting_external として返す。
+//	   ただし統合先を使う課題のタスクの検証は待たずに起動する（main へ入れる前に 1 回だけ待つ）。
 //	   PR が無ければ CI を調べず、入力に PR が無いことを書く
 //	③ 上流の最新の状態と、②で得た head の差分を取得し、その head を取り出した一時の worktree を
 //	   作業ディレクトリにして J5 を起動する（judgment_j5_head.go。worktree は終わったら消す）
@@ -519,7 +520,7 @@ func (s *Store) loadJ5ContextFor(ctx context.Context, ch Challenge, taskID *int6
 		if vc.Quality, err = loadJ5QualityRecord(ctx, tx, cid, vc.Task); err != nil {
 			return err
 		}
-		if vc.LinuxCI, err = loadJ5LinuxCIRecord(ctx, tx, cid, vc.Task); err != nil {
+		if vc.LinuxCI, err = loadJ5LinuxCIRecord(ctx, tx, cid, vc.Task, vc.ChallengeScope != nil); err != nil {
 			return err
 		}
 		var lastID int64
@@ -1449,12 +1450,15 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		sections []JudgmentDataSection
 		workDir  string
 	)
-	if waitURL := pendingPullRequestURL(prs); waitURL != "" {
+	// 統合先を使う課題のタスクの検証（vc.TaskScope が非 nil）は、未完了のチェックの終わりを待たない。作業ごとには CI を待たず、
+	// main へ入れる前に 1 回だけ待つ（docs/features/ci-wait-once-before-main.md）。失敗したチェックは、統合先へ入れる前の確かめが止める。
+	waitsForChecks := vc.TaskScope == nil
+	if waitURL := pendingPullRequestURL(prs); waitsForChecks && waitURL != "" {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
 	}
 	prs = refreshUnknownMergeability(ctx, in.Checks, prs, in.MergeableRetries, in.MergeableInterval)
 	// 取り直しは PR を丸ごと差し替える（その間に push があればチェックも変わりうる）ので、CI の完了を確かめ直す。
-	if waitURL := pendingPullRequestURL(prs); waitURL != "" {
+	if waitURL := pendingPullRequestURL(prs); waitsForChecks && waitURL != "" {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
 	}
 	// 課題の単位の確かめは、PR の head の昇格前の検査が通った記録が届くまで次へ回す。待っても届かないと確かめたら、保留にする。
@@ -1489,6 +1493,7 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	}
 	defer head.remove(ctx)
 	vc.ArtifactDescriptionRead = head.DescriptionRead
+	vc.LinuxCI.markMergedIn(ctx, in.Compare, prs) // 記録の版から衝突の無い取り込みだけで動いた head は、今の head の記録として読む
 	sections, notStarted = prepareJ5(ctx, in.Upstream, vc, prs, head.Sections, memoryIndexSections(s.workspace, in.AgentDecl))
 	if notStarted != nil {
 		return nil, notStarted, nil

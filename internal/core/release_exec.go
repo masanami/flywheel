@@ -604,11 +604,11 @@ const (
 	waitDetailApprovedChecksUnreadable  = "cannot read the checks of the approved head: "
 )
 
-// waitDetailChecksNotStarted は、取り込みで動いた中身のチェックが 0 件のまま（承認した中身にはチェックがあった）、待つ時間の上限
+// waitDetailChecksNotStarted は、取り込みで動いた中身のチェックが 0 件のまま（承認した中身か、取り込む前の中身にはチェックがあった）、待つ時間の上限
 // （checksNotStartedLimit。統合先へ入れる側と同じ値）を超えた後の待ちの詳細（flywheel#1922）。承認は保ち、結果は waiting_checks のまま、
 // 待っても解けない待ち（waitNotResolving）として返す。チェックが付けば、その結果に従って進む（承認し直しは要らない）。
 // 完了の課題は保留にできないので、統合先へ入れる側の保留（理由 checks_not_started）の代わりに、試行の記録の詳細と状態の表示で知らせる。
-var waitDetailChecksNotStarted = fmt.Sprintf("the checks on the updated head have not started for %d minutes (the approved head had checks): "+
+var waitDetailChecksNotStarted = fmt.Sprintf("the checks on the updated head have not started for %d minutes (the approved head or the content before the merge-in had checks): "+
 	"start them by hand on the branch of the pull request; the approval is kept and the release proceeds once they pass", int(checksNotStartedLimit/time.Minute))
 
 // ReleaseChecksNotStarted は、反映の操作 op の最後の試行が「取り込みで動いた中身のチェックが、上限を超えても始まらない」待ちか
@@ -637,41 +637,106 @@ func (s *Store) checksNotStartedSince(ctx context.Context, opID int64, approvedH
 	return since, true, nil
 }
 
-// approvedHeadChecks は、承認した head のチェックの取得結果を 1 回の判定の中で使い回す入れ物。
+// headChecksState はコミット 1 つのチェックの状態（取り込む前の中身を根拠にするときの読み方）。
+type headChecksState int
+
+const (
+	// headChecksUnreadable は、取得に失敗した（誤りを持つ）。
+	headChecksUnreadable headChecksState = iota
+	// headChecksUnsupported は、取得の手段が無い。
+	headChecksUnsupported
+	// headChecksNone は、チェックが 1 件も付いていない。
+	headChecksNone
+	// headChecksPending は、失敗は無いが、終わっていないチェックがある。
+	headChecksPending
+	// headChecksFailed は、失敗したチェックがある（未完了が一緒でも失敗）。
+	headChecksFailed
+	// headChecksPassed は、1 件以上で、すべて合格。
+	headChecksPassed
+)
+
+// classifyHeadChecks は取得済みのチェックの状態（none・pending・failed・passed）。規則は summarizeChecks と同じ。
+func classifyHeadChecks(checks []UpstreamCheck) headChecksState {
+	if len(checks) == 0 {
+		return headChecksNone
+	}
+	failed, pending := summarizeChecks(checks)
+	switch {
+	case failed:
+		return headChecksFailed
+	case pending:
+		return headChecksPending
+	}
+	return headChecksPassed
+}
+
+// readHeadChecksState は ref のチェックを読んで状態にする（読めない・手段が無いときは、そう表す状態とエラー）。
+func readHeadChecksState(ctx context.Context, src UpstreamCheckSource, repo, ref string) (headChecksState, error) {
+	cs, ok := src.(UpstreamCommitChecksSource)
+	if !ok {
+		return headChecksUnsupported, nil
+	}
+	checks, err := cs.GetCommitChecks(ctx, repo, ref)
+	if err != nil {
+		return headChecksUnreadable, err
+	}
+	return classifyHeadChecks(checks), nil
+}
+
+// approvedHeadChecks は、1 つの head のチェックの取得結果を 1 回の判定の中で使い回す入れ物（head ごとに別の入れ物を使う）。
 type approvedHeadChecks struct {
-	done        bool
-	none        bool
+	done  bool
+	state headChecksState
+	err   error
+	// unsupported・none は state から導く（判定の呼び出し元が読む）。
 	unsupported bool
-	err         error
+	none        bool
+}
+
+// read は ref のチェックの状態を返す（初回だけ取得する）。
+func (a *approvedHeadChecks) read(ctx context.Context, src UpstreamCheckSource, repo, ref string) (headChecksState, error) {
+	if !a.done {
+		a.done = true
+		a.state, a.err = readHeadChecksState(ctx, src, repo, ref)
+		a.unsupported = a.state == headChecksUnsupported
+		a.none = a.state == headChecksNone
+	}
+	return a.state, a.err
 }
 
 // noChecks は、承認した head にチェックが 1 件も付いていなかったと確かめられたときだけ none=true を返す。
 // 取得の手段が無い場合は none=false・err=nil、取得に失敗した場合は none=false・err（確かめられないので待つ側に倒す）。
 func (a *approvedHeadChecks) noChecks(ctx context.Context, src UpstreamCheckSource, repo, approvedHead string) (bool, error) {
-	if a.done {
-		return a.none, a.err
+	_, err := a.read(ctx, src, repo, approvedHead)
+	return a.none, err
+}
+
+// 取り込んだ後の head のチェックが未完了のとき、GitHub の保護が止めている間の待ちの詳細。
+// 取り込む前の中身のチェックが未完了で、取り込んだ後の head にチェックが 0 件のときの待ちの詳細。
+// どちらも checksNotStartedSince の数える 2 つの文（waitDetailNoChecksYet・waitDetailChecksNotStarted）とは別にする（10 分の数えに入れない）。
+const (
+	waitDetailProtectedByChecks     = "the checks on the updated head are not finished and the branch protection is holding the merge"
+	waitDetailEarlierChecksNotFinal = "the checks of the content before the merge-in are not finished yet"
+)
+
+// holdsMergeForChecks は、未完了のチェックがあるときに限って、GitHub の保護の規則がマージを止めているとみなせる mergeable_state か。
+// blocked は必要なレビューなどでも返るので、呼び出し元は未完了のチェックがあるときにだけ使う。unknown（計算中）も、チェックが終われば
+// 解けるので次の読みへ回す。空（欄が無い）は止まっていないものとして扱う。
+func holdsMergeForChecks(mergeableState string) bool {
+	switch strings.ToLower(strings.TrimSpace(mergeableState)) {
+	case "blocked", "unknown":
+		return true
 	}
-	a.done = true
-	cs, ok := src.(UpstreamCommitChecksSource)
-	if !ok {
-		a.unsupported = true
-		return false, nil
-	}
-	checks, err := cs.GetCommitChecks(ctx, repo, approvedHead)
-	if err != nil {
-		a.err = err
-		return false, err
-	}
-	a.none = len(checks) == 0
-	return a.none, nil
+	return false
 }
 
 // judgeRelease は成果物を上流から読んで確かめ（承認した中身・宛先・入っているか・閉じているか・取り込みだけの変わり方・
 // チェック）、道を選んで結果を返す。読み取りだけで、反映先へは何も書かない。
 //
 // head が承認の head から動いていても、動いた中身が既定ブランチの取り込みだけ（ClassifyHeadChange）なら外さず、
-// 取り込んだ後の head のすべてのチェック（必須でないものを含む。1 件以上）が成功していることを確かめてから進む
-// （承認し直さない）。ただし承認した head にもチェックが 0 件だったと確かめられたときは、0 件のままでも進む。
+// 承認し直さない。取り込んだ後の head のチェック（必須でないものを含む）に失敗があれば止め、すべて成功していれば進む。0 件か未完了の
+// ときは、取り込む前に確かめた中身のチェックがすべて通っているか、もともと 0 件なら待たずに進み、それ以外と、GitHub の保護の規則が未完了の
+// チェックの終わりを求めて止めている間は待つ（docs/features/ci-wait-once-before-main.md）。
 //
 // 道は chooseReleasePath が選ぶ（タスクの実行へ「入れてよい」を返す・対応しない実行を待つ・flywheel の外での反映を待つ）。
 // 返すエラーは、ストアを読めなかったときだけ。
@@ -791,6 +856,7 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 	}
 	// 7
 	moved := pr.HeadSHA != approvedHead
+	origin := approvedHead // 取り込みだけで動いたとき、取り込む前に確かめた中身（コンフリクトの解消の確かめを通した中身があればそれ）
 	var fix releaseFixMove
 	if run != nil && run.fixEligible {
 		// 対応する契約の実行があり、コンフリクトの解消の確かめの道に入ってよい（fixEligible）: 見分けの起点は、通した中身（あれば）か承認した中身。コンフリクトの解消ありは、承認を取り消さず確かめを待つ。
@@ -805,6 +871,7 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 				fixPendingRef: pr.HeadSHA}, nil
 		}
 		staleFixPending = run.row.FixPendingRef != ""
+		origin = fix.origin
 	} else if moved && !movedByMergeInOnly(ctx, opts.Compare, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA) {
 		return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed}, nil
 	}
@@ -813,19 +880,55 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 	if failed {
 		return releaseJudgment{result: ExecutionResultChecksFailed, observedHead: observed, detail: failedChecksDetail(latestCheckRuns(pr.Checks))}, nil
 	}
-	if pending {
+	// 衝突の無い取り込みだけで動いた先頭（取り込む前に確かめた中身 origin から動いた）は、チェックが 0 件か未完了でも、取り込む前の中身の
+	// チェックを根拠にして、終わりを待たずに進める。承認した先頭そのもの・確かめを通した先頭そのもの（origin と同じ）は、これまでどおり。
+	tolerated := false
+	originFailed := false // 取り込む前に確かめた中身のチェックに失敗がある（承認した中身のチェックが 0 件でも、進める根拠にしない）
+	if pr.HeadSHA != origin && (pending || len(pr.Checks) == 0) {
+		earlier := &approvedHeadChecks{}
+		if origin == approvedHead {
+			earlier = approved
+		}
+		st, rerr := earlier.read(ctx, opts.Checks, repo, origin)
+		originFailed = st == headChecksFailed
+		// 取り込む前の中身のチェックが、根拠にできるか（すべて通っている・もともと 0 件）。通した中身（衝突を直した中身）を起点にして、そのチェックが
+		// 0 件のときは、承認した中身も 0 件のときだけ根拠にできる（承認した中身のチェックが通っていても、直した中身が一度もチェックされないまま
+		// main に入る穴を作らない）。
+		usable := st == headChecksPassed || st == headChecksNone
+		if usable && origin != approvedHead && st == headChecksNone {
+			ast, _ := approved.read(ctx, opts.Checks, repo, approvedHead)
+			usable = ast == headChecksNone
+		}
+		switch {
+		case pending && usable:
+			if holdsMergeForChecks(pr.MergeableState) {
+				return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailProtectedByChecks}, nil
+			}
+			tolerated = true
+		case pending:
+			// 取り込む前の中身が通っていない・読めない: これまでどおり待つ。
+		case usable:
+			tolerated = true
+		case st == headChecksPending:
+			return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailEarlierChecksNotFinal}, nil
+		case rerr != nil && origin != approvedHead:
+			return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailApprovedChecksUnreadable + rerr.Error(), waitNotResolving: true}, nil
+		}
+	}
+	if pending && !tolerated {
 		return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed}, nil
 	}
 	// 取り込んだ後の head は、チェックが 1 件も付いていない間は何も見ていないので待つ。
 	// 承認した head にもチェックが 0 件だった（読めない場合は 0 件と見なさない）なら、何も見ていないのは承認の時点から同じなので待たない。
-	if moved && len(pr.Checks) == 0 {
+	// ただし、取り込む前に確かめた中身（コンフリクトの解消の確かめを通した中身）に失敗があれば、承認した head が 0 件でも待つ。
+	if moved && len(pr.Checks) == 0 && !tolerated {
 		none, _ := approved.noChecks(ctx, opts.Checks, repo, approvedHead)
 		switch {
 		case approved.err != nil:
 			return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailApprovedChecksUnreadable + approved.err.Error(), waitNotResolving: true}, nil
 		case approved.unsupported:
 			return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailApprovedChecksUnsupported, waitNotResolving: true}, nil
-		case !none:
+		case !none || originFailed:
 			// 始まりかけのチェックを待つ。ただし黙って待ち続けない（flywheel#1922）: 上限を超えたら、承認を保ったまま、待っても解けない待ちとして知らせる。
 			since, ok, err := s.checksNotStartedSince(ctx, row.ID, approvedHead, pr.HeadSHA)
 			if err != nil {
