@@ -1752,7 +1752,7 @@ S2b-1 の形に、答えの根拠の行と、節「## オーナーの添え書�
 
 ### 記録の JSON の形
 
-- 問い（`spec_draft.questions` の要素。`facts` の `spec_questions` の要素・詳細の `spec_draft.questions` の要素も同じ形）: `question`（文字列）・`options`（`label` を持つオブジェクトの配列。2〜5 個）・`recommended`（1 から数えた位置）・`reason`（文字列）。
+- 問い（`spec_draft.questions` の要素。`facts` の `spec_questions` の要素・詳細の `spec_draft.questions` の要素も同じ形）: `question`（文字列）・`options`（`label` を持つオブジェクトの配列。2〜5 個）・`recommended`（1 から数えた位置）・`reason`（文字列）。 〔改訂: 仕様の下書きの問いは、[spec-draft-questions.md](spec-draft-questions.md) で、任意の項目として `title`（題名）と `owner_text`（読む文）を足す。〕
 - 答え（`spec_draft.answers` の要素。詳細も同じ形）: `attempt`（何回目の実行の問いか）・`question`（問いの文）・`answer`（答えの文。選択肢を選んだときは、その見出し）・`by`（この区切りでは `owner` だけ。S2b-2 で `supervisor` を足す）・`basis`（`path` と `locator` を持つオブジェクトの配列。この区切りではいつも空。S2b-2 でスーパーバイザーの根拠が入る）。（S2b-2 で改めた: `by` に `supervisor` を足し、要素に `kind` を足した）
 - 読む側（文面のファイルの組み立て・詳細の値・画面）は、`by` の知らない値を誤りにしない（値をそのまま出す）。
 - 問いと答えの結び付けは、`attempt` と問いの文。同じ文の問いが後の実行でもう一度出たら、別の問いとして扱う（前の答えは、文面のファイルでフローへ渡っている）。
