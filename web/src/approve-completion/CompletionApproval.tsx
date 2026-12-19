@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
 import type {
@@ -17,6 +17,7 @@ import { Tag } from "../parts/Tag.tsx";
 import { safeHref } from "../safeHref.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
+import { useDecisionsBox } from "./DecisionsBox.tsx";
 import {
   BRIEF_DETAILS_LABEL,
   BRIEF_RECOMMEND_CHECK,
@@ -125,11 +126,15 @@ export function CompletionApproval({
     },
     [id],
   );
+  // 「この課題で代わりに決めたこと」の箱。承認の要約が読めるかどうかと切り離して読む（仕様 §9）。
+  const box = useDecisionsBox(live, agentName, id);
   const [gone, setGone] = useState(false);
   const SubHeading = Heading === "h3" ? "h4" : "h5";
   // 押した判断の部品の写し。送っている間と ✓ の間は、読み直した内容にこの待ちが無くても写しを出し続ける。
   const [active, setActive] = useState(false);
   const kept = useRef<Loaded | null>(null);
+  // 直した行を残している間も、親に中身を消させない（結果と、続けて直す欄を出し続ける）。
+  const holding = active || box.keeping || box.editing;
   if (
     !active &&
     result.state === "ready" &&
@@ -141,19 +146,56 @@ export function CompletionApproval({
     listed &&
     result.state === "ready" &&
     result.data.approval.kind === "completion";
-  const activeChanged = (a: boolean) => {
-    setActive(a);
-    onFeedbackActive?.(a);
-  };
+  const onFeedbackRef = useRef(onFeedbackActive);
+  onFeedbackRef.current = onFeedbackActive;
+  useEffect(() => {
+    onFeedbackRef.current?.(holding);
+  }, [holding]);
+  // 閉じられたら、親の「操作中」を解く。
+  useEffect(() => () => onFeedbackRef.current?.(false), []);
 
-  if (gone) return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
+  // 箱に出している組と承認の要約の組が違う間は承認を押せない。違いが出たら両方を読み直す（自動では承認しない）。
+  const summaryIds =
+    result.state === "ready" && result.data.approval.kind === "completion"
+      ? [...result.data.approval.provisional_ids].sort(
+          (a, b) =>
+            Number(a.replace(/^\D+/, "")) - Number(b.replace(/^\D+/, "")),
+        )
+      : null;
+  const synced =
+    box.readable &&
+    summaryIds !== null &&
+    summaryIds.join(",") === box.shownIds.join(",");
+  const resyncKey =
+    !active && summaryIds !== null && !synced && (box.readable || box.failed)
+      ? `${summaryIds.join(",")}|${box.readable ? box.shownIds.join(",") : "unreadable"}`
+      : "";
+  const resyncRef = useRef({ reload, boxReload: box.reload });
+  resyncRef.current = { reload, boxReload: box.reload };
+  useEffect(() => {
+    if (resyncKey === "") return;
+    resyncRef.current.reload();
+    resyncRef.current.boxReload();
+  }, [resyncKey]);
+
+  const notAwaiting = (
+    <>
+      <p>{NOT_AWAITING_COMPLETION_TEXT}</p>
+      {box.node}
+    </>
+  );
+  if (gone) return notAwaiting;
   const frozen = active ? kept.current : null;
   if (frozen === null) {
     if (result.state === "loading") return <Loading />;
     if (result.state === "error") {
-      if (isNotAwaitingError(result.error))
-        return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
-      return <ErrorText error={result.error} />;
+      if (isNotAwaitingError(result.error)) return notAwaiting;
+      return (
+        <>
+          <ErrorText error={result.error} />
+          {box.node}
+        </>
+      );
     }
   }
   const data = frozen ?? (result.state === "ready" ? result.data : null);
@@ -161,8 +203,9 @@ export function CompletionApproval({
   const { approval } = data;
   const show = given ?? data.show;
   if (show === null) return <Loading />;
-  if (approval.kind !== "completion")
-    return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
+  if (approval.kind !== "completion") return notAwaiting;
+  // 直しを送って課題が完了確認待ちでなくなった後は、承認の部分を出さず、箱（直した行の結果）だけを残す。
+  if (!listed && !active && box.keeping) return <>{box.node}</>;
 
   const headline = show.card.headline?.trim() ?? "";
   const verified = show.tasks.filter((t) => t.verification !== null);
@@ -315,16 +358,22 @@ export function CompletionApproval({
           </ul>
         </div>
       )}
+      {box.node}
       <CompletionApproveControl
         approval={approval}
+        provisionalIds={box.shownIds}
+        blockedBy={
+          box.hasDraft ? "draft" : synced || frozen !== null ? null : "unsynced"
+        }
         agentName={agentName}
         id={id}
         reload={() => {
           reload();
+          box.reload();
           onReload?.();
         }}
         onGone={() => setGone(true)}
-        onActive={activeChanged}
+        onActive={setActive}
         onAccepted={onAccepted}
         present={() => presentRef.current}
       />

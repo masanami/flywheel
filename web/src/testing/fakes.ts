@@ -133,6 +133,15 @@ export function installFakes(bodies: Record<string, unknown> = fixtures()) {
       requests.push(rec);
       const body = bodies[method === "GET" ? url : `${method} ${url}`];
       if (typeof body === "function") return (body as FakeResponder)(rec);
+      // 課題で絞った仮決めの一覧は、指定が無ければ空（完了確認の箱。ほかの試験の関心の外）。
+      if (
+        body === undefined &&
+        method === "GET" &&
+        /\/provisional-decisions\?.*challenge_id=/.test(url)
+      )
+        return new Response(JSON.stringify({ provisional_decisions: [] }), {
+          status: 200,
+        });
       if (body === undefined) return new Response("{}", { status: 404 });
       return new Response(JSON.stringify(body), { status: 200 });
     }),
