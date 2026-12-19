@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/merge-only-check.sh の出力（前に Linux の CI を確かめた先頭から今の先頭までが、衝突の無い取り込みだけで動いたか。ci-wait-decide と上げるフローの linux-ci の手前が使う）。outcome は outcome フィールド",
+  "type": "object",
+  "required": ["outcome", "reason", "head_sha", "previous_sha", "previous_outcome", "merge_commits", "detail"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["merge_only", "not_merge_only", "unknown"], "description": "merge_only: 足されたコミットがすべて、親が 2 つ・取り込んだ側の親が宛先の履歴に含まれる・中身が git だけのマージと同じ、で、前の結果も待ち直す結果でない（CI を起動も待ちもしない根拠になる）。not_merge_only: 取り込み以外のコミット・手の入ったマージが足された、または前の結果が failed・unverified・failed_no_log・skipped_no_ci。unknown: 見分けられない（待ち直す）" },
+    "reason": { "type": "string", "description": "理由の印（merge_only・same_head・no_record・previous_result_unusable・commit_unreadable・base_unreadable・not_descendant・not_a_merge・parent_not_in_base・merge_conflicts・manual_changes・merge_tree_unsupported）" },
+    "head_sha": { "type": "string", "description": "今の先頭（引数のとおり）" },
+    "previous_sha": { "type": "string", "description": "前に Linux の CI を確かめた先頭。読めなかったときは空文字" },
+    "previous_outcome": { "type": "string", "description": "前の linux-ci の結果（実行の記録から読んだときだけ。--prev を渡したとき・読めなかったときは空文字）" },
+    "merge_commits": { "type": "integer", "description": "確かめた取り込みのマージの件数" },
+    "detail": { "type": "string" }
+  },
+  "additionalProperties": false
+}
