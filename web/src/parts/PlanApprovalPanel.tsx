@@ -276,7 +276,10 @@ function PanelBody({
   const anyQuestion =
     plan?.topics.reduce((n, t) => n + t.questions.length, 0) ?? 0;
   const stale =
-    variant === "box" && readVersion != null && readVersion !== summary.version;
+    variant === "box" &&
+    readVersion != null &&
+    summary.plan != null &&
+    readVersion !== summary.plan.version;
   const recommendedApprove = !proposal && openCount > 0;
   const brief = plan?.brief ?? null;
   return (

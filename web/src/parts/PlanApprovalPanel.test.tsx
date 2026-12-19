@@ -509,13 +509,13 @@ it("詳細ページが読んだ計画の版と承認の要約の版が違うと�
       rejectable
     />
   );
-  render(view(6));
+  render(view(0));
   expect(await screen.findByTestId("plan-stale")).toHaveTextContent(
     PLAN_UPDATED_TEXT,
   );
   expect(screen.getByTestId("plan-panel-approve")).toBeDisabled();
   cleanup();
-  render(view(7));
+  render(view(1));
   await screen.findByTestId("plan-panel-approve");
   expect(screen.queryByTestId("plan-stale")).toBeNull();
   expect(screen.getByTestId("plan-panel-approve")).toBeEnabled();
