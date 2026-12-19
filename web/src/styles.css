@@ -1619,3 +1619,90 @@ div.hint {
 .explained-record {
   margin-top: 0.5rem;
 }
+
+/* 詳細ページの「計画のタスク」（承認を待つ版。detail/PlanTasks.tsx）。進行図・まとまりごとの一覧・行の開閉。
+ * 青い印（待つ相手の番号）は枠線で示し、色だけに頼らない（行に「5 が待つ作業」の文も出す）。 */
+.plan-tasks-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.plan-tasks-head > h3 {
+  margin: 0;
+}
+.plan-diagram {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-1-5);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-diagram-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-1);
+}
+.plan-diagram-number,
+.plan-task-toggle {
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-pill);
+  min-width: 1.75em;
+  max-width: 100%;
+  padding: 0 var(--space-1-5);
+}
+.plan-diagram-number[data-awaited="true"],
+.plan-task-toggle[data-awaited="true"] {
+  border: 2px solid var(--st-confirm);
+  color: var(--st-confirm);
+  background: var(--st-confirm-bg);
+  font-weight: bold;
+}
+.plan-groups,
+.plan-task-rows {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+.plan-groups {
+  border-left: 2px solid var(--board-card-border);
+  padding-left: var(--space-3);
+}
+.plan-group + .plan-group {
+  margin-top: var(--space-3);
+}
+.plan-group-heading {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.plan-task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) 0;
+  cursor: pointer;
+}
+.plan-task-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-task-body {
+  margin: var(--space-1) 0 var(--space-2) var(--space-6, 2em);
+  overflow-wrap: anywhere;
+}
+.plan-task-body p {
+  margin: var(--space-1) 0;
+}
+.plan-needs,
+.plan-previous-tasks {
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
+}
