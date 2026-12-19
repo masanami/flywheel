@@ -69,6 +69,9 @@ const holdExplanationSchemaVersion = 81
 // provisionalReviewClassSchemaVersion は provisional_decision.review_class・summary・reason・alternatives（区分と行ごとの表示の値）を足したストアのスキーマ版（0082）。
 const provisionalReviewClassSchemaVersion = 82
 
+// chatMessageKindSchemaVersion は chat_message.kind（圧縮の行の種類）を足したストアのスキーマ版（0083）。
+const chatMessageKindSchemaVersion = 83
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

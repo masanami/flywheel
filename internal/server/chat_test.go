@@ -43,6 +43,9 @@ type fakeChat struct {
 	// steerOutcome・steerErr は、起動する会話が追加の指示を受けたときの結果（既定は handed）。
 	steerOutcome core.ChatSteerOutcome
 	steerErr     error
+	// compactErr・onCompact は、起動する会話が圧縮を頼まれたときの誤りと、頼まれた後に（別の goroutine で）呼ぶ関数。
+	compactErr error
+	onCompact  func(c *fakeConv, keep string)
 	// runtime は ChatRuntimeInfo の取り直しの結果を差し替える（nil なら session の枠 1 つを返す）。runtimeEngines は取り直しの
 	// たびに渡された実行エンジンの記録。
 	runtime        func() (core.ChatRuntimeInfo, error)
@@ -98,8 +101,9 @@ func (f *fakeChat) StartConversation(_ context.Context, in core.ChatStartInput, 
 	}
 	// 2 つ目のプロセスを起動していないことを、起動のたびに記録する。
 	overlap := slices.ContainsFunc(f.convs, func(c *fakeConv) bool { return c.in.WorkDir == in.WorkDir && !c.isExited() })
-	c := &fakeConv{in: in, ev: ev, overlap: overlap, sendErr: f.sendErr, sent: make(chan core.ChatUtterance, 16), answers: make(chan fakeAnswer, 16), steers: make(chan core.ChatAddition, 16)}
+	c := &fakeConv{in: in, ev: ev, overlap: overlap, sendErr: f.sendErr, sent: make(chan core.ChatUtterance, 16), answers: make(chan fakeAnswer, 16), steers: make(chan core.ChatAddition, 16), compacts: make(chan string, 16)}
 	c.steerOutcome, c.steerErr = f.steerOutcome, f.steerErr
+	c.compactErr, c.onCompact = f.compactErr, f.onCompact
 	f.convs = append(f.convs, c)
 	return c, nil
 }
@@ -141,6 +145,12 @@ type fakeConv struct {
 	steerOutcome core.ChatSteerOutcome
 	steerErr     error
 	steers       chan core.ChatAddition
+	// compacts は頼まれた圧縮の「残してほしいこと」。compactErr は頼まれたときの誤り、onCompact は頼まれた後に呼ぶ関数。
+	compacts   chan string
+	compactErr error
+	onCompact  func(c *fakeConv, keep string)
+	// onStop は Stop で、終わりを渡す前に呼ぶ。
+	onStop func()
 
 	events sync.Mutex
 	mu     sync.Mutex
@@ -170,7 +180,16 @@ func (c *fakeConv) Steer(_ context.Context, a core.ChatAddition) (core.ChatSteer
 	return outcome, nil
 }
 
-func (c *fakeConv) Compact(context.Context, string) error { return core.ErrChatCompactUnsupported }
+func (c *fakeConv) Compact(_ context.Context, keep string) error {
+	if c.compactErr != nil {
+		return c.compactErr
+	}
+	c.compacts <- keep
+	if c.onCompact != nil {
+		go c.onCompact(c, keep)
+	}
+	return nil
+}
 
 func (c *fakeConv) Answer(_ context.Context, requestID string, a core.ChatPromptAnswer) error {
 	if c.answerErr != nil {
@@ -186,7 +205,11 @@ func (c *fakeConv) Answer(_ context.Context, requestID string, a core.ChatPrompt
 func (c *fakeConv) Stop(context.Context) error {
 	c.mu.Lock()
 	c.stops++
+	hook := c.onStop
 	c.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	c.exit("signal: killed")
 	return nil
 }

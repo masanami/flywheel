@@ -47,6 +47,7 @@ const message = (
   cost_usd: 0,
   created_at: at,
   delivery: "",
+  kind: "",
   id,
   prompts: [],
   role: "orchestrator",
