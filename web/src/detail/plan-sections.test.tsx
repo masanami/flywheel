@@ -377,13 +377,18 @@ it("AI が決めたこと: 問いの無い計画の論点を先、スーパー�
     "保存先はどこにしますか？",
     `${"あ".repeat(60)}…`,
   ]);
-  // 1 件を押す（details を開く）と、記録にある問い・決めたこと・根拠が読める
+  // 親の節を開き、1 件を押すと（details に open が付き）問い・決めたこと・根拠が読める。押す前は閉じている
+  fireEvent.click(within(fold).getByText("AI が決めたこと"));
+  expect(fold).toHaveAttribute("open");
   const items = within(fold).getAllByTestId("ai-decision");
-  expect(items[0]).not.toHaveAttribute("open");
+  for (const item of items) expect(item).not.toHaveAttribute("open");
   expect(items[0]).not.toHaveTextContent("問い:");
   fireEvent.click(
     within(items[1] as HTMLElement).getByTestId("ai-decision-title"),
   );
+  expect(items[1]).toHaveAttribute("open");
+  expect(items[0]).not.toHaveAttribute("open");
+  expect(items[2]).not.toHaveAttribute("open");
   expect(items[1]).toHaveTextContent("保存先はどこにしますか？詳しくは次の文");
   expect(items[1]).toHaveTextContent("既定の場所");
   expect(items[1]).toHaveTextContent("docs/a.md（§2）");
@@ -395,6 +400,119 @@ it("AI が決めたこと: 問いの無い計画の論点を先、スーパー�
   expect(answers).toHaveTextContent("オーナーの答え");
   expect(answers).toHaveTextContent("添え書きの文");
 });
+
+it("AI が決めたこと: 問いの付いていない計画の論点だけで、下書きの答えが無いとき、論点を題名にして開くと決めたことが読める", async () => {
+  const root = await open(
+    show({
+      plans: [
+        plan(1, {
+          topics: [
+            topic("丸めの方式", "切り捨てにする", []),
+            topic("集計の方式", "日次", [question(1, false)]),
+          ],
+        }),
+      ],
+    }),
+  );
+  const fold = root.getByTestId("detail-ai-decisions");
+  expect(fold).not.toHaveAttribute("open");
+  fireEvent.click(within(fold).getByText("AI が決めたこと"));
+  expect(fold).toHaveAttribute("open");
+  const items = within(fold).getAllByTestId("ai-decision");
+  expect(items.map((e) => e.querySelector("summary")?.textContent)).toEqual([
+    "丸めの方式",
+  ]);
+  const item = items[0] as HTMLElement;
+  expect(item).not.toHaveAttribute("open");
+  fireEvent.click(within(item).getByTestId("ai-decision-title"));
+  expect(item).toHaveAttribute("open");
+  expect(item).toHaveTextContent("切り捨てにする");
+  expect(item).not.toHaveTextContent("問い:");
+});
+
+it.each([
+  ["計画がまだ無い", []],
+  [
+    "該当する論点が無い（論点は問い付きだけ）",
+    [plan(1, { topics: [topic("t", "d", [question(1, false)])] })],
+  ],
+])(
+  "AI が決めたこと: スーパーバイザーが答えた下書きの問いだけのとき（%s）、問い・決めたこと・根拠を開いて読める",
+  async (_name, plans) => {
+    const root = await open(
+      show({
+        plans,
+        challenge: {
+          spec_draft: specDraft([
+            specAnswer({
+              question: "保存先はどこにしますか？詳しくは次の文",
+              answer: "既定の場所",
+              basis: [{ path: "docs/a.md", locator: "§2" }],
+            }),
+            specAnswer({ question: "二つ目の問い？", answer: "二つ目の答え" }),
+          ]),
+        },
+      }),
+    );
+    const fold = root.getByTestId("detail-ai-decisions");
+    expect(fold).not.toHaveAttribute("open");
+    fireEvent.click(within(fold).getByText("AI が決めたこと"));
+    expect(fold).toHaveAttribute("open");
+    const items = within(fold).getAllByTestId("ai-decision");
+    expect(
+      within(fold)
+        .getAllByTestId("ai-decision-title")
+        .map((e) => e.textContent),
+    ).toEqual(["保存先はどこにしますか？", "二つ目の問い？"]);
+    for (const item of items) expect(item).not.toHaveAttribute("open");
+    fireEvent.click(
+      within(items[0] as HTMLElement).getByTestId("ai-decision-title"),
+    );
+    expect(items[0]).toHaveAttribute("open");
+    expect(items[1]).not.toHaveAttribute("open");
+    expect(items[0]).toHaveTextContent(
+      "保存先はどこにしますか？詳しくは次の文",
+    );
+    expect(items[0]).toHaveTextContent("既定の場所");
+    expect(items[0]).toHaveTextContent("docs/a.md（§2）");
+  },
+);
+
+it.each(["in_progress", "done"])(
+  "詳細ページの並び: 状態 %s でも、節が決まった順に並び、畳んだ節は初めは閉じている",
+  async (status) => {
+    const root = await open(
+      show({
+        challenge: { status },
+        plans: [
+          plan(1, { topics: [topic("丸めの方式", "切り捨てにする", [])] }),
+        ],
+        stages: {
+          actual: null,
+          expected: ["期待する結果の文"],
+          figure: null,
+          issues: null,
+          issues_answer: null,
+          non_goals: ["画面は変えない"],
+        },
+      }),
+    );
+    const ids = [
+      "detail-judgment",
+      "detail-ai-decisions",
+      "stages-detail",
+      "detail-non-goals",
+      "detail-background",
+      "plan-body",
+    ];
+    const nodes = ids.map((id) => root.getByTestId(id));
+    for (const [i, n] of nodes.slice(1).entries())
+      expect(position(nodes[i] as HTMLElement, n)).toBeTruthy();
+    for (const id of ids.slice(1))
+      expect(root.getByTestId(id)).not.toHaveAttribute("open");
+    expect(root.queryByTestId("detail-decide")).toBeNull();
+  },
+);
 
 it("AI が決めたこと: 該当が 1 件も無ければ節ごと出さない", async () => {
   const root = await open(
