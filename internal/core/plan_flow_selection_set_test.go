@@ -286,9 +286,13 @@ func TestSetPlanFlows_RejectsWithoutChangingTheDeclarationOrTheLog(t *testing.T)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := planFlowsStore(t, c.src)
-			_, err := s.SetPlanFlows(context.Background(), nil, c.in, planFlowsAtt(t))
+			g := &fakeWorkspaceGit{changed: true, sha: "c0ffee"}
+			_, err := s.SetPlanFlows(context.Background(), g, c.in, planFlowsAtt(t))
 			if !errors.Is(err, c.wantErr) {
 				t.Fatalf("error = %v, want %v", err, c.wantErr)
+			}
+			if len(g.commitPath) != 0 || g.commitMsg != "" {
+				t.Errorf("a commit was made: %v %q", g.commitPath, g.commitMsg)
 			}
 			if got := connectorsFileText(t, s); got != c.src {
 				t.Errorf("connectors.json changed:\n%s", got)
@@ -312,11 +316,18 @@ func TestSetPlanFlows_ConflictsWhenTheDeclarationChangedAfterThePlan(t *testing.
 	in.ExpectedVersion = plan.Version
 	other := strings.Replace(planFlowsLegacySrc, `"id": "light"`, `"id": "lite"`, 1)
 	connectorsWrite(t, s, other)
-	if _, err := s.SetPlanFlows(context.Background(), nil, in, planFlowsAtt(t)); !errors.Is(err, ErrConflict) {
+	g := &fakeWorkspaceGit{changed: true, sha: "c0ffee"}
+	if _, err := s.SetPlanFlows(context.Background(), g, in, planFlowsAtt(t)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("error = %v, want ErrConflict", err)
 	}
 	if got := connectorsFileText(t, s); got != other {
 		t.Errorf("connectors.json changed:\n%s", got)
+	}
+	if len(g.commitPath) != 0 || g.commitMsg != "" {
+		t.Errorf("a commit was made: %v %q", g.commitPath, g.commitMsg)
+	}
+	if logs := planFlowLogs(t, s); len(logs) != 0 {
+		t.Errorf("activities = %+v", logs)
 	}
 }
 
@@ -587,5 +598,140 @@ func TestSetPlanFlows_LogsTheBeforeSelectionOfEachConnector(t *testing.T) {
 	logs := planFlowLogs(t, s)
 	if len(logs) != 1 || !strings.Contains(string(logs[0].Before), `"flywheel-flow":["impl"]`) || !strings.Contains(string(logs[0].Before), `"other-flow":["impl-heavy"]`) {
 		t.Errorf("before = %s", logs[0].Before)
+	}
+}
+
+// 同じフローを指す古い名前の操作と新しい名前の操作（ticket と impl-heavy）は 1 つの候補にまとまる。
+// 外すと両方に plan: false が付いて操作は消えず、選び直すと両方から印が消えて増えない。片方だけ手で外した宣言は選択中と数え、別のフローの変更でその印が保たれる。
+func TestSetPlanFlows_SameFlowOperationsUnderOldAndNewNamesAreOneCandidate(t *testing.T) {
+	t.Parallel()
+	const src = `{
+  "version": 1,
+  "connectors": [
+    {
+      "id": "flywheel-flow",
+      "form": "flow",
+      "permission_mode": "auto",
+      "operations": [
+        {"id": "std", "flow": "ticket-light"},
+        {"id": "heavy-old", "flow": "ticket"},
+        {"id": "heavy-new", "flow": "impl-heavy"}
+      ]
+    }
+  ],
+  "repos": []
+}
+`
+	s := planFlowsStore(t, src)
+	ctx := context.Background()
+	plan, err := s.PlanFlowSelection(ctx, planFlowsInput("impl", "impl-heavy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, c := range plan.Candidates {
+		if c.Name == "impl-heavy" {
+			count++
+		}
+	}
+	if count != 1 || !slices.Equal(plan.Before, []string{"impl", "impl-heavy"}) {
+		t.Errorf("heavy candidates = %d, before = %v", count, plan.Before)
+	}
+
+	// 外す: 両方の操作に plan: false が付き、操作は 3 つのまま。
+	if _, err := s.SetPlanFlows(ctx, nil, planFlowsInput("impl"), planFlowsAtt(t)); err != nil {
+		t.Fatal(err)
+	}
+	decl, err := LoadConnectorsDeclaration(s.Workspace())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := decl.Connectors[0].Operations
+	if len(ops) != 3 || !ops[0].IsPlanCandidate() || ops[1].IsPlanCandidate() || ops[2].IsPlanCandidate() {
+		t.Fatalf("operations after removal = %+v", ops)
+	}
+	if got := strings.Count(connectorsFileText(t, s), `"plan": false`); got != 2 {
+		t.Errorf("plan: false count = %d\n%s", got, connectorsFileText(t, s))
+	}
+
+	// 選び直す: 両方から印が消え、操作は増えず元の中身に戻る。
+	if _, err := s.SetPlanFlows(ctx, nil, planFlowsInput("impl", "impl-heavy"), planFlowsAtt(t)); err != nil {
+		t.Fatal(err)
+	}
+	if got := connectorsFileText(t, s); got != src {
+		t.Errorf("connectors.json =\n%s\nwant the original", got)
+	}
+
+	// 片方だけ手で外してある宣言は選択中と数え、別のフロー（標準）を外してもその片方の印は保たれる。
+	half := strings.Replace(src, `{"id": "heavy-old", "flow": "ticket"}`, `{"id": "heavy-old", "flow": "ticket", "plan": false}`, 1)
+	s2 := planFlowsStore(t, half)
+	plan, err = s2.PlanFlowSelection(ctx, planFlowsInput("impl", "impl-heavy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(plan.Before, []string{"impl", "impl-heavy"}) {
+		t.Errorf("before with a half-removed pair = %v", plan.Before)
+	}
+	if _, err := s2.SetPlanFlows(ctx, nil, planFlowsInput("impl-heavy"), planFlowsAtt(t)); err != nil {
+		t.Fatal(err)
+	}
+	decl, err = LoadConnectorsDeclaration(s2.Workspace())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops = decl.Connectors[0].Operations
+	if len(ops) != 3 || ops[0].IsPlanCandidate() || ops[1].IsPlanCandidate() || !ops[2].IsPlanCandidate() {
+		t.Errorf("operations = %+v", ops)
+	}
+}
+
+// form: plugin の委譲先（invocation つき）は、form: flow の委譲先 2 つの選択を書いても変わらない。
+func TestSetPlanFlows_DoesNotChangeAPluginConnector(t *testing.T) {
+	t.Parallel()
+	const pluginPart = `    {
+      "id": "plug",
+      "form": "plugin",
+      "permission_mode": "auto",
+      "operations": [
+        {"id": "run", "invocation": "/x {issue_number}"}
+      ]
+    }`
+	src := `{
+  "version": 1,
+  "connectors": [
+    {
+      "id": "a-flow",
+      "form": "flow",
+      "permission_mode": "auto",
+      "operations": [{"id": "impl", "flow": "ticket-light"}, {"id": "heavy", "flow": "ticket"}]
+    },
+    {
+      "id": "b-flow",
+      "form": "flow",
+      "permission_mode": "auto",
+      "operations": [{"id": "impl", "flow": "ticket-light"}, {"id": "heavy", "flow": "ticket"}]
+    },
+` + pluginPart + `
+  ],
+  "repos": []
+}
+`
+	s := planFlowsStore(t, src)
+	if _, err := s.SetPlanFlows(context.Background(), nil, planFlowsInput("impl"), planFlowsAtt(t)); err != nil {
+		t.Fatal(err)
+	}
+	got := connectorsFileText(t, s)
+	if strings.Count(got, `"plan": false`) != 2 {
+		t.Errorf("plan: false count in\n%s", got)
+	}
+	if !strings.Contains(got, pluginPart) {
+		t.Errorf("the plugin connector changed:\n%s", got)
+	}
+	// 選び直しても plugin の部分は変わらない。
+	if _, err := s.SetPlanFlows(context.Background(), nil, planFlowsInput("impl", "impl-heavy"), planFlowsAtt(t)); err != nil {
+		t.Fatal(err)
+	}
+	if got := connectorsFileText(t, s); got != src {
+		t.Errorf("connectors.json =\n%s\nwant the original", got)
 	}
 }

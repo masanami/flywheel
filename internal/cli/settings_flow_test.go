@@ -187,7 +187,20 @@ func TestSettingsSetFlow_ShowsTheSummaryAndWritesOnlyAfterTheTerminalConfirmatio
 	}
 	entries := planFlowLogEntries(t, ws)
 	if len(entries) != 1 || entries[0]["verification"] != "tty_confirm" {
-		t.Errorf("log entries = %v", entries)
+		t.Fatalf("log entries = %v", entries)
+	}
+	e := entries[0]
+	if e["channel"] != "cli" || e["actor"] == "" || e["actor"] == nil {
+		t.Errorf("log entry = %v", e)
+	}
+	if got := strings.Join(stringList(t, e["before"].(map[string]any)["flows"]), ","); got != "impl" {
+		t.Errorf("before.flows = %q", got)
+	}
+	if got := strings.Join(stringList(t, e["after"].(map[string]any)["flows"]), ","); got != "my-impl" {
+		t.Errorf("after.flows = %q", got)
+	}
+	if got := backupGit(t, ws, "show", "--name-only", "--format=", "HEAD"); got != ".flywheel/connectors.json" {
+		t.Errorf("committed files = %q", got)
 	}
 	if got := readConnectorsFile(t, ws); !strings.Contains(got, `"id": "my-impl"`) {
 		t.Errorf("connectors.json =\n%s", got)
