@@ -75,10 +75,10 @@ func relaxRequestLimits(doc map[string]any) {
 	delete(diffs["items"].(map[string]any)["properties"].(map[string]any)["text"].(map[string]any), "maxLength")
 }
 
-// usableRequestText は前後の空白を除いた文 s が、1〜max 字で改行を含まないとき、その文を返す。
-func usableRequestText(s string, max int) (string, bool) {
+// usableRequestText は前後の空白を除いた文 s が、1〜limit 字で改行を含まないとき、その文を返す。
+func usableRequestText(s string, limit int) (string, bool) {
 	s = strings.TrimSpace(s)
-	if s == "" || utf8.RuneCountInString(s) > max || strings.ContainsAny(s, "\r\n") {
+	if s == "" || utf8.RuneCountInString(s) > limit || strings.ContainsAny(s, "\r\n") {
 		return "", false
 	}
 	return s, true
