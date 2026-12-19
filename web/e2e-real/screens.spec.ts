@@ -68,15 +68,11 @@ test("#1604: 本物の serve で、課題の詳細は、詳細の API だけで�
     ["いつ始めますか", true],
   ]);
 
-  const approvalRequests: string[] = [];
-  page.on("request", (r) => {
-    if (r.url().endsWith("/approval")) approvalRequests.push(r.url());
-  });
+  // 判断の箱は件数のために承認の要約を読むようになった。問いの節は詳細の API の値だけで作る。
   await page.goto(`/#/a/${AGENT}/challenges/C-1`);
   const issues = page.getByTestId("detail-issues");
   await expect(issues).toContainText("どちらの案で進めますか");
   await expect(issues).not.toContainText("いつ始めますか");
-  expect(approvalRequests).toEqual([]);
 });
 
 test("#1560: 本物の serve で、設定の画面に、いま効いている設定が出て、編集は 3 欄だけで、ほかは対話の欄の案内がある", async ({
