@@ -109,6 +109,8 @@ type DelegateInput struct {
 	requeuedSpecDrafts map[int64]bool
 	// leaveSpecDrafts は、下書きづくりを始めず、下書きの実行も読まない（計画の側の分）。
 	leaveSpecDrafts bool
+	// liveConn が真なら、委譲の候補を決めるときとタスクを始めるときに、form: flow の委譲先の操作の並びを読み直す（周の段だけが立てる）。
+	liveConn bool
 	// ChallengeID が非 nil なら、その課題 1 件だけを対象にする（ID を指定した個別の
 	// 操作。状態の条件は適用し、上流の状態による除外は適用しない）。nil なら、
 	// 進行中で承認済みの計画を持ち、終了していない run を持たない課題すべてを、
@@ -790,6 +792,9 @@ func (s *Store) pollDelegationRuns(ctx context.Context, in *DelegateInput) ([]No
 
 // runDelegationAfterPoll は RunDelegation の、契約の run の状態の読みより後の本体。
 func (s *Store) runDelegationAfterPoll(ctx context.Context, in DelegateInput) (*DelegateResult, error) {
+	if in.liveConn {
+		in.ConnDecl = s.liveConnectors(in.ConnDecl)
+	}
 	// 下書きづくりを始める（承認なし。タスクの起動より先）。ID を指定した呼び出しで対象があれば、ここで終える。
 	// 実行の側の周は始めない（計画の側の周が受け持つ）。
 	specs, specHandled := &DelegateResult{}, false
@@ -1002,6 +1007,9 @@ func (s *Store) delegateOne(ctx context.Context, in DelegateInput, jc *JudgmentC
 
 // delegateOnce は delegateOne の 1 回分（J3 または再開の起動と、結果の記録・照合）。
 func (s *Store) delegateOnce(ctx context.Context, in DelegateInput, jc *JudgmentCycle, ch Challenge, run *delegateRun, checkRunLimit bool) (*JudgmentAutoItem, *NotStarted, error) {
+	if in.liveConn {
+		in.ConnDecl = s.liveConnectors(in.ConnDecl)
+	}
 	cid, _ := parseChallengeID(ch.ID)
 	if !cycleScopeAllows(ctx, cid) {
 		return nil, nil, ErrValidation

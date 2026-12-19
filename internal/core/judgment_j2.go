@@ -2178,6 +2178,8 @@ type J2AutoInput struct {
 	AgentDecl   *AgentDeclaration
 	// ConnDecl は宣言の接続ツール・リポジトリ（LoadConnectorsDeclaration の結果）。
 	ConnDecl *ConnectorsDeclaration
+	// liveConn が真なら、判断 1 件の入力を組み立てる前に操作の並びを読み直す（周の段だけが立てる）。入力と出力の検査には同じ値を使う。
+	liveConn bool
 	Invoker  JudgmentInvoker
 	// Upstream は J2 の起動の直前の上流の取得（core の IF。実装は
 	// internal/adapters/github）。取り込み元の対応の無い課題では呼ばれない。
@@ -2360,6 +2362,9 @@ func (s *Store) j2AutoPreLaunch(ctx context.Context, in J2AutoInput, cid int64) 
 // なら周の上限で起動できないとき ErrBudgetExceeded を返す。
 // 返り値の items は run ごとに 1 件（J2 の呼び出しは 1 回）。
 func (s *Store) planOneJ2(ctx context.Context, in J2AutoInput, jc *JudgmentCycle, ch Challenge) ([]J2AutoItem, *NotStarted, error) {
+	if in.liveConn {
+		in.ConnDecl = s.liveConnectors(in.ConnDecl)
+	}
 	if jc != nil && jc.RateLimited() {
 		// 枠超過を記録した周では、上流の取得（gh の呼び出し）もしない。
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
