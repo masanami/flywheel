@@ -170,6 +170,8 @@ func (c *fakeConv) Steer(_ context.Context, a core.ChatAddition) (core.ChatSteer
 	return outcome, nil
 }
 
+func (c *fakeConv) Compact(context.Context, string) error { return core.ErrChatCompactUnsupported }
+
 func (c *fakeConv) Answer(_ context.Context, requestID string, a core.ChatPromptAnswer) error {
 	if c.answerErr != nil {
 		return c.answerErr
