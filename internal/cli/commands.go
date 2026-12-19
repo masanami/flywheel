@@ -525,7 +525,7 @@ func defaultCommands() []Command {
 			Run:           runGoalWithdraw,
 		},
 		{
-			// SV の仮決めの一覧（読み取りだけ。既定は未確認。--all で確かめ済みを含む）。
+			// SV の仮決めの一覧（読み取りだけ。既定は未確認の見てほしいもの。--all で記録だけのものと確かめ済みを含む全部）。
 			Path:          []string{"provisional", "list"},
 			RequiresStore: true,
 			Flags:         []flagDef{{Name: "all", HasValue: false}},

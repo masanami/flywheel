@@ -573,6 +573,9 @@ export const SEND_HINT = "⌘+Enter で送信・Windows と Linux は Ctrl+Enter
 export const CONTEXT_USED_TITLE = "会話のコンテキストを使った割合";
 // 上の帯の「あなた待ち」の件数の丸に添える説明（#1759）。
 export const WAITING_COUNT_TITLE = "あなたの判断を待っているもの";
+// 上の帯の「任せた判断」の件数の説明（急ぎではない・あなた待ちとは別）。
+export const DECISIONS_COUNT_TITLE =
+  "代わりに決めたことのうち、確かめていない見てほしいもの（急ぎではありません）";
 
 // 開閉・閉じるのボタンと、値が決まっていないときの語（複数の画面が使う）。
 export const OPEN_LABEL = "開く";

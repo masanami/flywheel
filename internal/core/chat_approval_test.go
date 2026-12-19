@@ -75,7 +75,8 @@ func approveCompletion(t *testing.T, s *Store, id string, hold bool, att Attesta
 	if err != nil {
 		t.Fatalf("PrepareApproval: %v", err)
 	}
-	req := ApprovalRequest{ChallengeID: id, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved, HoldRelease: hold}
+	// 端末・画面と同じく、① が見せた見てほしいものの組をそのまま ② へ渡す。
+	req := ApprovalRequest{ChallengeID: id, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved, HoldRelease: hold, ProvisionalIDs: prev.ProvisionalIDs()}
 	if !hold {
 		req.ReleaseHeads = headsForAll(prev)
 	}

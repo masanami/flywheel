@@ -68,10 +68,12 @@ type approveBody struct {
 	releaseHeads map[string]*string
 	// holdRelease は main マージを承認せずに完了だけを承認する印（T14。CLI の approve --hold-release と同じ）。
 	holdRelease bool
+	// provisionalIDs は ① の要約（provisional_ids）が見せた、人が承認すると認めたことになる見てほしいものの ID の組（省略は空の組）。
+	provisionalIDs []string
 }
 
-// decodeApproveBody は本文が {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}, "hold_release": <真偽>}
-// （release_heads・hold_release は省略可）だけであることを厳密に検査する。
+// decodeApproveBody は本文が {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}, "hold_release": <真偽>, "provisional_ids": [<PD-ID>…]}
+// （release_heads・hold_release・provisional_ids は省略可）だけであることを厳密に検査する。
 func decodeApproveBody(r *http.Request) (approveBody, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxApproveBody))
 	if err != nil {
@@ -83,6 +85,8 @@ func decodeApproveBody(r *http.Request) (approveBody, bool) {
 		Version      *int               `json:"version"`
 		ReleaseHeads map[string]*string `json:"release_heads"`
 		HoldRelease  bool               `json:"hold_release"`
+		// ProvisionalIDs は文字列の配列でなければ復号で断る（null・省略は空の組）。
+		ProvisionalIDs []string `json:"provisional_ids"`
 	}
 	if err := dec.Decode(&body); err != nil || body.Version == nil {
 		return approveBody{}, false
@@ -90,7 +94,7 @@ func decodeApproveBody(r *http.Request) (approveBody, bool) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // 本文の後ろに続きがある
 		return approveBody{}, false
 	}
-	return approveBody{version: *body.Version, releaseHeads: body.ReleaseHeads, holdRelease: body.HoldRelease}, true
+	return approveBody{version: *body.Version, releaseHeads: body.ReleaseHeads, holdRelease: body.HoldRelease, provisionalIDs: body.ProvisionalIDs}, true
 }
 
 // approveHandler は POST …/challenges/{id}/approve。計画の承認待ちなら計画の承認、完了確認待ちなら
@@ -104,7 +108,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 		}
 		body, ok := decodeApproveBody(r)
 		if !ok {
-			writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}, "hold_release": <真偽>} だけを受け付ける`)
+			writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}, "hold_release": <真偽>, "provisional_ids": [<PD-ID>…]} だけを受け付ける`)
 			return
 		}
 		version := body.version
@@ -133,6 +137,11 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			writeLookupOrCoreError(w, err)
 			return
 		}
+		// 計画にまだ入っていない直しが残る課題の完了は承認できない。gh の取得と head の照合より先に断る（差し戻せば計画を作り直せる）。
+		if err := pre.CheckApprovable(); err != nil {
+			writeLookupOrCoreError(w, err)
+			return
+		}
 		rel, err := decideUIReleases(ctx, ws, pre, newSource())
 		if err != nil {
 			writeLookupOrCoreError(w, err)
@@ -154,7 +163,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 		}
 		err = readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
 			var err error
-			d, runs, tree, read, err = approveAndRead(ctx, st, id, version, rel, at, cfg)
+			d, runs, tree, read, err = approveAndRead(ctx, st, id, version, body.provisionalIDs, rel, at, cfg)
 			if err != nil {
 				return err
 			}
@@ -194,7 +203,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 // 種類の判定（①）で状態が対象外なら、版の違いより先に invalid_transition で拒否する。
 // 状況（Overview）は承認の確定の後に 1 回だけ組み立てる。承認が確定した後の課題のツリーの読み直しが失敗しても、
 // 承認は通っているのでエラーにせず、ツリーだけを nil にして返す（失敗はログに残す。画面は次の読み直しでツリーを出す）。
-func approveAndRead(ctx context.Context, st *core.Store, id string, version int, rel uiReleases, now time.Time, cfg eventsConfig) (*core.ChallengeDetail, *core.CardRuns, *core.TreeChallenge, *cardRead, error) {
+func approveAndRead(ctx context.Context, st *core.Store, id string, version int, provisionalIDs []string, rel uiReleases, now time.Time, cfg eventsConfig) (*core.ChallengeDetail, *core.CardRuns, *core.TreeChallenge, *cardRead, error) {
 	preview, err := st.PrepareApproval(ctx, id)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -210,6 +219,8 @@ func approveAndRead(ctx context.Context, st *core.Store, id string, version int,
 		ExpectedVersion: version,
 		Decision:        core.ApprovalDecisionApproved,
 		Agent:           agentDeclOrNil(st),
+		// ① が見せた見てほしいものの組。② の時点の組と違えば core が conflict で断る（完了の承認以外では使われない）。
+		ProvisionalIDs: provisionalIDs,
 	}
 	if preview.Kind == core.ApprovalKindCompletion {
 		if rel.hold {

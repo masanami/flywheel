@@ -83,32 +83,49 @@ func formatRejectionsWithHeader(header string, rs []CompletionRejection) string 
 	return b.String()
 }
 
-// loadCompletionRejectionsForReplan は、統合先を使う課題の、最新の計画の承認より後の完了の差し戻し（古い順）を返す（J2 の入力へ渡す）。
-// 完了の差し戻しは、統合先を使う課題を、計画を作り直す道（分類済）へ送る。統合先を使わない課題・最新の計画より前の差し戻しは、返さない。
-func loadCompletionRejectionsForReplan(ctx context.Context, tx *sql.Tx, challengeID int64) ([]CompletionRejection, error) {
+// completionRejectionsForReplan は、計画を作り直す J2 の入力へ渡す完了の差し戻しの理由（古い順）と、済みのタスクを残す道かどうか。
+type completionRejectionsForReplan struct {
+	Items []CompletionRejection
+	// KeepsDoneTasks は統合先を使う課題か。済みのタスクをやり直さず、足りない分のタスクだけを出す（統合先を使わない課題の
+	// 直しによる作り直しは、直しに合わせて計画を作り直すので、この文を入れない）。
+	KeepsDoneTasks bool
+}
+
+// loadCompletionRejectionsForReplan は、完了の差し戻しが計画を作り直す道（分類済）へ送った課題の、最新の計画の承認より後の完了の差し戻し
+// （古い順）を返す（J2 の入力へ渡す）。計画を作り直す道へ送るのは、統合先を使う課題と、計画にまだ入っていない直しが残る課題
+// （hasProvisionalReplanCorrection）。どちらでもない課題・最新の計画より前の差し戻しは、返さない。
+func loadCompletionRejectionsForReplan(ctx context.Context, tx *sql.Tx, challengeID int64) (completionRejectionsForReplan, error) {
+	var out completionRejectionsForReplan
 	integ, err := challengeUsesIntegration(ctx, tx, challengeID)
-	if err != nil || integ == nil || !*integ {
-		return nil, err
+	if err != nil {
+		return out, err
+	}
+	out.KeepsDoneTasks = integ != nil && *integ
+	if !out.KeepsDoneTasks {
+		has, err := hasProvisionalReplanCorrection(ctx, tx, challengeID)
+		if err != nil || !has {
+			return out, err
+		}
 	}
 	rs, err := loadCompletionRejections(ctx, tx, challengeID)
 	if err != nil || len(rs) == 0 {
-		return nil, err
+		return out, err
 	}
 	var planAt sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT MAX(decided_at) FROM approval WHERE challenge_id = ? AND kind = ? AND decision = ?`, challengeID, string(ApprovalKindPlan), string(ApprovalDecisionApproved)).Scan(&planAt); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+		return out, err
 	}
 	if !planAt.Valid {
-		return rs, nil
+		out.Items = rs
+		return out, nil
 	}
 	at, err := parseTimestamp(planAt.String)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	var out []CompletionRejection
 	for _, r := range rs {
 		if r.DecidedAt.After(at) {
-			out = append(out, r)
+			out.Items = append(out.Items, r)
 		}
 	}
 	return out, nil
@@ -118,7 +135,11 @@ func loadCompletionRejectionsForReplan(ctx context.Context, tx *sql.Tx, challeng
 const CompletionRejectionsForReplanSectionLabel = "人間の成果物の差し戻し"
 
 // formatCompletionRejectionsForReplanSection は、計画を作り直す J2 の入力の、完了の差し戻しの理由の区画の本文（差し戻しが無ければ空）。
-func formatCompletionRejectionsForReplanSection(rs []CompletionRejection) string {
-	return formatRejectionsWithHeader("人間が完了確認で差し戻した理由。次の計画が満たすべき条件である。済みのタスクはやり直さず、足りない分のタスクだけを出す。古い順に並べている。"+
-		"後の差し戻しが前の差し戻しの方針を置き換えているときは、後のものに従う。", rs)
+func formatCompletionRejectionsForReplanSection(r completionRejectionsForReplan) string {
+	keep := ""
+	if r.KeepsDoneTasks {
+		keep = "済みのタスクはやり直さず、足りない分のタスクだけを出す。"
+	}
+	return formatRejectionsWithHeader("人間が完了確認で差し戻した理由。次の計画が満たすべき条件である。"+keep+"古い順に並べている。"+
+		"後の差し戻しが前の差し戻しの方針を置き換えているときは、後のものに従う。", r.Items)
 }

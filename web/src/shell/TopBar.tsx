@@ -1,5 +1,5 @@
 import type { Workspace } from "../api/types.gen.ts";
-import { WAITING_COUNT_TITLE } from "../labels.ts";
+import { DECISIONS_COUNT_TITLE, WAITING_COUNT_TITLE } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { When } from "../parts/When.tsx";
 import { adjustWaitingCount, useJudged } from "./judged.tsx";
@@ -13,6 +13,7 @@ export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
   { screen: "goals", label: "目標と優先度" },
   { screen: "flows", label: "フロー" },
   { screen: "settings", label: "設定" },
+  { screen: "decisions", label: "任せた判断" },
 ];
 
 // タスクの詳細では「仕事の状態」を選んでいることにする。課題の詳細はどれも選ばない（試作 v8。戻り先は詳細の頭のパンくず）。
@@ -62,6 +63,11 @@ export function TopBar({
         ),
       );
   }
+  // 「任せた判断」の件数は、未確認の見てほしいものだけ（status の provisional_pending）。あなた待ちの件数・左の列・通知には入れない。
+  const decisionsCount =
+    readable && agent
+      ? (live.data[agent.name]?.status?.provisional_pending ?? 0)
+      : 0;
   return (
     <header className="top-bar">
       {readable && agent ? (
@@ -89,6 +95,16 @@ export function TopBar({
                       data-testid="top-waiting-count"
                     >
                       {waitingCount}
+                    </span>
+                  ) : null}
+                  {it.screen === "decisions" && decisionsCount > 0 ? (
+                    <span
+                      className="top-count"
+                      aria-hidden="true"
+                      title={DECISIONS_COUNT_TITLE}
+                      data-testid="top-decisions-count"
+                    >
+                      {decisionsCount}
                     </span>
                   ) : null}
                 </a>

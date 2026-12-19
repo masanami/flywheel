@@ -210,7 +210,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j5.md":   18452,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   18569,
+		"sv.md":   19736,
 		"chat.md": 8116,
 
 		"chat_requirements.md": 4586,
@@ -1245,10 +1245,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 18569 バイト（S3 で品質検査の待ちの決まりを足した本文 15928 バイトに、余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 19736 バイト（S5 の区分の節と C-210 の説明の節を足した本文 19436 バイトに、余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 18569 {
-		t.Errorf("sv.md limit = %d bytes, want 18569", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 19736 {
+		t.Errorf("sv.md limit = %d bytes, want 19736", got)
 	}
 }
 
@@ -1350,4 +1350,29 @@ func TestSVPrompt_PlanApproval_IrreversibleOpsAreNotAReasonToEscalate(t *testing
 		"その操作を行う段で別に人の承認が要る",
 		"後回しにしてよいか",
 		"承認すると、受け持たない基準はそれぞれ課題として起票される")
+}
+
+// 仮決めの区分（docs/features/supervisor-provisional-decisions.md の S5）: 監督役の指示文の本文に、見てほしいものと記録だけのものを分ける基準と、
+// どちらか迷うときは見てほしいものにすることが入っている（実行時に使う資材の本文の確認。監督役が実際に正しく分けることは試験にしない）。
+func TestSVPrompt_ReviewClassSection_HasTheCriteriaAndTheTieBreak(t *testing.T) {
+	body, err := Instructions(core.JudgmentSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := promptSection(t, body, "## 区分・要約・理由・ほかの案")
+	t.Run("the criteria that separate the two classes", func(t *testing.T) {
+		requirePhrases(t, "the section", sec,
+			"使う人から見た動き・費用・データの扱いが変わるもの",
+			"完成の条件（受入基準）の書き方だけを決めたもの",
+			"落ちた検査の直しや回し直し")
+	})
+	t.Run("when in doubt it is a thing to look at", func(t *testing.T) {
+		requirePhrases(t, "the section", sec, "どちらか迷うときは、見てほしいものにする")
+	})
+	t.Run("the four keys, placed on each answer and at the top level for the proceed", func(t *testing.T) {
+		requirePhrases(t, "the section", sec, "review_class", "summary", "reason", "alternatives", "答えの並びの各要素", "出力の最上位")
+	})
+	t.Run("the class does not change whether to answer or escalate", func(t *testing.T) {
+		requirePhrases(t, "the section", sec, "答えてよいか・上げるかの判断を変えない")
+	})
 }

@@ -1415,7 +1415,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	var replan *replanNote
 	var provCorrection *provisionalCorrectionNote
 	var planRejections []CompletionRejection
-	var completionRejections []CompletionRejection
+	var completionRejections completionRejectionsForReplan
 	var planAnswersText string
 	var doneTasks []Task
 	var keptBudgets []taskBudget

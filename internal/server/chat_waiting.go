@@ -116,7 +116,7 @@ func chatWaitingHandler(c *chatRunner) http.HandlerFunc {
 			writeCoreError(w, err)
 			return
 		}
-		msg, err := st.RecordChatWaiting(r.Context(), waiting, req.Returned, decl.Engine())
+		msg, err := st.RecordChatWaiting(r.Context(), waiting, req.Returned, decl.Engine(), name)
 		if errors.Is(err, core.ErrChatReplying) {
 			writeError(w, http.StatusConflict, CodeConflict, err.Error())
 			return

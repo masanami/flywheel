@@ -53,6 +53,10 @@ function inlineOne(t: Token, inLink: boolean, mapHref?: HrefMapper): ReactNode {
       const href = safeHref(l.href) ?? mapHref?.(l.href) ?? null;
       // 行き先が許されないリンク・リンクの中のリンクは、書いてある文字のまま出す
       if (href === null || inLink) return l.raw;
+      // 画面内の行き先（#/…）は同じタブで移る。それ以外は新しいタブで開く
+      if (href.startsWith("#/")) {
+        return <a href={href}>{inline(l.tokens, true, mapHref)}</a>;
+      }
       return (
         <a href={href} target="_blank" rel="noopener noreferrer">
           {inline(l.tokens, true, mapHref)}

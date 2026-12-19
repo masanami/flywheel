@@ -690,6 +690,8 @@ const placeTree = (place: Place, show = true) => (
     {show && place === "completion" ? (
       <CompletionApproveControl
         approval={completionApproval}
+        provisionalIds={[]}
+        blockedBy={null}
         agentName="alpha"
         id="C-7"
         reload={() => {}}
