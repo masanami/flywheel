@@ -187,15 +187,44 @@ func TestLiveConnectors_OnlyTheOperationsAreReread(t *testing.T) {
 	}
 }
 
-// AC6: 印の無い宣言で読み直しても connectors.json の中身は変わらない（読み直しはファイルを書かない）。
-func TestLiveConnectors_RereadDoesNotWriteTheFile(t *testing.T) {
+// AC6（計画づくり）: 印の無い宣言で RunCycle を最後まで回しても connectors.json のバイト列は変わらない。
+// 計画づくり（判断点 J2）が実際に 1 件以上動いたことも確かめる（対象 0 件の空振りでは落ちる）。
+func TestLiveConnectors_RereadDoesNotWriteTheFile_PlanningCycle(t *testing.T) {
 	t.Parallel()
 	f := newCycleFixture(t)
 	js := planFlowConnectors("", "", "")
-	start := parsePlanFlowDecl(t, js)
+	f.conn = parsePlanFlowDecl(t, js)
 	writeLiveConnectors(t, f.s, js)
-	f.s.liveConnectors(start)
-	f.runPhase(t, CyclePhasePlan, f.planPhaseInput(&fakeJudgmentInvoker{}))
+	f.classified(t, "first", "P1")
+	inv := &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput { return succeeded(heavyPlanOutput()) }}
+	f.run(t, f.input(inv))
+	if n := len(inv.titlesFor(JudgmentJ2)); n < 1 {
+		t.Fatalf("planning (J2) calls = %d (judgments %v), want at least 1", n, inv.judgments())
+	}
+	if data, err := os.ReadFile(connectorsFilePath(f.s.Workspace())); err != nil || string(data) != js {
+		t.Errorf("connectors.json changed (err %v):\n%s", err, data)
+	}
+}
+
+// AC6（委譲）: 印の無い宣言で RunCycle を最後まで回しても connectors.json のバイト列は変わらない。委譲の start が 1 件以上起きたことも確かめる。
+func TestLiveConnectors_RereadDoesNotWriteTheFile_DelegationCycle(t *testing.T) {
+	t.Parallel()
+	js := flowOneRepoConnectorsJSON("")
+	f := newContractFixtureWith(t, js)
+	writeLiveConnectors(t, f.s, js)
+	f.client.startOut = ContractLaunchOutput{Result: RunResultLaunchFailed}
+	in := CycleRunInput{
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: f.j3, Upstream: f.upstream, Contract: f.client,
+		Delegate: f.deleg, Git: f.git, Reconcile: f.branches, Checks: newFakeChecks(), Diffs: &fakeDiffs{}, HeadGit: &noHeadGit{},
+		WorkspaceGit: &fakeWorkspaceGit{},
+		Wait:         func(context.Context, time.Duration) error { return nil },
+	}
+	if _, err := f.s.RunCycle(context.Background(), in); err != nil {
+		t.Fatalf("RunCycle: %v", err)
+	}
+	if len(f.client.starts) < 1 {
+		t.Fatalf("delegation starts = %d, want at least 1", len(f.client.starts))
+	}
 	if data, err := os.ReadFile(connectorsFilePath(f.s.Workspace())); err != nil || string(data) != js {
 		t.Errorf("connectors.json changed (err %v):\n%s", err, data)
 	}
