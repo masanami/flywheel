@@ -289,9 +289,12 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
     planRow.getByRole("button", { name: "承認", exact: true }),
   ).toHaveCount(0);
   await openWaitingRow(planRow);
-  // 要約は 1 行の文（上限の額を含む）。「費用の上限」の行は詳細ページへ移った
-  await expect(planRow.getByTestId("plan-panel-start-line")).toContainText(
-    "承認すると、",
+  // 要約は規模の 1 行（上限の額を含む）。「費用の上限」の行は詳細ページへ移った。この計画は違う点が書かれていないので、確かめられていない旨が出る
+  await expect(planRow.getByTestId("plan-panel-scale-line")).toContainText(
+    "上限",
+  );
+  await expect(planRow.getByTestId("plan-panel-differences")).toContainText(
+    "依頼との違いは確かめられていません。",
   );
   await expect(planRow.getByTestId("plan-panel-approve")).toBeVisible();
   // 問いの行を開くと、ボタンで選べる選択肢のボタンか「対話の欄で答える」が出る

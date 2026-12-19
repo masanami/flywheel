@@ -154,7 +154,8 @@ test("AC-5c7f7f39: あなた待ちの計画の行の見出し・承認・却下�
   const ys: number[] = [];
   for (const el of [
     head3,
-    panel3.getByTestId("plan-panel-start-line"),
+    panel3.getByTestId("plan-panel-differences"),
+    panel3.getByTestId("plan-panel-scale-line"),
     panel3.getByTestId("plan-panel-topics"),
     panel3.getByTestId("plan-panel-approve"),
     chat,

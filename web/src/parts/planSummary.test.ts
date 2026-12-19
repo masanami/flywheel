@@ -4,7 +4,7 @@ import {
   HEAVY_FLOW_NAMES,
   STANDARD_FLOW_NAMES,
 } from "../labels.ts";
-import { openQuestionsOf, startLine } from "./planSummary.ts";
+import { openQuestionsOf, scaleLine, startLine } from "./planSummary.ts";
 
 const tasks = (...flows: (string | null)[]) =>
   flows.map((f, i) => ({
@@ -130,4 +130,72 @@ it("openQuestionsOf は答えが無い問いだけを論点の順に返す", () 
   });
   expect(got.map((g) => g.q.number)).toEqual([2, 3]);
   expect(openQuestionsOf(null)).toEqual([]);
+});
+
+// AC-249fb59b・AC-b9d1ce7d: 規模の 1 行の規則（仕様 1.8）。
+const scale = (
+  limit: number | null,
+  version: number,
+  ...flows: (string | null)[]
+) => scaleLine({ tasks: tasks(...flows), budget_limit_usd: limit, version });
+
+it.each([
+  [["impl", "impl"], 67.5, 1, "2 件の作業・すべて標準の実装・上限 67.5 USD"],
+  [
+    ["impl", "impl-codex", "impl"],
+    100,
+    1,
+    "3 件の作業・すべて標準の実装・上限 100 USD",
+  ],
+  [
+    ["impl-heavy", "impl", "impl"],
+    30,
+    1,
+    "3 件の作業・うち 1 件は重い実装・上限 30 USD",
+  ],
+  [
+    ["impl-heavy", "impl-heavy-codex"],
+    99.99,
+    1,
+    "2 件の作業・すべて重い実装・上限 99.99 USD",
+  ],
+  [["impl"], 10, 1, "1 件の作業・標準の実装・上限 10 USD"],
+  [["impl-heavy"], 10, 1, "1 件の作業・重い実装・上限 10 USD"],
+  [["impl-minimal", "impl"], 10, 1, "2 件の作業・上限 10 USD"],
+  [["impl", null], 10, 1, "2 件の作業・上限 10 USD"],
+  [[], 5, 1, "上限 5 USD"],
+  [[], null, 1, "費用の上限は未設定"],
+  [
+    ["impl", "impl"],
+    null,
+    1,
+    "2 件の作業・すべて標準の実装・費用の上限は未設定",
+  ],
+  [
+    ["impl", "impl"],
+    190,
+    2,
+    "残り 2 件の作業・すべて標準の実装・上限 190 USD（済んだ分を含む）",
+  ],
+  [
+    ["impl", "impl"],
+    null,
+    2,
+    "残り 2 件の作業・すべて標準の実装・費用の上限は未設定",
+  ],
+  [
+    ["impl"],
+    122.5,
+    3,
+    "残り 1 件の作業・標準の実装・上限 122.5 USD（済んだ分を含む）",
+  ],
+])(
+  "AC-249fb59b・AC-b9d1ce7d: 規模の 1 行 %j・上限 %j・計画の版 %j",
+  (flows, limit, version, expected) => {
+    expect(scale(limit, version, ...flows)).toBe(expected);
+  },
+);
+
+it("規模の 1 行: 計画が無いときは上限の部分だけ", () => {
+  expect(scaleLine(null)).toBe("費用の上限は未設定");
 });
