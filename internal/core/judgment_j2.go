@@ -1626,6 +1626,9 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		prepared.SpecDraftRepos = draftTargets
 	}
 	sections = append(sections, JudgmentDataSection{Label: SpecDraftSectionName, Content: formatSpecDraftSection(unavailable, draftTargets)})
+	if t := formatSpecDraftAnswersSection(specDraft); t != "" {
+		sections = append(sections, JudgmentDataSection{Label: SpecDraftAnswersSectionLabel, Content: t})
+	}
 	if stagesText := formatJ2StagesSection(ch); stagesText != "" {
 		sections = append(sections, JudgmentDataSection{Label: "いまの予想・やらないこと・図", Content: stagesText})
 	}
