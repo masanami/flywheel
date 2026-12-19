@@ -2,7 +2,7 @@
 
 ## 概要
 
-新しい並びの標準フロー `ticket-v2`（`internal/flow/assets/files/workflows/ticket-v2.yaml`。開発中）のステップが、セッションの中から呼ぶサブエージェント（別の目）の定義を、claude-harness のプラグインから flywheel の側へ移す。この区切りで次の 3 つを作る。
+新しい並びの標準フロー `ticket-v2`（`internal/flow/assets/files/workflows/ticket-v2.yaml`。いまの名前は `impl-heavy`）のステップが、セッションの中から呼ぶサブエージェント（別の目）の定義を、claude-harness のプラグインから flywheel の側へ移す。この区切りで次の 3 つを作る。
 
 1. **サブエージェントの定義を flywheel が持ち、起動のときにセッションへ渡す仕組み**。定義はシステムの資材とワークスペースに置け、ワークスペースの同じ名前の定義が優先する（差し替え・追加）。渡し方は `claude --agents <JSON>` で、続きのセッション（`--resume`）でも毎回渡す。
 2. **ステップの指示文（プロンプト）の中の `@名前` の指定と、その検査**。ステップで使うサブエージェントは指示文の `@名前` から決まり、flywheel はその定義だけを渡す。メールアドレスやコード例の `@` は拾わない。定義が無い `@名前` は、当面は検査の「知らせ」にし、誤りにして止めない。
@@ -145,7 +145,7 @@ Claude を主体にするフローだけが対象。Codex 主体・混合のフ�
 - **実装のステップ（`implement`）**: `prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md` の `claude-harness:design-deviation-verifier`・`claude-harness:attestation-verifier` を、インラインのコードの外の `@design-deviation-verifier`・`@attestation-verifier` に替える。「役を呼べなかったときは、呼べなかった役と確かめられなかった事項を `unverified` に書いて進む」決まりは残す（役の名前は `@名前` の書き方にする）。
 - **直すステップ（`fix`・`self-review-fix`）**: `prompts/ticket-v2-fix.md`・`prompts/ticket-v2-self-review-fix.md` は、いまも claude-harness のスキル・エージェントの名前を持たない（計画の時点の測定で 0 件）。この区切りでも、`claude-harness` の文字列と `@名前` を持たない形を保つ（懐疑的な確かめのサブエージェントを呼ばない決まりは変えない）。
 - **E2E のステップ（`e2e`）**: `prompts/ticket-v2-e2e.md` の `claude-harness:create-e2e`（`/create-e2e`）は、移す順の ③ で扱うので、この区切りでは変えない。
-- `ticket-v2` の開発中の印・並び・遷移は変えない。
+- `ticket-v2` の並び・遷移は変えない（この区切りの時点では開発中の印も変えなかった。印は後の S6 で外した）。
 
 ### Codex のレビューを並べて呼ぶ部分
 

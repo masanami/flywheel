@@ -32,7 +32,8 @@ func (s ChatSettings) validForEngine(engine string) bool {
 	}
 }
 
-// ChatUsage は最後の主会話の API 呼び出しから得た値。ContextWindow が 0 なら残量は不明。
+// ChatUsage は返事 1 回の終わりに実行エンジンから得た観測（invoker から core への入力）。取れなかった項目は
+// Model・Effort が空、ContextWindow が 0。会話に残す値は ChatSessionUsage（項目ごとの取得時刻つき）。
 type ChatUsage struct {
 	Model         string
 	Effort        string
@@ -41,17 +42,36 @@ type ChatUsage struct {
 	MeasuredAt    time.Time
 }
 
+// ChatMeasuredText は取得時刻つきの文字列の値。
+type ChatMeasuredText struct {
+	Value      string
+	MeasuredAt time.Time
+}
+
+// ChatMeasuredContext は取得時刻つきのコンテキストの値。入力の量と窓の大きさは 1 組で置き換える。
+type ChatMeasuredContext struct {
+	InputTokens, ContextWindow int64
+	MeasuredAt                 time.Time
+}
+
+// ChatSessionUsage は会話に残した値。取れていない項目は nil（値も取得時刻も無い）。
+type ChatSessionUsage struct {
+	Model, Effort *ChatMeasuredText
+	Context       *ChatMeasuredContext
+}
+
 // ChatModel は実行エンジンが報告する選択肢。
 type ChatModel struct {
 	Value, Name string
 	Efforts     []string
 }
 
-// ChatRateLimit はアカウントの利用枠。UsedPercent は使用済みの割合。
+// ChatRateLimit はアカウントの利用枠。UsedPercent は使用済みの割合。ResetsAt がゼロなら返らなかった。
 type ChatRateLimit struct {
 	Kind        string
 	UsedPercent float64
 	ResetsAt    time.Time
+	MeasuredAt  time.Time
 }
 
 // ChatRuntimeInfo は会話の外で取得した、実行エンジンのモデル一覧と契約利用枠。

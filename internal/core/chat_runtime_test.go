@@ -27,7 +27,7 @@ func TestChatRuntimeSettingsAndUsageStayWithConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat, err := s.ReadChat(ctx)
-	if err != nil || chat.Session.Settings != settings || chat.Session.Usage == nil || chat.Session.Usage.InputTokens != usage.InputTokens || chat.Session.Usage.Effort != usage.Effort {
+	if err != nil || chat.Session.Settings != settings || chat.Session.Usage == nil || chat.Session.Usage.Context == nil || chat.Session.Usage.Context.InputTokens != usage.InputTokens || chat.Session.Usage.Effort == nil || chat.Session.Usage.Effort.Value != usage.Effort {
 		t.Fatalf("chat=%+v err=%v", chat, err)
 	}
 	next, err := s.PostChatMessageWithEngine(ctx, "continue", nil, nil, "claude")
@@ -35,8 +35,8 @@ func TestChatRuntimeSettingsAndUsageStayWithConversation(t *testing.T) {
 		t.Fatalf("next=%+v err=%v", next, err)
 	}
 	chat, err = s.ReadChat(ctx)
-	if err != nil || chat.Session.Usage != nil {
-		t.Fatalf("superseded usage: %+v, %v", chat, err)
+	if err != nil || chat.Session.Usage == nil || chat.Session.Usage.Model == nil || chat.Session.Usage.Model.Value != usage.Model {
+		t.Fatalf("usage lost when the next message was sent: %+v, %v", chat, err)
 	}
 	if err := s.FinishChatReplyWithUsage(ctx, next.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)

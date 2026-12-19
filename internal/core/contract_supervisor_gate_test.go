@@ -52,7 +52,7 @@ func delegatedGateFixture(t *testing.T, ra ContractRequestedAction) *contractFix
 
 func (f *contractFixture) pollGate(t *testing.T, j JudgmentInvoker) []ContractRunReport {
 	t.Helper()
-	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: j})
 	if err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
@@ -184,6 +184,31 @@ func TestDelegatedGate_AnswerResolvesTheGateAndLeavesAProvisionalDecision(t *tes
 	}
 }
 
+// 承認（flow approve）の呼び出しの出力も、図とステップの全件を持たず、動いているステップだけに絞って保存される。
+func TestDelegatedGate_ApproveOutputIsSlimmed(t *testing.T) {
+	t.Parallel()
+	f := delegatedGateFixture(t, deviationAction("REPORT"))
+	f.client.resumeFn = func([]string) ContractLaunchOutput {
+		return richOut(t, ContractStateRunning, func(st *ContractStatus) { resolved := true; st.GateResolved = &resolved })
+	}
+	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(gateAnswerJSON("follow-decision", "案 A で進める", gateBasis))}}
+	f.pollGate(t, r)
+	if len(f.client.resumes) != 1 {
+		t.Fatalf("approve commands = %v, want one", f.client.resumes)
+	}
+	var found bool
+	for _, row := range f.contractRunRows(t) {
+		out := row.output.String
+		if strings.Contains(out, `"steps"`) && !strings.Contains(out, "graph") &&
+			reflect.DeepEqual(outputStepSeqs(t, decodeOutput(t, out)), []int{3}) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no slimmed approve output (no graph, only the running step) among %+v", f.contractRunRows(t))
+	}
+}
+
 // AC-48251a6c: 対処の記録の結果の閉集合。pending は理由を持たない。
 func TestSupervisorActionResults_ContainPending(t *testing.T) {
 	t.Parallel()
@@ -284,7 +309,7 @@ func TestDelegatedGate_SupervisorCannotJudge_HoldsWithTheReason(t *testing.T) {
 	t.Run("cycle budget", func(t *testing.T) {
 		f := delegatedGateFixture(t, deviationAction("REPORT"))
 		r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(gateAnswerJSON("follow-decision", "進める", gateBasis))}}
-		reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 			CycleID: f.cycle(t, 0.01), Reconcile: f.branches, Judgment: r})
 		if err != nil {
 			t.Fatal(err)
@@ -771,7 +796,7 @@ func (f *contractFixture) startGate(t *testing.T, ra ContractRequestedAction, j 
 	t.Helper()
 	f.client.startOut = waitingOut(&ra, nil)
 	rep, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5, Reconcile: f.branches, Judgment: j,
 	})
 	if err != nil {

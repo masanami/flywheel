@@ -516,3 +516,92 @@ func confirmProvisionalInTx(ctx context.Context, tx *sql.Tx, rec *activityRecord
 func pendingReviewDecisions(ctx context.Context, tx *sql.Tx, challengeID int64) ([]ProvisionalDecision, error) {
 	return queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ? AND `+reviewPendingCondition, challengeID)
 }
+
+// ListProvisionalDecisionsForChallenge は課題 1 件の仮決めを、課題の状態に関わらず、記録した順（古い順）に返す（読み取りだけ）。
+// all の意味は ListProvisionalDecisions と同じ。仮決めが無ければ空のスライス（課題が在るかは見ない）。課題の ID の形が不正なら ErrNotFound。
+func (s *Store) ListProvisionalDecisionsForChallenge(ctx context.Context, challengeID string, all bool) ([]ProvisionalDecision, error) {
+	cid, ok := parseChallengeID(challengeID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	var out []ProvisionalDecision
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		if all {
+			out, err = queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ?`, cid)
+		} else {
+			out, err = queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ? AND `+reviewPendingCondition, cid)
+		}
+		return err
+	})
+	if err = classifyReadWriteErr(err); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ConfirmChallengeProvisionalDecisions は、課題 1 件の、見せた未確認の見てほしいもの（ids）をまとめて認める。
+// 書き込みの時点のその課題の未確認の見てほしいものの組が ids の組（重複は 1 つとして数える）と違えば、ErrConflict で 1 件も変えない
+// （見せた後に増えた・先に確かめられた・見てほしいものでないものを含む、いずれも）。組が空で未確認の見てほしいものがあれば ErrConflict、どちらも空なら ErrValidation。
+// 全部を 1 つのトランザクションで書き、作業ログは 1 件ごとに 1 行。本人確認の対象は課題の ID。認めた後の要素を ID の順に返す。
+func (s *Store) ConfirmChallengeProvisionalDecisions(ctx context.Context, challengeID string, ids []string, att Attestation) ([]ProvisionalDecision, error) {
+	cid, ok := parseChallengeID(challengeID)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	shown := map[int64]bool{}
+	for _, id := range ids {
+		n, ok := parseProvisionalDecisionID(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %q は仮決めの ID の形ではありません", ErrValidation, id)
+		}
+		shown[n] = true
+	}
+	if !attestationPermits(att, challengeID, actionProvisionalConfirm) {
+		return nil, ErrVerificationRejected
+	}
+	var out []ProvisionalDecision
+	err := s.mutateAs(ctx, att.actor, att.channel, att.verification, func(tx *sql.Tx, rec *activityRecorder) error {
+		if err := s.chatGate(ctx, tx, att, actionProvisionalConfirm, ""); err != nil {
+			return err
+		}
+		out = nil
+		now, err := queryProvisionalDecisions(ctx, tx, `WHERE p.challenge_id = ? AND `+reviewPendingCondition, cid)
+		if err != nil {
+			return err
+		}
+		same := len(now) == len(shown)
+		for _, d := range now {
+			n, _ := parseProvisionalDecisionID(d.ID)
+			if !shown[n] {
+				same = false
+			}
+		}
+		if !same {
+			return fmt.Errorf("%w: %s の未確認の見てほしいものが、見せた後に変わりました。読み直してください（何も変えていません）", ErrConflict, challengeID)
+		}
+		if len(now) == 0 {
+			return fmt.Errorf("%w: %s に認める未確認の見てほしいものがありません", ErrValidation, challengeID)
+		}
+		for _, d := range now {
+			n, _ := parseProvisionalDecisionID(d.ID)
+			dd := d
+			if err := confirmProvisionalInTx(ctx, tx, rec, att, &dd, n, nil); err != nil {
+				return err
+			}
+			list, err := queryProvisionalDecisions(ctx, tx, `WHERE p.id = ?`, n)
+			if err != nil {
+				return err
+			}
+			if len(list) != 1 {
+				return errors.New("core: provisional_decision vanished")
+			}
+			out = append(out, list[0])
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

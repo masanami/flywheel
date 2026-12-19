@@ -272,7 +272,7 @@ func TestProvisional_SpecStateChangedRecordsNothing(t *testing.T) {
 		spec := "docs/spec.md"
 		if _, err := f.s.EditChallenge(context.Background(), ChannelCLI, f.id, EditInput{Spec: &spec,
 			SpecDraftCancel: func() (ContractCancelInput, error) {
-				return ContractCancelInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}, nil
+				return ContractCancelInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}, nil
 			}}); err != nil {
 			t.Errorf("edit --spec: %v", err)
 		}
@@ -294,7 +294,7 @@ func TestProvisional_SpecAttemptLimitStateChangedRecordsNothing(t *testing.T) {
 		spec := "docs/spec.md"
 		if _, err := f.s.EditChallenge(context.Background(), ChannelCLI, f.id, EditInput{Spec: &spec,
 			SpecDraftCancel: func() (ContractCancelInput, error) {
-				return ContractCancelInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}, nil
+				return ContractCancelInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}, nil
 			}}); err != nil {
 			t.Errorf("edit --spec: %v", err)
 		}

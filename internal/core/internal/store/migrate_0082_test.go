@@ -7,17 +7,17 @@ import (
 	"testing"
 )
 
-// 仮決め（provisional_decision）に区分（review_class）と、行ごとの表示の値（summary・reason・alternatives）を足す移行（版 79。
+// 仮決め（provisional_decision）に区分（review_class）と、行ごとの表示の値（summary・reason・alternatives）を足す移行（版 82。
 // docs/features/supervisor-provisional-decisions.md の S5・決定 14）。
-const migrationProvisionalReviewClass = 79
+const migrationProvisionalReviewClass = 82
 
 type provisionalSeedRow struct {
 	kind, status, confirmedAt, correction string
 }
 
-// 版 78 のスキーマで、種類 approve_plan・answer（未確認・確かめ済み・直し済み）・proceed・split_followup・replan の行を作ってから移行すると、
+// 版 81 のスキーマで、種類 approve_plan・answer（未確認・確かめ済み・直し済み）・proceed・split_followup・replan の行を作ってから移行すると、
 // approve_plan だけが record_only、ほかは review。状態・確かめた時刻・直しの値は変わらず、要約・理由・ほかの案は NULL のまま。
-func TestMigrations_0079_ProvisionalReviewClass_OnlyApprovePlanBecomesRecordOnly(t *testing.T) {
+func TestMigrations_0082_ProvisionalReviewClass_OnlyApprovePlanBecomesRecordOnly(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
 	copyStoreAtVersion(t, path, migrationProvisionalReviewClass-1)

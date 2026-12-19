@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -367,5 +368,117 @@ func TestCodexChatToolResultTruncated(t *testing.T) {
 	entries, err := readCodexTranscript(context.Background(), f.Name())
 	if err != nil || len(entries) != 1 || entries[0].Kind != core.ChatTranscriptToolResult || !entries[0].Truncated || entries[0].Text != strings.Repeat("字", chatTranscriptResultLimit) {
 		t.Fatalf("entries=%+v %v", entries, err)
+	}
+}
+
+// Codex の返事の終わりの値: 最新の使用量の入力が 0 のとき（圧縮の後など）は値を渡さず（前の値を残すのは core）、
+// 窓が無いときは窓 0 で実行モデルと effort だけを渡す。
+func TestCodexChatEndValuesFollowWhatWasMeasured(t *testing.T) {
+	for name, tc := range map[string]struct {
+		lastInput, window string
+		want              *core.ChatUsage
+	}{
+		"input is zero":  {"0", `,"modelContextWindow":10000`, nil},
+		"no window":      {"1000", ``, &core.ChatUsage{Model: "gpt-6.2-sol", Effort: "medium", InputTokens: 1000}},
+		"all measured":   {"1000", `,"modelContextWindow":10000`, &core.ChatUsage{Model: "gpt-6.2-sol", Effort: "medium", InputTokens: 1000, ContextWindow: 10000}},
+		"no usage event": {"", ``, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, ".flywheel"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".flywheel", ".gitignore"), []byte("runs/\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			usage := ""
+			if tc.lastInput != "" {
+				usage = `printf '%s\n' '{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-test","turnId":"turn-test","tokenUsage":{"total":{"inputTokens":1000,"cachedInputTokens":0,"outputTokens":100,"reasoningOutputTokens":0,"totalTokens":1100},"last":{"inputTokens":` + tc.lastInput + `,"outputTokens":100,"totalTokens":1100}` + tc.window + `}}}'`
+			}
+			script := `#!/bin/sh
+set -eu
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r thread
+printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-sol","reasoningEffort":"medium"}}'
+read -r turn
+printf '%s\n' '{"id":3,"result":{"turn":{"id":"turn-test","status":"inProgress"}}}'
+` + usage + `
+printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-test","turn":{"id":"turn-test","status":"completed"}}}'
+read -r finish
+`
+			bin := filepath.Join(dir, "codex")
+			if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			l := NewLauncherWithLookPath(func(string) (string, error) { return bin, nil })
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			ends := make(chan core.ChatReplyEnd, 1)
+			settings := core.ChatSettings{Model: "gpt-6.2-sol", Effort: "medium"}
+			conv, err := l.StartConversation(ctx, core.ChatStartInput{Engine: "codex", SessionID: "end-values", WorkDir: dir, Settings: settings}, core.ChatConversationEvents{
+				ReplyEnded: func(e core.ChatReplyEnd) { ends <- e },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conv.Stop(ctx) }()
+			if err := conv.Send(ctx, core.ChatUtterance{Text: "hello", Settings: settings}); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case end := <-ends:
+				got := end.Usage
+				if got != nil {
+					if got.MeasuredAt.IsZero() {
+						t.Error("usage has no measurement time")
+					}
+					c := *got
+					c.MeasuredAt = time.Time{}
+					got = &c
+				}
+				if !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("usage = %+v, want %+v", got, tc.want)
+				}
+			case <-ctx.Done():
+				t.Fatal("no reply")
+			}
+		})
+	}
+}
+
+// Codex の枠の各要素に、枠の値が返った時刻（呼び出しの前に決めた時刻ではない）が入る。
+func TestCodexRuntimeInfoLimitsCarryTheTimeTheyWereRead(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "codex")
+	script := `#!/bin/sh
+set -eu
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r models
+printf '%s\n' '{"id":2,"result":{"data":[],"nextCursor":""}}'
+read -r limits
+printf '%s\n' '{"id":3,"result":{"rateLimits":{"primary":{"usedPercent":12,"resetsAt":1800000000,"windowDurationMins":300},"secondary":{"usedPercent":40,"windowDurationMins":10080}},"rateLimitsByLimitId":{"other":{"primary":{"usedPercent":7}}}}}'
+read -r finish || true
+`
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	l := NewLauncherWithLookPath(func(string) (string, error) { return bin, nil })
+	info, err := l.codexRuntimeInfo(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := []string{}
+	for _, limit := range info.RateLimits {
+		kinds = append(kinds, limit.Kind)
+		if limit.MeasuredAt.IsZero() || limit.MeasuredAt.Before(info.MeasuredAt) {
+			t.Errorf("%s: MeasuredAt = %v, want a time after the call started (%v)", limit.Kind, limit.MeasuredAt, info.MeasuredAt)
+		}
+	}
+	if !reflect.DeepEqual(kinds, []string{"session", "weekly_all", "other:primary"}) {
+		t.Errorf("kinds = %v", kinds)
 	}
 }

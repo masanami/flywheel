@@ -55,7 +55,7 @@ func (f *contractFixture) waitFor(t *testing.T, ra ContractRequestedAction) {
 
 func (f *contractFixture) pollSV(t *testing.T, r *svRouter) []ContractRunReport {
 	t.Helper()
-	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+	reps, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: r})
 	if err != nil {
 		t.Fatalf("PollContractRuns: %v", err)
@@ -254,8 +254,9 @@ func TestContractSV_UnfillableResumeIsEscalatedWithTheFixedLine(t *testing.T) {
 func TestContractSV_FourthAnswerGoesToTheOwnerWithoutCalling(t *testing.T) {
 	t.Parallel()
 	f := contractSVFixture(t, contractConnectorsJSON)
-	f.waitFor(t, ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "Q"})
-	f.client.resumeOut = waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "Q-NEXT"}, nil)
+	// 説明の対象でない待ち（人あての答え）。対象の待ち（parent・any）は supervisor_explanation_test.go の上限の試験が見る。
+	f.waitFor(t, ContractRequestedAction{Kind: "answer", Decider: "human", Text: "Q"})
+	f.client.resumeOut = waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "human", Text: "Q-NEXT"}, nil)
 	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON("A|docs/a.md"))}}
 	for i := 0; i < 4; i++ {
 		f.pollSV(t, r)
@@ -283,7 +284,7 @@ func TestContractSV_StartKeepsAnAnswerWaitForTheNextPoll(t *testing.T) {
 	f := contractSVFixture(t, contractConnectorsJSON)
 	f.client.startOut = waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "human", Text: "Q"}, nil)
 	_, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
-		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5, Reconcile: f.branches, Judgment: &svRouter{svOut: []JudgmentLaunchOutput{svJSON(svEscalateJSON())}},
 	})
 	if err != nil {

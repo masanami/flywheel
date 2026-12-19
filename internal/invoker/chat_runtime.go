@@ -194,7 +194,7 @@ func parseChatRuntimeInfo(raw []byte, id string, now time.Time) (core.ChatRuntim
 			if err != nil {
 				reset = time.Time{}
 			}
-			info.RateLimits = append(info.RateLimits, core.ChatRateLimit{Kind: limit.Kind, UsedPercent: *limit.Percent, ResetsAt: reset})
+			info.RateLimits = append(info.RateLimits, core.ChatRateLimit{Kind: limit.Kind, UsedPercent: *limit.Percent, ResetsAt: reset, MeasuredAt: now})
 		}
 	}
 	if !initialized {

@@ -17,6 +17,7 @@ test("フロー: 上の帯の「目標と優先度」と「設定」の間に「
     "目標と優先度",
     "フロー",
     "設定",
+    /^任せた判断\d*$/,
   ]);
   await nav(page).getByRole("link", { name: "フロー" }).click();
   await expect(page).toHaveURL(/#\/a\/alpha\/flows$/);

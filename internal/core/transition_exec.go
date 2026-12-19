@@ -650,7 +650,7 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 			return 0, fmt.Errorf("%w: stop kind %q is not for a hold", ErrValidation, opts.StopKind)
 		}
 	}
-	_, optionsJSON, err := resolveHoldOptions(opts.Options)
+	resolvedOptions, optionsJSON, err := resolveHoldOptions(opts.Options)
 	if err != nil {
 		return 0, err
 	}
@@ -667,6 +667,7 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 	}
 	originalQuestion := question
 	var stopKindColumn, supervisorStateColumn, findingsColumn, recommendationColumn, actionColumn any
+	answerLimitHit := false
 	if opts.StopKind != "" {
 		stopKindColumn = string(opts.StopKind)
 		if opts.StopKind == StopKindChildQuestion {
@@ -677,7 +678,12 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 				return 0, err
 			}
 			if reached {
+				answerLimitHit = true
 				question = prefixSupervisorAnswerLimitQuestion(question)
+				if e := opts.Escalation; e != nil {
+					// 上限に達した待ちで、説明だけを書かせて上げたとき: 印は付けず（上限が優先）、調べたことと推奨は「詳しい記録」のために残す。
+					findingsColumn, recommendationColumn, actionColumn = e.Findings, e.Recommendation, e.ActionID
+				}
 			} else if e := opts.Escalation; e != nil {
 				supervisorStateColumn = string(SupervisorStateEscalated)
 				findingsColumn, recommendationColumn, actionColumn = e.Findings, e.Recommendation, e.ActionID
@@ -705,12 +711,41 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 	if opts.Scope != "" {
 		scopeColumn = string(opts.Scope)
 	}
+	// 用意した文の説明は、問いと同じ書き込みで保存する（保存した後は変えない）。
+	var explanationColumn any
+	if opts.prepared != nil {
+		prep := *opts.prepared
+		if answerLimitHit && (prep.Reason == "" || prep.Reason == preparedReasonDefault) {
+			prep.Reason = preparedReasonLimit
+		}
+		var sv *SVExplanation
+		if opts.Escalation != nil {
+			sv = opts.Escalation.explanation
+		}
+		var ex *HoldExplanation
+		if sv != nil {
+			ex = buildSupervisorExplanation(&prep, sv, resolvedOptions)
+			if kind == HoldKindHuman {
+				titleColumn = sv.Title // 監督役の説明があるときの題名は、監督役が書いたもの
+			}
+		} else {
+			title, _ := titleColumn.(string)
+			var err error
+			if ex, err = buildPreparedExplanation(ctx, tc.tx, tc.id, &prep, resolvedOptions, title); err != nil {
+				return 0, err
+			}
+		}
+		var err error
+		if explanationColumn, err = marshalHoldExplanation(ex); err != nil {
+			return 0, err
+		}
+	}
 	res, err := tc.tx.ExecContext(ctx,
 		`INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, answered_by, run_id, kind, task_id, options, option_required, stop_kind, supervisor_state,
-		   supervisor_findings, supervisor_recommendation, supervisor_action_id, scope, question_title)
-		 VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		   supervisor_findings, supervisor_recommendation, supervisor_action_id, scope, question_title, explanation)
+		 VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		tc.id, question, string(from), tc.nowStr, int64PtrColumn(tc.runID), string(kind), int64PtrColumn(taskID), optionsColumn, required, stopKindColumn, supervisorStateColumn,
-		findingsColumn, recommendationColumn, actionColumn, scopeColumn, titleColumn,
+		findingsColumn, recommendationColumn, actionColumn, scopeColumn, titleColumn, explanationColumn,
 	)
 	if err != nil {
 		return 0, err

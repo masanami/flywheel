@@ -80,7 +80,7 @@ export function decisionRows(
       key: `hold-${h.hold_id}`,
       at: h.answered_at ?? h.raised_at,
       who: answeredBy(h) ?? WHO_ANSWER_UNRECORDED,
-      what: `問いに答えた: ${opt !== undefined ? opt.label : h.answer}`,
+      what: `問いに答えた: ${opt !== undefined ? (h.explanation?.options.find((x) => x.id === opt.id)?.label ?? opt.label) : h.answer}`,
       reason: null,
       hand: null,
       quote: h.relay_quote,

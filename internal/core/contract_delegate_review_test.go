@@ -458,7 +458,7 @@ func TestPollContractRuns_UnfillableResumeKeepsTheAnswerLink(t *testing.T) {
 	f.poll(t)
 	f.answerLatestHold(t, f.cid, "A")
 	f.conn.Connectors[0].Commands.Resume = []string{"tool", "resume", "{issue_number}"}
-	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300)}); err == nil {
+	if _, err := f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300)}); err == nil {
 		t.Fatal("want the fill error")
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM contract_run WHERE wait_hold_id IS NOT NULL`); n != 1 {

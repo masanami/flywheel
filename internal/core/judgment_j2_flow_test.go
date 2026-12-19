@@ -87,7 +87,7 @@ func newJ2Fixture(t *testing.T) *j2Fixture {
 
 func (f *j2Fixture) beginCycle(t *testing.T, budget float64) string {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "plan --auto", BudgetUSD: budget, Exclusive: false})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "plan --auto", BudgetUSD: budget, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -156,7 +156,7 @@ func j2OutputFor(hasSource bool, mut func(m map[string]any)) []byte {
 }
 
 func (f *j2Fixture) input(inv JudgmentInvoker, cycleID string, id *string) J2AutoInput {
-	return J2AutoInput{ChallengeID: id, AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, CycleID: cycleID}
+	return J2AutoInput{ChallengeID: id, AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, CycleID: cycleID}
 }
 
 func (f *j2Fixture) run(t *testing.T, inv JudgmentInvoker, id *string) (*J2AutoResult, error) {
@@ -1036,10 +1036,10 @@ func TestPlanAutoJ2_RejectsIncompleteInput(t *testing.T) {
 	cycle := f.beginCycle(t, 300)
 	for name, in := range map[string]J2AutoInput{
 		"no agent decl": {ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream, CycleID: cycle},
-		"no conn decl":  {AgentDecl: f.agent, Invoker: inv, Upstream: f.upstream, CycleID: cycle},
-		"no invoker":    {AgentDecl: f.agent, ConnDecl: f.conn, Upstream: f.upstream, CycleID: cycle},
-		"no upstream":   {AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, CycleID: cycle},
-		"no cycle":      {AgentDecl: f.agent, ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream},
+		"no conn decl":  {AgentDecl: f.pinned(), Invoker: inv, Upstream: f.upstream, CycleID: cycle},
+		"no invoker":    {AgentDecl: f.pinned(), ConnDecl: f.conn, Upstream: f.upstream, CycleID: cycle},
+		"no upstream":   {AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, CycleID: cycle},
+		"no cycle":      {AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: inv, Upstream: f.upstream},
 	} {
 		if _, err := f.s.PlanAutoJ2(context.Background(), in); !errors.Is(err, ErrValidation) {
 			t.Errorf("%s: error = %v, want ErrValidation", name, err)

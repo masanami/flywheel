@@ -111,7 +111,9 @@ mkdir -p "$workspace/positions" "$workspace/memory" "$workspace/.flywheel/repos"
 
 `init` は `.flywheel/flywheel.db`、未作成の `.flywheel/.gitignore` と Claude Code の設定を用意する。既にある設定は上書きしない。既存ストアを開く際は新しいスキーマへ移行されることがあるため、既存環境の移行は先にバックアップする。
 
-次のファイルをワークスペースに用意する。初期化だけではエージェントの役割や取り込み元・委譲先は設定されない。
+次のファイルをワークスペースに用意する。
+
+初期化だけではエージェントの役割や取り込み元・委譲先は設定されない。
 
 | ファイル | 内容 |
 |---|---|
@@ -203,6 +205,17 @@ git clone https://github.com/example/app.git "$workspace/.flywheel/repos/app"
 
 ワークスペースの設定・ポジション・記憶は自身の Git リポジトリで管理できる。DB 本体（WAL/SHM を含む）、実行ログ・作業用 clone・worktree、認証情報は Git 管理の対象にしない。既存の除外規則により必要な設定が除外されていないことを確認する。
 
+### ストアの控え（Git の外）
+
+サイクルの終わりの `backup` の段は、ストアの全状態を gzip で圧縮した控え（`export-<UTC の日時>-Y-<周の番号>.json.gz`）を、Git の外に作る。書き出し（`.flywheel/export.json`）は Git にコミットしない。記憶の置き場（`memory_dir`）に差があるときだけ、その差をコミットする。
+
+- 既定の置き場は `~/.local/share/flywheel/backups/`（ホームから決め、`XDG_DATA_HOME` は読まない）の下の、ワークスペースごとのフォルダ（`<フォルダ名>-<パスの SHA-256 の先頭 8 桁>`）。新しい方から 7 世代だけ残し、控えの名前の形に合わないファイルは消さない。結果の `archive` に、作った控えの絶対パスが出る。
+- 置き場は `.flywheel/agent.json` の `backup_dir`（ワークスペースの外の絶対パス）で変える。指定したフォルダは flywheel が作らず、無い・書けないときは `backup` の段が `failed` になる（ほかの場所へは書かない）。ワークスペースの中や相対パスは `config_invalid`。
+- ワークスペースを別の場所へ移すと、新しいフォルダになる。前のパスの控えは自動では消えない。
+- 手元のディスクの中なので、ディスクの故障には備えられない。備えるには、`backup_dir` で別のディスクを選ぶ。
+- 同期フォルダを `backup_dir` に選ぶと、控えの中身（課題の本文・承認・対話の記録）が外のサービスへ送られる。選ぶのはあなたである。
+- 複数の機械で同じ置き場を使わない。フォルダの名前がパスから決まるので、同じパスのワークスペースの控えが混ざる。機械ごとに違うフォルダを選ぶ。
+
 ### 4. 共通アプリへ登録して起動する
 
 利用者設定ディレクトリの `flywheel/fleet.json` に管理するワークスペースを登録する。
@@ -264,6 +277,18 @@ flywheel update --download-to "$candidate"
 通常の更新に fleet.json の再作成や既存ワークスペースの再初期化は不要。本体の開発・検証は試験用のワークスペースと明示的な fleet を使用し、運用用のデータと分離する。
 
 旧 claude-flywheel からの移行は [共通移行手順（#1444）](https://github.com/masanami/flywheel/issues/1444) を参照。
+
+### 控えからストアを戻す
+
+ストアが壊れたときは、控え（`export-<日時>-Y-<番号>.json.gz`）から、控えを作ったときの課題・承認・作業ログへ戻せる。`flywheel import --in` は、圧縮した控えを展開せずにそのまま読む（中身の先頭が gzip かで見分けるので、拡張子は問わない）。
+
+1. サイクルとサーバを止める。
+2. 壊れたストア（`.flywheel/flywheel.db`・`.flywheel/flywheel.db-wal`・`.flywheel/flywheel.db-shm`）を別の場所へ移す（消さない）。
+3. `flywheel init --workspace <ワークスペース>` で空のストアを作る。
+4. `flywheel import --in <控え>.json.gz` で読み込む。
+5. `flywheel status` で、課題などが戻ったことを確かめる。
+
+途中で切れた控え・壊れた控えは、何も書かずに `validation_failed` で終わる。行のあるストアへは読み込めない。flywheel を更新してスキーマの版が上がった後は、古い控えを読めないことがある。控えを作った版のバイナリで戻すか、更新の前に控えを取り直す。
 
 ## ベンチマーク評価
 

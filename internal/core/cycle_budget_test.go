@@ -46,7 +46,7 @@ func TestRunJudgment_CycleBudgetGuard_ThirdLaunchExceedsBudget(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 2, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 2, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestRunJudgment_CycleBudgetGuard_EqualToBudgetIsAllowed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestEndCycle_SpentUSDIsSumOfEndedRunCosts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 10, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 10, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestEndCycle_UnknownCostSourceRunCountsFullMaxBudgetAsSpent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 10, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 10, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestRunJudgment_CycleBudgetGuard_OpenRunReservesItsMaxBudget(t *testing.T) 
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1.5, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1.5, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestRunJudgment_CycleBudgetGuard_ReturnsErrBudgetExceededDirectly(t *testin
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 1, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestRunJudgment_CycleBudgetGuard_UnknownOrEndedCycleIsValidationError(t *te
 		t.Errorf("RunJudgment(missing cycle) error = %v, want ErrValidation", err)
 	}
 
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 10, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "test", BudgetUSD: 10, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}
@@ -346,7 +346,7 @@ func TestJudgmentCycle_TranslatesBudgetExceededToNotStartedAndContinues(t *testi
 	t.Parallel()
 	ctx := context.Background()
 	s := newStoreForTest(t)
-	cyc, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "classify --auto", BudgetUSD: 1, Exclusive: false})
+	cyc, err := s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "classify --auto", BudgetUSD: 1, Exclusive: false})
 	if err != nil {
 		t.Fatalf("BeginCycle: %v", err)
 	}

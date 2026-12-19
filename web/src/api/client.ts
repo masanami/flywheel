@@ -43,6 +43,11 @@ import type {
   PassRequest,
   PassResponse,
   PrioritiesResponse,
+  ProvisionalConfirmRequest,
+  ProvisionalConfirmResponse,
+  ProvisionalCorrectRequest,
+  ProvisionalDecisionResponse,
+  ProvisionalDecisionsAllResponse,
   QuestionsResponse,
   RejectRequest,
   RejectResponse,
@@ -154,6 +159,12 @@ export interface ReadApi {
   questions(): Promise<QuestionsResponse>;
   // 起きたことの知らせ（新しい順に、直近の 20 件まで）。
   notices(name: string): Promise<NoticesResponse>;
+  // 任せた判断（SV の仮決め）の一覧（?all=true。記録だけのものと確かめた済みを含む全部で、区分 review_class・状態 status で見分ける）。
+  // challengeId を渡すとその課題の分だけ（課題の状態に関わらず。無ければ空の配列）。「任せた判断」の画面は challengeId なしで 1 回読む。
+  provisionalDecisionsAll(
+    name: string,
+    opts?: { challengeId?: string },
+  ): Promise<ProvisionalDecisionsAllResponse>;
   // 目標の一覧（表示だけ。status 省略は active。active・withdrawn・all）。
   goals(name: string, status?: string): Promise<GoalListResponse>;
   // いま効いている設定（表示だけ。書く口は無い）。
@@ -315,6 +326,17 @@ export interface ScreenWriteApi {
     id: string,
     req: GoalWithdrawRequest,
   ): Promise<GoalResponse>;
+  // 課題 1 件の、見せた未確認の見てほしいものをまとめて認める。見せた組が書き込みの時点と違えば 409 conflict で、1 件も変えない。
+  provisionalConfirm(
+    name: string,
+    req: ProvisionalConfirmRequest,
+  ): Promise<ProvisionalConfirmResponse>;
+  // 未確認の仮決め 1 件を直す。応答は直した後の要素（correction_effect が起きたこと）。確かめ済み・対応待ちなどは 409 invalid_transition。
+  provisionalCorrect(
+    name: string,
+    id: string,
+    req: ProvisionalCorrectRequest,
+  ): Promise<ProvisionalDecisionResponse>;
   // フローの複製（元の内部の名前を渡す。本文は無い。置き場はこのエージェントのカスタム。コミットの結果は応答の commit）。
   flowCopy(name: string, flow: string): Promise<FlowCopyResponse>;
   // フローの保存（プロンプトと上限の直し。version は詳細を読んだときの definition_version）。検査で拒まれたら ApiError の problems、
@@ -382,6 +404,14 @@ const readApi: ReadApi = {
   needsHuman: () => get<NeedsHumanResponse>("/api/v1/needs-human"),
   questions: () => get<QuestionsResponse>("/api/v1/questions"),
   notices: (name) => get<NoticesResponse>(`${ws(name)}/notices`),
+  provisionalDecisionsAll: (name, opts) =>
+    get<ProvisionalDecisionsAllResponse>(
+      `${ws(name)}/provisional-decisions?all=true${
+        opts?.challengeId === undefined
+          ? ""
+          : `&challenge_id=${encodeURIComponent(opts.challengeId)}`
+      }`,
+    ),
   goals: (name, status) =>
     get<GoalListResponse>(
       `${ws(name)}/goals${status === undefined ? "" : `?status=${encodeURIComponent(status)}`}`,
@@ -483,6 +513,16 @@ const screenWriteApi: ScreenWriteApi = {
     ),
   settingsUpdate: (name, req) =>
     post<SettingsUpdateResponse>(`${ws(name)}/settings`, req),
+  provisionalConfirm: (name, req) =>
+    post<ProvisionalConfirmResponse>(
+      `${ws(name)}/provisional-decisions/confirm`,
+      req,
+    ),
+  provisionalCorrect: (name, id, req) =>
+    post<ProvisionalDecisionResponse>(
+      `${ws(name)}/provisional-decisions/${encodeURIComponent(id)}/correct`,
+      req,
+    ),
   goalAdd: (name, req) => post<GoalResponse>(`${ws(name)}/goals/add`, req),
   goalEdit: (name, id, req) =>
     post<GoalResponse>(`${ws(name)}/goals/${encodeURIComponent(id)}/edit`, req),
@@ -566,6 +606,9 @@ export const api: ApiClient = {
   ingest: (n, r) => impl.ingest(n, r),
   cycleStop: (n, s) => impl.cycleStop(n, s),
   settingsUpdate: (n, r) => impl.settingsUpdate(n, r),
+  provisionalDecisionsAll: (n, o) => impl.provisionalDecisionsAll(n, o),
+  provisionalConfirm: (n, r) => impl.provisionalConfirm(n, r),
+  provisionalCorrect: (n, i, r) => impl.provisionalCorrect(n, i, r),
   goalAdd: (n, r) => impl.goalAdd(n, r),
   goalEdit: (n, i, r) => impl.goalEdit(n, i, r),
   goalWithdraw: (n, i, r) => impl.goalWithdraw(n, i, r),

@@ -25,6 +25,8 @@ var screenWriteRoutes = []string{
 	"/api/v1/workspaces/a/goals/G-1/edit",
 	"/api/v1/workspaces/a/goals/G-1/withdraw",
 	"/api/v1/workspaces/a/flows/base/copy",
+	"/api/v1/workspaces/a/provisional-decisions/confirm",
+	"/api/v1/workspaces/a/provisional-decisions/PD-1/correct",
 }
 
 // postWith は、CSRF の値（cookie とヘッダ）を正しく付けたうえで、Host と Origin だけを指定して POST する。

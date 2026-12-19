@@ -169,7 +169,7 @@ func TestCheckReleaseOnlyStart(t *testing.T) {
 				}
 			}
 			if tc.running {
-				if _, err := s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true}); err != nil {
+				if _, err := s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true}); err != nil {
 					t.Fatal(err)
 				}
 			}

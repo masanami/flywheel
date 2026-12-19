@@ -437,6 +437,19 @@ type j5Context struct {
 	ArtifactDescriptionRead bool
 }
 
+// j5LastDelegateRunQuery は、完了の検証が読む最後の委譲の実行（課題の単位は課題の最後、タスクの単位はそのタスクの最後の成果物を持つもの）を選ぶ問い合わせ。
+// 変化の無かった確認の印付きの行（束の行を含む）は選ばないので、確認をまとめる前と後で選ばれる実行は変わらない。
+func j5LastDelegateRunQuery(cid int64, taskID *int64) (string, []any) {
+	if taskID != nil {
+		// タスクの単位では、そのタスクの最後の委譲の実行のうち成果物を持つもの（取り込みの読み。後の読みは成果物を取り込み直さない）。
+		return `SELECT id FROM run WHERE challenge_id = ? AND task_id = ? AND kind IN (?, ?) AND operation_id IS NULL AND observation_unchanged = 0
+				ORDER BY EXISTS (SELECT 1 FROM run_artifact a WHERE a.run_id = run.id) DESC, id DESC LIMIT 1`,
+			[]any{cid, *taskID, string(runKindDelegate), string(runKindContract)}
+	}
+	return `SELECT id FROM run WHERE challenge_id = ? AND kind IN (?, ?) AND operation_id IS NULL AND budget_bucket <> 'spec' AND observation_unchanged = 0 ORDER BY id DESC LIMIT 1`,
+		[]any{cid, string(runKindDelegate), string(runKindContract)}
+}
+
 func (s *Store) loadJ5Context(ctx context.Context, ch Challenge) (*j5Context, error) {
 	return s.loadJ5ContextFor(ctx, ch, nil)
 }
@@ -510,13 +523,7 @@ func (s *Store) loadJ5ContextFor(ctx context.Context, ch Challenge, taskID *int6
 			return err
 		}
 		var lastID int64
-		lastQ, lastArgs := `SELECT id FROM run WHERE challenge_id = ? AND kind IN (?, ?) AND operation_id IS NULL AND budget_bucket <> 'spec' AND observation_unchanged = 0 ORDER BY id DESC LIMIT 1`, []any{cid, string(runKindDelegate), string(runKindContract)}
-		if taskID != nil {
-			// タスクの単位では、そのタスクの最後の委譲の実行のうち成果物を持つもの（取り込みの読み。後の読みは成果物を取り込み直さない）。
-			lastQ = `SELECT id FROM run WHERE challenge_id = ? AND task_id = ? AND kind IN (?, ?) AND operation_id IS NULL AND observation_unchanged = 0
-				ORDER BY EXISTS (SELECT 1 FROM run_artifact a WHERE a.run_id = run.id) DESC, id DESC LIMIT 1`
-			lastArgs = []any{cid, *taskID, string(runKindDelegate), string(runKindContract)}
-		}
+		lastQ, lastArgs := j5LastDelegateRunQuery(cid, taskID)
 		if vc.ChallengeScope != nil {
 			// 課題の単位の確かめでは、上げる依頼が用意した実物（反映の操作の成果物）を読む: 上げる依頼の実行（run.reflect の印）のうち、PR の成果物を取り込んだ最後のもの
 			// （上げる依頼が取り消された後〔完了から戻した後〕も、取り込んだ成果物は残る）。
@@ -1548,12 +1555,14 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		var outcome string
 		var status *string
 		var finalResult RunResult
+		// 結果の保留を誰に渡すかは、判断が終わった時点の値で決める（1 件の中では同じ写しを渡す）。
+		live := s.liveDeclaration(in.AgentDecl)
 		if vc.TaskScope != nil {
-			outcome, status, finalResult, err = s.finalizeJ5TaskOutput(ctx, res.RunID, res.ChallengeID, structured, vc.TaskScope, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5TaskOutput(ctx, res.RunID, res.ChallengeID, structured, vc.TaskScope, vh, live)
 		} else if vc.ChallengeScope != nil {
-			outcome, status, finalResult, err = s.finalizeJ5ChallengeOutput(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5ChallengeOutput(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, live)
 		} else {
-			outcome, status, finalResult, err = s.finalizeJ5Output(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5Output(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, live)
 		}
 		if err != nil {
 			return nil, nil, err

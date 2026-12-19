@@ -330,7 +330,7 @@ func TestSpecSuperviseRetry_StateChangedDuringTheRetry(t *testing.T) {
 		}
 		if _, err := f.s.EditChallenge(context.Background(), ChannelCLI, f.id, EditInput{Spec: &spec,
 			SpecDraftCancel: func() (ContractCancelInput, error) {
-				return ContractCancelInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client}, nil
+				return ContractCancelInput{AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client}, nil
 			}}); err != nil {
 			t.Errorf("edit --spec: %v", err)
 		}
@@ -702,7 +702,7 @@ func TestSpecAttemptLimit_WithdrawnDuringTheCall(t *testing.T) {
 	f := spqLimit(t, nil)
 	f.sv.out = spqHand(t, "proceed", "振る舞いも範囲も変えない", []any{})
 	f.sv.during = func() {
-		if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.agent,
+		if _, err := f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{ChallengeID: f.id, AgentDecl: f.pinned(),
 			ConnDecl: f.conn, Client: f.client}); err != nil {
 			t.Errorf("cancel: %v", err)
 		}

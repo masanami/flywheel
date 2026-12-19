@@ -160,7 +160,7 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 			}
 			// スーパーバイザーへ回せない（宣言の supervisor が偽・判断の呼び出しが無い）。判断点を呼ばずにオーナーへ上げる。
 			// 委譲先からの問いなので、止まり方は委譲の報告の問いと同じ child_question（印は付けない。オーナーの決定 2026-11-23）。
-			held, err := s.holdContractWaitEscalated(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)), nil)
+			held, err := s.holdContractWaitEscalated(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)), nil, preparedReasonNoSV)
 			rep.Held = held
 			return err
 		}
@@ -328,7 +328,7 @@ func (s *Store) holdIntegrationSucceeded(ctx context.Context, rep *ContractRunRe
 	if merged {
 		reason = holdReasonMergedUnverified
 	}
-	return true, s.holdLandedEnd(ctx, rep, cid, integrationSucceededQuestion(rep.ExternalRunID, merged, unreadable), reason, stopHoldOptions(StopKindIntakeUnverified, rs.agent()))
+	return true, s.holdLandedEnd(ctx, rep, cid, integrationSucceededQuestion(rep.ExternalRunID, merged, unreadable), reason, stopHoldOptions(StopKindIntakeUnverified, s.liveDeclaration(rs.agent())))
 }
 
 // heldSuccessWhere は、保留の間に成功していた契約の実行（k）を、検証中へ進める番の条件（SubmitHeldContractSuccesses と、回りの終わりの数え〔CountRoundWork〕が共有する）。
@@ -414,10 +414,14 @@ func (s *Store) holdContractWait(ctx context.Context, rep *ContractRunReport, qu
 // holdContractWaitEscalated は holdContractWait の、スーパーバイザーの入口（answerSupervisorWait）が上げる保留の版。
 // 止まり方は child_question で、スーパーバイザーが上げたとき（esc があるとき）は印が escalated、判断点を呼ばずに上げたときは NULL。
 // 選択肢は、委譲先が返した選択肢だけを使う（スーパーバイザーの options は使わない）。
-func (s *Store) holdContractWaitEscalated(ctx context.Context, rep *ContractRunReport, question string, esc *HoldEscalation) (bool, error) {
+// reason は説明を用意した文にした理由（説明の対象の待ち〔holdExplanationEligible〕にだけ使う）。
+func (s *Store) holdContractWaitEscalated(ctx context.Context, rep *ContractRunReport, question string, esc *HoldEscalation, reason string) (bool, error) {
 	opts := contractHoldOptions(rep.RequestedAction)
 	opts.StopKind = StopKindChildQuestion
 	opts.Escalation = esc
+	if holdExplanationEligible(rep.RequestedAction, rep.Artifacts) {
+		opts.prepared = preparedFromContract(rep.RequestedAction, reason)
+	}
 	return s.holdContractWaitWith(ctx, rep, question, opts)
 }
 
@@ -467,6 +471,15 @@ func (s *Store) holdContractWaitWith(ctx context.Context, rep *ContractRunReport
 // pollOne は終わっていない契約の run 1 件を進める。保留への答えが返っていれば resume で返し、無ければ status で読む。
 // 読んだ後に状態の写しと予算の確認を行う。
 func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64) (*ContractRunReport, error) {
+	// 確認に続く扱い（本体）が済んだ後に、途中で戻る経路・エラーで戻る経路も含めて、変化の無い確認を束の行へ寄せる
+	// （寄せる行は、戻りの報告の RunID ではなく、確認を呼んだときの run の ID で決める）。下書きづくりの実行（pollSpecDraftRun）もここを通る。
+	row.observedRunID = 0
+	rep, err := s.pollOneBody(ctx, in, row, connector, binding, planVersion, cycleID)
+	s.settleObservation(ctx, row.observedRunID, rep)
+	return rep, err
+}
+
+func (s *Store) pollOneBody(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64) (*ContractRunReport, error) {
 	// 下書きづくりの実行はタスクも計画も持たないので、下のタスクと上げる依頼の扱いを通さない。
 	if row.Kind == contractRunKindSpec {
 		return s.pollSpecDraftRun(ctx, in, row, connector, binding, planVersion, cycleID)
@@ -504,7 +517,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		case rr.Skip:
 			return nil, nil
 		case rr.HoldQuestion != "":
-			held, err := s.holdContractWithStop(ctx, rr.HoldRunID, challengeID, rr.HoldQuestion, holdReasonReworkLimit, stopHoldOptions(StopKindReworkLimit, in.AgentDecl))
+			held, err := s.holdContractWithStop(ctx, rr.HoldRunID, challengeID, rr.HoldQuestion, holdReasonReworkLimit, stopHoldOptions(StopKindReworkLimit, s.liveDeclaration(in.AgentDecl)))
 			return &ContractRunReport{ChallengeID: challengeID, ExternalRunID: row.ExternalRunID, Result: RunResultSucceeded,
 				State: row.State, Summary: row.Summary, Held: held}, err
 		default:
@@ -665,6 +678,14 @@ func stillObserving(rep *ContractRunReport) bool {
 // 引数を埋められない・resume が失敗したときは課題を保留にせず、状態の確認の読み（statusRep）を返す
 // （次の周の読み直しで再び呼ぶだけで、追加のやり直しはしない）。成功したら、返った状態を status と同じに読んで写す。
 func (s *Store) resumeObservation(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64, statusRep *ContractRunReport) (*ContractRunReport, error) {
+	// 答え無しの resume の確認も、続く扱いが済んだ後（エラーで戻る経路も含む）に束の行へ寄せる。寄せた先は、先に寄せる状態の確認の行になりうる。
+	var resumeRunID int64
+	rep, err := s.resumeObservationBody(ctx, in, row, connector, binding, planVersion, cycleID, statusRep, &resumeRunID)
+	s.settleObservation(ctx, resumeRunID, rep)
+	return rep, err
+}
+
+func (s *Store) resumeObservationBody(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64, statusRep *ContractRunReport, resumeRunID *int64) (*ContractRunReport, error) {
 	command, err := s.fillRowCommandArgs(connector, row, contractCmdResume, statusRep.ChallengeID, binding, contractAnswer{})
 	if err != nil {
 		return statusRep, nil
@@ -673,8 +694,10 @@ func (s *Store) resumeObservation(ctx context.Context, in ContractPollInput, row
 	latest.State, latest.Summary, latest.CostMicros = statusRep.State, statusRep.Summary, usdToMicros(statusRep.CostTotalUSD)
 	latest.RequestedKind = contractRequestedKindObserve
 	latest.autoObservation = true
+	latest.observedRunID = 0
 	workDir := existingContractWorkDir(row, in.WorkDir)
 	rep, err := s.runExistingContractCommand(ctx, in.Client, in.AgentDecl, workDir, &latest, "resume", command, planVersion, cycleID, "")
+	*resumeRunID = latest.observedRunID
 	if err != nil {
 		return nil, err
 	}
@@ -736,6 +759,10 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 	if err != nil {
 		return nil, err
 	}
+	observation := releaseOp == nil && !row.State.Terminal() && (name == "status" || (name == "resume" && row.autoObservation))
+	if observation {
+		row.observedRunID = runIDInt // 呼び出し元が、続く扱いの後に束の行へ寄せる run を知る
+	}
 	return s.finishContractCall(ctx, contractCall{
 		ChallengeID: formatChallengeID(row.ChallengeID), ChallengeIDInt: row.ChallengeID, RunIDInt: runIDInt, Connector: row.ConnectorID,
 		Launch: ContractLaunchInput{
@@ -759,7 +786,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		FactsRequired: row.reqFacts, CountFacts: name == "status" && releaseOp == nil,
 		Command:  name,
 		SentNote: row.sentNote, SentNoteHold: row.sentNoteHold,
-		Observation: releaseOp == nil && !row.State.Terminal() && (name == "status" || (name == "resume" && row.autoObservation)),
+		Observation: observation,
 	})
 }
 
@@ -909,9 +936,18 @@ func canRouteToSupervisor(j JudgmentInvoker, decl *AgentDeclaration) bool {
 // requested_action.run_record_basis が真のときだけ組み立てる（偽・予算の関門・外部の run の ID が 1 つのパスの要素として正しくないときは空）。
 // 場所は契約の実行の外部の run の ID から flywheel が作る（委譲先が出力に書いた場所は使わない）。接続ツールの形が flow のときだけ作る。
 func contractWaitRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
+	if ra == nil || (!ra.RunRecordBasis && len(ra.DelegateInputs) == 0) {
+		return ""
+	}
+	return contractExplainRunRecordDir(c, ra, externalRunID)
+}
+
+// contractExplainRunRecordDir は、待ち ra の実行の記録の場所を、run_record_basis に関わらず返す（説明のために読む場所。答えの根拠として認める範囲は広げない）。
+// 予算の関門・外部の run の ID が 1 つのパスの要素として正しくないとき、接続ツールの形が flow でないときは空。
+func contractExplainRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
 	// 実行の記録の置き場は、組み込みのフロー（form: flow）の run のものだけ。外部の run の ID は接続ツールごとにしか一意でないので、
 	// form: cli の接続ツールが同じ ID を返しても、組み込みのフローのほかの run の記録を指さない。
-	if c == nil || c.Form != ConnectorFormFlow || ra == nil || (!ra.RunRecordBasis && len(ra.DelegateInputs) == 0) || ra.Budget != nil {
+	if c == nil || c.Form != ConnectorFormFlow || ra == nil || ra.Budget != nil {
 		return ""
 	}
 	dir, ok := runRecordLocation(externalRunID)
@@ -936,8 +972,14 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 	waitQuestion := contractWaitingQuestion(rep.ExternalRunID, rep.Summary, ra, resumeCarriesAnswer(connector))
 	runRecordDir := contractWaitRunRecordDir(connector, ra, rep.ExternalRunID)
 	var command []string
+	var explain *childExplainParams
+	if holdExplanationEligible(ra, rep.Artifacts) {
+		values := ra.Options
+		explain = &childExplainParams{Values: values, OwnerText: ra.OwnerText, RunRecordDir: contractExplainRunRecordDir(connector, ra, rep.ExternalRunID)}
+	}
 	route, err := s.routeChildQuestions(ctx, childRouteParams{
-		Decl: in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
+		Explain: explain,
+		Decl:    in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
 		ChallengeID: row.ChallengeID, TaskID: row.TaskID, Question: waitQuestion,
 		Questions: []ChildQuestion{{Question: text, Options: ra.Options}}, RunRecordDir: runRecordDir,
 		TargetBase: targetBaseOfWorkDir(s.workspace, in.ConnDecl, row.WorkDir),
@@ -956,7 +998,7 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 	}
 	if !route.Answered {
 		q := formatChildQuestionHoldReason(route.Reason, waitQuestion)
-		held, err := s.holdContractWaitEscalated(ctx, rep, q, route.Escalation)
+		held, err := s.holdContractWaitEscalated(ctx, rep, q, route.Escalation, preparedReasonOfRoute(route))
 		rep.Held = held
 		return rep, err
 	}

@@ -204,7 +204,7 @@ func TestCountCycleWork_AutoIngestCheckStartsACycleWithoutCountingAsStageWork(t 
 	}
 	// 個別の操作の周は取り込みの段を持たないので、確認を済ませたことにしない。
 	begin := func(trigger string) {
-		if _, err := s.BeginCycle(context.Background(), BeginCycleInput{Trigger: trigger, BudgetUSD: 1, Exclusive: false}); err != nil {
+		if _, err := s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: trigger, BudgetUSD: 1, Exclusive: false}); err != nil {
 			t.Fatal(err)
 		}
 	}

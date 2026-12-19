@@ -316,7 +316,7 @@ func TestRunCycle_HeldSiblingTask_ChecksAndLandsInTheSameCycle(t *testing.T) {
 	}}}
 
 	res := rf.runCycle(t, CycleRunInput{
-		Trigger: "manual", AgentDecl: f.agent, ConnDecl: f.conn, Invoker: judge, Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
+		Trigger: "manual", AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: judge, Upstream: f.upstream, Delegate: f.deleg, Git: f.git,
 		Reconcile: f.branches, Checks: f.checks, Diffs: &fakeDiffs{}, HeadGit: f.headGit, Contract: client, Compare: f.compare,
 		WorkspaceGit: rf.wg, Wait: rf.wait,
 	})

@@ -28,6 +28,20 @@ type SVOutput struct {
 	Answers        []*SVAnswer       `json:"answers"`
 	// SVDeclaration は proceed の区分・要約・理由・ほかの案の申告（出力の最上位に置く。任意で、無い・null・型が違うときも出力は不正にならない）。
 	SVDeclaration
+	// Explanation は、答える者を限らない関門の待ちを人へ上げるときの説明（任意。無くてもほかの欄は今までどおり受け付ける）。
+	// 欄の不足・長さの外れ・混じりものは出力の不備にせず、検査（checkSVExplanation）が説明だけを使わない。
+	Explanation *SVExplanation `json:"explanation,omitempty"`
+}
+
+// SVExplanation は、監督役が人へ上げる問いに書く説明（docs/features/readable-waiting-question.md の要件 6）。
+// 欄が足りないことは出力の不備にしないので、全部の欄を任意にして読む。
+type SVExplanation struct {
+	Title      string `json:"title"`
+	Happened   string `json:"happened"`
+	Assessment string `json:"assessment"`
+	// おすすめの 2 欄は、欄を省いたこと（nil）と、勧められないので空にしたこと（空文字）を区別する。
+	RecommendedOption *string `json:"recommended_option"`
+	RecommendedReason *string `json:"recommended_reason"`
 }
 
 // SVAnswer は問い 1 件への答え。Answer は、選択肢がある問いでは選んだ選択肢の見出し、無い問いでは回答の文。
@@ -117,6 +131,19 @@ func svOutputSchema() []byte {
 				},
 			},
 			"conditions": map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1}},
+			// 任意。答える者を限らない関門の待ちを上げるときの説明。長さ・混じりものの検査は core が行う（スキーマでは形だけ）。
+			"explanation": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"title":              map[string]any{"type": "string"},
+					"happened":           map[string]any{"type": "string"},
+					"assessment":         map[string]any{"type": "string"},
+					"recommended_option": map[string]any{"type": "string"},
+					"recommended_reason": map[string]any{"type": "string"},
+				},
+				"required":             []string{"title", "happened", "assessment", "recommended_option", "recommended_reason"},
+				"additionalProperties": false,
+			},
 			"answers": map[string]any{
 				"type": "array",
 				// null は「この問いには答えない」。properties・required はオブジェクトの要素にだけ効く。

@@ -92,7 +92,7 @@ func (f *retroFixture) called(j JudgmentPoint) int {
 
 func (f *retroFixture) input(side CycleSide) CycleRunInput {
 	return CycleRunInput{
-		Side: side, Trigger: "manual", AgentDecl: f.agent, Invoker: f.invoker, WorkspaceGit: &fakeWorkspaceGit{},
+		Side: side, Trigger: "manual", AgentDecl: f.pinned(), Invoker: f.invoker, WorkspaceGit: &fakeWorkspaceGit{},
 		Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 	}
 }
@@ -139,7 +139,7 @@ func (f *retroFixture) startReason(t *testing.T, side CycleSide) CycleStartReaso
 
 func (f *retroFixture) begin(t *testing.T, side CycleSide) *Cycle {
 	t.Helper()
-	c, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "manual", BudgetUSD: f.agent.CycleBudgetUSD, Exclusive: true, Side: side})
+	c, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "manual", BudgetUSD: f.agent.CycleBudgetUSD, Exclusive: true, Side: side})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,11 +330,11 @@ func TestRetro_HeldChallengesAreLearnedWhenFinished(t *testing.T) {
 	}
 
 	other := f.learnable(t, StatusAwaitingHuman)
-	cyc, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
+	cyc, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.s.LearnJ6(context.Background(), J6AutoInput{ChallengeID: &other, AgentDecl: f.agent, Invoker: f.invoker, CycleID: cyc.ID})
+	res, err := f.s.LearnJ6(context.Background(), J6AutoInput{ChallengeID: &other, AgentDecl: f.pinned(), Invoker: f.invoker, CycleID: cyc.ID})
 	if err != nil || len(res.Items) != 1 {
 		t.Fatalf("individual learn = %+v, %v", res, err)
 	}
@@ -371,6 +371,7 @@ func TestRetro_YieldsTheSharedBudget(t *testing.T) {
 	}
 	// ちょうど 1 回分の余りが残るなら呼ぶ。
 	f.agent.CycleBudgetUSD = call * 2
+	pinCycleBudget(t, f.s, f.agent.CycleBudgetUSD)
 	f.run(t, f.input(CycleSideRetro))
 	if f.called(JudgmentJ6) != 1 {
 		t.Errorf("J6 with an exact margin = %d, want 1", f.called(JudgmentJ6))
@@ -607,6 +608,7 @@ func TestRetro_DoesNotAffectTheProgressOfImplementation(t *testing.T) {
 func TestRetro_RestartsItselfAndStartsThePlanSide(t *testing.T) {
 	t.Parallel()
 	f := newRetroFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	f.followup = []any{map[string]any{"title": "続き", "description": "残った項目"}}
 	f.learnable(t, StatusDone)
 	// 計画の側に進めるもの（未分類の課題）がある。
@@ -659,12 +661,12 @@ func TestRetro_IsExclusive(t *testing.T) {
 		if got := f.startReason(t, CycleSideRetro); got != CycleStartAlreadyRunning {
 			t.Errorf("start = %s", got)
 		}
-		own, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
+		own, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: f.agent.CycleBudgetUSD, Side: CycleSideRetro})
 		if err != nil {
 			t.Error(err)
 			return
 		}
-		if _, err := f.s.LearnJ6(context.Background(), J6AutoInput{ChallengeID: &c, AgentDecl: f.agent, Invoker: f.invoker, CycleID: own.ID}); !errors.Is(err, ErrRunInProgress) {
+		if _, err := f.s.LearnJ6(context.Background(), J6AutoInput{ChallengeID: &c, AgentDecl: f.pinned(), Invoker: f.invoker, CycleID: own.ID}); !errors.Is(err, ErrRunInProgress) {
 			t.Errorf("concurrent learn: %v, want ErrRunInProgress", err)
 		}
 	}
@@ -682,6 +684,7 @@ func TestRetro_IsExclusive(t *testing.T) {
 func TestRetro_BackupsOfThreeSidesDoNotOverlap(t *testing.T) {
 	t.Parallel()
 	f := newRetroFixture(t)
+	f.agent.MemoryDir, f.agent.MemoryDirDeclared = "mem", true
 	var mu sync.Mutex
 	inFlight, maxInFlight, commits := 0, 0, 0
 	onCommit := func() {
@@ -784,17 +787,19 @@ func TestRetro_IndividualOperationOverBudgetDoesNotHaltTheOtherSides(t *testing.
 	call := f.agent.JudgmentBudgetFor(JudgmentJ6)
 	execCycle := f.begin(t, CycleSideExec)
 	c := f.learnable(t, StatusDone)
-	own, err := f.s.BeginCycle(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: call / 2, Side: CycleSideRetro})
+	own, err := f.s.beginCyclePinned(context.Background(), BeginCycleInput{Trigger: "learn", BudgetUSD: call / 2, Side: CycleSideRetro})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.s.LearnJ6(context.Background(), J6AutoInput{ChallengeID: &c, AgentDecl: f.agent, Invoker: f.invoker, CycleID: own.ID})
+	_, err = f.s.LearnJ6(context.Background(), J6AutoInput{ChallengeID: &c, AgentDecl: f.pinned(), Invoker: f.invoker, CycleID: own.ID})
 	if !errors.Is(err, ErrBudgetExceeded) {
 		t.Fatalf("learn over budget: %v", err)
 	}
 	if f.count(t, `SELECT COUNT(*) FROM cycle WHERE halt_reason IS NOT NULL`) != 0 {
 		t.Error("a halt mark was written")
 	}
+	// 上限は宣言の 1 つだけなので、個別の操作の周が小さい額で始まった後は、宣言の額へ戻してから実行の側を確かめる。
+	pinCycleBudget(t, f.s, f.agent.CycleBudgetUSD)
 	if err := f.s.checkCycleBudget(context.Background(), execCycle.ID, call); err != nil {
 		t.Errorf("the exec side cannot launch: %v", err)
 	}
@@ -875,7 +880,7 @@ func TestRetro_LearnsAfterTheExecSideEndsAbnormally(t *testing.T) {
 				mu.Unlock()
 				open := countRows(t, f.s, `SELECT COUNT(*) FROM cycle WHERE side = 'exec' AND ended_at IS NULL`) == 1
 				res, err := f.s.RunCycle(context.Background(), CycleRunInput{
-					Side: CycleSideRetro, Trigger: "manual", AgentDecl: f.agent, Invoker: inv, WorkspaceGit: &fakeWorkspaceGit{},
+					Side: CycleSideRetro, Trigger: "manual", AgentDecl: f.pinned(), Invoker: inv, WorkspaceGit: &fakeWorkspaceGit{},
 					Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
 				})
 				if err != nil {
@@ -957,16 +962,16 @@ func TestRetro_LegacyCyclesWithLearnAndImproveAreReadUnchanged(t *testing.T) {
 	f.agent.ImproveThreshold = 1
 	ctx := context.Background()
 	legacy := func(side CycleSide) *Cycle {
-		c, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "manual", BudgetUSD: 300, Exclusive: true, Side: side})
+		c, err := f.s.beginCyclePinned(ctx, BeginCycleInput{Trigger: "manual", BudgetUSD: 300, Exclusive: true, Side: side})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ch := f.learnable(t, StatusDone)
-		if _, err := f.s.LearnJ6(ctx, J6AutoInput{ChallengeID: &ch, AgentDecl: f.agent, Invoker: f.invoker, CycleID: c.ID}); err != nil {
+		if _, err := f.s.LearnJ6(ctx, J6AutoInput{ChallengeID: &ch, AgentDecl: f.pinned(), Invoker: f.invoker, CycleID: c.ID}); err != nil {
 			t.Fatalf("learn in the %q cycle: %v", side, err)
 		}
 		f.occ(t, ch, "plan_rejected", "bad", "context")
-		if _, err := f.s.ImproveJ8(ctx, ImproveJ8Input{AgentDecl: f.agent, Invoker: f.invoker, CycleID: c.ID}); err != nil {
+		if _, err := f.s.ImproveJ8(ctx, ImproveJ8Input{AgentDecl: f.pinned(), Invoker: f.invoker, CycleID: c.ID}); err != nil {
 			t.Fatalf("improve in the %q cycle: %v", side, err)
 		}
 		ended, err := f.s.EndCycleWithReason(ctx, c.ID, CycleResultCompleted, CycleEndSettled)

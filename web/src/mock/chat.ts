@@ -237,6 +237,7 @@ export function chatMock(ctx: MockContext) {
         additions: s?.additions ?? [],
         cost_usd: s ? costOf(s) : 0,
         messages: s?.messages ?? [],
+        rate_limits: [],
         session_id: s?.id ?? null,
         started_at: s?.started_at ?? null,
         state: isReplying(s) ? "replying" : "idle",

@@ -55,7 +55,7 @@
 
 - `flywheel settings set` が書き換えられる欄は `auto_cycle`・`cycle_budget_usd`・`max_run_budget_usd`・`max_parallel_runs`・`size_budgets_usd`（S・M・L の impl・review）だけ（`internal/core/settings_update.go`）。設定の画面（POST `…/settings`）が書き換えられるのは、そのうち `auto_cycle`・`cycle_budget_usd`・`max_run_budget_usd` の 3 つ（`internal/server/settings.go`）。
 - 書き換えは、`agent.json` の該当の値のバイト列だけを差し替え（ほかのキー・順・書式は保つ）、作業ログ（entity `settings`・action `settings_edit`）に前後の値を残し、そのファイルだけをワークスペースの Git にコミットする（push しない）。`--relayed` のときは作業ログに会話の識別と発言の要旨が残る。画面の経路では読んだ版（`expected_version`）が要り、違えば衝突（409）。
-- 宣言は使うたびに読み直されるので、書いた値は次に読んだ時点から効く。同時に動かす数は次の新しい開始から効く（[仕様](settings-apply-to-next-start.md)）。ほかの設定はいまのまま、走っているサイクルは古い値のまま。
+- 宣言は使うたびに読み直されるので、書いた値は次に読んだ時点から効く。走っているサイクルでも、次に始めるものと次の判断から効く（動いているタスクはそのまま続く。同時に動かす数は [仕様](settings-apply-to-next-start.md)、ほかの 5 つの設定は [仕様](settings-apply-to-running-cycle.md)）。
 - GET `…/settings` の応答は `auto_cycle`（`enabled`・`default`）・`cycle_budget`・`max_run_budget`・`proposal_limit`・`repos`・`size_budgets`・`version` を持つ。`supervisor` は出ない。
 - 設定を読むだけのコマンド（`flywheel settings` の表示）は無い。
 

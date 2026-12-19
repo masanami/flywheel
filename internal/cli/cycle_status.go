@@ -113,7 +113,12 @@ func cycleStatusText(cs *core.CycleStatus, now time.Time, waitingChecks int) str
 		} else {
 			fmt.Fprintf(&b, "  作業中 %d 件 / 上限 %d 件\n", r.ActiveRuns, r.MaxParallelRuns)
 		}
-		fmt.Fprintf(&b, "  費用 %.4f / 上限 %.2f USD\n", r.SpentUSD, r.BudgetUSD)
+		if r.BudgetUSD != nil {
+			fmt.Fprintf(&b, "  費用 %.4f / 上限 %.2f USD\n", r.SpentUSD, *r.BudgetUSD)
+		} else {
+			// 設定を読めない間は、上限の額を出さない（このコマンドは、サイクルが最後に読めた値を知らない）。
+			fmt.Fprintf(&b, "  費用 %.4f（上限は設定を読めないので出しません）\n", r.SpentUSD)
+		}
 		if r.StopRequested {
 			b.WriteString("  止める指示を受けています（段の途中では読まないので、次の段の切れ目まで続きます）\n")
 		}

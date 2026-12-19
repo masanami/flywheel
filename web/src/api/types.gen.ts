@@ -427,6 +427,7 @@ export interface Hold {
   answered_verification: string | null;
   check?: string | null;
   closed_at: string | null;
+  explanation?: HoldExplanation | null;
   from_status: string;
   from_status_label: string;
   hold_id: string;
@@ -447,12 +448,35 @@ export interface Hold {
   task_id: string | null;
 }
 
+export interface HoldExplanation {
+  assessment: string;
+  happened: string;
+  options: HoldExplanationOption[];
+  prepared_reason: string;
+  recommendation: HoldExplanationRecommendation | null;
+  source: string;
+  title: string;
+  version: number;
+}
+
+export interface HoldExplanationOption {
+  effect: string;
+  id: string;
+  label: string;
+}
+
+export interface HoldExplanationRecommendation {
+  option_id: string;
+  reason: string;
+}
+
 export interface RunObservationGroup {
   contract_run_id: number | null;
   count: number;
   first_at: string;
   first_run_id: string;
   last_at: string;
+  last_observation_run_id: string;
   last_run_id: string;
   task_id: string | null;
 }
@@ -829,6 +853,8 @@ export interface Run {
   judgment: string | null;
   kind: string;
   max_budget_usd: number;
+  observation_count?: number | null;
+  observation_last_started_at?: string | null;
   observation_unchanged?: boolean;
   provider_usage?: string;
   rate_limited: boolean;
@@ -1015,6 +1041,7 @@ export interface Question {
   awaiting_human: boolean;
   challenge_id: string;
   check: string;
+  explanation?: HoldExplanation | null;
   from_status: string;
   hold_id: string;
   options: HoldOption[];
@@ -1156,7 +1183,7 @@ export interface CycleStatus {
 
 export interface CycleRunning {
   active_runs: number;
-  budget_usd: number;
+  budget_usd: number | null;
   max_parallel_runs: number | null;
   rounds: number;
   settings_error?: string;
@@ -1415,6 +1442,7 @@ export interface ChatResponse {
   cost_usd: number;
   engine?: string;
   messages: ChatMessage[];
+  rate_limits: ChatRateLimit[];
   session_id: string | null;
   settings?: ChatSettings | null;
   started_at: string | null;
@@ -1491,17 +1519,26 @@ export interface ChatQuestionOption {
   label: string;
 }
 
+export interface ChatRateLimit {
+  kind: string;
+  measured_at: string;
+  resets_at: string | null;
+  used_percent: number;
+}
+
 export interface ChatSettings {
   effort: string;
   model: string;
 }
 
 export interface ChatUsage {
-  context_window: number;
-  effort?: string;
-  input_tokens: number;
-  measured_at: string;
-  model: string;
+  context_measured_at: string | null;
+  context_window: number | null;
+  effort: string | null;
+  effort_measured_at: string | null;
+  input_tokens: number | null;
+  model: string | null;
+  model_measured_at: string | null;
 }
 
 export interface ChatRuntimeInfo {
@@ -1515,12 +1552,6 @@ export interface ChatModel {
   efforts: string[];
   name: string;
   value: string;
-}
-
-export interface ChatRateLimit {
-  kind: string;
-  resets_at: string | null;
-  used_percent: number;
 }
 
 export interface ChatPostRequest {
@@ -1791,6 +1822,19 @@ export interface ProvisionalDecision {
 
 export interface ProvisionalDecisionsAllResponse {
   provisional_decisions: ProvisionalDecisionWithStatus[];
+}
+
+export interface ProvisionalConfirmRequest {
+  challenge_id: string;
+  provisional_ids: string[];
+}
+
+export interface ProvisionalConfirmResponse {
+  provisional_decisions: ProvisionalDecisionWithStatus[];
+}
+
+export interface ProvisionalCorrectRequest {
+  text: string;
 }
 
 export interface GoalListResponse {

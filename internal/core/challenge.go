@@ -147,6 +147,8 @@ type Hold struct {
 	SupervisorState          SupervisorState
 	SupervisorFindings       string
 	SupervisorRecommendation string
+	// Explanation は問いの説明（hold.explanation。問いと同じ書き込みで保存した分だけ。無ければ nil）。
+	Explanation *HoldExplanation
 	// NoteUndelivered は、回答で選択肢に添えた文が、委譲先のどのステップにも届かなかったこと（選んだ選択肢が添え書きを受け取らない）。
 	// 文は作業ログ（entity=hold）に残っている。保存する値ではなく、作業ログから読む。
 	NoteUndelivered bool
@@ -580,7 +582,7 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, scope, question, from_status, raised_at, answer, answered_at, answered_by, run_id,
 		        answered_channel, answered_verification, relay_session, relay_quote, closed_at, kind, replan, task_id, options, answer_option, option_required,
-		        stop_kind, supervisor_state, supervisor_findings, supervisor_recommendation, reason, closed_reason
+		        stop_kind, supervisor_state, supervisor_findings, supervisor_recommendation, reason, closed_reason, explanation
 		 FROM hold WHERE challenge_id = ? ORDER BY id ASC`, challengeID)
 	if err != nil {
 		return nil, err
@@ -604,11 +606,12 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 			stopKind, supState                sql.NullString
 			supFindings, supRecommendation    sql.NullString
 			reason, closedReason              sql.NullString
+			explanation                       sql.NullString
 			h                                 Hold
 			rowID                             int64
 			scope                             sql.NullString
 		)
-		if err := rows.Scan(&rowID, &scope, &h.Question, &fromStatus, &raisedAtStr, &answer, &answeredAtStr, &answeredBy, &runID, &ansChannel, &ansVerif, &relSess, &relQuote, &closedAtStr, &kind, &replan, &taskID, &optionsJSON, &answerOption, &optionRequired, &stopKind, &supState, &supFindings, &supRecommendation, &reason, &closedReason); err != nil {
+		if err := rows.Scan(&rowID, &scope, &h.Question, &fromStatus, &raisedAtStr, &answer, &answeredAtStr, &answeredBy, &runID, &ansChannel, &ansVerif, &relSess, &relQuote, &closedAtStr, &kind, &replan, &taskID, &optionsJSON, &answerOption, &optionRequired, &stopKind, &supState, &supFindings, &supRecommendation, &reason, &closedReason, &explanation); err != nil {
 			return nil, err
 		}
 		h.HoldID = formatHoldID(rowID)
@@ -632,6 +635,9 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 		h.SupervisorState = SupervisorState(supState.String)
 		h.SupervisorFindings = supFindings.String
 		h.SupervisorRecommendation = supRecommendation.String
+		if h.Explanation, err = parseHoldExplanation(explanation); err != nil {
+			return nil, err
+		}
 		if taskID.Valid {
 			v := formatTaskID(taskID.Int64)
 			h.TaskID = &v

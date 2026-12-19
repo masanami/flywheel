@@ -134,7 +134,7 @@ func TestAnswerReplan_J2InputCarriesAnswerAndPlan_DelegationCarriesTheDeliverabl
 		m["budget_impl_usd"], m["budget_review_usd"] = 6, 1
 	}))
 	j2.onInvoke = func(in JudgmentLaunchInput) { j2In = in }
-	res, err := f.s.PlanAutoJ2(ctx, J2AutoInput{ChallengeID: &id, AgentDecl: f.agent, ConnDecl: f.conn, Invoker: j2, Upstream: f.upstream, CycleID: f.cycle(t, 300)})
+	res, err := f.s.PlanAutoJ2(ctx, J2AutoInput{ChallengeID: &id, AgentDecl: f.pinned(), ConnDecl: f.conn, Invoker: j2, Upstream: f.upstream, CycleID: f.cycle(t, 300)})
 	if err != nil {
 		t.Fatalf("PlanAutoJ2: %v", err)
 	}

@@ -184,11 +184,16 @@ func TestPlan_RaisingTheLimitStartsTheWaitingDelegationWhileTheOtherRunKeepsRunn
 	}
 	pinMaxParallel(t, f.s, 2)
 	awaitClosed(t, g.started[12], "the waiting delegation starting after the limit was raised")
-	if n := openDelegateRuns(t, f.delegateFixture); n != 2 {
-		t.Fatalf("open delegate runs = %d, want 2 (the first is still running)", n)
+	// 開始の合図（started）は run の記録より先に届きうるので、2 件になるまで待つ（先の子はまだ動いている）。
+	deadline := time.Now().Add(10 * time.Second)
+	for openDelegateRuns(t, f.delegateFixture) != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("open delegate runs = %d, want 2 (the first is still running)", openDelegateRuns(t, f.delegateFixture))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	g.release(12)
 	g.release(11)
+	g.release(12)
 	o := <-done
 	if o.err != nil || len(o.res.Items) != 2 || len(o.res.NotStarted) != 0 {
 		t.Fatalf("res = %+v err = %v, want both started in the same cycle", o.res, o.err)

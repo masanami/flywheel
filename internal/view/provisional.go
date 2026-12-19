@@ -86,6 +86,22 @@ type ProvisionalDecisionsAllResponse struct {
 	ProvisionalDecisions []ProvisionalDecisionWithStatus `json:"provisional_decisions"`
 }
 
+// ProvisionalConfirmRequest は POST …/provisional-decisions/confirm の本文（課題の ID と、見せた仮決めの ID の組）。
+type ProvisionalConfirmRequest struct {
+	ChallengeID    string   `json:"challenge_id"`
+	ProvisionalIDs []string `json:"provisional_ids"`
+}
+
+// ProvisionalConfirmResponse は POST …/provisional-decisions/confirm の成功の本文（認めた後の要素を ID の順に）。
+type ProvisionalConfirmResponse struct {
+	ProvisionalDecisions []ProvisionalDecisionWithStatus `json:"provisional_decisions"`
+}
+
+// ProvisionalCorrectRequest は POST …/provisional-decisions/{id}/correct の本文（直しの文）。
+type ProvisionalCorrectRequest struct {
+	Text string `json:"text"`
+}
+
 func provisionalBasis(in []core.SupervisorBasis) []SupervisorBasis {
 	out := make([]SupervisorBasis, 0, len(in))
 	for _, b := range in {

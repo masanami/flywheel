@@ -43,6 +43,10 @@ type fakeChat struct {
 	// steerOutcome・steerErr は、起動する会話が追加の指示を受けたときの結果（既定は handed）。
 	steerOutcome core.ChatSteerOutcome
 	steerErr     error
+	// runtime は ChatRuntimeInfo の取り直しの結果を差し替える（nil なら session の枠 1 つを返す）。runtimeEngines は取り直しの
+	// たびに渡された実行エンジンの記録。
+	runtime        func() (core.ChatRuntimeInfo, error)
+	runtimeEngines []string
 }
 
 func newFakeChat() *fakeChat { return &fakeChat{} }

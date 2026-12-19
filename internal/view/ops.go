@@ -242,6 +242,7 @@ func FromSupervisePhase(p core.CyclePhaseResult) SupervisePhase {
 
 // BackupResult は backup の段の result（outcome は committed|unchanged|not_git|ignored|failed）。
 type BackupResult struct {
+	Archive *string `json:"archive"`
 	Commit  *string `json:"commit"`
 	Detail  *string `json:"detail"`
 	Outcome string  `json:"outcome"`
@@ -258,7 +259,7 @@ type BackupPhase struct {
 func FromBackupPhase(r core.BackupResult) BackupPhase {
 	return BackupPhase{
 		Phase:   string(core.CyclePhaseBackup),
-		Result:  BackupResult{Commit: strOrNil(r.Commit), Detail: strOrNil(r.Detail), Outcome: string(r.Outcome)},
+		Result:  BackupResult{Archive: strOrNil(r.Archive), Commit: strOrNil(r.Commit), Detail: strOrNil(r.Detail), Outcome: string(r.Outcome)},
 		Skipped: false,
 	}
 }
@@ -637,8 +638,9 @@ type CycleWatching struct {
 
 // CycleRunning は走っているサイクルの様子（`running`）。
 type CycleRunning struct {
-	ActiveRuns int     `json:"active_runs"`
-	BudgetUSD  float64 `json:"budget_usd"`
+	ActiveRuns int `json:"active_runs"`
+	// BudgetUSD は次の起動の判定に使うサイクル 1 回の上限（shared_budget.limit_usd と同じ額）。宣言を読めないときは null。
+	BudgetUSD *float64 `json:"budget_usd"`
 	// MaxParallelRuns は宣言の同時に動かす数。宣言を読めないときは null（理由は settings_error）。
 	MaxParallelRuns *int `json:"max_parallel_runs"`
 	Rounds          int  `json:"rounds"`

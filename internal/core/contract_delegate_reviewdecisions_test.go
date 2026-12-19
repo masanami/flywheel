@@ -125,7 +125,7 @@ func TestPollContractRuns_ReworkLimitHoldQuestionAndAnswerIsReturnedByRespond(t 
 func (f *reviewFlowFixture) cancelOpen(t *testing.T) (int, error) {
 	t.Helper()
 	return f.s.CancelOpenContractRuns(context.Background(), ContractCancelInput{
-		ChallengeID: f.cid, AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		ChallengeID: f.cid, AgentDecl: f.pinned(), ConnDecl: f.conn, Client: f.client,
 	})
 }
 
