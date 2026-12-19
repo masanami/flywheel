@@ -1,7 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
-import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
+import type {
+  ApprovalRequestDifference,
+  ApprovalSummary,
+  ReleaseOnlyStart,
+} from "../api/types.gen.ts";
 import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import { planQuestionDraft, proposalRejectDraft } from "../chat/drafts.ts";
 import {
@@ -12,6 +16,10 @@ import {
   PLAN_ANSWER_REPLAN_NOTE,
   PLAN_APPROVE_RECOMMENDED_LABEL,
   PROPOSAL_ACTION,
+  REQUEST_AS_ASKED_TEXT,
+  REQUEST_DIFFERENCE_KIND_LABELS,
+  REQUEST_UNCHECKED_TEXT,
+  requestDifferencesHeading,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { DETAIL_LINK } from "../screens/waiting/words.ts";
@@ -21,7 +29,7 @@ import { Loading } from "./Loading.tsx";
 import { OpenQuestionList } from "./OpenQuestionList.tsx";
 import { RejectControl } from "./RejectControl.tsx";
 import { SENDING_LABEL, isActive } from "./decision.ts";
-import { openQuestionsOf, startLine } from "./planSummary.ts";
+import { openQuestionsOf, scaleLine, startLine } from "./planSummary.ts";
 import {
   CONFLICT_TEXT,
   PASS_CONFLICT_TEXT,
@@ -200,6 +208,59 @@ export function PlanApprovalPanel({
   );
 }
 
+// 依頼どおりか、違う点があるか（仕様 1.7）。null（書かれていない）と [] （0 件と書かれている）を混同しない。
+function RequestDifferences({
+  differences,
+}: {
+  differences: ApprovalRequestDifference[] | null;
+}) {
+  if (differences === null)
+    return (
+      <div
+        className="plan-differences plan-differences-attention"
+        data-testid="plan-panel-differences"
+        data-state="unchecked"
+      >
+        <p>{REQUEST_UNCHECKED_TEXT}</p>
+      </div>
+    );
+  if (differences.length === 0)
+    return (
+      <div
+        className="plan-differences plan-differences-calm"
+        data-testid="plan-panel-differences"
+        data-state="as-asked"
+      >
+        <p>{REQUEST_AS_ASKED_TEXT}</p>
+      </div>
+    );
+  return (
+    <div
+      className="plan-differences plan-differences-attention"
+      data-testid="plan-panel-differences"
+      data-state="differs"
+    >
+      <p>
+        <b>{requestDifferencesHeading(differences.length)}</b>
+      </p>
+      <ul>
+        {differences.map((d, i) => (
+          // 一覧は書かれた順のまま全部出す。同じ文が並びうるので、番号も鍵に含める。
+          <li
+            key={`${i}-${d.kind}-${d.text}`}
+            data-testid="plan-panel-difference"
+          >
+            <span className="plan-difference-kind">
+              {REQUEST_DIFFERENCE_KIND_LABELS[d.kind] ?? d.kind}
+            </span>
+            : {d.text}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function PanelBody({
   summary,
   heading: Heading,
@@ -284,12 +345,12 @@ function PanelBody({
   const brief = plan?.brief ?? null;
   return (
     <div className="plan-panel" data-testid="plan-panel">
-      {variant === "summary" ? (
+      {variant === "summary" && proposal ? (
         <>
           <p className="plan-start-line" data-testid="plan-panel-start-line">
             {startLine(plan, proposal)}
           </p>
-          {proposal && brief !== null ? (
+          {brief !== null ? (
             <p className="plan-brief-text" data-testid="plan-panel-why">
               <b>なぜいま:</b> {brief.why}
             </p>
@@ -301,6 +362,30 @@ function PanelBody({
             <Heading>{OPEN_QUESTIONS_HEADING}</Heading>
             <OpenQuestionList items={openQuestions} />
           </section>
+        </>
+      ) : variant === "summary" ? (
+        <>
+          {plan?.request_summary != null ? (
+            <p
+              className="plan-request-summary"
+              data-testid="plan-panel-request-summary"
+            >
+              {plan.request_summary}
+            </p>
+          ) : null}
+          <RequestDifferences differences={plan?.request_differences ?? null} />
+          <p className="plan-scale-line" data-testid="plan-panel-scale-line">
+            {scaleLine(plan)}
+          </p>
+          {openCount > 0 ? (
+            <section
+              aria-label={OPEN_QUESTIONS_HEADING}
+              data-testid="plan-panel-topics"
+            >
+              <Heading>{OPEN_QUESTIONS_HEADING}</Heading>
+              <OpenQuestionList items={openQuestions} />
+            </section>
+          ) : null}
         </>
       ) : (
         <p data-testid="plan-panel-question-count">

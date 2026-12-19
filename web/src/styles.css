@@ -1449,6 +1449,42 @@ div.hint {
   overflow-wrap: anywhere;
 }
 
+/* 計画の承認の行の依頼の要約・違う点の囲み・規模の 1 行（仕様 1.6〜1.8）。文字のまま出し、長い語も折り返す。 */
+.plan-request-summary,
+.plan-scale-line,
+.plan-differences {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.plan-request-summary {
+  white-space: pre-wrap;
+}
+.plan-differences {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid;
+  border-radius: 6px;
+}
+.plan-differences p,
+.plan-differences ul {
+  margin: 0;
+}
+.plan-differences ul {
+  padding-left: 1.25rem;
+}
+.plan-differences-attention {
+  background: var(--st-human-bg);
+  border-color: var(--st-human);
+}
+.plan-differences-calm {
+  background: var(--st-confirm-bg);
+  border-color: var(--st-confirm);
+}
+.plan-difference-kind {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* タスクのフローの段の図（#1458 の決定 9）: 段は押すと、その段の細かいステップの図が下に開く。 */
 .task-flow-stage {
   cursor: pointer;

@@ -33,9 +33,10 @@ test("#1582・AC-a2c301d4: あなた待ちの行で計画を開くと、見込�
     .locator('[data-kind="plan_approval"][data-challenge-id="C-3"]');
   await row.locator(".waiting-head").click();
   const panel = row.getByTestId("plan-panel");
-  await expect(panel.getByTestId("plan-panel-start-line")).toContainText(
-    "承認すると、",
+  await expect(panel.getByTestId("plan-panel-scale-line")).toContainText(
+    "上限",
   );
+  await expect(panel.getByTestId("plan-panel-start-line")).toHaveCount(0);
   await expect(panel.getByTestId("plan-panel-topics")).toBeVisible();
   for (const t of [
     "plan-panel-tasks",

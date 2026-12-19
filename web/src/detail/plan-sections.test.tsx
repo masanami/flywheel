@@ -580,3 +580,34 @@ it("費用の上限: 承認待ちでない課題にも、使った額と仕様�
     /0\.4 USD/,
   );
 });
+
+// AC-51f8e944: 依頼の要約・違う点の囲み・規模の 1 行は「あなた待ち」の計画の承認の行だけ。詳細ページの判断の箱にも、ページのどこにも出ない。
+it("AC-51f8e944: 承認の要約に依頼の要約と違う点があっても、詳細ページには要約・違う点の囲み・規模の 1 行が出ない", async () => {
+  const root = await open(
+    awaiting({
+      plans: [
+        plan(1, {
+          brief: { what: "請求の集計を直す", why: "月次で数字がずれる" },
+          topics: [topic("集計の方式", "日次で集計する", [question(1, false)])],
+        }),
+      ],
+    }),
+    approval({
+      request_summary: "依頼の要約の文",
+      request_differences: [
+        { kind: "added", text: "設定の移行が増えた" },
+        { kind: "ai_decided", text: "再送は 5 回までにした" },
+      ],
+      topics: [topic("集計の方式", "日次で集計する", [question(1, false)])],
+    }),
+  );
+  // 承認の要約の読み込みが終わってから見る（箱の件数の行が出る）。
+  await root.findByTestId("plan-panel-question-count");
+  expect(root.queryByTestId("plan-panel-request-summary")).toBeNull();
+  expect(root.queryByTestId("plan-panel-differences")).toBeNull();
+  expect(root.queryByTestId("plan-panel-scale-line")).toBeNull();
+  const page = screen.getByTestId("challenge-detail");
+  expect(page).not.toHaveTextContent("依頼の要約の文");
+  expect(page).not.toHaveTextContent("依頼と違う点が");
+  expect(page).not.toHaveTextContent("設定の移行が増えた");
+});
