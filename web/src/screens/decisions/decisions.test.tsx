@@ -409,6 +409,33 @@ it("AC-7cba367a: 直せない状態で断られたら、理由が行に出て、
   expect(posts()).toHaveLength(1);
 });
 
+it("AC-7cba367a: 作業している契約の実行があって 400 validation_failed で断られたら、理由が行に出て、書いた文は残り、自動で再送しない", async () => {
+  const root = await open(() => [pd("PD-1")], {
+    [correctUrl("PD-1")]: json(
+      400,
+      errBody(
+        "validation_failed",
+        "C-1 は契約の実行が作業中です。終わってから直してください",
+      ),
+    ),
+  });
+  const row = await within(root).findByTestId("decision-row");
+  fireEvent.click(within(row).getByRole("button", { name: "直す" }));
+  fireEvent.change(within(row).getByLabelText("直しの文"), {
+    target: { value: "書いた直し" },
+  });
+  fireEvent.click(within(row).getByRole("button", { name: "この直しを送る" }));
+  expect(await within(row).findByTestId("decision-error")).toHaveTextContent(
+    "契約の実行が作業中です",
+  );
+  expect(within(row).getByLabelText("直しの文")).toHaveValue("書いた直し");
+  // 少し待っても、要求は 1 回のまま。
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  expect(posts()).toHaveLength(1);
+});
+
 it("AC-7cba367a: 別の場所で先に確かめられていて 409 になっても、読み直しで行は消えず、断りの理由と書いた文が残る", async () => {
   let rows = [pd("PD-1")];
   const root = await open(() => rows, {

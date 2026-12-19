@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -87,6 +88,78 @@ func TestProvisionalDecisionsAPI_FilterByChallenge(t *testing.T) {
 	}
 	if got := join(ids(pdListPath)); got != "PD-1,PD-3" {
 		t.Errorf("指定なしはエージェント全体の見てほしいもの: %s", got)
+	}
+}
+
+// AC-f48c0c28: 課題が完了確認待ち・分類済でも、完了・取り下げと同じに返る。直し済みの行は既定では返らず、all=true では記録した順に含まれる。
+// 返る各要素は、指定の無い一覧（?all=true）の同じ ID の要素と同じ値である。
+func TestProvisionalDecisionsAPI_FilterByChallengeStatusesAndCorrected(t *testing.T) {
+	ws := provisionalWorkspace(t, 2) // C-1 に PD-1・PD-2
+	cyc := coretest.InsertCycle(t, ws, "manual", 100_000_000, "2026-01-01T00:00:00.000Z")
+	coretest.InsertChallenge(t, ws, "二つ目")
+	coretest.InsertChallenge(t, ws, "三つ目")
+	coretest.SeedProvisionalDecision(t, ws, cyc, 2, "answer", `["別"]`, "別の決定", "2026-01-01T00:01:00.000Z")
+	coretest.SeedProvisionalDecision(t, ws, cyc, 3, "answer", `["別2"]`, "別の決定2", "2026-01-01T00:02:00.000Z")
+	// PD-1 は取り下げ済みの課題のうちに直す（効果なしで直し済みになる）。その後に課題の状態を替える。
+	coretest.SetChallengeStatus(t, ws, 1, "withdrawn")
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	if code, body := apiPost(t, port, pdCorrectPath("PD-1"), `{"text":"直す"}`); code != 200 {
+		t.Fatalf("correct: %d %s", code, body)
+	}
+	coretest.SetChallengeStatus(t, ws, 1, "awaiting_completion_approval")
+	coretest.SetChallengeStatus(t, ws, 2, "classified")
+	coretest.SetChallengeStatus(t, ws, 3, "done")
+
+	elements := func(path string) []map[string]any {
+		code, body := apiGet(t, port, path)
+		if code != 200 {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+		var out []map[string]any
+		for _, e := range provisionalBody(t, body) {
+			out = append(out, e.(map[string]any))
+		}
+		return out
+	}
+	idsOf := func(es []map[string]any) string {
+		var ids []string
+		for _, e := range es {
+			ids = append(ids, e["id"].(string))
+		}
+		return strings.Join(ids, ",")
+	}
+	// 要素の形は all の有無で変わる（CLI の `provisional list [--all] --json` と同じ）ので、同じ all の指定なしの一覧と比べる。
+	byID := func(path string) map[string]map[string]any {
+		m := map[string]map[string]any{}
+		for _, e := range elements(path) {
+			m[e["id"].(string)] = e
+		}
+		return m
+	}
+	all := byID(pdListPath + "?all=true")
+	def := byID(pdListPath)
+	for _, tc := range []struct{ query, want string }{
+		{"?challenge_id=C-1", "PD-2"},               // 完了確認待ち。直し済みの PD-1 は既定では返らない
+		{"?challenge_id=C-1&all=true", "PD-1,PD-2"}, // 記録した順
+		{"?challenge_id=C-2", "PD-3"},               // 分類済
+		{"?challenge_id=C-3", "PD-4"},               // 完了
+	} {
+		got := elements(pdListPath + tc.query)
+		if idsOf(got) != tc.want {
+			t.Errorf("%s: %s, want %s", tc.query, idsOf(got), tc.want)
+		}
+		for _, e := range got {
+			ref := def
+			if strings.Contains(tc.query, "all=true") {
+				ref = all
+			}
+			if want := ref[e["id"].(string)]; !reflect.DeepEqual(e, want) {
+				t.Errorf("%s: %v の要素が指定の無い一覧と違う: %v / %v", tc.query, e["id"], e, want)
+			}
+		}
+	}
+	if all["PD-1"]["status"] != "corrected" {
+		t.Errorf("PD-1 = %v, want corrected", all["PD-1"]["status"])
 	}
 }
 
@@ -289,6 +362,32 @@ func TestProvisionalCorrectAPI_RefusedWhenChallengeAwaitsHuman(t *testing.T) {
 	}
 }
 
+// AC-7cba367a: 課題に作業している契約の実行があると、直しは core の ErrValidation（400 validation_failed）で理由つきに断られ、何も変わらない。
+func TestProvisionalCorrectAPI_RefusedWhenContractRunIsWorking(t *testing.T) {
+	ws := provisionalWorkspace(t, 1)
+	coretest.SetChallengeStatus(t, ws, 1, "in_progress")
+	coretest.InsertContractRun(t, ws, 1, "c", "ext-working", "running")
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	challenges := coretest.CountChallenges(t, ws)
+	activities := coretest.QueryRows(t, ws, `SELECT count(*) FROM activity`)
+	code, body := apiPost(t, port, pdCorrectPath("PD-1"), `{"text":"書いた文"}`)
+	if code != 400 || errCode(t, body) != "validation_failed" || errMessage(t, body) == "" {
+		t.Errorf("%d %s, want 400 validation_failed with a reason", code, body)
+	}
+	if uiPDStatuses(t, ws)["PD-1"] != "pending" {
+		t.Errorf("仮決めが pending でない: %v", uiPDStatuses(t, ws))
+	}
+	if got := coretest.CountChallenges(t, ws); got != challenges {
+		t.Errorf("課題の数が変わった: %d → %d", challenges, got)
+	}
+	if st := coretest.QueryRows(t, ws, `SELECT status FROM challenge WHERE id = 1`); fmt.Sprint(st[0][0]) != "in_progress" {
+		t.Errorf("課題の状態が変わった: %v", st[0][0])
+	}
+	if got := coretest.QueryRows(t, ws, `SELECT count(*) FROM activity`); fmt.Sprint(got) != fmt.Sprint(activities) {
+		t.Errorf("作業ログが変わった: %v → %v", activities, got)
+	}
+}
+
 // AC-9af3ad8b: 認める・直すは、Host・Origin の検査を通らない要求を断り、CSRF の値が無ければ書かない。
 func TestProvisionalWriteAPIs_NeedCSRF(t *testing.T) {
 	ws := provisionalWorkspace(t, 1)
@@ -322,4 +421,17 @@ func TestProvisionalConfirmAPI_EmptySetConflictsAndBodyLimit(t *testing.T) {
 	if uiPDStatuses(t, ws)["PD-1"] != "pending" {
 		t.Errorf("書いてはいけない")
 	}
+}
+
+func errMessage(t *testing.T, body string) string {
+	t.Helper()
+	var doc struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatalf("body = %q: %v", body, err)
+	}
+	return doc.Error.Message
 }
