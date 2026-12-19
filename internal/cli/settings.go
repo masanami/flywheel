@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -9,12 +10,16 @@ import (
 
 	"github.com/masanami/flywheel/internal/adapters/git"
 	"github.com/masanami/flywheel/internal/core"
+	"github.com/masanami/flywheel/internal/invoker"
 	"github.com/masanami/flywheel/internal/view"
 )
 
 // このファイルは `flywheel settings set` の実装。検査・書き込み・コミット・作業ログは core（UpdateSettings）が持つ。
 
 func runSettingsSet(a Args) (any, error) {
+	if len(a.Multi["flow"]) > 0 {
+		return runSettingsSetFlows(a)
+	}
 	in, err := settingsUpdateFromArgs(a)
 	if err != nil {
 		return nil, err
@@ -110,7 +115,7 @@ func settingsUpdateFromArgs(a Args) (core.SettingsUpdate, error) {
 		in.Autonomy = &m
 	}
 	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && in.MaxParallelRuns == nil && in.Autonomy == nil && len(in.SizeBudgets) == 0 {
-		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--max-parallel-runs・--size-budget・--autonomy のどれかを指定してください")
+		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--max-parallel-runs・--size-budget・--autonomy・--flow のどれかを指定してください")
 	}
 	return in, nil
 }
@@ -180,5 +185,116 @@ func settingsUpdateText(r core.SettingsUpdateResult) string {
 		return "変更はありません。\n"
 	}
 	text := "書き換えました: " + strings.Join(r.Changed, " ") + "\n"
+	return text + commitResultText(r.Commit)
+}
+
+// runSettingsSetFlows は `flywheel settings set --flow <名前>...`。使うフローの選択を connectors.json に書く（agent.json の
+// 欄と同じ実行では使えない。書くファイルと照らす版が違い、片方だけ書けた状態を残さないため）。検査・書き込み・コミット・
+// 作業ログは core（PlanFlowSelection・SetPlanFlows）が持つ。
+func runSettingsSetFlows(a Args) (any, error) {
+	agentFields := len(a.Multi["size-budget"]) > 0
+	for _, name := range []string{"auto-cycle", "cycle-budget-usd", "max-run-budget-usd", "max-parallel-runs", "autonomy"} {
+		if _, ok := a.Values[name]; ok {
+			agentFields = true
+		}
+	}
+	if agentFields {
+		return nil, NewError(CodeUsageError, "--flow は agent.json の欄（--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--max-parallel-runs・--size-budget・--autonomy）と同じ実行では使えません。別々に実行してください")
+	}
+	verifier, err := verifierFor(a)
+	if err != nil {
+		return nil, err
+	}
+	launcher := invoker.NewLauncherWithLookPath(a.LookPath)
+	in := core.PlanFlowsInput{Flows: a.Multi["flow"], Reader: launcher, Contract: launcher}
+	ctx := context.Background()
+	plan, err := a.Store.PlanFlowSelection(ctx, in)
+	if err != nil {
+		return nil, planFlowsErr(err)
+	}
+	// 要約を見せた後に宣言が変わっていれば書かない。
+	in.ExpectedVersion = plan.Version
+	// 確認した正規化済みの選択をそのまま保存する（確認の後に同名の自作が増減しても、別のフローを選ばない）。
+	in.Flows = plan.After
+	att, err := core.Verify(channelFor(a), verifier, planFlowsSummary(plan), core.SettingsAttestationTarget)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	res, err := a.Store.SetPlanFlows(ctx, git.NewWorkspace(), in, att)
+	if err != nil {
+		return nil, planFlowsErr(err)
+	}
+	return textOutput{json: view.FromPlanFlowsUpdate(*res), text: planFlowsUpdateText(*res, plan)}, nil
+}
+
+// planFlowsErr は core の誤りを CLI の誤りへ写す（フローの一覧を読めないことは、設定の誤りではなく外部の失敗）。
+func planFlowsErr(err error) *Error {
+	if errors.Is(err, core.ErrFlowReadFailed) {
+		return NewError(CodeInternalError, err.Error())
+	}
+	return mapCoreErr(err)
+}
+
+// planFlowNames は選択を「『表示名』（内部の名前）」の並びにする。空なら「なし」。
+func planFlowNames(names []string, cands []core.PlanFlowCandidate) string {
+	var parts []string
+	for _, n := range names {
+		shown := n
+		for _, c := range cands {
+			if c.Name == n && c.DisplayName != n {
+				shown = "『" + c.DisplayName + "』（" + n + "）"
+			}
+		}
+		if shown == n {
+			shown = "『" + n + "』"
+		}
+		parts = append(parts, shown)
+	}
+	if len(parts) == 0 {
+		return "なし"
+	}
+	return strings.Join(parts, "・")
+}
+
+// planFlowsSummary は本人確認の前に見せる要約。いまの選択・新しい選択・候補・知らせ・委譲先ごとの食い違い。
+func planFlowsSummary(p *core.PlanFlowsPlan) string {
+	var b strings.Builder
+	b.WriteString("計画で使うフローの選択を .flywheel/connectors.json に書きます。\n")
+	fmt.Fprintf(&b, "  いまの選択: %s\n", planFlowNames(p.Before, p.Candidates))
+	fmt.Fprintf(&b, "  新しい選択: %s\n", planFlowNames(p.After, p.Candidates))
+	b.WriteString("  選べるフロー:")
+	for _, c := range p.Candidates {
+		fmt.Fprintf(&b, "\n    %s（%s）", escapeControl(c.DisplayName), escapeControl(c.Name))
+		if c.Selected {
+			b.WriteString(" 選択中")
+		}
+		if c.Problem != "" {
+			b.WriteString(" 使えません: " + escapeControl(c.Problem))
+		}
+	}
+	b.WriteString("\n")
+	if !p.Changed {
+		b.WriteString("  （選択は変わりません。何も書きません）\n")
+	}
+	for _, n := range p.Notices {
+		fmt.Fprintf(&b, "  ・%s\n", escapeControl(n))
+	}
+	if len(p.Mismatches) > 0 {
+		b.WriteString("  いまの委譲先ごとの選択:\n")
+		for _, m := range p.Mismatches {
+			fmt.Fprintf(&b, "    %s\n", escapeControl(m))
+		}
+	}
+	return b.String()
+}
+
+func planFlowsUpdateText(r core.PlanFlowsResult, p *core.PlanFlowsPlan) string {
+	if !r.Changed {
+		return "変更はありません。\n"
+	}
+	text := "選択を書き換えました: " + planFlowNames(r.After, p.Candidates) + "\n"
+	for _, n := range r.Notices {
+		text += "  ・" + escapeControl(n) + "\n"
+	}
 	return text + commitResultText(r.Commit)
 }

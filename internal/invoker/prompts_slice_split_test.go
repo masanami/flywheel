@@ -226,7 +226,9 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 // AC-212
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
 	added := addedSectionBytes(t, chatInstructions(t), "## 仮決めの確認")
-	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta+chatRequirementsDelta+chatFlywheelSectionDelta+added; got != want {
+	// 使うフローを変えたいと言われたときの案内の 1 行（300 バイト。docs/features/plan-flow-selection.md）を足した分。
+	const chatPlanFlowLineDelta = 300
+	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta+chatRequirementsDelta+chatFlywheelSectionDelta+added+chatPlanFlowLineDelta; got != want {
 		t.Errorf("chat.md limit %d bytes, want %d", got, want)
 	}
 	if got, want := len(chatInstructions(t)), judgmentPromptLimit[chatPromptFile]; got > want {

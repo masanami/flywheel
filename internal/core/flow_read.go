@@ -96,6 +96,8 @@ type FlowListEntry struct {
 	Diff              *FlowListDiff    `json:"diff"`
 	// RunsAs は、この名前で始めるときに実際に動く定義の内部の名前（空なら自分の名前）。
 	RunsAs string `json:"runs_as"`
+	// RenamedFrom は、この行のフローへ読み替わる古い名前（flow list の renamed_from。読み替えの表は internal/flow だけが持つ）。
+	RenamedFrom []string `json:"renamed_from"`
 }
 
 // FlowListOutput は flow list 1 回の結果。Result は launch_failed | timed_out | malformed | errored | succeeded のどれか。
