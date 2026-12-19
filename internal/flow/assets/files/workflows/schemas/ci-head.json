@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/ci-head.sh の出力（linux-ci へ渡す今の先頭。作業ツリーの HEAD。--always はそのまま返す）。outcome は outcome フィールド",
+  "type": "object",
+  "required": [
+    "outcome",
+    "head_sha",
+    "always"
+  ],
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "ok"
+      ]
+    },
+    "head_sha": {
+      "type": "string"
+    },
+    "always": {
+      "type": "string",
+      "enum": [
+        "true",
+        "false"
+      ],
+      "description": "ci から受けた --always の値（linux-ci へ渡す）"
+    }
+  },
+  "additionalProperties": false
+}

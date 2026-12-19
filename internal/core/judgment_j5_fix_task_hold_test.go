@@ -477,8 +477,8 @@ func TestJ5FixTaskHold_FailedChecksAfterThePassHoldTheTask(t *testing.T) {
 	}
 }
 
-// 確かめを通した後でも、B のチェックが終わっていなければ、「入れてよい」を返さず、保留も立てない。
-func TestJ5FixTaskHold_UnfinishedChecksAfterThePassWait(t *testing.T) {
+// 確かめを通した後、B のチェックが終わっていなくても、終わりを待たずに「入れてよい」を返す。保留は立てない（作業ごとには CI を待たない）。
+func TestJ5FixTaskHold_UnfinishedChecksAfterThePassDoNotWait(t *testing.T) {
 	t.Parallel()
 	f := newHeldSiblingFixture(t)
 	f.verifyStage(t, nil)
@@ -488,20 +488,20 @@ func TestJ5FixTaskHold_UnfinishedChecksAfterThePassWait(t *testing.T) {
 	}
 	f.checks.commits[fixPending] = []UpstreamCheck{checkDone, checkRunning}
 	f.pollExample(t)
-	if got := f.resumesOfX(); len(got) != 0 {
-		t.Errorf("resumes of X = %v, want none", got)
+	if got := f.resumesOfX(); len(got) != 1 {
+		t.Errorf("resumes of X = %v, want one land", got)
 	}
 	if n := f.openHoldsOf(t, f.taskA); n != 0 {
 		t.Errorf("open holds of X = %d, want 0", n)
 	}
 }
 
-// 取り込みだけで動いた中身のチェックが 0 件で、取り込みの前の中身にチェックがあれば、別のタスクの保留が開いていても、これまでと同じに待つ。
+// 取り込みだけで動いた中身のチェックが 0 件で、取り込みの前の中身のチェックが未完了なら、別のタスクの保留が開いていても、待つ。
 func TestJ5FixTaskHold_MergeInOnlyWithNoChecksStillWaits(t *testing.T) {
 	t.Parallel()
 	f := newHeldSiblingBase(t)
 	f.holdTask(t, f.taskB)
-	f.checks.commits[fixPassed] = igPassingChecks
+	f.checks.commits[fixPassed] = []UpstreamCheck{checkRunning}
 	merge := commit(newContent, "Merge branch 'feat/integration-1'", fixPassed, "m1")
 	f.compare.set(fixPassed, newContent, ahead(commit("m1", "main change", "m0"), merge))
 	f.compare.set(integBranch, newContent, ahead(commit("p0", "feat", "m0"), commit(fixPassed, "fix", "p0"), merge))
@@ -518,11 +518,11 @@ func TestJ5FixTaskHold_MergeInOnlyWithNoChecksStillWaits(t *testing.T) {
 	}
 }
 
-// 反映の操作の実行（main へ入れる道）は、取り込みだけで動いた中身のチェックが 0 件なら、これまでと同じに waiting_checks。
+// 反映の操作の実行（main へ入れる道）は、取り込みだけで動いた中身のチェックが 0 件で、承認した中身のチェックが未完了なら、waiting_checks。
 func TestJ5FixTaskHold_ReleaseMergeInOnlyWithNoChecksIsStillWaitingChecks(t *testing.T) {
 	t.Parallel()
 	f := newLandFixture(t)
-	item := f.movedWithChecks(t, &commitChecksFake{fakeRelease: f.fake, checks: []UpstreamCheck{checkDone}}, nil)
+	item := f.movedWithChecks(t, &commitChecksFake{fakeRelease: f.fake, checks: []UpstreamCheck{checkRunning}}, nil)
 	if item.Result != ExecutionResultWaitingChecks || len(f.client.resumes) != 1 {
 		t.Fatalf("item = %+v resumes %v, want waiting_checks without a new resume", item, f.client.resumes)
 	}

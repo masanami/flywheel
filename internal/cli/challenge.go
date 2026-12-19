@@ -358,7 +358,7 @@ func landWaitText(w *core.TaskLandWait) string {
 	case core.LandWaitFixCheck:
 		return "コンフリクトの解消の確かめ待ち（中身 " + ref + "）"
 	case core.LandWaitLandPending:
-		return "「入れてよい」を返す番（中身 " + ref + "。チェックが終わっていなければ待つ）"
+		return "「入れてよい」を返す番（中身 " + ref + "。失敗があれば返さない）"
 	}
 	return string(w.Reason)
 }

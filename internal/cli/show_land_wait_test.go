@@ -48,7 +48,7 @@ func TestShowText_LandWaitLineUnderTheTask(t *testing.T) {
 		{"fix_check", func(*testing.T, string) {}, "コンフリクトの解消の確かめ待ち（中身 bbbbbbbbbbbb）"},
 		{"land_pending", func(t *testing.T, ws string) {
 			coretest.Exec(t, ws, `UPDATE contract_run SET fix_pending_ref = NULL`)
-		}, "「入れてよい」を返す番（中身 aaaaaaaaaaaa。チェックが終わっていなければ待つ）"},
+		}, "「入れてよい」を返す番（中身 aaaaaaaaaaaa。失敗があれば返さない）"},
 		{"task_hold", func(t *testing.T, ws string) { holdForLandWait(t, ws, 5, 1, "task") }, "このタスクの保留 H-5 の回答待ち"},
 		{"challenge_hold", func(t *testing.T, ws string) { holdForLandWait(t, ws, 6, nil, nil) }, "課題を止める保留 H-6 の回答待ち"},
 	} {

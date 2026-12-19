@@ -122,3 +122,46 @@ func TestQualityWaits_AnswerWithoutACountableBasisBecomesAHold(t *testing.T) {
 		})
 	}
 }
+
+// ci-wait-once-before-main（S1）: main に入れる前の Linux の CI が落ちた待ち（linux-ci-failed。上げるフローの待ち。run_record_basis が真・選択肢は fix・rerun・abort）も、
+// その待ちを出した実行の記録のログだけを根拠にした fix・rerun は保留なしで返り、ほかの実行のログ・根拠なしの答えは保留になる。
+func TestLinuxCIFailedWait_AnswerNeedsTheRunRecordOfThatRun(t *testing.T) {
+	t.Parallel()
+	ra := ContractRequestedAction{Kind: "answer", Decider: "any", Text: "Linux の CI が落ちた [gate linux-ci-failed, unit main]",
+		Options: []string{"fix", "rerun", "abort"}, RunRecordBasis: true}
+	const own = ".flywheel/flow/runs/ext-1/logs/linux-ci.1.stdout"
+	const other = ".flywheel/flow/runs/ext-2/logs/linux-ci.1.stdout"
+	newFixture := func(t *testing.T) *contractFixture {
+		f := contractSVFixture(t, flowOneRepoConnectorsJSON(""))
+		f.writeFile(t, own, `{"outcome":"failed"}`)
+		f.writeFile(t, other, `{"outcome":"failed"}`)
+		f.waitFor(t, ra)
+		return f
+	}
+	for _, answer := range []string{"fix", "rerun"} {
+		t.Run("own log "+answer, func(t *testing.T) {
+			f := newFixture(t)
+			r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON(answer + "|" + own))}}
+			f.pollSV(t, r)
+			if len(f.client.resumes) != 1 || resumeInput(f.client.resumes[0]) != answer {
+				t.Fatalf("resumes = %v, want one resume carrying %s", f.client.resumes, answer)
+			}
+			if loc, ok := sectionByLabel(r.svSeen[0].Sections, "その待ちの実行の記録の場所"); !ok || strings.TrimSpace(loc.Content) != ".flywheel/flow/runs/ext-1/" {
+				t.Errorf("location section = %+v", loc)
+			}
+			if holds := f.count(t, `SELECT COUNT(*) FROM hold`); holds != 0 {
+				t.Errorf("holds = %d, want 0", holds)
+			}
+		})
+		t.Run("other run's log "+answer, func(t *testing.T) {
+			f := newFixture(t)
+			f.pollSV(t, &svRouter{svOut: []JudgmentLaunchOutput{svJSON(answerJSON(answer + "|" + other))}})
+			if len(f.client.resumes) != 0 {
+				t.Fatalf("resumes = %v, want the answer not returned", f.client.resumes)
+			}
+			if holds := f.count(t, `SELECT COUNT(*) FROM hold`); holds != 1 {
+				t.Errorf("holds = %d, want 1", holds)
+			}
+		})
+	}
+}

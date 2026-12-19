@@ -634,9 +634,55 @@ func TestLinuxCIScriptRejectsBadArguments(t *testing.T) {
 		{"--pr", "7", "--base", "main", "--head", "zz"},
 		{"--pr", "7", "--base", "main", "--head", r.head, "--timeout", "0"},
 		{"--pr", "7", "--base", "main", "--head", r.head, "--what"},
+		{"--pr", "7", "--base", "main", "--head", r.head, "--branch"},
+		{"--pr", "7", "--base", "main", "--head", r.head, "--branch", "-x"},
+		{"--pr", "7", "--base", "main", "--head", r.head, "--branch", "a b"},
 	} {
 		if res := r.run(nil, args...); res.code != 2 {
 			t.Errorf("args %v: exit %d, want 2 (%s)", args, res.code, res.errOut)
 		}
+	}
+}
+
+// --branch を渡すと、作業ツリーが detached（ブランチの上に無い）でも、渡したブランチで CI を起動して run を探す。
+// 渡さない呼び出しは、detached のとき従来どおり unverified（起動する先を決められない）。
+func TestLinuxCIScriptBranchFlagDispatchesFromADetachedWorktree(t *testing.T) {
+	t.Parallel()
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/src/a.css": "a{}\n"})
+	git(t, r.wt, "checkout", "-q", "--detach", r.head)
+	r.gh("run-list.before", `[]`)
+	r.gh("run-list.after", r.runList(r.head, 4242, "queued", ""))
+	r.gh("run-view.json", r.runView(r.head, 4242, "completed", "success"))
+
+	// 渡さない: 従来の結果（unverified。CI は起動しない）。
+	res := r.std()
+	if res.code != 0 || res.doc.Outcome != "unverified" || strings.Contains(r.calls(), "workflow\trun") {
+		t.Fatalf("without --branch: code %d doc %+v calls %s", res.code, res.doc, r.calls())
+	}
+
+	// 渡す: 渡したブランチを --ref にして起動し、同じ先頭の run の結果を返す。
+	res = r.run(nil, "--pr", "7", "--base", "main", "--head", r.head, "--timeout", "60", "--branch", r.branch)
+	d := res.doc
+	if res.code != 0 || d.Outcome != "passed" || d.CommitSHA != r.head || d.RunID != "4242" {
+		t.Fatalf("with --branch: code %d doc %+v stderr %s", res.code, d, res.errOut)
+	}
+	if !strings.Contains(r.calls(), "workflow\trun\tCI\t--ref\tfeat\n") {
+		t.Errorf("CI was not dispatched at the given branch:\n%s", r.calls())
+	}
+	if !strings.Contains(res.out, `"branch": "feat"`) && !strings.Contains(res.out, `"branch":"feat"`) {
+		t.Errorf("the record does not name the branch:\n%s", res.out)
+	}
+}
+
+// --branch を渡さない呼び出しの結果は、ブランチの上の作業ツリーでは変わらない（今のブランチを使う）。
+func TestLinuxCIScriptWithoutBranchFlagUsesTheCurrentBranch(t *testing.T) {
+	t.Parallel()
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/src/a.css": "a{}\n"})
+	r.gh("run-list.before", `[]`)
+	r.gh("run-list.after", r.runList(r.head, 4242, "queued", ""))
+	r.gh("run-view.json", r.runView(r.head, 4242, "completed", "success"))
+	res := r.std()
+	if res.code != 0 || res.doc.Outcome != "passed" || !strings.Contains(r.calls(), "workflow\trun\tCI\t--ref\tfeat\n") {
+		t.Fatalf("code %d doc %+v calls %s", res.code, res.doc, r.calls())
 	}
 }

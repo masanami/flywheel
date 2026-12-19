@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -189,5 +190,78 @@ func TestJ5Input_LinuxCIDeclarationChangeIsForAHumanToConfirm(t *testing.T) {
 	in := j5InputAfter(t, linuxCIOut(rec, true))
 	if !strings.Contains(in, "Linux の CI は落ちた") || strings.Contains(in, "宣言の変更を含む") {
 		t.Errorf("a failure stays a failure:\n%s", in)
+	}
+}
+
+// 記録のコミットから PR の head までが衝突の無い取り込みだけなら、その記録を今の head の記録として読む。それ以外は別の版として扱う。
+// タスクの検証だけに閉じない関数（readLinuxCIRecordedHead・markMergedIn）で確かめる。
+func TestLinuxCIRecordedHead_MergeInOnlyReadsAsTheCurrentHead(t *testing.T) {
+	t.Parallel()
+	const recorded, head = "r0", "r1"
+	pr := UpstreamPullRequestChecks{URL: "https://github.com/o/r/pull/1", Base: "main", HeadSHA: head}
+	mergeIn := func(c *fakeCompare) {
+		c.set(recorded, head, withFiles(ahead(commit("m-"+head, "main", "m0"), commit(head, "Merge", recorded, "m-"+head)), UpstreamFile{Filename: "a", Patch: "p"}))
+		c.set("main", head, ahead(commit(recorded, "fix", "p0"), commit(head, "Merge", recorded, "m-"+head)))
+		c.set("m-"+head, head, ahead(commit(recorded, "fix", "p0")))
+	}
+	conflictFix := func(c *fakeCompare) {
+		c.set(recorded, head, withFiles(ahead(commit("m-"+head, "main", "m0"), commit(head, "Merge", recorded, "m-"+head)), UpstreamFile{Filename: "a.go", Patch: "RESOLVED"}))
+		c.set("main", head, ahead(commit(recorded, "fix", "p0"), commit(head, "Merge", recorded, "m-"+head)))
+		c.set("m-"+head, head, withFiles(ahead(commit(recorded, "fix", "p0")), UpstreamFile{Filename: "a.go", Patch: "RESOLVED"}))
+	}
+	otherChange := func(c *fakeCompare) {
+		c.set(recorded, head, ahead(commit(head, "new work", recorded)))
+		c.set("main", head, ahead(commit(recorded, "fix", "p0"), commit(head, "new work", recorded)))
+	}
+	cases := []struct {
+		name  string
+		setup func(*fakeCompare) UpstreamCompareSource
+		want  linuxCIHeadReading
+	}{
+		{"merge-in only", func(c *fakeCompare) UpstreamCompareSource { mergeIn(c); return c }, linuxCIHeadMergedIn},
+		{"merge-in that fixed a conflict", func(c *fakeCompare) UpstreamCompareSource { conflictFix(c); return c }, linuxCIHeadOtherVersion},
+		{"another change", func(c *fakeCompare) UpstreamCompareSource { otherChange(c); return c }, linuxCIHeadOtherVersion},
+		{"comparison unreadable", func(c *fakeCompare) UpstreamCompareSource { return c }, linuxCIHeadOtherVersion},
+		{"no comparison source", func(*fakeCompare) UpstreamCompareSource { return nil }, linuxCIHeadOtherVersion},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := readLinuxCIRecordedHead(context.Background(), tc.setup(newFakeCompare()), recorded, pr); got != tc.want {
+				t.Fatalf("reading = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	t.Run("the same commit needs no comparison", func(t *testing.T) {
+		c := newFakeCompare()
+		same := pr
+		same.HeadSHA = recorded
+		if got := readLinuxCIRecordedHead(context.Background(), c, recorded, same); got != linuxCIHeadSame || len(c.calls) != 0 {
+			t.Fatalf("reading = %v, comparisons = %v", got, c.calls)
+		}
+	})
+
+	// 入力の文面: 取り込みだけなら今の head の記録として、結果の種類ごとの読み方（成功・失敗）を出す。別の版は「一致しない」のまま。
+	section := func(outcome string, setup func(*fakeCompare)) string {
+		c := newFakeCompare()
+		setup(c)
+		rec := &j5LinuxCIRecord{HasStep: true, Record: linuxCIRecord(recorded, outcome, "success", "")}
+		rec.markMergedIn(context.Background(), c, []UpstreamPullRequestChecks{pr})
+		return formatLinuxCISection(rec, []UpstreamPullRequestChecks{pr})
+	}
+	if got := section("passed", mergeIn); !strings.Contains(got, "衝突の無い取り込みだけなので、今の head の記録として読む") || !strings.Contains(got, "Linux の CI は成功した") || strings.Contains(got, "一致しない") {
+		t.Errorf("passed after a merge-in:\n%s", got)
+	}
+	if got := section("failed", mergeIn); !strings.Contains(got, "今の head の記録として読む") || !strings.Contains(got, "Linux の CI は落ちた") {
+		t.Errorf("failed after a merge-in:\n%s", got)
+	}
+	if got := section("passed", conflictFix); !strings.Contains(got, "一致しない") || strings.Contains(got, "Linux の CI は成功した") {
+		t.Errorf("passed before a conflict-fixing merge-in:\n%s", got)
+	}
+	// 記録が先頭と一致するときは、比べない。
+	c := newFakeCompare()
+	rec := &j5LinuxCIRecord{HasStep: true, Record: linuxCIRecord(head, "passed", "success", "")}
+	rec.markMergedIn(context.Background(), c, []UpstreamPullRequestChecks{pr})
+	if len(c.calls) != 0 || len(rec.MergedIn) != 0 {
+		t.Errorf("a matching record was compared: calls %v, merged-in %v", c.calls, rec.MergedIn)
 	}
 }

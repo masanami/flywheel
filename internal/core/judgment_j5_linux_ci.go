@@ -22,22 +22,89 @@ type j5LinuxCIRecord struct {
 	HasStep bool
 	// Record は Linux の CI の最後の記録。無ければ nil。
 	Record *ContractLinuxCI
+	// MergedIn は、記録のコミットから衝突の無い取り込みだけで動いた PR の head のコミット（markMergedIn が埋める。無ければ空）。
+	// その head の記録として、記録の版を今の head の記録と読む。
+	MergedIn map[string]bool
+}
+
+// linuxCIHeadReading は、Linux の CI の記録のコミットと PR の今の head の関係。
+type linuxCIHeadReading int
+
+const (
+	// linuxCIHeadOtherVersion は、別の版（同じコミットでも、衝突の無い取り込みだけで動いたものでもない・比べられない）。
+	linuxCIHeadOtherVersion linuxCIHeadReading = iota
+	// linuxCIHeadSame は、同じコミット。
+	linuxCIHeadSame
+	// linuxCIHeadMergedIn は、記録のコミットから、衝突の無い取り込みだけで動いた head。
+	linuxCIHeadMergedIn
+)
+
+// readLinuxCIRecordedHead は、Linux の CI の記録のコミット recorded を、pr の今の head の記録として読めるかを返す。
+// 同じコミットか、recorded から pr の head までが衝突の無い取り込みだけ（classifyContentMove のコンフリクトの解消も他の変更も含まない）なら
+// 読める。比較の口が無い・取得に失敗・衝突を直した取り込み・ほかの変更は、別の版。タスクの検証だけに閉じず、課題の単位の確かめも使える。
+func readLinuxCIRecordedHead(ctx context.Context, compare UpstreamCompareSource, recorded string, pr UpstreamPullRequestChecks) linuxCIHeadReading {
+	if recorded == "" || pr.HeadSHA == "" {
+		return linuxCIHeadOtherVersion
+	}
+	if sameCommit(pr.HeadSHA, recorded) {
+		return linuxCIHeadSame
+	}
+	if compare == nil {
+		return linuxCIHeadOtherVersion
+	}
+	repo, _, ok := parsePullRequestURL(pr.URL)
+	if !ok || pr.Base == "" {
+		return linuxCIHeadOtherVersion
+	}
+	if classifyContentMove(ClassifyHeadChange(context.WithoutCancel(ctx), compare, repo, pr.Base, recorded, pr.HeadSHA)) == contentMoveMergeInOnly {
+		return linuxCIHeadMergedIn
+	}
+	return linuxCIHeadOtherVersion
+}
+
+// markMergedIn は、記録のコミットと同じでない PR の head のうち、記録のコミットから衝突の無い取り込みだけで動いたものを MergedIn に記録する。
+// 記録が無い・先頭と一致するときは比較を呼ばない。r が nil でも何もしない。
+func (r *j5LinuxCIRecord) markMergedIn(ctx context.Context, compare UpstreamCompareSource, prs []UpstreamPullRequestChecks) {
+	if r == nil || r.Record == nil {
+		return
+	}
+	for _, pr := range prs {
+		if pr.HeadSHA != "" && sameCommit(pr.HeadSHA, r.Record.CommitSHA) {
+			return // 一致する head がある。比較は要らない
+		}
+	}
+	for _, pr := range prs {
+		if readLinuxCIRecordedHead(ctx, compare, r.Record.CommitSHA, pr) == linuxCIHeadMergedIn {
+			if r.MergedIn == nil {
+				r.MergedIn = map[string]bool{}
+			}
+			r.MergedIn[pr.HeadSHA] = true
+		}
+	}
 }
 
 // loadJ5LinuxCIRecord は、検証するタスク t の契約の実行（loadJ5QualityRecord と同じ実行）の Linux の CI の記録を読む。
-// 課題の単位の確かめ・タスクが無いとき・実行が無いときは nil。記録が壊れていても検証を止めない（記録が無いものとして扱う）。
-func loadJ5LinuxCIRecord(ctx context.Context, tx *sql.Tx, cid int64, t *Task) (*j5LinuxCIRecord, error) {
-	if t == nil {
-		return nil, nil
-	}
-	id := taskIDPtr(t)
-	if id == nil {
-		return nil, nil
-	}
+// 課題の単位の確かめ（challengeUnit。t は nil）では、その課題の上げる依頼（契約の実行の kind が reflect）の最後の 1 件の記録を読む
+// （ci-wait-once-before-main: 上げるフローも main に入れる前に Linux の CI を回し、linux_ci を残す。作業の検証と同じ規則で扱う）。
+// どちらでもないとき・実行が無いときは nil。記録が壊れていても検証を止めない（記録が無いものとして扱う）。
+func loadJ5LinuxCIRecord(ctx context.Context, tx *sql.Tx, cid int64, t *Task, challengeUnit bool) (*j5LinuxCIRecord, error) {
 	var rowID int64
 	var raw sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT id, linux_ci FROM contract_run WHERE challenge_id = ? AND task_id = ? AND kind = 'task' ORDER BY id DESC LIMIT 1`,
-		cid, *id).Scan(&rowID, &raw)
+	var err error
+	switch {
+	case t != nil:
+		id := taskIDPtr(t)
+		if id == nil {
+			return nil, nil
+		}
+		err = tx.QueryRowContext(ctx, `SELECT id, linux_ci FROM contract_run WHERE challenge_id = ? AND task_id = ? AND kind = 'task' ORDER BY id DESC LIMIT 1`,
+			cid, *id).Scan(&rowID, &raw)
+	case challengeUnit:
+		err = tx.QueryRowContext(ctx, `SELECT id, linux_ci FROM contract_run WHERE challenge_id = ? AND kind = 'reflect' ORDER BY id DESC LIMIT 1`,
+			cid).Scan(&rowID, &raw)
+	default:
+		return nil, nil
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -80,7 +147,7 @@ func formatLinuxCISection(rec *j5LinuxCIRecord, prs []UpstreamPullRequestChecks)
 		fmt.Fprintf(&b, "- 記録の説明: %s\n", g.Detail)
 	}
 	heads := make([]string, 0, len(prs))
-	matched := false
+	matched, mergedIn := false, ""
 	for _, pr := range prs {
 		if pr.HeadSHA == "" {
 			continue
@@ -88,11 +155,16 @@ func formatLinuxCISection(rec *j5LinuxCIRecord, prs []UpstreamPullRequestChecks)
 		heads = append(heads, pr.HeadSHA)
 		if sameCommit(pr.HeadSHA, g.CommitSHA) {
 			matched = true
+		} else if rec.MergedIn[pr.HeadSHA] && mergedIn == "" {
+			mergedIn = pr.HeadSHA
 		}
 	}
 	switch {
 	case len(heads) == 0:
 		b.WriteString("- 検証する版との照合: 検証する PR の head のコミットが取れていないため、この記録の版が検証する版か確かめられない。")
+	case !matched && mergedIn != "":
+		fmt.Fprintf(&b, "- 検証する版との照合: 記録した版（%s）から検証する PR の head（%s）までは、衝突の無い取り込みだけなので、今の head の記録として読む。", g.CommitSHA, mergedIn)
+		b.WriteString(linuxCIVerdict(g))
 	case !matched:
 		fmt.Fprintf(&b, "- 検証する版との照合: 記録した版は、検証する PR の head（%s）と一致しない。この結果は検証する版の根拠にならない。検証する版では、Linux の CI は確かめられていない（Linux 未確認）ものとして扱い、問いを「Linux 未確認のまま入れるか」にする。", strings.Join(heads, "、"))
 	default:
