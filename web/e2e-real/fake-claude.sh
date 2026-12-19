@@ -43,6 +43,23 @@ while IFS= read -r line; do
       esac
       continue ;;
   esac
+  # 圧縮（/compact）の文。実物の写し（internal/invoker/testdata/chat_compact_success.jsonl）と同じ形の行を返す。
+  # 「完了のしるしを出さない」を添えたときは、完了のしるし（compact_boundary）を抜いて、終わりの行だけを成功の形で返す。
+  case "$line" in
+    *'"content":"/compact'*)
+      total=$((total+1))
+      printf '%s\n' '{"type":"system","subtype":"status","status":"compacting","session_id":"s"}'
+      printf '%s\n' '{"type":"system","subtype":"status","status":null,"compact_result":"success","session_id":"s"}'
+      init
+      case "$line" in
+        *完了のしるしを出さない*) ;;
+        *) printf '%s\n' '{"type":"system","subtype":"compact_boundary","session_id":"s","compact_metadata":{"trigger":"manual","pre_tokens":31860,"post_tokens":9645}}'
+           printf '%s\n' '{"type":"user","message":{"role":"user","content":"This session is being continued from a previous conversation. Summary: (省略)"},"session_id":"s","parent_tool_use_id":null,"isReplay":false,"isSynthetic":true}'
+           printf '%s\n' '{"type":"user","message":{"role":"user","content":"<local-command-stdout>Compacted </local-command-stdout>"},"session_id":"s","parent_tool_use_id":null,"isReplay":true,"local_command_run":{"command":"compact","args":""}}' ;;
+      esac
+      printf '{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","local_command":"compact","total_cost_usd":0.%s}\n' "$total"
+      continue ;;
+  esac
   m=$((m+1))
   init
   speech "起動$n $mode 受信$m"

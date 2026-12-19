@@ -1597,6 +1597,14 @@ export interface ChatPostResponse {
   id: number;
 }
 
+export interface ChatCompactRequest {
+  instructions: string;
+}
+
+export interface ChatCompactResponse {
+  id: number;
+}
+
 export interface ChatPromptAnswerRequest {
   answers?: Record<string, string>;
   decision?: string;
