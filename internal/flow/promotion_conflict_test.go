@@ -117,7 +117,7 @@ git commit -q --no-edit
 			if fixed == p.head {
 				t.Fatal("the conflict fix was not pushed")
 			}
-			for _, want := range []string{"land-sync:conflict→land-sync-resolve", "land-push:pushed→promotion-gate", "promotion-gate:pass→promotion-push", "promotion-push:pushed→ci-route", "ci-route:integration→merge-only", "merge-only:not_merge_only→linux-ci", "linux-ci:passed→review"} {
+			for _, want := range []string{"land-sync:conflict→land-sync-resolve", "land-push:pushed→promotion-gate", "promotion-gate:pass→promotion-push", "promotion-push:unchanged→ci-route", "ci-route:integration→merge-only", "merge-only:not_merge_only→linux-ci", "linux-ci:passed→review"} {
 				if !strings.Contains(p.path(), want) {
 					t.Errorf("transitions lack %q: %s", want, p.path())
 				}
