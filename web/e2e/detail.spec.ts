@@ -138,7 +138,9 @@ test("計画承認待ちでは背景より前に承認の入口があり、期�
   await expect(judgment.getByTestId("detail-waiting")).toContainText(
     "計画の承認",
   );
-  await expect(judgment.getByTestId("detail-plan-panel-toggle")).toBeVisible();
+  await expect(judgment.getByTestId("detail-plan-panel")).toBeVisible();
+  await expect(judgment.getByTestId("plan-panel-question-count")).toBeVisible();
+  await expect(judgment.getByText("計画を開いて確かめる")).toHaveCount(0);
   const background = page.getByTestId("detail-background");
   await expect(background).toContainText("同じ通知が 2 通届く");
   expect(

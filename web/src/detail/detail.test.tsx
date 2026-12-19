@@ -416,14 +416,12 @@ it("AC-232 #808: 課題の詳細に、タスクの一覧（1 タスク 1 行。#
   ).toBeNull();
 });
 
-it("AC-233 #808 #1582: approve_plan がある課題の詳細の頭に、計画を開く口が出る（古い承認の画面へのリンクは出さない）", async () => {
+it("AC-233・AC-51f8e944: approve_plan がある課題の詳細の判断の箱には、決めてほしいことの件数の行とボタンが出て、「計画を開いて確かめる」の開閉は無い（古い承認の画面へのリンクも出さない）", async () => {
   const { root } = await open(show({ actions: ["approve_plan"] }));
   const w = q(root).getByTestId("detail-waiting");
-  expect(within(w).getByTestId("detail-plan-panel-toggle")).toBeTruthy();
-  // #1752: 開く口は共通の部品（.open-toggle）
-  expect(within(w).getByTestId("detail-plan-panel-toggle")).toHaveClass(
-    "open-toggle",
-  );
+  expect(within(w).getByTestId("detail-plan-panel")).toBeTruthy();
+  expect(within(w).queryByTestId("detail-plan-panel-toggle")).toBeNull();
+  expect(within(w).queryByText("計画を開いて確かめる")).toBeNull();
   expect(
     within(w).queryByRole("link", { name: "計画の承認の画面を開く" }),
   ).toBeNull();
@@ -1898,7 +1896,7 @@ it("構造化された最新版の計画の未回答の問いだけを、詳細�
   );
   expect(issues).not.toHaveTextContent("記録済みの問い");
   expect(issues).not.toHaveTextContent("古い問い");
-  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
+  // 問いの節は詳細の API だけで作る。承認の要約は、判断の箱が件数とボタンのために読むだけ（読むのは GET だけ）。
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
@@ -1971,7 +1969,7 @@ it("構造化計画の全問回答済みなら節を隠す", async () => {
   );
   await q(root).findByTestId("detail-background");
   expect(q(root).queryByTestId("detail-issues")).toBeNull();
-  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
 it("計画の問いへの回答が記録され課題の版が進むと、詳細の再読み込みで回答済みの問いを外す", async () => {
@@ -2167,7 +2165,6 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
     },
   });
   const { root, requests } = await open(detail, { extra: extra("chat") });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   fireEvent.change(
     await q(root).findByRole("textbox", { name: "却下の理由" }),
     { target: { value: "別の方針にする" } },
@@ -2186,7 +2183,6 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
 
   cleanup();
   const again = await open(detail, { extra: extra("issue") });
-  fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
   await q(again.root).findByRole("button", { name: "採用" });
   expect(q(again.root).queryByRole("button", { name: "却下" })).toBeNull();
 });
@@ -2228,7 +2224,6 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
   const { root, requests } = await open(detail, {
     extra: extra("improvement"),
   });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   await q(root).findByRole("button", { name: "採用" });
   expect(q(root).getByRole("button", { name: "見送り" })).toBeInTheDocument();
   fireEvent.change(
@@ -2281,7 +2276,6 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
     },
   });
   const { root, requests } = await open(detail, { extra: extra("issue") });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   fireEvent.change(
     await q(root).findByRole("textbox", { name: "見送りの理由（任意）" }),
     { target: { value: "いまはやらない" } },
@@ -2301,7 +2295,6 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
 
   cleanup();
   const again = await open(detail, { extra: extra("chat") });
-  fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
   await q(again.root).findByRole("button", { name: "承認" });
   expect(q(again.root).queryByRole("button", { name: "見送り" })).toBeNull();
 });
@@ -2342,7 +2335,6 @@ it("課題の詳細の頭で提案を「採用」すると、応答の知らせ�
       },
     },
   });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   fireEvent.click(await q(root).findByRole("button", { name: "採用" }));
   expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "「請求の集計を直す」の提案を採用しました。実装を始めます。",
@@ -2386,7 +2378,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const plan = await open(show({ actions: ["approve_plan"] }), {
     extra: needs("chat", false),
   });
-  fireEvent.click(q(plan.root).getByTestId("detail-plan-panel-toggle"));
   await q(plan.root).findByRole("button", { name: "承認" });
   hasNoCommandGuide(plan.root);
   expect(tell(plan.root)).toBeNull();
@@ -2395,7 +2386,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const improvement = await open(show({ actions: ["approve_plan"] }), {
     extra: needs("improvement", true),
   });
-  fireEvent.click(q(improvement.root).getByTestId("detail-plan-panel-toggle"));
   await q(improvement.root).findByRole("button", { name: "採用" });
   expect(tell(improvement.root)).toBeNull();
 
@@ -2404,7 +2394,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const unknown = await open(show({ actions: ["approve_plan"] }), {
     extra: needs(undefined, true),
   });
-  fireEvent.click(q(unknown.root).getByTestId("detail-plan-panel-toggle"));
   await q(unknown.root).findByRole("button", { name: "採用" });
   expect(tell(unknown.root)).toBeNull();
 
@@ -2412,7 +2401,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const proposal = await open(show({ actions: ["approve_plan"] }), {
     extra: needs("issue", true),
   });
-  fireEvent.click(q(proposal.root).getByTestId("detail-plan-panel-toggle"));
   await q(proposal.root).findByRole("button", { name: "採用" });
   hasNoCommandGuide(proposal.root);
   fireEvent.click(await q(proposal.root).findByTestId("reject-in-chat"));

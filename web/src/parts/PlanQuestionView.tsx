@@ -8,10 +8,13 @@ export function PlanQuestionView({
   q,
   recommendedMark = " 推奨",
   reason,
+  showExample = false,
 }: {
   q: PlanQuestion;
   recommendedMark?: string;
   reason?: string;
+  // 選択肢の example（選ぶとどうなるか）を出すか。空の選択肢は行を出さない。
+  showExample?: boolean;
 }) {
   const answer = q.answer;
   const answerLabel = answer ? (answer.label ?? answer.text ?? "") : null;
@@ -28,6 +31,11 @@ export function PlanQuestionView({
             {j + 1 === q.recommended && (
               <span className="plan-recommended-mark">{recommendedMark}</span>
             )}
+            {showExample && o.example ? (
+              <div className="plan-option-example" data-field="example">
+                <ClampedText text={o.example} />
+              </div>
+            ) : null}
           </li>
         ))}
       </ol>

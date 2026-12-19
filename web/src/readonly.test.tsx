@@ -352,7 +352,6 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
   await within(m).findByTestId("stages-detail");
   await within(m).findByTestId("figure-svg");
   // 計画の承認は、課題の詳細の頭の計画の部品のボタンで行う
-  fireEvent.click(await within(m).findByTestId("detail-plan-panel-toggle", {}));
   fireEvent.click(await within(m).findByTestId("plan-panel-approve"));
   await screen.findByText(/計画を承認しました。/);
   act(() =>
@@ -416,6 +415,11 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
 const outsideChat = <T extends Element>(els: Iterable<T>): T[] =>
   [...els].filter((e) => !e.closest('[data-testid="chat-panel"]'));
 
+// 却下・見送りの理由の欄（.reject-control）は、判断の箱が開かずに出るようになった（計画の承認の箱は件数とボタンだけを常に出す）。
+// 理由は押すボタンの付属で、欄の中の要素は文を入力する例外として数えから外す。
+const outsideChatAndReasons = <T extends Element>(els: Iterable<T>): T[] =>
+  outsideChat(els).filter((e) => !e.closest(".reject-control"));
+
 it("AC-124: 描画した画面の DOM に form 要素が無い（対話の欄を除く）", async () => {
   installFakes({ ...fixtures(), ...awaitingApproval() });
   const dests = destinations(["alpha", "beta"], "C-1");
@@ -439,16 +443,18 @@ it("AC-118 #814: 描画したどの画面にも、文字を入力する欄は無
   await operate(dests, (container, id) => {
     seen.push(id);
     expect(
-      outsideChat(container.querySelectorAll("input, textarea, select")),
+      outsideChatAndReasons(
+        container.querySelectorAll("input, textarea, select"),
+      ),
       id,
     ).toHaveLength(0);
     expect(
-      outsideChat(container.querySelectorAll("[contenteditable]")),
+      outsideChatAndReasons(container.querySelectorAll("[contenteditable]")),
       id,
     ).toHaveLength(0);
     for (const role of ["textbox", "searchbox", "combobox"]) {
       expect(
-        outsideChat(within(container).queryAllByRole(role)),
+        outsideChatAndReasons(within(container).queryAllByRole(role)),
         id,
       ).toHaveLength(0);
     }

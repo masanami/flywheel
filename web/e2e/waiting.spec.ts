@@ -183,7 +183,6 @@ test("#1551: 計画承認後の定期再取得で左の件数と一覧が同時�
   await expect(railCount).toHaveText("9");
   await byId(page, "C-3").locator(".waiting-head").click();
   await byId(page, "C-3").getByRole("link", { name: "詳細" }).click();
-  await page.getByTestId("detail-plan-panel-toggle").click();
   await page.getByTestId("plan-panel-approve").click();
   await expect(page.getByTestId("operation-text")).toContainText(
     "の計画を承認しました。",
@@ -415,33 +414,32 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
   await expect(rows).toHaveCount(9);
-  // 計画の承認の行: 要旨・費用の上限・決めてほしいことが出て、「承認」だけが押せる
+  // 計画の承認の行: 1 行の文・決めてほしいことが出て、「採用」ではなく承認のボタンが押せる（本文・費用の上限は出ない）
   await byId(page, "C-3").locator(".waiting-head").click();
   const plan = byId(page, "C-3").getByTestId("plan-panel");
-  await expect(plan.getByRole("button", { name: "承認" })).toBeVisible();
+  await expect(
+    plan.getByRole("button", { name: /承認/ }).first(),
+  ).toBeVisible();
   await expect(plan.getByRole("button", { name: "採用" })).toHaveCount(0);
-  await expect(plan).toContainText("費用の上限");
-  // 承認の本文がある計画は、本文が先頭に出る
   await expect(plan.locator(":scope > *").first()).toHaveAttribute(
     "data-testid",
-    "plan-panel-brief",
+    "plan-panel-start-line",
   );
-  await expect(plan.getByTestId("plan-panel-brief")).toContainText(
-    "同じ通知が重ならない",
+  await expect(plan.getByTestId("plan-panel-start-line")).toContainText(
+    "承認すると、",
   );
+  await expect(plan.getByTestId("plan-panel-brief")).toHaveCount(0);
+  await expect(plan).not.toContainText("費用の上限");
   // 提案の行: 同じ操作を「採用」で出す
   await byId(page, "C-112").locator(".waiting-head").click();
   const proposal = byId(page, "C-112").getByTestId("plan-panel");
-  await expect(proposal.getByRole("button", { name: "承認" })).toHaveCount(0);
-  // 承認の本文が無い計画は、これまでの表示（要旨。無ければ計画の本文）が先頭に出る
-  await expect(proposal.locator(":scope > *").first()).toHaveAttribute(
-    "data-testid",
-    "plan-panel-summary",
+  await expect(proposal.getByRole("button", { name: /承認/ })).toHaveCount(0);
+  // 提案の行は「採用すると、…」で始まる。承認の本文が無い計画は「なぜいま」を出さない（要旨を代わりに出さない）
+  await expect(proposal.getByTestId("plan-panel-start-line")).toContainText(
+    "採用すると、",
   );
-  await expect(proposal.getByTestId("plan-panel-summary")).toContainText(
-    "手順を一つにまとめる",
-  );
-  await expect(proposal.getByTestId("plan-panel-brief")).toHaveCount(0);
+  await expect(proposal.getByTestId("plan-panel-why")).toHaveCount(0);
+  await expect(proposal.getByTestId("plan-panel-summary")).toHaveCount(0);
   await proposal.getByRole("button", { name: "採用" }).click();
   await expect(page.getByTestId("operation-text")).toContainText(
     "の提案を採用しました。",
@@ -588,7 +586,6 @@ test("#1574: 課題の詳細の頭からも「差し戻す」ができる", asyn
 test("#1574: 課題の詳細の頭からも計画の「却下」ができる", async ({ page }) => {
   await page.goto("/#/a/alpha/challenges/C-3");
   const waiting = page.getByTestId("detail-waiting");
-  await waiting.getByTestId("detail-plan-panel-toggle").click();
   const reject = waiting.getByRole("button", { name: "却下" });
   await expect(reject).toBeDisabled();
   await waiting.getByLabel("却下の理由").fill("範囲が広すぎる");
@@ -624,7 +621,6 @@ test("#1575: 課題の詳細の頭からも、理由を書いて「見送り」�
 }) => {
   await page.goto("/?mock=waiting#/a/alpha/challenges/C-112");
   const waiting = page.getByTestId("detail-waiting");
-  await waiting.getByTestId("detail-plan-panel-toggle").click();
   await expect(waiting.getByRole("button", { name: "採用" })).toBeVisible();
   await waiting.getByLabel("見送りの理由（任意）").fill("いまはやらない");
   await waiting.getByRole("button", { name: "見送り" }).click();

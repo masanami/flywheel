@@ -31,7 +31,6 @@ import {
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
 import { ImpactTag } from "../parts/ListMarks.tsx";
-import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { Tag } from "../parts/Tag.tsx";
@@ -51,8 +50,9 @@ import { SliceSplitHold } from "./SliceSplitHold.tsx";
 import { SpecDraftHold } from "./SpecDraftHold.tsx";
 import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
 
-// 計画の承認・提案の採用の部品。開いたときだけ承認の要約を読む（詳細を開いただけでは読まない）。
-function OpenPlanPanel({
+// 計画の承認・提案の採用の箱の中身。「決めてほしいこと N 件」とボタンだけを出す（計画の中身は下の節で読める）。
+// 件数を出すので、承認の要約は詳細を開いたときに読む。
+function PlanPanelBox({
   live,
   agentName,
   id,
@@ -64,10 +64,12 @@ function OpenPlanPanel({
   onPassed,
   onFeedbackActive,
   listed,
+  readVersion,
 }: {
   live: LiveState;
   agentName: string;
   id: string;
+  readVersion: number | null;
   proposal: boolean;
   rejectable: boolean;
   rejectInChat: boolean;
@@ -77,30 +79,23 @@ function OpenPlanPanel({
   onFeedbackActive: (active: boolean) => void;
   listed: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   return (
     <div data-testid="detail-plan-panel">
-      <OpenToggle
-        data-testid="detail-plan-panel-toggle"
-        open={open}
-        openLabel="計画を開いて確かめる"
-        onToggle={() => setOpen((o) => !o)}
+      <PlanApprovalPanel
+        live={live}
+        agentName={agentName}
+        id={id}
+        variant="box"
+        readVersion={readVersion}
+        proposal={proposal}
+        rejectable={rejectable}
+        rejectInChat={rejectInChat}
+        onApproved={onApproved}
+        onRejected={onRejected}
+        onPassed={onPassed}
+        onFeedbackActive={onFeedbackActive}
+        listed={listed}
       />
-      {open ? (
-        <PlanApprovalPanel
-          live={live}
-          agentName={agentName}
-          id={id}
-          proposal={proposal}
-          rejectable={rejectable}
-          rejectInChat={rejectInChat}
-          onApproved={onApproved}
-          onRejected={onRejected}
-          onPassed={onPassed}
-          onFeedbackActive={onFeedbackActive}
-          listed={listed}
-        />
-      ) : null}
     </div>
   );
 }
@@ -237,7 +232,11 @@ export function Waiting({
             ) : null}
             {a === "approve_plan" ? (
               <>
-                <OpenPlanPanel
+                <PlanPanelBox
+                  readVersion={show.plans.reduce<number | null>(
+                    (m, p) => (m === null || p.version > m ? p.version : m),
+                    null,
+                  )}
                   live={live}
                   agentName={agentName}
                   id={id}

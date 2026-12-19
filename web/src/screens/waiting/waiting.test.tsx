@@ -492,26 +492,32 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
   expect(screen.queryByRole("button", { name: "承認" })).toBeNull();
   const plan2 = await openRow("計画の課題");
   const panel = await within(plan2).findByTestId("plan-panel");
-  // 本文の無い計画では、要旨を先頭に出す
-  expect(within(panel).getByTestId("plan-panel-summary")).toHaveTextContent(
-    "計画の要旨の文",
+  // 要約は、1 行の文と決めてほしいこととボタンだけ（要旨・費用の上限・本文は詳細ページで読む）
+  expect(within(panel).getByTestId("plan-panel-start-line")).toHaveTextContent(
+    "承認すると、作業を、上限 45 USD で始めます。",
   );
+  expect(within(panel).queryByTestId("plan-panel-summary")).toBeNull();
   expect(within(panel).queryByTestId("plan-panel-brief")).toBeNull();
-  expect(panel).toHaveTextContent("費用の上限 45 USD");
+  expect(within(panel).queryByTestId("plan-panel-budget")).toBeNull();
   expect(panel).toHaveTextContent("決めてほしいこと");
   expect(panel).toHaveTextContent("案B 推奨");
   expect(
-    within(panel).getByRole("button", { name: "承認" }),
+    within(panel).getByRole("button", { name: "おすすめのまま承認" }),
   ).toBeInTheDocument();
   expect(within(panel).queryByRole("button", { name: "採用" })).toBeNull();
+  // 詳細ページへのリンクは 1 つだけ（「計画を見る」と「詳細」を 1 つにまとめた）
+  expect(within(plan2).getAllByRole("link", { name: "詳細" })).toHaveLength(1);
+  expect(within(plan2).queryByRole("link", { name: "計画を見る" })).toBeNull();
   // 計画の論点への答えは画面から受けられないので、対話の欄へつなぐ（課題の題名と計画の問いへの答えの下書き）
   fireEvent.click(
-    within(panel).getByRole("button", { name: "対話の欄で伝える" }),
+    within(panel).getByRole("button", { name: "対話の欄で答える" }),
   );
   expect(
     screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
   ).toHaveValue("「計画の課題」の計画の問いに答えます。\n答え: ");
-  fireEvent.click(within(panel).getByRole("button", { name: "承認" }));
+  fireEvent.click(
+    within(panel).getByRole("button", { name: "おすすめのまま承認" }),
+  );
   await screen.findByTestId("operation-text");
   expect(screen.getByTestId("operation-text")).toHaveTextContent(
     "「計画の課題」の計画を承認しました。実装を始めます。",
@@ -522,7 +528,7 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
 
   const proposal = await openRow("取り込んだ提案");
   const p = await within(proposal).findByTestId("plan-panel");
-  expect(within(p).queryByRole("button", { name: "承認" })).toBeNull();
+  expect(within(p).queryByRole("button", { name: /承認/ })).toBeNull();
   fireEvent.click(within(p).getByRole("button", { name: "採用" }));
   await screen.findByText(/「取り込んだ提案」の提案を採用しました。/);
   expect(requests.find((r) => r.url.endsWith("C-3/approve"))?.body).toBe(
@@ -682,13 +688,17 @@ it("承認の版が変わっていたら承認せずに知らせ、読み直し�
   render(<App />);
   await act(async () => FakeEventSource.latest.open());
   const row = await openRow("計画の課題");
-  fireEvent.click(await within(row).findByRole("button", { name: "承認" }));
+  fireEvent.click(
+    await within(row).findByRole("button", { name: "おすすめのまま承認" }),
+  );
   await within(row).findByText(/計画が変わりました/);
   expect(screen.queryByTestId("operation-text")).toBeNull();
   expect(requests.filter(isAction)).toHaveLength(1);
   // 読み直した版 6 の要約を読み、次の承認はその版で送られる
   expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);
-  fireEvent.click(within(row).getByRole("button", { name: "承認" }));
+  fireEvent.click(
+    within(row).getByRole("button", { name: "おすすめのまま承認" }),
+  );
   await waitFor(() =>
     expect(requests.filter(isAction).at(-1)?.body).toBe('{"version":6}'),
   );
@@ -1319,9 +1329,9 @@ it("#1730: 開いた計画の承認の見出しは h2 の直下の h3 になる"
   await act(async () => FakeEventSource.latest.open());
   const row = await openRow("計画の課題");
   const panel = await within(row).findByTestId("plan-panel");
-  for (const name of ["何を・どこまで", "なぜいま", "決めてほしいこと"]) {
-    expect(within(panel).getByRole("heading", { level: 3, name })).toBeTruthy();
-  }
+  expect(
+    within(panel).getByRole("heading", { level: 3, name: "決めてほしいこと" }),
+  ).toBeTruthy();
   expect(
     within(panel).queryByRole("heading", {
       level: 4,
@@ -1331,11 +1341,11 @@ it("#1730: 開いた計画の承認の見出しは h2 の直下の h3 になる"
 });
 
 it.each([
-  ["chat", "承認"],
-  ["issue", "採用"],
+  ["chat", "おすすめのまま承認", "承認すると、"],
+  ["issue", "採用", "採用すると、"],
 ])(
-  "計画の承認の本文は文字のまま、費用の上限・決めてほしいこと・ボタンより先に出る（起票元 %s）",
-  async (source, button) => {
+  "計画の承認の要約は、1 行の文・決めてほしいこと・ボタンの順で、本文・費用・要旨は出さない（起票元 %s）。提案だけ「なぜいま」が 1 行の文の後に出る",
+  async (source, button, head) => {
     window.location.hash = "#/a/alpha/waiting";
     const { requests } = installFakes({
       ...fixtures(),
@@ -1360,18 +1370,22 @@ it.each([
     await act(async () => FakeEventSource.latest.open());
     const row = await openRow("計画の課題");
     const panel = await within(row).findByTestId("plan-panel");
-    const brief = within(panel).getByTestId("plan-panel-brief");
-    expect(brief).toHaveTextContent("# 見出しではない");
-    expect(brief).toHaveTextContent("[リンクではない](https://example.com)");
-    expect(brief).toHaveTextContent("いま要るから");
-    expect(within(brief).queryByRole("link")).toBeNull();
-    expect(
-      within(brief).queryByRole("heading", { name: "見出しではない" }),
-    ).toBeNull();
+    const line = within(panel).getByTestId("plan-panel-start-line");
+    expect(line).toHaveTextContent(head);
+    expect(within(panel).queryByTestId("plan-panel-brief")).toBeNull();
+    expect(within(panel).queryByTestId("plan-panel-budget")).toBeNull();
     expect(panel).not.toHaveTextContent("計画の要旨の文");
+    expect(panel).not.toHaveTextContent("# 見出しではない");
+    const why = within(panel).queryByTestId("plan-panel-why");
+    if (source === "issue") {
+      // 本文は文字のまま出す（Markdown にしない）
+      expect(why).toHaveTextContent("いま要るから");
+    } else {
+      expect(why).toBeNull();
+    }
     const order = [
-      brief,
-      within(panel).getByTestId("plan-panel-budget"),
+      line,
+      ...(why ? [why] : []),
       within(panel).getByTestId("plan-panel-topics"),
       within(panel).getByRole("button", { name: button }),
     ];
