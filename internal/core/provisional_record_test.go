@@ -397,7 +397,7 @@ func TestProvisional_ApprovePlanDecisionTextWithFiledChallenges(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := c.s.db.Write(ctx, func(tx *sql.Tx) error {
-				return recordProvisionalDecisions(ctx, tx, a.ID, nil, &provisionalApproval{Size: "L", FiledChallengeIDs: tc.filed}, nil)
+				return recordProvisionalDecisions(ctx, tx, a.ID, provisionalRecordOptions{Approval: &provisionalApproval{Size: "L", FiledChallengeIDs: tc.filed}})
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -475,7 +475,7 @@ func TestProvisional_DecisionTextsOfTheOtherHandsAreVerbatim(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil, nil) }); err != nil {
+		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, provisionalRecordOptions{}) }); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		var got string
@@ -507,7 +507,7 @@ func TestProvisional_HelperIgnoresActionsThatAreNotExecutedDecisions(t *testing.
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil, nil) }); err != nil {
+		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, provisionalRecordOptions{}) }); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}

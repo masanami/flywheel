@@ -114,7 +114,7 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 			return "", err
 		}
 		// 数えは、決めるときの値で見る（モードを変えた後の「始められるもの」と、次の回りが合うように）。
-		work, err := s.countRoundWork(ctx, s.liveDeclaration(in.AgentDecl), in.ConnDecl, cycleDBIDOf(cycleID))
+		work, err := s.countRoundWork(ctx, s.liveDeclaration(in.AgentDecl), s.liveConnectors(in.ConnDecl), cycleDBIDOf(cycleID))
 		if err != nil {
 			return "", err
 		}

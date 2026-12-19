@@ -155,10 +155,10 @@ func TestJ2Prompt_LimitIsTheBodySizePlusTheHeadroom(t *testing.T) {
 }
 
 // AC-408（docs/features/request-to-plan-s2b.md。S2a の天井 20 KiB を置き換える）: j2.md の上限は天井を超えない。
-// 天井は AC-408 の 21 KiB から、区画「要求の文書」の 1 行（docs/features/request-document.md の AC-324520e6）を入れるために 22 KiB へ、取り込み元の範囲の基準（docs/features/partial-source-issue-scope.md）を入れるために 23 KiB（23552）へ、範囲外の達成条件の外し方と変えない資材の値を固定しない規律を入れるために 24 KiB（24576。既存の文を削ると振る舞いが変わるため）へ上げた（理由は prompts.go の judgmentPromptLimit のコメント）。
+// 天井は AC-408 の 21 KiB から、区画「要求の文書」の 1 行（docs/features/request-document.md の AC-324520e6）を入れるために 22 KiB へ、取り込み元の範囲の基準（docs/features/partial-source-issue-scope.md）を入れるために 23 KiB（23552）へ、範囲外の達成条件の外し方と変えない資材の値を固定しない規律を入れるために 24 KiB（24576。既存の文を削ると振る舞いが変わるため）へ、選択肢ごとの「選ぶとどうなるか」の決まりと、実際に届く値の確かめと残りの登録の書き方を入れるために 25 KiB（25600）へ上げた（理由は prompts.go の judgmentPromptLimit のコメント）。
 func TestJ2Prompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit["j2.md"]; limit > 24576 {
-		t.Errorf("j2.md limit %d bytes, want <= 24576", limit)
+	if limit := judgmentPromptLimit["j2.md"]; limit > 25600 {
+		t.Errorf("j2.md limit %d bytes, want <= 25600", limit)
 	}
 }
 
@@ -242,9 +242,41 @@ func TestChatPrompt_LimitIsRaisedAndCoversTheBody(t *testing.T) {
 	}
 }
 
-// AC-213 の天井を S1 の 7200 バイトから仮決めの確認の節（616 バイト）の分だけ上げる。
+// AC-213 の天井を S1 の 7200 バイトから仮決めの確認の節（616 バイト）の分と、使うフローを変える案内の 1 行（300 バイト。
+// docs/features/plan-flow-selection.md）の分だけ上げる。
 func TestChatPrompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit[chatPromptFile]; limit > 7816 {
-		t.Errorf("chat.md limit %d bytes, want <= 7816", limit)
+	if limit := judgmentPromptLimit[chatPromptFile]; limit > 8116 {
+		t.Errorf("chat.md limit %d bytes, want <= 8116", limit)
 	}
+}
+
+// AC-18086e97（docs/features/plan-approval-summary.md）: j2.md の論点の項は、問いの選択肢ごとに「選ぶとどうなるか」を 1 文で example に書く決まりを持つ。
+// 出力の型は変えない（example は既にある欄）。
+func TestJ2Prompt_TopicOptionsCarryAOneSentenceOutcomeInExample(t *testing.T) {
+	line := promptLine(t, promptSection(t, j2Instructions(t), "## 判断"), "   - 論点（topics）:")
+	requirePhrases(t, "the topic option rule", line,
+		"選択肢 2〜5 個", "その選択肢を選ぶとどうなるかを 1 文で書いた example", "選択肢ごとに必ず書く")
+}
+
+// 計画の点検: 既存の仕組みが出す値は、出す側のコードで確かめた実際に届く値を body に書き、
+// 出す側の形を入力にした試験を達成条件に入れる。
+func TestJ2Prompt_ChecksTheValueTheExistingMechanismActuallyDelivers(t *testing.T) {
+	line := promptLine(t, promptSection(t, j2Instructions(t), "## 計画の点検"), "- 計画の条件・対象の判定・試験が、既存の仕組みが出す値や形を前提にするとき")
+	requirePhrases(t, "the delivered value rule", line,
+		"その値を出す側のコードを読み", "受け手に実際に届く値（途中の変換の後の値）をタスクの body に書く", "読めなければ『未確認』と添える",
+		"出す側が実際に出す形を入力にした試験で、機能が働くこと", "手で作った値だけの試験を根拠にしない")
+}
+
+// 選び方の指針: 大きすぎる課題の残りは、同じ課題で足す前提にせず、別の課題としての登録を書く。
+func TestJ2Prompt_WritesTheRemainderAsARegistrationNotAReplan(t *testing.T) {
+	line := promptLine(t, promptSection(t, j2Instructions(t), "## 選び方の指針"), "- 担当範囲の課題を")
+	requirePhrases(t, "the oversized rule", line,
+		"最初の区切りまでを計画とする", "同じ課題で後から計画を作り直して足す前提にしない", "追う先が無くなるため",
+		"課題を終える前に別の課題として登録が要ること（登録済みの分は除く）", "approval_brief の what と最後のタスクの body の末尾に書く",
+		"登録は親かオーナーの段とし、委譲の子の手順や達成条件に入れない")
+	if strings.Contains(line, "残りは最後のタスクの body の末尾に書く。") {
+		t.Errorf("the old remainder rule is still there")
+	}
+	sec := promptSection(t, j2Instructions(t), "## 計画の点検")
+	requirePhrases(t, "the child issue rule", sec, "続きの課題の登録は、上流の Issue の起票に当たらない")
 }

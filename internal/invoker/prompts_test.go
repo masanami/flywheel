@@ -205,13 +205,13 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   24536,
+		"j2.md":   25594,
 		"j3.md":   8192,
 		"j5.md":   18817,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   19058,
-		"chat.md": 7816,
+		"sv.md":   20225,
+		"chat.md": 8116,
 
 		"chat_requirements.md": 4586,
 	}
@@ -1095,10 +1095,14 @@ func TestJ2Prompt_SaysTheLightFlowIsTheDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Instructions(J2): %v", err)
 	}
-	line := promptLine(t, ins, "- フローは「標準の実装」を既定にする。")
+	line := promptLine(t, ins, "- フローは「標準の実装」が選べるなら既定。")
 	requirePhrases(t, "j2.md", line,
-		"「重い実装」を選ぶのは、戻せないもの（ストアの移行・main へ入れる操作の判定・承認の扱い）に触るタスクだけ",
-		"core・API・出力の形・新しい画面に触ること、ファイル数や受入基準の件数が多いことは、重い実装を選ぶ理由にしない")
+		"「重い実装」は戻せないもの（ストアの移行・main へ入れる操作の判定・承認の扱い）に触るタスクだけ",
+		"core・API・出力の形・新しい画面に触ること、ファイル数や受入基準の件数が多いことは理由にしない")
+	// docs/features/plan-flow-selection.md: 標準の実装が選べないとき・選べる操作が 1 つのときの選び方。
+	requirePhrases(t, "j2.md", promptLine(t, ins, "- システム以外のフローは"),
+		"合わなければ「標準の実装」、無ければ最も合うもの",
+		"「フロー:」のある操作が 1 つだけなら flow_reason に設定で固定と書く")
 	for _, gone := range []string{"迷ったら標準のフロー", "簡略なフロー（ticket-light）", "標準のフロー（ticket）"} {
 		if strings.Contains(ins, gone) {
 			t.Errorf("j2.md still contains %q", gone)
@@ -1241,10 +1245,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 19058 バイト（ci-wait-once-before-main S1 で Linux の CI が落ちた待ちの答え方を足した本文 18758 バイトに余白 300 バイトを足した値。もとは S3 で品質検査の待ちの決まりを足した本文 15928 バイトに、余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 20225 バイト（S5 の区分の節・C-210 の説明の節・ci-wait-once-before-main S1 の Linux の CI が落ちた待ちの答え方を足した本文 19925 バイトに、余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 19058 {
-		t.Errorf("sv.md limit = %d bytes, want 19058", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 20225 {
+		t.Errorf("sv.md limit = %d bytes, want 20225", got)
 	}
 }
 
@@ -1357,4 +1361,29 @@ func TestSVPrompt_LinuxCIFailedWaitIsAnsweredFromTheRunRecord(t *testing.T) {
 	}
 	requirePhrases(t, "sv.md", body, "main に入れる前の Linux の CI が落ちた待ち", "Linux の CI の実行の URL と失敗したログの末尾",
 		"ログから決められないときと止めるべきときは上げる", "`abort` は選ばず")
+}
+
+// 仮決めの区分（docs/features/supervisor-provisional-decisions.md の S5）: 監督役の指示文の本文に、見てほしいものと記録だけのものを分ける基準と、
+// どちらか迷うときは見てほしいものにすることが入っている（実行時に使う資材の本文の確認。監督役が実際に正しく分けることは試験にしない）。
+func TestSVPrompt_ReviewClassSection_HasTheCriteriaAndTheTieBreak(t *testing.T) {
+	body, err := Instructions(core.JudgmentSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := promptSection(t, body, "## 区分・要約・理由・ほかの案")
+	t.Run("the criteria that separate the two classes", func(t *testing.T) {
+		requirePhrases(t, "the section", sec,
+			"使う人から見た動き・費用・データの扱いが変わるもの",
+			"完成の条件（受入基準）の書き方だけを決めたもの",
+			"落ちた検査の直しや回し直し")
+	})
+	t.Run("when in doubt it is a thing to look at", func(t *testing.T) {
+		requirePhrases(t, "the section", sec, "どちらか迷うときは、見てほしいものにする")
+	})
+	t.Run("the four keys, placed on each answer and at the top level for the proceed", func(t *testing.T) {
+		requirePhrases(t, "the section", sec, "review_class", "summary", "reason", "alternatives", "答えの並びの各要素", "出力の最上位")
+	})
+	t.Run("the class does not change whether to answer or escalate", func(t *testing.T) {
+		requirePhrases(t, "the section", sec, "答えてよいか・上げるかの判断を変えない")
+	})
 }

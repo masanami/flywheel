@@ -31,6 +31,13 @@ type SupervisorQuestion struct {
 	Question string            `json:"question"`
 	Answer   string            `json:"answer"`
 	Basis    []SupervisorBasis `json:"basis"`
+	// ReviewClass 以下の 4 つは、この答えの仮決めの区分・要約・理由・ほかの案（S5。applyDeclaration が答えたときに入れる）。
+	// 人あてのゲートへの答えは、結果が決まった後に仮決めを書くので、答えたときの申告をここから引き継ぐ。区分は記録するときに決めた値
+	// （review・record_only）。無い要素（S5 の前の記録）は見てほしいものとして読む。
+	ReviewClass  string   `json:"review_class,omitempty"`
+	Summary      string   `json:"summary,omitempty"`
+	Reason       string   `json:"reason,omitempty"`
+	Alternatives []string `json:"alternatives,omitempty"`
 }
 
 // SupervisorAction は対処の記録 1 件。
@@ -532,7 +539,7 @@ func (s *Store) finishSupervisorGateAction(ctx context.Context, id int64, result
 		if result != ActionExecuted {
 			return nil
 		}
-		return recordProvisionalDecisions(ctx, tx, id, nil, nil, nil)
+		return recordProvisionalDecisions(ctx, tx, id, provisionalRecordOptions{})
 	})
 	if err != nil {
 		return false, classifyReadWriteErr(err)

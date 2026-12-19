@@ -560,6 +560,27 @@ export const FLOW_LABELS: Record<string, string> = {
   reflect: "統合ブランチを上げる（reflect）",
 };
 
+// 計画の承認の要約（あなた待ち）の 1 行の文で、フローを「標準」「重い」に数える名前（FLOW_LABELS の表と食い違わない）。
+// 表に無い名前（最小の実装など）は、どちらでもない。
+export const STANDARD_FLOW_NAMES: readonly string[] = [
+  "impl",
+  "impl-codex",
+  "ticket",
+  "ticket-codex",
+];
+export const HEAVY_FLOW_NAMES: readonly string[] = [
+  "impl-heavy",
+  "impl-heavy-codex",
+];
+
+// 計画の承認で答えが要る問いがあるときのボタンの言葉と、おすすめと違う答えの案内。
+export const PLAN_APPROVE_RECOMMENDED_LABEL = "おすすめのまま承認";
+export const PLAN_ANSWER_IN_CHAT_LABEL = "対話の欄で答える";
+export const PLAN_ANSWER_REPLAN_NOTE =
+  "おすすめと違う答えにすると、計画を作り直してから、もう一度承認をお願いします。";
+export const NO_OPEN_QUESTIONS_TEXT = "答えが要る問いはありません。";
+export const OPEN_QUESTIONS_HEADING = "決めてほしいこと";
+
 // タスクにフローを出す行の見出しと、理由の見出し・行頭。
 export const TASK_FLOW_LABEL = "フロー";
 export const TASK_FLOW_REASON_HEADING = "フローを選んだ理由";
@@ -578,6 +599,9 @@ export const SEND_HINT = "⌘+Enter で送信・Windows と Linux は Ctrl+Enter
 export const CONTEXT_USED_TITLE = "会話のコンテキストを使った割合";
 // 上の帯の「あなた待ち」の件数の丸に添える説明（#1759）。
 export const WAITING_COUNT_TITLE = "あなたの判断を待っているもの";
+// 上の帯の「任せた判断」の件数の説明（急ぎではない・あなた待ちとは別）。
+export const DECISIONS_COUNT_TITLE =
+  "代わりに決めたことのうち、確かめていない見てほしいもの（急ぎではありません）";
 
 // 開閉・閉じるのボタンと、値が決まっていないときの語（複数の画面が使う）。
 export const OPEN_LABEL = "開く";

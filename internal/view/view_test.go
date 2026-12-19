@@ -58,7 +58,7 @@ func TestShowSourceBindingNullAndPlanSpec(t *testing.T) {
 // （CLI の --json の出力をバイト単位で保つ前提。encoding/json は map のキーを辞書順で出していた）。
 func TestStructFieldsAreInKeyOrder(t *testing.T) {
 	types := []any{
-		view.Challenge{}, view.Task{}, view.ApprovalPlanTask{}, view.TaskDelegateStep{}, view.Plan{}, view.PlanDetail{}, view.Approval{}, view.Hold{}, view.Operation{},
+		view.Challenge{}, view.Task{}, view.ApprovalPlanTask{}, view.TaskDelegateStep{}, view.Plan{}, view.PlanDetail{}, view.PlanDetailTask{}, view.Approval{}, view.Hold{}, view.Operation{},
 		view.SourceBinding{}, view.Run{}, view.Activity{}, view.ChallengeResponse{}, view.ChallengeWithPlanResponse{},
 		view.ChallengeApprovalResponse{}, view.ChallengeHoldResponse{}, view.OperationResponse{},
 		view.OperationShowChallenge{}, view.OperationTarget{}, view.OperationShowResponse{},
@@ -109,14 +109,14 @@ func TestFromApprovalPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"approval":{"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":"d","kind":"completion","mergeability_note":"","other_pending_operations":[{"id":"OP-2","kind":"delete","summary":"del"}],"pairs":[],"plan":null,"releases":[{"approved_with_completion":true,"excluded_note":null,"excluded_reason":null,"head_sha":"abc","id":"OP-1","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel"},{"approved_with_completion":false,"excluded_note":"承認していない head で既にマージされ、承認を取り消した release です（承認し直せません。差し戻しは reject \u003cOP-ID\u003e）","excluded_reason":"merged_unapproved","head_sha":null,"id":"OP-3","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel3"}],"spec_draft_answers":[],"spec_path":null,"stages":` + emptyStages + `,"tasks":[],"title":"t","uses_integration":null,"version":4}}`
+	want := `{"approval":{"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":"d","kind":"completion","mergeability_note":"","other_pending_operations":[{"id":"OP-2","kind":"delete","summary":"del"}],"pairs":[],"plan":null,"provisional_ids":[],"releases":[{"approved_with_completion":true,"excluded_note":null,"excluded_reason":null,"head_sha":"abc","id":"OP-1","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel"},{"approved_with_completion":false,"excluded_note":"承認していない head で既にマージされ、承認を取り消した release です（承認し直せません。差し戻しは reject \u003cOP-ID\u003e）","excluded_reason":"merged_unapproved","head_sha":null,"id":"OP-3","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel3"}],"spec_draft_answers":[],"spec_path":null,"stages":` + emptyStages + `,"tasks":[],"title":"t","uses_integration":null,"version":4}}`
 	if string(b) != want {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}
 
 	plan := &core.ApprovalPreview{ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindPlan, Version: 2, PlanVersion: 3, PlanBody: "B"}
 	b, _ = json.Marshal(view.FromApprovalPreview(plan, nil))
-	want = `{"approval":{"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"has_source_binding":false,"source_issue_scope":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"releases":[],"spec_draft_answers":[],"spec_path":null,"stages":` + emptyStages + `,"tasks":[],"title":"t","uses_integration":null,"version":2}}`
+	want = `{"approval":{"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"has_source_binding":false,"source_issue_scope":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"provisional_ids":[],"releases":[],"spec_draft_answers":[],"spec_path":null,"stages":` + emptyStages + `,"tasks":[],"title":"t","uses_integration":null,"version":2}}`
 	if string(b) != want {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}
@@ -746,5 +746,18 @@ func TestFromApprovalPreview_CompletionBrief(t *testing.T) {
 	want := `"completion_brief":{"changes":"CHANGES","recommendation":"check","recommendation_reason":"REASON","remaining":"REMAINING","verification":"VERIFICATION"}`
 	if !strings.Contains(string(b), want) {
 		t.Errorf("got %s, want it to contain %s", b, want)
+	}
+}
+
+// 承認の要約の provisional_ids は、未確認の見てほしいものの ID だけ（要約・理由などの行の中身は載せない）。
+func TestFromApprovalPreview_ProvisionalIDsCarryOnlyTheIDs(t *testing.T) {
+	p := &core.ApprovalPreview{ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindCompletion,
+		PendingReviews: []core.ProvisionalDecision{{ID: "PD-2", Summary: "SUMMARY-MARKER", Reason: "REASON-MARKER"}, {ID: "PD-5"}}}
+	b, err := json.Marshal(view.FromApprovalPreview(p, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b); !strings.Contains(got, `"provisional_ids":["PD-2","PD-5"]`) || strings.Contains(got, "MARKER") {
+		t.Errorf("summary = %s, want only the ids", got)
 	}
 }

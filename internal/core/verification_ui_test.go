@@ -22,13 +22,14 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 		actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass,
 		actionAnswer, actionAnswerPlan, actionWithdraw, actionBudget, actionOperationApprove, actionOperationReject,
 		actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionGoalAttach, actionGoalDetach,
+		actionProvisionalConfirm, actionProvisionalCorrect,
 	}
 	for _, a := range all {
 		if !registryPermits(ChannelCLI, VerificationTTYConfirm, a) {
 			t.Errorf("(cli, tty_confirm) must permit %q", a)
 		}
 		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionReject || a == actionPass ||
-			a == actionGoalAdd || a == actionGoalEdit || a == actionGoalWithdraw
+			a == actionGoalAdd || a == actionGoalEdit || a == actionGoalWithdraw || a == actionProvisionalConfirm || a == actionProvisionalCorrect
 		if got := registryPermits(ChannelUI, VerificationNone, a); got != want {
 			t.Errorf("(ui, none) permit %q = %v, want %v", a, got, want)
 		}
@@ -267,4 +268,9 @@ func writeAgentJSONAt(t *testing.T, ws, content string) {
 	if err := os.WriteFile(agentFilePath(ws), []byte(content), 0o644); err != nil {
 		t.Fatalf("write agent.json: %v", err)
 	}
+}
+
+// invokerAttestationForTest は経路 invoker・方式 none の本人確認を直接組み立てる（公開の入口 Verify は経路 invoker を受けない）。
+func invokerAttestationForTest(id string) Attestation {
+	return Attestation{actor: "sv", channel: ChannelInvoker, verification: VerificationNone, target: id}
 }

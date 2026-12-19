@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ActivityBadge } from "../activity.tsx";
-import type { Task } from "../api/types.gen.ts";
+import type { Task, TreeTask } from "../api/types.gen.ts";
 import {
   PHASE_LABELS,
   TASK_ADDED_TREE_MARK,
@@ -8,9 +8,20 @@ import {
   label,
 } from "../labels.ts";
 import { Tag } from "../parts/Tag.tsx";
-import { NO_TASKS_TEXT } from "../tree/TaskTree.tsx";
-import type { TreeNode } from "../tree/layout.ts";
 import { TaskFlowBody, hasFlow } from "./TaskFlow.tsx";
+
+export const NO_TASKS_TEXT = "タスクはまだありません。";
+
+// 行の部品が使う項目だけの型。計画のタスク（id・費用を持たない）も、そのまま渡せる。
+export type TreeNode = Pick<
+  TreeTask,
+  "key" | "title" | "depends_on" | "phase"
+> & {
+  id?: string | null;
+  progress?: string | null;
+  added?: boolean;
+  activity?: TreeTask["activity"];
+};
 
 export const TASK_DETAIL_LINK = "詳細";
 export const DEPENDS_LABEL = "依存";

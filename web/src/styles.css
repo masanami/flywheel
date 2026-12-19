@@ -729,32 +729,6 @@ body {
   }
 }
 
-/* タスクのツリー */
-.task-box[data-phase="running"] {
-  background: var(--phase-running-bg);
-  border-color: var(--phase-running-border);
-}
-.task-box[data-phase="waiting"] {
-  background: var(--phase-waiting-bg);
-  border-color: var(--board-needs-human-border);
-}
-.task-box[data-phase="next"] {
-  background: var(--phase-next-bg);
-  border-color: var(--phase-next-border);
-}
-.task-box[data-phase="blocked"] {
-  background: var(--phase-blocked-bg);
-  border-color: var(--phase-blocked-border);
-}
-.task-box[data-phase="done"] {
-  background: var(--phase-done-bg);
-  border-color: var(--phase-done-bg);
-  color: var(--board-muted-fg);
-}
-.task-box[data-phase="cancelled"] {
-  background: var(--phase-cancelled-bg);
-  border-color: var(--board-error-fg);
-}
 /* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の種類（parts/Tag.tsx の TAG_TONES）だけ。
  * 置き場所に固有の調整（位置・塗り）は、画面ごとのクラス（.work-count など）の側に置く。
  */
@@ -866,60 +840,6 @@ body {
   background: var(--prio-p4-fill);
   border-color: var(--prio-p4-fill);
 }
-.tree-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-  margin-top: 0.5rem;
-  border: 1px solid var(--board-card-border);
-  border-radius: var(--radius-xl);
-  background: var(--board-card-bg);
-}
-.tree-canvas {
-  position: relative;
-}
-.tree-edges {
-  position: absolute;
-  left: 0;
-  top: 0;
-}
-.tree-edges path {
-  fill: none;
-  stroke: var(--phase-blocked-border);
-  stroke-width: 2.5;
-}
-.task-box {
-  position: absolute;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 0.25rem 0.5rem;
-  border: 2px solid var(--phase-border);
-  border-radius: 9px;
-  color: var(--board-fg);
-  text-decoration: none;
-  overflow: hidden;
-}
-/* 後から足したタスクは点線の枠 */
-.task-box[data-added="true"] {
-  border-style: dashed;
-}
-.task-phase {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--board-muted-fg);
-}
-a.task-box:hover {
-  border-color: var(--board-link);
-}
-.task-title {
-  font-size: 0.85rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* 課題・タスクの詳細の共通スタイル */
 .detail {
   min-width: 0;
@@ -1618,4 +1538,128 @@ div.hint {
 }
 .explained-record {
   margin-top: 0.5rem;
+}
+
+/* 詳細ページの「計画のタスク」（承認を待つ版。detail/PlanTasks.tsx）。進行図・まとまりごとの一覧・行の開閉。
+ * 青い印（待つ相手の番号）は枠線で示し、色だけに頼らない（行に「5 が待つ作業」の文も出す）。 */
+.plan-tasks-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.plan-tasks-head > h3 {
+  margin: 0;
+}
+.plan-diagram {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-1-5);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-diagram-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-1);
+}
+.plan-diagram-number,
+.plan-task-toggle {
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-pill);
+  min-width: 1.75em;
+  max-width: 100%;
+  padding: 0 var(--space-1-5);
+}
+.plan-diagram-number[data-awaited="true"],
+.plan-task-toggle[data-awaited="true"] {
+  border: 2px solid var(--st-confirm);
+  color: var(--st-confirm);
+  background: var(--st-confirm-bg);
+  font-weight: bold;
+}
+.plan-groups,
+.plan-task-rows {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+.plan-groups {
+  border-left: 2px solid var(--board-card-border);
+  padding-left: var(--space-3);
+}
+.plan-group + .plan-group {
+  margin-top: var(--space-3);
+}
+.plan-group-heading {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.plan-task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) 0;
+  cursor: pointer;
+}
+.plan-task-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-task-body {
+  margin: var(--space-1) 0 var(--space-2) var(--space-6, 2em);
+  overflow-wrap: anywhere;
+}
+.plan-task-body p {
+  margin: var(--space-1) 0;
+}
+.plan-needs,
+.plan-previous-tasks {
+  margin-top: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+/* 詳細ページの並び（計画の承認待ちの札・費用の上限・AI が決めたこと） */
+.detail-plan-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0;
+}
+.detail-cost > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.detail-cost dt {
+  min-width: 8em;
+}
+.detail-cost dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.detail-ai-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+.detail-ai-list > li > details {
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
+}
+.detail-ai-list summary {
+  cursor: pointer;
+}
+details.detail-section > summary {
+  cursor: pointer;
+  font-weight: 600;
 }

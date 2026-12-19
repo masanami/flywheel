@@ -118,7 +118,7 @@ func TestApprovalSummaryForPlan(t *testing.T) {
 		"conditions_after_release": `[]`, "conditions_after_release_heading": `"main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:"`,
 		"pairs": `[]`, "stages": `{"actual":null,"expected":null,"figure":null,"issues":null,"issues_answer":null,"non_goals":null}`,
 		"conflict_fixes": `[]`, "tasks": `[]`, "uses_integration": `null`, "completion_brief": `null`,
-		"spec_draft_answers": `[]`, "spec_path": `null`,
+		"spec_draft_answers": `[]`, "spec_path": `null`, "provisional_ids": `[]`,
 	}
 	for k, w := range want {
 		if got[k] != w {

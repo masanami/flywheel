@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 // 画面の行き先は URL のハッシュに持つ（ルーティングのライブラリは使わない）。
 //   #/all                                  すべて
-//   #/a/<名前>/waiting|work|goals|flows|settings|other  新しい画面（あなた待ち・仕事の状態・目標と優先度・フロー・設定・その他）
+//   #/a/<名前>/waiting|work|goals|flows|settings|decisions|other  新しい画面（あなた待ち・仕事の状態・目標と優先度・フロー・設定・任せた判断・その他）
 //   #/a/<名前>/flows/<フローの内部の名前>   フローの画面の「詳細」のタブ（選んだフローを URL に持つ）
 //   #/a/<名前>/challenges/<課題>           課題の詳細
 //   #/a/<名前>/challenges/<課題>/plan      課題の詳細（計画の本文の節を開く）
@@ -22,6 +22,7 @@ export const AGENT_SCREENS = [
   "goals",
   "flows",
   "settings",
+  "decisions",
   "other",
 ] as const;
 export type AgentScreen = (typeof AGENT_SCREENS)[number];

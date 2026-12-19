@@ -16,15 +16,6 @@ const (
 
 	// j1BaseLimit は、節を足す前の上限（バイト）。
 	j1BaseLimit = 4096
-	// chatRequestDocumentDelta は、節「仕様づくりの後」を節「要求の文書」に置き換えたこと等による上限の増分
-	// （docs/features/request-document.md。差のバイト数）。
-	chatRequestDocumentDelta = 430
-	// chatRequirementsDelta は、要求づくりの手順に従う行を足したことによる上限の増分
-	// （docs/features/chat-requirements.md。天井の 6912 まで）。
-	chatRequirementsDelta = 67
-	// chatFlywheelSectionDelta は、入力の区画に「flywheel の文」の説明の 1 行を足したことによる上限の増分
-	// （docs/features/chat-speaks-first.md S1。6912 から 7200 へ）。
-	chatFlywheelSectionDelta = 288
 )
 
 // addedSectionBytes は、body に足した節 heading のバイト数（見出しの行から次の「## 」の見出しの直前まで。
@@ -225,8 +216,11 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 
 // AC-212
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
-	added := addedSectionBytes(t, chatInstructions(t), "## 仮決めの確認")
-	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta+chatRequirementsDelta+chatFlywheelSectionDelta+added; got != want {
+	// 仮決めの確認の節を件数とリンクだけの形に直したが、上限は上げない（節の置き換えで収める）。
+	const beforePlanFlowLine = 7816
+	// 使うフローを変えたいと言われたときの案内の 1 行（300 バイト。docs/features/plan-flow-selection.md）を足した分。
+	const chatPlanFlowLineDelta = 300
+	if got, want := judgmentPromptLimit[chatPromptFile], beforePlanFlowLine+chatPlanFlowLineDelta; got != want {
 		t.Errorf("chat.md limit %d bytes, want %d", got, want)
 	}
 	if got, want := len(chatInstructions(t)), judgmentPromptLimit[chatPromptFile]; got > want {

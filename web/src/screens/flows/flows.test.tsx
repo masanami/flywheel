@@ -209,7 +209,14 @@ it("AC-56a7fefd: 上の帯の「目標と優先度」と「設定」の間に「
     within(nav)
       .getAllByRole("link")
       .map((a) => a.textContent),
-  ).toEqual(["あなた待ち", "仕事の状態", "目標と優先度", "フロー", "設定"]);
+  ).toEqual([
+    "あなた待ち",
+    "仕事の状態",
+    "目標と優先度",
+    "フロー",
+    "設定",
+    "任せた判断",
+  ]);
   fireEvent.click(within(nav).getByRole("link", { name: "フロー" }));
   await waitFor(() => expect(window.location.hash).toBe("#/a/alpha/flows"));
   expect(await screen.findByTestId("flows-screen")).toBeInTheDocument();

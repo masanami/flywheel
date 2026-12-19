@@ -79,6 +79,7 @@ function summary(over: Partial<ApprovalSummary> = {}): {
         { id: "O-2", kind: "delete", summary: "古いデータの削除" },
       ],
       pairs: [],
+      provisional_ids: [],
       plan: null,
       spec_draft_answers: [],
       spec_path: null,
@@ -196,15 +197,61 @@ async function open() {
   return await screen.findByTestId("challenge-detail");
 }
 
-it("AC-207: approve_plan を持つ課題の詳細は、計画を開くまで承認のボタンを出さず、承認の要約を読まない（#811 #1582）", async () => {
-  const { requests } = setup("awaiting_plan_approval", ["approve_plan"]);
+// AC-51f8e944: 判断の箱は決めてほしいことの件数とボタンだけ。「計画を開いて確かめる」は無く、計画の中身は箱に出ない。
+it("AC-207・AC-51f8e944: approve_plan を持つ課題の詳細の判断の箱は、「計画を開いて確かめる」を出さず、決めてほしいことの件数とボタンだけを出す", async () => {
+  setup("awaiting_plan_approval", ["approve_plan"], {
+    [APPROVAL]: summary({
+      kind: "plan",
+      version: 4,
+      plan: {
+        body: "本文",
+        summary: "方針",
+        budget_usd: 1,
+        budget_limit_usd: 5,
+        budget_limit_reason: "調査が要る",
+        uses_integration: null,
+        issue_repo: "o/r",
+        brief: null,
+        tasks: [],
+        topics: [
+          {
+            title: "論点",
+            decision: "決めたこと",
+            questions: [
+              {
+                number: 1,
+                question: "どちらか。",
+                recommended: 1,
+                options: [{ label: "案A", example: null }],
+                answer: null,
+              },
+            ],
+          },
+        ],
+        version: 4,
+      },
+    } as unknown as Partial<ApprovalSummary>),
+  });
   const m = await open();
-  await within(m).findByTestId("detail-plan-panel-toggle");
+  const box = await within(m).findByTestId("detail-plan-panel");
   expect(
-    within(m).queryByRole("button", { name: /^承認/, hidden: true }),
-  ).toBeNull();
-  // 詳細を開いただけでは承認の要約を読まない（読むのは、部品を開いたとき）
-  expect(requests.some((r) => r.url === APPROVAL)).toBe(false);
+    await within(box).findByTestId("plan-panel-question-count"),
+  ).toHaveTextContent("決めてほしいこと 1 件");
+  expect(within(box).getByTestId("plan-panel-approve")).toHaveTextContent(
+    "おすすめのまま承認",
+  );
+  expect(within(box).getByTestId("answer-in-chat")).toHaveTextContent(
+    "対話の欄で答える",
+  );
+  expect(within(box).queryByRole("link")).toBeNull();
+  expect(within(m).queryByTestId("detail-plan-panel-toggle")).toBeNull();
+  expect(within(m).queryByText("計画を開いて確かめる")).toBeNull();
+  for (const t of [
+    "plan-panel-topics",
+    "plan-panel-tasks",
+    "plan-panel-budget",
+  ])
+    expect(within(box).queryByTestId(t)).toBeNull();
 });
 
 it("課題の詳細の頭でも、計画の部品を開くと同じ承認ができる（版つきで承認の口を 1 回呼ぶ）", async () => {
@@ -232,73 +279,12 @@ it("課題の詳細の頭でも、計画の部品を開くと同じ承認がで�
   });
   const m = await open();
   fireEvent.click(
-    await within(m).findByRole("button", {
-      name: "計画を開いて確かめる",
-      hidden: true,
-    }),
-  );
-  fireEvent.click(
     await within(m).findByRole("button", { name: "承認", hidden: true }),
   );
   await waitFor(() =>
     expect(requests.filter((r) => r.method === "POST")).toHaveLength(1),
   );
   expect(requests.find((r) => r.method === "POST")?.body).toBe('{"version":9}');
-});
-
-it("#1582: 計画の部品に、費用の見込み・上限の理由・Issue の作成先・計画のタスクとフロー・下書きづくりの答えが出る", async () => {
-  setup("awaiting_plan_approval", ["approve_plan"], {
-    [APPROVAL]: summary({
-      kind: "plan",
-      plan: {
-        body: "本文",
-        summary: "方針",
-        budget_usd: 1,
-        budget_limit_usd: 5,
-        budget_limit_reason: "調査が要る",
-        uses_integration: null,
-        issue_repo: "o/r",
-        tasks: [
-          {
-            key: "a",
-            title: "集計を直す",
-            depends_on: [],
-            planned_flow: "ticket",
-            flow_reason: "通常の変更",
-          },
-        ],
-        topics: [],
-        version: 3,
-      },
-      spec_draft_answers: [
-        {
-          kind: "answer",
-          question: "対象はどこまで",
-          answer: "今月分",
-          by: "owner",
-          basis: [],
-        },
-      ],
-    } as unknown as Partial<ApprovalSummary>),
-  });
-  const m = await open();
-  fireEvent.click(await within(m).findByTestId("detail-plan-panel-toggle"));
-  const panel = await within(m).findByTestId("plan-panel");
-  expect(panel).toHaveTextContent("費用の見込み 1");
-  expect(panel).toHaveTextContent("上限の理由: 調査が要る");
-  expect(panel).toHaveTextContent("Issue 作成先: o/r");
-  expect(within(panel).getByTestId("plan-panel-tasks")).toHaveTextContent(
-    "集計を直す",
-  );
-  expect(within(panel).getByTestId("plan-task-flows")).toHaveTextContent(
-    "通常の変更",
-  );
-  expect(within(panel).getByTestId("plan-task-flow-reason")).toHaveClass(
-    "card-detail-multiline",
-  );
-  expect(
-    within(panel).getByTestId("plan-panel-spec-answers"),
-  ).toHaveTextContent("今月分");
 });
 
 const CHAT_BOX = "オーケストレーターへの文";
@@ -338,7 +324,7 @@ const pendingOp = (id: string, summary: string, kind = "delete") => ({
 it("AC-214: 計画の承認（出どころが分からない間）には、コマンドの案内も「対話の欄で伝える」も出ない", async () => {
   setup("awaiting_plan_approval", ["approve_plan"]);
   const m = await open();
-  await within(m).findByTestId("detail-plan-panel-toggle");
+  await within(m).findByTestId("detail-plan-panel");
   noGuide(m);
   expect(
     within(m).queryByRole("button", { name: TELL, hidden: true }),

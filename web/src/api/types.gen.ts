@@ -500,10 +500,29 @@ export interface StageExpected {
 
 export interface PlanDetail {
   body: string;
+  brief: ApprovalPlanBrief | null;
   created_at: string;
   spec: unknown;
+  tasks: PlanDetailTask[];
   topics: PlanTopic[];
   version: number;
+}
+
+export interface ApprovalPlanBrief {
+  what: string;
+  why: string;
+}
+
+export interface PlanDetailTask {
+  budget_impl_usd: number | null;
+  budget_review_usd: number | null;
+  depends_on: string[];
+  flow_reason: string | null;
+  id: string;
+  key: string;
+  planned_flow: string | null;
+  status: string | null;
+  title: string;
 }
 
 export interface PlanTopic {
@@ -1085,6 +1104,7 @@ export interface ApprovalSummary {
   other_pending_operations: ApprovalOtherOperation[];
   pairs: StagePair[];
   plan: ApprovalPlan | null;
+  provisional_ids: string[];
   releases: ApprovalRelease[];
   spec_draft_answers: SpecDraftAnswer[];
   spec_path: string | null;
@@ -1123,11 +1143,6 @@ export interface ApprovalPlan {
   topics: PlanTopic[];
   uses_integration: boolean | null;
   version: number;
-}
-
-export interface ApprovalPlanBrief {
-  what: string;
-  why: string;
 }
 
 export interface ApprovalPlanTask {
@@ -1767,9 +1782,11 @@ export interface ProvisionalDecisionResponse {
 }
 
 export interface ProvisionalDecisionWithStatus {
+  alternatives: string[];
   basis: SupervisorBasis[];
   by_recommendation: boolean;
   challenge_id: string;
+  challenge_status: string;
   challenge_title: string;
   confirmed_at: string | null;
   confirmed_method: string | null;
@@ -1784,8 +1801,11 @@ export interface ProvisionalDecisionWithStatus {
   kind: string;
   question_index: number | null;
   questions: string[];
+  reason: string;
   recorded_at: string;
+  review_class: string;
   status: string;
+  summary: string;
   supervisor_action_id: number;
   task_id: string | null;
 }
@@ -1795,22 +1815,40 @@ export interface ProvisionalDecisionsResponse {
 }
 
 export interface ProvisionalDecision {
+  alternatives: string[];
   basis: SupervisorBasis[];
   by_recommendation: boolean;
   challenge_id: string;
+  challenge_status: string;
   challenge_title: string;
   decision: string;
   id: string;
   kind: string;
   question_index: number | null;
   questions: string[];
+  reason: string;
   recorded_at: string;
+  review_class: string;
+  summary: string;
   supervisor_action_id: number;
   task_id: string | null;
 }
 
 export interface ProvisionalDecisionsAllResponse {
   provisional_decisions: ProvisionalDecisionWithStatus[];
+}
+
+export interface ProvisionalConfirmRequest {
+  challenge_id: string;
+  provisional_ids: string[];
+}
+
+export interface ProvisionalConfirmResponse {
+  provisional_decisions: ProvisionalDecisionWithStatus[];
+}
+
+export interface ProvisionalCorrectRequest {
+  text: string;
 }
 
 export interface GoalListResponse {

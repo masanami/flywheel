@@ -333,7 +333,7 @@ it("区切りの案に単一行の要旨と範囲が表示され、理由が nul
   expect(within(proposal(root)).queryByText(/^分ける理由:/)).toBeNull();
 });
 
-it("背景に課題と要求の両方の IssueLifecycleView を残す", async () => {
+it("背景の外（取り込み元の節）に課題と要求の両方の IssueLifecycleView を残す", async () => {
   const lifecycle = (target: string, title: string) => ({
     target,
     title,
@@ -354,7 +354,7 @@ it("背景に課題と要求の両方の IssueLifecycleView を残す", async ()
       }),
     }),
   );
-  const background = within(root).getByTestId("detail-background");
+  const background = within(root).getByTestId("detail-source");
   const groups = within(background).getAllByRole("region", {
     name: "Issue の作成とクローズ",
   });

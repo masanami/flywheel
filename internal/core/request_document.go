@@ -66,6 +66,9 @@ const chatValueTimesSchemaVersion = 80
 // holdExplanationSchemaVersion は hold.explanation（問いの説明。空を許す JSON）を追加した版（0081）。
 const holdExplanationSchemaVersion = 81
 
+// provisionalReviewClassSchemaVersion は provisional_decision.review_class・summary・reason・alternatives（区分と行ごとの表示の値）を足したストアのスキーマ版（0082）。
+const provisionalReviewClassSchemaVersion = 82
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

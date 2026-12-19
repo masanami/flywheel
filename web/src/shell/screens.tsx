@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { LiveState } from "../live/useLive.ts";
+import { DecisionsScreen } from "../screens/decisions/DecisionsScreen.tsx";
 import { FlowsScreen } from "../screens/flows/FlowsScreen.tsx";
 import { GoalsScreen } from "../screens/goals/GoalsScreen.tsx";
 import { MoreScreen } from "../screens/more/MoreScreen.tsx";
@@ -41,6 +42,9 @@ export const NEW_SCREENS: Record<AgentScreen, ComponentType<ScreenProps>> = {
   ),
   settings: ({ live, agentName }) => (
     <SettingsScreen key={agentName} live={live} agentName={agentName} />
+  ),
+  decisions: ({ live, agentName }) => (
+    <DecisionsScreen key={agentName} live={live} agentName={agentName} />
   ),
   other: ({ live, agentName }) => (
     <MoreScreen key={agentName} live={live} agentName={agentName} />

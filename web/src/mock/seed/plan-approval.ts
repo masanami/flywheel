@@ -12,6 +12,7 @@ import type {
   SpecDraft,
 } from "../../api/types.gen.ts";
 import { RICH_PLANS } from "../plan.ts";
+import { detailTasksOfApproval } from "../scenes.ts";
 import {
   LONG,
   NO_STAGES,
@@ -83,6 +84,9 @@ export function alphaPlanApproval(): MockChallenge[] {
                 })),
               })) ?? [],
           },
+          // 課題の詳細の API は、版ごとの承認の本文とタスクも返す（承認の要約と同じ値）。
+          brief: RICH_PLANS["alpha/C-3"]?.brief ?? null,
+          tasks: detailTasksOfApproval(RICH_PLANS["alpha/C-3"]?.tasks ?? []),
           // 課題の詳細の API は、回答つきの論点（承認の要約と同じ形）を plans[].topics で返す。
           topics: RICH_PLANS["alpha/C-3"]?.topics ?? [],
         },
@@ -110,6 +114,14 @@ export function alphaPlanApproval(): MockChallenge[] {
             answer: "いまの設定の読み込みに足す",
             by: "supervisor",
             basis: [{ path: "docs/architecture.md", locator: "設定の節" }],
+          },
+          {
+            kind: "answer",
+            attempt: 1,
+            question: "断るときの文は、どこまで詳しくしますか",
+            answer: "理由を 1 行だけ添える",
+            by: "owner",
+            basis: [],
           },
           {
             kind: "note",

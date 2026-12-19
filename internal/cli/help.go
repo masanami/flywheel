@@ -65,8 +65,11 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   dep rm <C-ID> <依存先の C-ID>...
   bind <C-ID> <owner/repo#番号>   （取り込み元の Issue の無い課題を、open の GitHub Issue に紐づける。宣言の取り込み元のリポジトリだけ）
   unbind <C-ID>   （紐づけを外す）
-  settings set [--auto-cycle <on|off>] [--cycle-budget-usd <n>] [--max-run-budget-usd <n>] [--max-parallel-runs <n>] [--size-budget <S|M|L>.<impl|review>=<n>]... [--autonomy <cautious|standard|delegated>] [--relayed --session <s> --quote <q>]
+  settings set [--auto-cycle <on|off>] [--cycle-budget-usd <n>] [--max-run-budget-usd <n>] [--max-parallel-runs <n>] [--size-budget <S|M|L>.<impl|review>=<n>]... [--autonomy <cautious|standard|delegated>] [--flow <フローの内部の名前>]... [--relayed --session <s> --quote <q>]
             （自動でサイクルを始めるか・サイクル 1 回の上限・1 回の実行の上限・大きさごとの実装・レビューの枠・自走のモード（控えめ・標準・任せる。supervisor が書いてあれば揃えて差し替える）を .flywheel/agent.json に書き、そのファイルだけをコミットする。push しない）
+            （--flow は計画で使うフローの選択を .flywheel/connectors.json に書く。繰り返せて、渡した一覧が選択の全体。古い名前も受ける。1 つだけ選ぶと、その後に計画する作業はすべてそのフローになる。
+              選べるのは標準の実装・重い実装・検査を通る自作の実装用のフロー・宣言の操作がすでに指すフロー。外したフローの操作は消さず "plan": false の印を付ける。
+              agent.json の欄と同じ実行には使えない。次に作る計画から効き、承認待ち・承認済みの計画と動いている作業は変わらない）
   connectors add-flow-operation --connector <委譲先の ID> --flow <フローの内部の名前> [--operation <操作の ID>] [--relayed --session <s> --quote <q>]
             （form: flow の委譲先の操作の末尾に、そのフローを動かす操作を 1 つ .flywheel/connectors.json へ足し、そのファイルだけをコミットする。push しない。
               --flow はワークスペースか組み込みにあり flow check を通るもの。--operation を省くと操作の ID はフローの内部の名前。同じ ID・同じフローの操作がすでにあれば足さない）
@@ -76,7 +79,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   goal withdraw <G-ID> --reason <理由> [--relayed --session <s> --quote <q>]   （目標を取り下げる。記録は残る）
   goal link <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題に目標を付ける。取り下げた目標は付けられない）
   goal unlink <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題から目標を外す）
-  provisional list [--all]   （SV の仮決めのうち、確かめていないものを記録した順に並べる。--all は確かめ済みを含む。読み取りだけ）
+  provisional list [--all]   （SV の仮決めのうち、確かめていない見てほしいものを記録した順に並べる。--all は記録だけのものと確かめ済みも含む全部で、区分で見分ける。読み取りだけ）
   provisional confirm <PD-ID> [--relayed --session <s> --quote <q>]   （仮決めを 1 件認める。本人確認は answer と同じ。仕事の状態は変わらない）
   provisional correct <PD-ID> --text <直しの文> [--relayed --session <s> --quote <q>]   （仮決めを 1 件直す。本人確認は answer と同じ。完了した課題は直しの課題を作り、取り下げた課題は記録だけ）
   status

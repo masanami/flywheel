@@ -27,6 +27,7 @@ import type {
   Workspace,
 } from "../api/types.gen.ts";
 import { type DiscrepancyKind, HOLD_KIND_PARENT_DIRECT } from "../labels.ts";
+import { pendingReviewCount } from "./decisions.ts";
 import { type DepSeed, seedDeps } from "./deps.ts";
 import { alphaCompletionApproval } from "./seed/completion-approval.ts";
 import { alphaEnded, requirementChallenge } from "./seed/ended.ts";
@@ -51,6 +52,7 @@ import {
 } from "./seed/human-wait.ts";
 import { alphaInProgress } from "./seed/in-progress.ts";
 import { alphaPlanApproval } from "./seed/plan-approval.ts";
+import { alphaPlanScenes } from "./seed/plan-scenes.ts";
 import { alphaUnstarted } from "./seed/unstarted.ts";
 
 // 他のファイルが store.ts から読んでいる部品は、置き場を移したあともここから読める。
@@ -92,6 +94,12 @@ const ALPHA_ORDER = [
   "C-32",
   "C-33",
   "C-34",
+  "C-35",
+  "C-36",
+  "C-37",
+  "C-38",
+  "C-39",
+  "C-40",
 ];
 
 // workspace alpha の課題。課題の種類ごとのファイル（./seed/*.ts）から集め、ALPHA_ORDER の並びにそろえる。
@@ -99,6 +107,7 @@ function alphaItems(): MockChallenge[] {
   const all = [
     ...alphaUnstarted(),
     ...alphaPlanApproval(),
+    ...alphaPlanScenes(),
     ...alphaInProgress(),
     ...alphaCompletionApproval(),
     ...alphaHumanWait(),
@@ -573,7 +582,7 @@ export function statusOf(w: MockWorkspace): StatusResponse {
       ),
     },
     parent_agent: { challenges: parentAgent.map((m) => m.c) },
-    provisional_pending: 0,
+    provisional_pending: pendingReviewCount(w.meta.name),
     supervisor_checking: {
       challenges: supervisorChecking.map((m) => m.c),
       count: supervisorChecking.length,

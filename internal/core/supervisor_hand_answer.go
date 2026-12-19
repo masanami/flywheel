@@ -38,7 +38,8 @@ func (s *Store) recordSupervisorAnswerAs(ctx context.Context, req supervisorHand
 	recorded := make([]SupervisorQuestion, len(questions))
 	var basis []SupervisorBasis
 	for i, q := range questions {
-		recorded[i] = SupervisorQuestion{Question: q.Question, Answer: answers[i].Answer, Basis: answers[i].Basis}
+		// 区分・要約・理由・ほかの案を、答えたときに持たせる（人あてのゲートは、結果が決まった後に仮決めを書くので、ここから引き継ぐ）。
+		recorded[i] = applyDeclaration(SupervisorQuestion{Question: q.Question, Answer: answers[i].Answer, Basis: answers[i].Basis}, q.Options, answers[i].SVDeclaration, true)
 		basis = append(basis, answers[i].Basis...)
 	}
 	in := req.actionInput(HandAnswer, o.Findings, o.Note, basis, result, "")
@@ -66,7 +67,7 @@ func (s *Store) recordSupervisorAnswerAs(ctx context.Context, req supervisorHand
 		for i, q := range questions {
 			byRecommendation[i] = isDelegatedMode(req.Decl) && childAnswerMatchesRecommendation(q, answers[i].Answer)
 		}
-		return recordProvisionalDecisions(ctx, tx, id, nil, nil, byRecommendation)
+		return recordProvisionalDecisions(ctx, tx, id, provisionalRecordOptions{ByRecommendation: byRecommendation})
 	})
 	if err != nil {
 		return 0, false, classifyReadWriteErr(err)

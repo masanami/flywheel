@@ -166,17 +166,28 @@ it("#1777: 頭はパンくず・題名・判断の箱の順。人の番は橙の
     expect(
       (order[i - 1] as Node).compareDocumentPosition(order[i] as Node),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  // 状態の帯・あなたを待っているもの・使った額は、判断の箱の中にある。
-  for (const id of ["detail-status", "detail-waiting", "detail-used"])
-    expect(judge).toContainElement(q(root).getByTestId(id));
-  expect(await within(judge).findByTestId("impact")).toHaveTextContent(
+  // 計画の承認待ちでは、あなたを待っているものだけが判断の箱の中にあり、
+  // 状態・種類・影響の札は題名の下へ、使った額は費用の上限の節へ移る。
+  expect(judge).toContainElement(q(root).getByTestId("detail-waiting"));
+  for (const id of ["detail-status", "detail-used", "impact"])
+    expect(within(judge).queryByTestId(id)).toBeNull();
+  const tags = q(root).getByTestId("detail-plan-tags");
+  expect(tags).toContainElement(q(root).getByTestId("detail-status"));
+  expect(await within(tags).findByTestId("impact")).toHaveTextContent(
     "費用 180 USD まで",
   );
   expect(
-    within(q(root).getByTestId("detail-waiting")).getByText("計画の承認"),
-  ).toHaveAttribute("data-fill", "true");
-  expect(q(root).getByTestId("detail-used")).toHaveTextContent(
-    /^使った額 62 USD／上限 180 USD/,
+    (q(root).getByTestId("detail-title") as Node).compareDocumentPosition(tags),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect((tags as Node).compareDocumentPosition(judge)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(within(tags).getByText("計画の承認")).toHaveAttribute(
+    "data-fill",
+    "true",
+  );
+  expect(q(root).getByTestId("cost-used")).toHaveTextContent(
+    /使った額\s*62 USD/,
   );
 });
 
@@ -416,14 +427,12 @@ it("AC-232 #808: 課題の詳細に、タスクの一覧（1 タスク 1 行。#
   ).toBeNull();
 });
 
-it("AC-233 #808 #1582: approve_plan がある課題の詳細の頭に、計画を開く口が出る（古い承認の画面へのリンクは出さない）", async () => {
+it("AC-233・AC-51f8e944: approve_plan がある課題の詳細の判断の箱には、決めてほしいことの件数の行とボタンが出て、「計画を開いて確かめる」の開閉は無い（古い承認の画面へのリンクも出さない）", async () => {
   const { root } = await open(show({ actions: ["approve_plan"] }));
   const w = q(root).getByTestId("detail-waiting");
-  expect(within(w).getByTestId("detail-plan-panel-toggle")).toBeTruthy();
-  // #1752: 開く口は共通の部品（.open-toggle）
-  expect(within(w).getByTestId("detail-plan-panel-toggle")).toHaveClass(
-    "open-toggle",
-  );
+  expect(within(w).getByTestId("detail-plan-panel")).toBeTruthy();
+  expect(within(w).queryByTestId("detail-plan-panel-toggle")).toBeNull();
+  expect(within(w).queryByText("計画を開いて確かめる")).toBeNull();
   expect(
     within(w).queryByRole("link", { name: "計画の承認の画面を開く" }),
   ).toBeNull();
@@ -441,6 +450,7 @@ const summary = {
     mergeability_note: "",
     other_pending_operations: [],
     pairs: [],
+    provisional_ids: [],
     plan: null,
     spec_draft_answers: [],
     spec_is_draft: false,
@@ -906,8 +916,10 @@ it("通常 URL でも計画の本文とツリーを同時に読める", async ()
 
 const plan = (version: number, body: string) => ({
   body,
+  brief: null,
   created_at: "2026-11-01T00:00:00Z",
   spec: null,
+  tasks: [],
   topics: [],
   version,
 });
@@ -1555,13 +1567,14 @@ it.each([
     );
     const ids = [
       "detail-judgment",
-      "detail-background",
+      "detail-decide",
       "detail-tree-view",
+      "detail-cost",
       "stages-detail",
       "detail-non-goals",
-      "detail-issues",
-      "detail-answers",
+      "detail-background",
       "plan-body",
+      "detail-answers",
     ];
     const nodes = ids.map((id) => q(root).getByTestId(id));
     for (const [i, node] of nodes.slice(1).entries())
@@ -1886,7 +1899,7 @@ const approvalUrl = `${BASE}/challenges/C-1/approval`;
 it("構造化された最新版の計画の未回答の問いだけを、詳細の API だけで表示する", async () => {
   const { root, requests } = await open(structuredDetail());
   await q(root).findByText("新しい問い");
-  const issues = q(root).getByTestId("detail-issues");
+  const issues = q(root).getByTestId("detail-decide");
   expect(issues).toHaveTextContent("新しい問い");
   expect(issues).toHaveTextContent("案一");
   expect(issues).toHaveTextContent("案二");
@@ -1896,7 +1909,7 @@ it("構造化された最新版の計画の未回答の問いだけを、詳細�
   );
   expect(issues).not.toHaveTextContent("記録済みの問い");
   expect(issues).not.toHaveTextContent("古い問い");
-  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
+  // 問いの節は詳細の API だけで作る。承認の要約は、判断の箱が件数とボタンのために読むだけ（読むのは GET だけ）。
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
@@ -1904,7 +1917,9 @@ it.each(["in_progress", "awaiting_completion_approval", "classified", "done"])(
   "計画承認待ちでない %s では計画の問いを出さない",
   async (status) => {
     const { root, requests } = await open(structuredDetail(status));
-    expect(q(root).queryByTestId("detail-issues")).toBeNull();
+    await q(root).findByTestId("detail-background");
+    expect(q(root).queryByTestId("detail-decide")).toBeNull();
+    expect(root).not.toHaveTextContent("新しい問い");
     expect(requests.some((r) => r.url === approvalUrl)).toBe(false);
   },
 );
@@ -1963,13 +1978,16 @@ it("欠けた区分の値が null でも状態札を推測しない", async () =
   expect(q(root).getByTestId("detail-status")).not.toHaveTextContent("進行中");
 });
 
-it("構造化計画の全問回答済みなら節を隠す", async () => {
+it("構造化計画の全問回答済みなら、判断の節は残り「答えが要る問いはありません。」と出して、回答済みの問いは出さない", async () => {
   const { root, requests } = await open(
     structuredDetail("awaiting_plan_approval", [answered, answered]),
   );
   await q(root).findByTestId("detail-background");
-  expect(q(root).queryByTestId("detail-issues")).toBeNull();
-  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
+  const decide = q(root).getByTestId("detail-decide");
+  expect(decide).toHaveTextContent("答えが要る問いはありません。");
+  expect(decide).not.toHaveTextContent("新しい問い");
+  expect(decide).not.toHaveTextContent("記録済みの問い");
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
 it("計画の問いへの回答が記録され課題の版が進むと、詳細の再読み込みで回答済みの問いを外す", async () => {
@@ -1980,6 +1998,7 @@ it("計画の問いへの回答が記録され課題の版が進むと、詳細�
     },
   });
   await q(root).findByText("新しい問い");
+  expect(q(root).getByTestId("detail-decide")).toHaveTextContent("新しい問い");
   detail = structuredDetail("awaiting_plan_approval", [answered, answered]);
   act(() =>
     FakeEventSource.latest.send({
@@ -1988,7 +2007,9 @@ it("計画の問いへの回答が記録され課題の版が進むと、詳細�
     }),
   );
   await waitFor(() =>
-    expect(q(root).queryByTestId("detail-issues")).toBeNull(),
+    expect(q(root).getByTestId("detail-decide")).not.toHaveTextContent(
+      "新しい問い",
+    ),
   );
 });
 
@@ -2165,7 +2186,6 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
     },
   });
   const { root, requests } = await open(detail, { extra: extra("chat") });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   fireEvent.change(
     await q(root).findByRole("textbox", { name: "却下の理由" }),
     { target: { value: "別の方針にする" } },
@@ -2184,7 +2204,6 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
 
   cleanup();
   const again = await open(detail, { extra: extra("issue") });
-  fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
   await q(again.root).findByRole("button", { name: "採用" });
   expect(q(again.root).queryByRole("button", { name: "却下" })).toBeNull();
 });
@@ -2226,7 +2245,6 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
   const { root, requests } = await open(detail, {
     extra: extra("improvement"),
   });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   await q(root).findByRole("button", { name: "採用" });
   expect(q(root).getByRole("button", { name: "見送り" })).toBeInTheDocument();
   fireEvent.change(
@@ -2279,7 +2297,6 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
     },
   });
   const { root, requests } = await open(detail, { extra: extra("issue") });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   fireEvent.change(
     await q(root).findByRole("textbox", { name: "見送りの理由（任意）" }),
     { target: { value: "いまはやらない" } },
@@ -2299,7 +2316,6 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
 
   cleanup();
   const again = await open(detail, { extra: extra("chat") });
-  fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
   await q(again.root).findByRole("button", { name: "承認" });
   expect(q(again.root).queryByRole("button", { name: "見送り" })).toBeNull();
 });
@@ -2340,7 +2356,6 @@ it("課題の詳細の頭で提案を「採用」すると、応答の知らせ�
       },
     },
   });
-  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
   fireEvent.click(await q(root).findByRole("button", { name: "採用" }));
   expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "「請求の集計を直す」の提案を採用しました。実装を始めます。",
@@ -2384,7 +2399,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const plan = await open(show({ actions: ["approve_plan"] }), {
     extra: needs("chat", false),
   });
-  fireEvent.click(q(plan.root).getByTestId("detail-plan-panel-toggle"));
   await q(plan.root).findByRole("button", { name: "承認" });
   hasNoCommandGuide(plan.root);
   expect(tell(plan.root)).toBeNull();
@@ -2393,7 +2407,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const improvement = await open(show({ actions: ["approve_plan"] }), {
     extra: needs("improvement", true),
   });
-  fireEvent.click(q(improvement.root).getByTestId("detail-plan-panel-toggle"));
   await q(improvement.root).findByRole("button", { name: "採用" });
   expect(tell(improvement.root)).toBeNull();
 
@@ -2402,7 +2415,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const unknown = await open(show({ actions: ["approve_plan"] }), {
     extra: needs(undefined, true),
   });
-  fireEvent.click(q(unknown.root).getByTestId("detail-plan-panel-toggle"));
   await q(unknown.root).findByRole("button", { name: "採用" });
   expect(tell(unknown.root)).toBeNull();
 
@@ -2410,7 +2422,6 @@ it("#1634: 却下のボタンが無い提案（Issue から来たもの）にだ
   const proposal = await open(show({ actions: ["approve_plan"] }), {
     extra: needs("issue", true),
   });
-  fireEvent.click(q(proposal.root).getByTestId("detail-plan-panel-toggle"));
   await q(proposal.root).findByRole("button", { name: "採用" });
   hasNoCommandGuide(proposal.root);
   fireEvent.click(await q(proposal.root).findByTestId("reject-in-chat"));

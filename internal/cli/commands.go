@@ -482,7 +482,7 @@ func defaultCommands() []Command {
 			// agent.json の許可した欄を書き換える。本人確認つき（端末か --relayed）。
 			Path:          []string{"settings", "set"},
 			RequiresStore: true,
-			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}, {Name: "max-parallel-runs", HasValue: true}, {Name: "size-budget", HasValue: true, Repeatable: true}, {Name: "autonomy", HasValue: true}}, relayedFlags()...),
+			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}, {Name: "max-parallel-runs", HasValue: true}, {Name: "size-budget", HasValue: true, Repeatable: true}, {Name: "autonomy", HasValue: true}, {Name: "flow", HasValue: true, Repeatable: true}}, relayedFlags()...),
 			Run:           runSettingsSet,
 		},
 		{
@@ -525,7 +525,7 @@ func defaultCommands() []Command {
 			Run:           runGoalWithdraw,
 		},
 		{
-			// SV の仮決めの一覧（読み取りだけ。既定は未確認。--all で確かめ済みを含む）。
+			// SV の仮決めの一覧（読み取りだけ。既定は未確認の見てほしいもの。--all で記録だけのものと確かめ済みを含む全部）。
 			Path:          []string{"provisional", "list"},
 			RequiresStore: true,
 			Flags:         []flagDef{{Name: "all", HasValue: false}},

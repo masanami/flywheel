@@ -10,7 +10,8 @@ import (
 )
 
 // このファイルは SV の仮決めのコマンド（docs/features/supervisor-provisional-decisions.md の S1）を持つ。
-// `flywheel provisional list [--all]` は未確認（--all は確かめ済みを含む）を記録した順に返す読み取り。
+// `flywheel provisional list [--all]` は未確認の見てほしいもの（--all は記録だけのものと確かめ済みを含む全部）を記録した順に返す読み取り。
+// 見出し行の末尾が区分（review・record_only）で、要約・理由・ほかの案の行が付く。
 // 一覧の --json は、最上位が配列（無ければ空の配列。受入基準のとおり。規約の例外で、topLevelArray で包む）。
 // `flywheel provisional confirm <PD-ID>` は未確認の 1 件を認める（本人確認は `flywheel answer` と同じ）。
 // `flywheel provisional correct <PD-ID> --text <直しの文>` は未確認の 1 件を直す（S2。本人確認は confirm と同じ。
@@ -36,7 +37,15 @@ func provisionalListText(ds []core.ProvisionalDecision, withStatus bool) string 
 		if withStatus {
 			head += "\t" + string(d.Status)
 		}
+		head += "\t" + string(d.ReviewClass)
 		b.WriteString(head + "\n")
+		b.WriteString("  要約: " + escapeControl(d.Summary) + "\n")
+		if d.Reason != "" {
+			b.WriteString("  理由: " + escapeControlKeepLines(d.Reason) + "\n")
+		}
+		for _, alt := range d.Alternatives {
+			b.WriteString("  ほかの案: " + escapeControlKeepLines(alt) + "\n")
+		}
 		for _, q := range d.Questions {
 			b.WriteString("  問い: " + escapeControlKeepLines(q) + "\n")
 		}

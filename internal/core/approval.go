@@ -160,6 +160,44 @@ type ApprovalPreview struct {
 	ConflictFixes []ConflictFixPassed
 	// UsesIntegration は課題が統合先を使うか。
 	UsesIntegration *bool
+
+	// PendingReviews は、完了確認待ちの課題の未確認の見てほしいもの（ID の昇順）。人が完了を承認すると、これが承認と同じ書き込みで
+	// すべて認めた状態になる（経路 invoker の承認は認めない）。② はここで見せた ID の組を ApprovalRequest.ProvisionalIDs で受けて照らす。
+	// CorrectionsNotInPlan は、計画にまだ入っていない直し（provisionalCorrectionsNotInPlan）の件数。1 件以上なら完了は成立しない。
+	// どちらも完了確認待ちのときだけ読む（計画の承認待ちでは空・0）。
+	PendingReviews       []ProvisionalDecision
+	CorrectionsNotInPlan int
+}
+
+// ProvisionalIDs は、この要約が見せた未確認の見てほしいものの ID（"PD-<n>"）の組（無ければ空のスライス）。
+// 完了の承認の ② へ ApprovalRequest.ProvisionalIDs として渡す。
+func (p *ApprovalPreview) ProvisionalIDs() []string {
+	ids := make([]string, 0, len(p.PendingReviews))
+	for _, d := range p.PendingReviews {
+		ids = append(ids, d.ID)
+	}
+	return ids
+}
+
+// CheckApprovable は、この要約の課題の完了を人が承認できないとき（計画にまだ入っていない直しが残っているとき）の誤りを返す
+// （ExecuteApproval が断る誤りと同じ）。承認できれば nil。CLI は端末を開く前に、API は上流の取得より前に、自動の完了は書き込みの前に呼ぶ。
+func (p *ApprovalPreview) CheckApprovable() error {
+	if p.Kind == ApprovalKindCompletion && p.CorrectionsNotInPlan > 0 {
+		return errCorrectionsNotInPlan(p.CorrectionsNotInPlan)
+	}
+	return nil
+}
+
+// errCorrectionsNotInPlan は、計画にまだ入っていない直しが n 件残っているので完了を承認できない誤り（ErrInvalidTransition を包む。
+// API の応答にそのまま出るので、コマンドの案内は書かない）。
+func errCorrectionsNotInPlan(n int) error {
+	return fmt.Errorf("%w: 計画にまだ入っていない直しが %d 件あるので、完了を承認できません。差し戻すと、直しを入れて計画を作り直せます（課題と仮決めは変えていません）",
+		ErrInvalidTransition, n)
+}
+
+// errProvisionalSetChanged は、完了の承認の ② の時点の未確認の見てほしいものの組が、要約が見せた組と違う誤り（ErrConflict を包む）。
+func errProvisionalSetChanged() error {
+	return fmt.Errorf("%w: 代わりに決めたことが、要約を見せた後に変わりました。要約を読み直して、もう一度確かめてください（何も変えていません）", ErrConflict)
 }
 
 // CompletionTask は画面の完了確認に並べるタスク 1 件。計画を作り直した課題では、前の版のタスクも課題のタスクに入るので、
@@ -351,6 +389,15 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 			if preview.AddedTasks, err = listAddedTasks(ctx, tx, cid, ""); err != nil {
 				return err
 			}
+			// 人が完了を承認すると認めるものと、完了を止める直し。② が同じ関数で読み直して照らす。
+			if preview.PendingReviews, err = pendingReviewDecisions(ctx, tx, cid); err != nil {
+				return err
+			}
+			corrections, err := provisionalCorrectionsNotInPlan(ctx, tx, cid)
+			if err != nil {
+				return err
+			}
+			preview.CorrectionsNotInPlan = len(corrections)
 			if withScreen {
 				// 画面の完了確認が使う値は、要約と同じ読み取り（同じトランザクション）で読む。
 				// 別の読み取りにすると、間に課題が動いたとき要約と食い違う。
@@ -669,6 +716,11 @@ type ApprovalRequest struct {
 	// （nil 可。nil のときそのタスクの枠は空のまま残り、読むときに見直し前の決め方の値になる）。計画の承認以外では使わない。
 	Agent *AgentDeclaration
 
+	// ProvisionalIDs は、完了の承認（T13・T14）で ① が見せた未確認の見てほしいものの ID の組（ApprovalPreview.ProvisionalIDs）。
+	// ② の時点の組と（順序を問わず）一致しなければ、何も書かず ErrConflict。nil は空の組と同じで、組の無い要求は未確認の見てほしいものが
+	// 無い課題でだけ受ける。経路 invoker の完了の承認・計画の承認・差し戻しでは照らさない（渡されても無視する）。
+	ProvisionalIDs []string
+
 	// inTx は、計画の承認（Decision==Approved で対象が計画の承認待ち）のとき、承認の書き込みの最後に、同じトランザクションの中で呼ぶ非公開の口。
 	// 承認した計画の版を渡す。誤りを返すと、承認ごと巻き戻る。core の外からは設定できない（スーパーバイザーの計画の承認の出番が、直前の検査と対処の記録を
 	// 承認と同じ書き込みにするために使う。nil なら何もしない）。
@@ -756,6 +808,27 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 			return fmt.Errorf("core: cannot determine approval kind for status %q", tc.current.Status)
 		}
 
+		// 人の完了の承認（T13・T14）は、計画にまだ入っていない直しが残っていれば断る（自動の完了も同じ。決定 16）。経路 invoker の承認は
+		// 仮決めに触れず、見せた組も照らさない（決定 17）。人の承認は、見せた組と今の組が違えば断る（決定 15・22）。
+		var confirmReviews []ProvisionalDecision
+		if kind == ApprovalKindCompletion && req.Decision == ApprovalDecisionApproved {
+			corrections, err := provisionalCorrectionsNotInPlan(ctx, tc.tx, tc.id)
+			if err != nil {
+				return err
+			}
+			if len(corrections) > 0 {
+				return errCorrectionsNotInPlan(len(corrections))
+			}
+			if att.Channel() != ChannelInvoker {
+				if confirmReviews, err = pendingReviewDecisions(ctx, tc.tx, tc.id); err != nil {
+					return err
+				}
+				if !sameIDSet(confirmReviews, req.ProvisionalIDs) {
+					return errProvisionalSetChanged()
+				}
+			}
+		}
+
 		var reasonVal any
 		if req.Decision == ApprovalDecisionRejected {
 			reasonVal = *req.Reason
@@ -795,6 +868,14 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 		}
 		if err := s.recordApprovalOccurrence(ctx, tc, kind, req.Decision, approvalRowID); err != nil {
 			return err
+		}
+		// 人の完了の承認は、見せた未確認の見てほしいものを、承認と同じ書き込みで同じ時刻・経路・方式で認める。
+		for _, d := range confirmReviews {
+			n, _ := parseProvisionalDecisionID(d.ID)
+			d := d
+			if err := confirmProvisionalInTx(ctx, tc.tx, tc.rec, att, &d, n, map[string]any{"completion_approval": formatApprovalID(approvalRowID)}); err != nil {
+				return err
+			}
 		}
 		// 計画の承認は、答えの無い問いへの推奨の記録・タスクの行の作成・統合先を使うかの記録を、同じトランザクションで行う。
 		if kind == ApprovalKindPlan && req.Decision == ApprovalDecisionApproved && planVersionOut != nil {
@@ -896,6 +977,26 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 		return nil, nil, err
 	}
 	return c, &approvalOut, nil
+}
+
+// sameIDSet は、仮決めの一覧 ds の ID の集合と、ids（要求の組。順序・nil を問わない）が一致するか。重複・知らない ID・過不足は不一致。
+func sameIDSet(ds []ProvisionalDecision, ids []string) bool {
+	if len(ds) != len(ids) {
+		return false
+	}
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	if len(want) != len(ds) {
+		return false
+	}
+	for _, d := range ds {
+		if !want[d.ID] {
+			return false
+		}
+	}
+	return true
 }
 
 // recordApprovalOccurrence は計画・完了確認と差し戻しの発生を、承認の行と同じ

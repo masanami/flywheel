@@ -47,8 +47,10 @@ export function waitingSeed(
         {
           version: 1,
           body: "取り込んだ Issue の手順を一つにまとめる。",
+          brief: null,
           created_at: iso(120),
           spec: null,
+          tasks: [],
           topics: [],
         },
       ],

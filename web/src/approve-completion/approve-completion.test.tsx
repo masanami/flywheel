@@ -72,6 +72,7 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       mergeability_note: "",
       other_pending_operations: [],
       pairs: [],
+      provisional_ids: [],
       plan: null,
       spec_draft_answers: [],
       spec_path: null,
@@ -265,8 +266,12 @@ async function open(): Promise<HTMLElement> {
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status });
-const button = (m: HTMLElement) =>
-  within(m).findByRole("button", { name: "承認" });
+// 箱の組と承認の要約の組がそろうまで承認は押せない。押せるようになるまで待って返す。
+const button = async (m: HTMLElement) => {
+  const b = await within(m).findByRole("button", { name: "承認" });
+  await waitFor(() => expect((b as HTMLButtonElement).disabled).toBe(false));
+  return b;
+};
 
 it("AC-5: 完了したら見えるものと実物の対が pairs の件数だけ出る", async () => {
   setup(
@@ -474,7 +479,9 @@ it("AC-20・AC-21・AC-24・AC-25・AC-33: ボタンは読んだ版を CSRF つ�
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
   expect(posts[0]?.url).toBe(`${BASE}/challenges/C-1/approve`);
-  expect(posts[0]?.body).toBe('{"version":7,"release_heads":{}}');
+  expect(posts[0]?.body).toBe(
+    '{"version":7,"release_heads":{},"provisional_ids":[]}',
+  );
   expect(posts[0]?.headers["X-Flywheel-CSRF"]).toBe("tok-123");
   // AC-33: GET と …/approve の POST だけ
   for (const r of requests) {
@@ -524,6 +531,8 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
         );
       }
       if (method === "POST") return responder(rec);
+      if (rec.url.includes("/provisional-decisions"))
+        return json(200, { provisional_decisions: [] });
       const f = fixtures() as Record<string, unknown>;
       f[`${BASE}/challenges`] = {
         challenges: [{ ...s.challenge, card: s.card }],
@@ -543,8 +552,8 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
   expect(
     requests.filter((r) => r.method === "POST").map((p) => p.body),
   ).toEqual([
-    '{"version":3,"release_heads":{}}',
-    '{"version":4,"release_heads":{}}',
+    '{"version":3,"release_heads":{},"provisional_ids":[]}',
+    '{"version":4,"release_heads":{},"provisional_ids":[]}',
   ]);
 });
 
@@ -584,6 +593,8 @@ it("版の食い違いのとき、読み直しが終わるまでボタンは押�
       if (method === "POST") {
         return json(409, { error: { code: "conflict", message: "版が違う" } });
       }
+      if (String(input).includes("/provisional-decisions"))
+        return json(200, { provisional_decisions: [] });
       const f = fixtures() as Record<string, unknown>;
       f[`${BASE}/challenges`] = {
         challenges: [{ ...s.challenge, card: s.card }],
@@ -597,7 +608,7 @@ it("版の食い違いのとき、読み直しが終わるまでボタンは押�
   fireEvent.click(await button(m));
   // 読み直しが終わるまで: ボタンは押せず、どの通知も出ない
   await waitFor(() => expect(reloading).toBe(true));
-  const b = await button(m);
+  const b = await within(m).findByRole("button", { name: "承認" });
   expect((b as HTMLButtonElement).disabled).toBe(true);
   expect(within(m).queryByText(/最新の要約を読み直しました/)).toBeNull();
   expect(within(m).queryByText(/承認の対象が更新されました/)).toBeNull();
@@ -995,7 +1006,11 @@ it("② の本文に、① で見せた release ごとの head（取れなかっ
   await screen.findByTestId("operation-text");
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts.map((p) => JSON.parse(p.body ?? ""))).toEqual([
-    { version: 5, release_heads: { "O-1": "abc123", "O-3": null } },
+    {
+      version: 5,
+      release_heads: { "O-1": "abc123", "O-3": null },
+      provisional_ids: [],
+    },
   ]);
 });
 
@@ -1245,7 +1260,9 @@ it("#1558: 「承認」の 1 回で、読んだ版と release の先頭を添え
   expect(out.textContent).toContain("完了を承認しました。");
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
-  expect(posts[0]?.body).toBe('{"version":7,"release_heads":{"O-1":"abc"}}');
+  expect(posts[0]?.body).toBe(
+    '{"version":7,"release_heads":{"O-1":"abc"},"provisional_ids":[]}',
+  );
 });
 
 it("#1558: 行を開いた後に版が変わっていて承認が conflict で拒まれたら、承認せずに最新の要約を読み直して知らせる", async () => {
@@ -1495,7 +1512,9 @@ it("#1654: 「承認」の横に控えめな「完了だけ承認」が出て、
   expect(out.textContent).toContain("保留のまま残っています。");
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
-  expect(posts[0]?.body).toBe('{"version":7,"hold_release":true}');
+  expect(posts[0]?.body).toBe(
+    '{"version":7,"hold_release":true,"provisional_ids":[]}',
+  );
 });
 
 it("#1654: 課題の詳細の頭にも 2 つのボタンが出て、「承認」は従来どおり hold_release を送らない", async () => {
@@ -1524,7 +1543,9 @@ it("#1654: 課題の詳細の頭にも 2 つのボタンが出て、「承認」
   await screen.findByTestId("operation-text");
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
-  expect(posts[0]?.body).toBe('{"version":7,"release_heads":{}}');
+  expect(posts[0]?.body).toBe(
+    '{"version":7,"release_heads":{},"provisional_ids":[]}',
+  );
 });
 
 // #1761: 完了確認の「承認」は主のボタン。「完了だけ承認」は主にしない。
@@ -1706,4 +1727,476 @@ it("完了確認の「差し戻し」を受け付けたら、「✓ 差し戻し
   expect(await within(m).findByTestId("decision-accepted")).toHaveTextContent(
     "✓ 差し戻しました",
   );
+});
+
+// ---- 「この課題で代わりに決めたこと」の箱（仕様 §9・決定 15・16・22） ----
+
+const DECISIONS = `${BASE}/provisional-decisions?all=true&challenge_id=C-1`;
+const CORRECT = (id: string) =>
+  `POST ${BASE}/provisional-decisions/${id}/correct`;
+
+function pd(id: string, over: Record<string, unknown> = {}) {
+  return {
+    alternatives: [],
+    basis: [],
+    by_recommendation: false,
+    challenge_id: "C-1",
+    challenge_status: "awaiting_completion_approval",
+    challenge_title: "題名",
+    confirmed_at: null,
+    confirmed_method: null,
+    confirmed_quote: null,
+    confirmed_route: null,
+    confirmed_session: null,
+    correction_challenge_id: null,
+    correction_effect: null,
+    correction_text: null,
+    decision: `${id} の決めたこと`,
+    id,
+    kind: "answer",
+    question_index: 0,
+    questions: [`${id} の問い`],
+    reason: "",
+    recorded_at: `2026-12-1${id.slice(-1)}T00:00:00.000Z`,
+    review_class: "review",
+    status: "pending",
+    summary: `${id} の要約`,
+    supervisor_action_id: 1,
+    task_id: null,
+    ...over,
+  };
+}
+
+const approveBtn = (m: HTMLElement) =>
+  within(m).getByRole("button", { name: "承認" }) as HTMLButtonElement;
+const holdBtn = (m: HTMLElement) =>
+  within(m).getByRole("button", {
+    name: "完了だけ承認",
+  }) as HTMLButtonElement;
+
+const REVIEW2 = [
+  pd("PD-1", {
+    reason: "PD-1 の理由",
+    alternatives: ["PD-1 の別案"],
+    basis: [{ path: "docs/a.md", locator: "§1" }],
+  }),
+  pd("PD-2"),
+  pd("PD-3", { review_class: "record_only", summary: "記録だけの要約" }),
+];
+
+it("箱: 見出しの N・1 件 1 行の要約・記録だけのものの件数が出て、行を開くと理由とほかの案が見え、記録が無い欄は無い旨が出る（AC-d2013ea7・AC-372aae69・AC-465d11ee）", async () => {
+  setup(
+    {},
+    {
+      [APPROVAL]: summary({ provisional_ids: ["PD-1", "PD-2"] }),
+      [DECISIONS]: { provisional_decisions: REVIEW2 },
+    },
+  );
+  const m = await open();
+  const box = await within(m).findByTestId("decisions-box");
+  expect(within(box).getByTestId("decisions-box-heading").textContent).toBe(
+    "この課題で代わりに決めたこと: 2 件",
+  );
+  const rows = within(box).getAllByTestId("decision-row");
+  expect(rows.map((r) => r.getAttribute("data-decision-id"))).toEqual([
+    "PD-1",
+    "PD-2",
+  ]);
+  expect(
+    within(rows[0] as HTMLElement).getByTestId("decision-summary").textContent,
+  ).toBe("PD-1 の要約");
+  expect(
+    within(box).getByTestId("decision-record-only-count").textContent,
+  ).toBe("記録だけのもの: 1 件");
+  // 開く前は理由もほかの案も見えない
+  expect(within(box).queryByText("PD-1 の理由")).toBeNull();
+  fireEvent.click(
+    within(rows[0] as HTMLElement).getByRole("button", { name: "PD-1 の中身" }),
+  );
+  expect(within(box).getByText("PD-1 の理由")).toBeTruthy();
+  expect(within(box).getByText("PD-1 の別案")).toBeTruthy();
+  // 記録が無い行は、無い旨が出る
+  fireEvent.click(
+    within(rows[1] as HTMLElement).getByRole("button", { name: "PD-2 の中身" }),
+  );
+  expect(within(box).getByText("理由の記録はありません")).toBeTruthy();
+  expect(within(box).getByText("ほかの案の記録はありません")).toBeTruthy();
+  // 記録だけのものは、開くと中身が見え、「直す」は無い
+  expect(within(box).queryByText("記録だけの要約")).toBeNull();
+  fireEvent.click(
+    within(within(box).getByTestId("decision-record-only")).getByRole(
+      "button",
+      {
+        name: "開く",
+      },
+    ),
+  );
+  expect(within(box).getByText("記録だけの要約")).toBeTruthy();
+  expect(within(box).getAllByRole("button", { name: "直す" })).toHaveLength(2);
+});
+
+it("箱: 承認のボタンの近くに「上の N 件も認めたことになります」が出て、承認の要求に箱の組を provisional_ids として添える（AC-d62ab2be）", async () => {
+  const { requests } = setup(
+    {},
+    {
+      [APPROVAL]: summary({ provisional_ids: ["PD-1", "PD-2"] }),
+      [DECISIONS]: { provisional_decisions: REVIEW2 },
+      [APPROVE]: () =>
+        json(200, {
+          notice: operationNotice("「課題」の完了を承認しました。"),
+        }),
+    },
+  );
+  const m = await open();
+  const b = await button(m);
+  expect(within(m).getByTestId("completion-confirm-note").textContent).toBe(
+    "完了を承認すると、上の 2 件も認めたことになります。",
+  );
+  fireEvent.click(b);
+  await screen.findByTestId("operation-text");
+  const post = requests.find((r) => r.method === "POST");
+  expect(JSON.parse(post?.body ?? "").provisional_ids).toEqual([
+    "PD-1",
+    "PD-2",
+  ]);
+});
+
+it("箱: 見てほしいものも記録だけのものも 0 件なら、箱も「認めたことになります」の文も出ない", async () => {
+  setup({}, { [APPROVAL]: summary() });
+  const m = await open();
+  await button(m);
+  expect(within(m).queryByTestId("decisions-box")).toBeNull();
+  expect(within(m).queryByTestId("completion-confirm-note")).toBeNull();
+});
+
+it("箱: 記録だけのものだけがあるときは、見出しは 0 件・件数が出て、「認めたことになります」の文は出ない", async () => {
+  setup(
+    {},
+    {
+      [DECISIONS]: {
+        provisional_decisions: [pd("PD-3", { review_class: "record_only" })],
+      },
+    },
+  );
+  const m = await open();
+  const box = await within(m).findByTestId("decisions-box");
+  expect(within(box).getByTestId("decisions-box-heading").textContent).toBe(
+    "この課題で代わりに決めたこと: 0 件",
+  );
+  expect(within(m).queryByTestId("completion-confirm-note")).toBeNull();
+});
+
+it("箱: 書きかけの直しがある間は承認と「完了だけ承認」が押せず理由が出る。取り消すと解け、空白だけの文は送れない（AC-bdc7763e）", async () => {
+  setup(
+    {},
+    {
+      [APPROVAL]: summary({ provisional_ids: ["PD-1", "PD-2"] }),
+      [DECISIONS]: { provisional_decisions: REVIEW2 },
+    },
+  );
+  const m = await open();
+  await button(m);
+  const row = within(m)
+    .getAllByTestId("decision-row")
+    .find((r) => r.getAttribute("data-decision-id") === "PD-1") as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: "直す" }));
+  // 空の欄を開いただけでは、書きかけではない。空白だけの文は送れない。
+  fireEvent.change(within(row).getByLabelText("直しの文"), {
+    target: { value: "   " },
+  });
+  expect(approveBtn(m).disabled).toBe(false);
+  expect(
+    (
+      within(row).getByRole("button", {
+        name: "この直しを送る",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  fireEvent.change(within(row).getByLabelText("直しの文"), {
+    target: { value: "丸めを四捨五入にしたい" },
+  });
+  expect(approveBtn(m).disabled).toBe(true);
+  expect(holdBtn(m).disabled).toBe(true);
+  expect(within(m).getByTestId("completion-blocked-draft").textContent).toBe(
+    "書きかけの直しがあります。送るか、取り消してください。",
+  );
+  fireEvent.click(within(row).getByRole("button", { name: "直すのをやめる" }));
+  expect(approveBtn(m).disabled).toBe(false);
+  expect(within(m).queryByTestId("completion-blocked-draft")).toBeNull();
+});
+
+it("箱: 箱の組と承認の要約の組が違う間は承認と「完了だけ承認」が押せず、読み直してそろうと押せる（AC-d9808099 の画面側）", async () => {
+  // 要約の組は、test が合図するまで PD-1 だけ（箱は PD-1・PD-2）。
+  let fixed = false;
+  const { requests } = setup(
+    {},
+    {
+      [APPROVAL]: () =>
+        json(
+          200,
+          summary({ provisional_ids: fixed ? ["PD-1", "PD-2"] : ["PD-1"] }),
+        ),
+      [DECISIONS]: { provisional_decisions: REVIEW2 },
+    },
+  );
+  const m = await open();
+  await within(m).findByTestId("completion-blocked-unsynced");
+  expect(approveBtn(m).disabled).toBe(true);
+  expect(holdBtn(m).disabled).toBe(true);
+  // 違ったまま、読み直しを重ねても押せない
+  await new Promise((r) => setTimeout(r, 50));
+  expect(approveBtn(m).disabled).toBe(true);
+  // 要約の組が箱の組に追いつき、読み直されるとそろって押せる
+  fixed = true;
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() => expect(approveBtn(m).disabled).toBe(false));
+  expect(holdBtn(m).disabled).toBe(false);
+  expect(within(m).queryByTestId("completion-blocked-unsynced")).toBeNull();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);
+});
+
+it("箱: 箱を読めていない間は承認が押せない", async () => {
+  setup(
+    {},
+    {
+      [APPROVAL]: summary({ provisional_ids: ["PD-1"] }),
+      [DECISIONS]: () =>
+        json(500, { error: { code: "internal", message: "失敗" } }),
+    },
+  );
+  const m = await open();
+  await within(m).findByTestId("completion-blocked-unsynced");
+  expect(approveBtn(m).disabled).toBe(true);
+  expect(holdBtn(m).disabled).toBe(true);
+});
+
+it("箱: 承認が 409 になると読み直して増えた分が見え、自動では承認をやり直さない", async () => {
+  let grown = false;
+  const { requests } = setup(
+    {},
+    {
+      [APPROVAL]: () =>
+        json(
+          200,
+          summary({
+            version: grown ? 4 : 3,
+            provisional_ids: grown ? ["PD-1", "PD-2"] : ["PD-1"],
+          }),
+        ),
+      [DECISIONS]: () =>
+        json(200, {
+          provisional_decisions: grown
+            ? [REVIEW2[0], REVIEW2[1]]
+            : [REVIEW2[0]],
+        }),
+      [APPROVE]: () => {
+        grown = true;
+        return json(409, { error: { code: "conflict", message: "変わった" } });
+      },
+    },
+  );
+  const m = await open();
+  fireEvent.click(await button(m));
+  await within(m).findByText("PD-2 の要約");
+  expect(within(m).getByTestId("decisions-box-heading").textContent).toBe(
+    "この課題で代わりに決めたこと: 2 件",
+  );
+  await new Promise((r) => setTimeout(r, 50));
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  // 押し直すと、増えた分を含む組を送る
+  expect(requests.filter((r) => r.method === "POST")[0]?.body).toContain(
+    '"provisional_ids":["PD-1"]',
+  );
+});
+
+it("箱: 1 件直した後も箱が残り、残りの行を続けて直せる。承認の要約が誤りになっても読め、最後の 1 件を直した後も箱が残る（AC-86c03bef・AC-4eb68a9d）", async () => {
+  const state: Record<string, Record<string, unknown>> = {
+    "PD-1": pd("PD-1"),
+    "PD-2": pd("PD-2"),
+  };
+  let dead = false;
+  const approvalReads = { dead: 0 };
+  const correctOf = (id: string) => () => {
+    dead = true;
+    state[id] = pd(id, {
+      status: "corrected",
+      correction_effect: "replan",
+      correction_text: "直しの文",
+      challenge_status: "classified",
+    });
+    return json(200, { provisional_decision: state[id] });
+  };
+  setup(
+    {},
+    {
+      [APPROVAL]: () => {
+        if (dead) approvalReads.dead++;
+        return dead
+          ? json(409, {
+              error: {
+                code: "invalid_transition",
+                message: "承認待ちではない",
+              },
+            })
+          : json(200, summary({ provisional_ids: ["PD-1", "PD-2"] }));
+      },
+      [DECISIONS]: () =>
+        json(200, { provisional_decisions: Object.values(state) }),
+      [CORRECT("PD-1")]: correctOf("PD-1"),
+      [CORRECT("PD-2")]: correctOf("PD-2"),
+    },
+  );
+  const opened = await open();
+  await button(opened);
+  // 承認の部分が消えた後も箱を引けるよう、画面全体から探す。
+  const m = document.body;
+  const rowOf = (id: string) =>
+    within(m)
+      .getAllByTestId("decision-row")
+      .find((r) => r.getAttribute("data-decision-id") === id) as HTMLElement;
+  const fix = async (id: string) => {
+    const row = rowOf(id);
+    fireEvent.click(within(row).getByRole("button", { name: "直す" }));
+    fireEvent.change(within(row).getByLabelText("直しの文"), {
+      target: { value: "直したい" },
+    });
+    fireEvent.click(
+      within(row).getByRole("button", { name: "この直しを送る" }),
+    );
+    await within(rowOf(id)).findByTestId("decision-outcome");
+  };
+  await fix("PD-1");
+  // サーバの変更の通知で、承認の要約が読み直される
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  expect(
+    within(rowOf("PD-1")).getByTestId("decision-outcome").textContent,
+  ).toContain("計画を作り直します");
+  // 計画を作り直すので、完了確認には後でもう一度進む旨が出る
+  expect(within(m).getByTestId("decisions-box-replan")).toBeTruthy();
+  // 承認の要約が実際に誤りを返し、完了確認の承認が消える（古い承認のボタンは残らない）
+  await waitFor(() => expect(approvalReads.dead).toBeGreaterThan(0));
+  await within(m).findByText(NOT_AWAITING_COMPLETION_TEXT);
+  expect(within(m).queryByRole("button", { name: "承認" })).toBeNull();
+  // 承認の要約が誤りを返すようになっても、残りの行が読め、続けて直せる
+  await waitFor(() =>
+    expect(within(m).getByTestId("decisions-box-heading").textContent).toBe(
+      "この課題で代わりに決めたこと: 1 件",
+    ),
+  );
+  expect(
+    within(rowOf("PD-2")).getByRole("button", { name: "直す" }),
+  ).toBeTruthy();
+  await fix("PD-2");
+  // 最後の 1 件を直した後も、箱と直した行の結果が残る
+  expect(within(m).getByTestId("decisions-box")).toBeTruthy();
+  expect(within(rowOf("PD-2")).getByTestId("decision-outcome")).toBeTruthy();
+  expect(within(m).getByTestId("decisions-box-heading").textContent).toBe(
+    "この課題で代わりに決めたこと: 0 件",
+  );
+});
+
+it("箱: 直せない状態の課題の直しは断られた理由が行に出て、書いた文が残る（AC-7cba367a）", async () => {
+  setup(
+    {},
+    {
+      [APPROVAL]: summary({ provisional_ids: ["PD-1", "PD-2"] }),
+      [DECISIONS]: { provisional_decisions: REVIEW2 },
+      [CORRECT("PD-1")]: () =>
+        json(409, {
+          error: {
+            code: "invalid_transition",
+            message: "C-1 は対応待ちです。先に保留へ答えてください",
+          },
+        }),
+    },
+  );
+  const m = await open();
+  await button(m);
+  const row = within(m)
+    .getAllByTestId("decision-row")
+    .find((r) => r.getAttribute("data-decision-id") === "PD-1") as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: "直す" }));
+  fireEvent.change(within(row).getByLabelText("直しの文"), {
+    target: { value: "期限を変えたい" },
+  });
+  fireEvent.click(within(row).getByRole("button", { name: "この直しを送る" }));
+  await within(row).findByTestId("decision-error");
+  expect(within(row).getByTestId("decision-error").textContent).toContain(
+    "対応待ち",
+  );
+  expect(
+    (within(row).getByLabelText("直しの文") as HTMLTextAreaElement).value,
+  ).toBe("期限を変えたい");
+});
+
+it("箱: 一度読めた後の読み直しが失敗したら、組が同じでも承認が押せなくなる", async () => {
+  let fail = false;
+  setup(
+    {},
+    {
+      [APPROVAL]: summary({ provisional_ids: ["PD-1", "PD-2"] }),
+      [DECISIONS]: () =>
+        fail
+          ? json(500, { error: { code: "internal", message: "失敗" } })
+          : json(200, { provisional_decisions: REVIEW2 }),
+    },
+  );
+  const m = await open();
+  await button(m);
+  fail = true;
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() => expect(approveBtn(m).disabled).toBe(true));
+});
+
+it("箱: 別の経路で確かめられて消えた行の書きかけでは、承認が詰まらない", async () => {
+  let confirmed = false;
+  setup(
+    {},
+    {
+      [APPROVAL]: () =>
+        json(
+          200,
+          summary({ provisional_ids: confirmed ? ["PD-2"] : ["PD-1", "PD-2"] }),
+        ),
+      [DECISIONS]: () =>
+        json(200, {
+          provisional_decisions: confirmed
+            ? [{ ...REVIEW2[0], status: "confirmed" }, REVIEW2[1]]
+            : REVIEW2,
+        }),
+    },
+  );
+  const m = await open();
+  await button(m);
+  const row = within(m)
+    .getAllByTestId("decision-row")
+    .find((r) => r.getAttribute("data-decision-id") === "PD-1") as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: "直す" }));
+  fireEvent.change(within(row).getByLabelText("直しの文"), {
+    target: { value: "直したい" },
+  });
+  expect(approveBtn(m).disabled).toBe(true);
+  confirmed = true;
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() => expect(approveBtn(m).disabled).toBe(false));
 });

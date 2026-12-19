@@ -281,7 +281,7 @@ type StatusResponse struct {
 	Ingestable  *Ingestable       `json:"ingestable"`
 	NeedsHuman  StatusNeedsHuman  `json:"needs_human"`
 	ParentAgent StatusParentAgent `json:"parent_agent"`
-	// ProvisionalPending は未確認の SV の仮決めの件数（無ければ 0）。あなた待ち（needs_human）には数えない。
+	// ProvisionalPending は未確認の見てほしいものの SV の仮決めの件数（記録だけのものは数えない。無ければ 0）。あなた待ち（needs_human）には数えない。
 	ProvisionalPending int                      `json:"provisional_pending"`
 	SupervisorChecking StatusSupervisorChecking `json:"supervisor_checking"`
 	WaitingExternal    StatusWaitingExternal    `json:"waiting_external"`

@@ -22,9 +22,9 @@
 
 ## 仮決めの確認
 
-- flywheel の文が仮決めの 1 件目を聞いていて、オーナーがそれに答えたら、その文の PD-ID を使う。
-- 認めるなら `flywheel provisional confirm <PD-ID>`、直すなら `flywheel provisional correct <PD-ID> --text <直しの文>` で、経路 `chat` で記録する。認めるか直すか分からなければ、記録せずにオーナーに確かめる。
-- 記録するたびに `flywheel provisional list` で未確認の仮決めを引く。残っていれば先頭から自分の言葉で 1 件ずつ聞く。答えを同じ手順で記録する。
+- 仮決めは、自分から 1 件ずつ聞かない。flywheel の文は件数と「任せた判断」へのリンクだけを出す。
+- オーナーが求めたときだけ、`flywheel provisional list` で未確認のものを引いて答える。
+- 認める・直すの記録も、オーナーが求めたときだけ行う。認めるなら `flywheel provisional confirm <PD-ID>`、直すなら `flywheel provisional correct <PD-ID> --text <直しの文>` を経路 `chat` で記録する。分からなければ記録せず、オーナーに確かめる。
 
 ## 言葉
 
@@ -39,6 +39,7 @@
 - 課題を作る: `flywheel create --title <題名> [--description <説明>]`。ほかのフラグは使い方で確かめる。
 - 承認と差し戻し: `flywheel approve <ID>`・`flywheel reject <ID> --reason <理由>`。
 - 費用上限・枠（`--size-budget`）・同時に動かす数（`--max-parallel-runs`）・自動開始は `flywheel settings set` で変える（直書き不可。形は使い方で）。
+- 計画で使うフローを変えたいと言われたら `flywheel settings set --flow <フローの内部の名前>`（繰り返せる。渡した一覧が選択の全体で、1 つだけなら固定。他の欄と同じ実行には使えない）。要約の知らせをそのまま伝える。
 - 提案の見送り: `flywheel pass <C-ID> [--reason <理由>]`（`--no-cycle` は付けない）。
 - 分類した後の課題の優先度を変える: `flywheel priority <C-ID> <優先度>`。
 - `flywheel` のコマンドに、リダイレクトやパイプ（`2>&1`・`| head` など）を付けない。付けると、許可の確認が余計に出る。
