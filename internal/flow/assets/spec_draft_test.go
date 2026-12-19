@@ -632,3 +632,30 @@ func TestSpecDraftPromptsHandleTheRequestDocument(t *testing.T) {
 		t.Run(file, func(t *testing.T) { checkPhrases(t, file, cases) })
 	}
 }
+
+// いまの動きの記述を実物のコードと既存の試験に照らす規律（書く側）
+func TestSpecDraftWritePromptChecksCurrentBehaviorClaims(t *testing.T) {
+	checkPhrases(t, "spec-draft-write.md", []phraseCase{
+		{"read-code-and-tests", []string{"いまの動きを残す", "定義かコード", "既存の試験の期待", "両方を読んでから書く"}},
+		{"no-test-found", []string{"試験が見つからなければ", "その旨を書く"}},
+		{"evidence-location", []string{"根拠にした場所", "`## 検証方法`", "受入基準の行には書き足さない"}},
+		{"opposite-is-change", []string{"実物と逆なら", "「いまのまま」と書かない", "変える要件"}},
+		{"opposite-undecided", []string{"決まっていなければ", "「未決:」", "動きを変えるか、いまの動きに合わせるか"}},
+		{"bare-claim-undecided", []string{"「いまの動きのまま」とだけ述べ", "「未決:」"}},
+		{"existence-check", []string{"既存のファイル・試験・出力の形", "実在を確かめ", "『未確認』"}},
+		{"scope", []string{"新しく書く・直す記述", "この変更が触れる振る舞い", "写しただけ", "対象にしない"}},
+		{"clone-position", []string{"最初の見出しの直後に 1 行", "短縮したコミットの識別", "最新とは限らない", "『未確認』"}},
+		{"clone-position-source", []string{"`.git`", "HEAD", "ref のファイルを使う", "packed-refs"}},
+		{"clone-position-replace", []string{"すでにあれば", "足さずに置き換える"}},
+	})
+}
+
+// いまの動きの記述を実物のコードと既存の試験に照らす項（批評する側）
+func TestSpecDraftCritiquePromptChecksCurrentBehaviorClaims(t *testing.T) {
+	checkPhrases(t, "spec-draft-critique.md", []phraseCase{
+		{"check-against-repo", []string{"いまの動きを残す・変えないと述べる記述", "`repo_dir` の実物と既存の試験に照らす"}},
+		{"mismatch-blocker", []string{"食い違い", "直し方が 1 つに決まれば", "`blocker`", "`suggested_fix`"}},
+		{"mismatch-needs-input", []string{"決まらなければ", "`needs_user_input`"}},
+		{"scope-and-unconfirmed", []string{"写しただけ", "変更に関係しない節は見ない", "『未確認』", "指摘にしない"}},
+	})
+}
