@@ -174,8 +174,8 @@ func TestBundledReflectIntegrationRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wf.Steps) != 24 { // flywheel#1922 で land-ci を、#1952 で promotion-failed・promotion-fix・promotion-push を足した
-		t.Fatalf("%d steps, want 24", len(wf.Steps))
+	if len(wf.Steps) != 27 { // flywheel#1922 で land-ci を、#1952 で promotion-failed・promotion-fix・promotion-push を足した。ci-wait-once-before-main（S1）で land-ci を外し、ci-route・merge-only・linux-ci・linux-ci-failed を足した
+		t.Fatalf("%d steps, want 27", len(wf.Steps))
 	}
 	for _, c := range []struct{ step, outcome, target string }{
 		{"adopt", "adopted", "workspace"}, {"land", "landed", "retire-route"}, {"retire", "deleted", "cleanup"}, {"retire", "absent", "cleanup"},

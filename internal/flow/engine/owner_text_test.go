@@ -21,6 +21,8 @@ func ownerOpts(pairs ...string) map[string]runstate.OwnerTextOption {
 var builtinOwnerText = map[string]runstate.OwnerText{
 	"promotion-failed": {Situation: "main に入れる前の検査が落ちたため、取り込みを止めています。", Options: ownerOpts(
 		"fix", "試験を直す", "直してから検査をやり直す", "rerun", "もう一度検査する", "直さずに回し直す", "abort", "やめる", "main に入れるのを中止する")},
+	"linux-ci-failed": {Situation: "main に入れる前の Linux の CI が落ちたため、取り込みを止めています。", Options: ownerOpts(
+		"fix", "試験を直す", "直してから検査と Linux の CI をやり直す", "rerun", "もう一度 CI を回す", "直さずに Linux の CI を新しく回し直す", "abort", "やめる", "main に入れるのを中止する")},
 	"quality-failed": {Situation: "変更の品質検査が落ちたため、作業を止めています。", Options: ownerOpts(
 		"fix", "試験を直す", "落ちた原因を直してから検査をやり直す", "rerun", "もう一度検査する", "直さずに回し直す", "abort", "やめる", "この作業を中止し、失敗として終える")},
 	"quality-stalled": {Situation: "変更の品質検査が、結果を出さずに止まりました。試験の不合格とは限りません。", Options: ownerOpts(

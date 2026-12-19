@@ -210,7 +210,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j5.md":   18817,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   18569,
+		"sv.md":   19058,
 		"chat.md": 7816,
 
 		"chat_requirements.md": 4586,
@@ -1241,10 +1241,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 18569 バイト（S3 で品質検査の待ちの決まりを足した本文 15928 バイトに、余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 19058 バイト（ci-wait-once-before-main S1 で Linux の CI が落ちた待ちの答え方を足した本文 18758 バイトに余白 300 バイトを足した値。もとは S3 で品質検査の待ちの決まりを足した本文 15928 バイトに、余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 18569 {
-		t.Errorf("sv.md limit = %d bytes, want 18569", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 19058 {
+		t.Errorf("sv.md limit = %d bytes, want 19058", got)
 	}
 }
 
@@ -1346,4 +1346,15 @@ func TestSVPrompt_PlanApproval_IrreversibleOpsAreNotAReasonToEscalate(t *testing
 		"その操作を行う段で別に人の承認が要る",
 		"後回しにしてよいか",
 		"承認すると、受け持たない基準はそれぞれ課題として起票される")
+}
+
+// ci-wait-once-before-main（S1）: スーパーバイザーの指示文に、main に入れる前の Linux の CI が落ちた待ちの答え方がある。
+// 実行の記録を根拠に答える待ちの一覧に入り、fix・rerun の選び方と、ログから決められないとき・止めるべきときは上げる決まりがある。
+func TestSVPrompt_LinuxCIFailedWaitIsAnsweredFromTheRunRecord(t *testing.T) {
+	body, err := Instructions(core.JudgmentSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requirePhrases(t, "sv.md", body, "main に入れる前の Linux の CI が落ちた待ち", "Linux の CI の実行の URL と失敗したログの末尾",
+		"ログから決められないときと止めるべきときは上げる", "`abort` は選ばず")
 }

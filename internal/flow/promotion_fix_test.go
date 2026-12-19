@@ -30,6 +30,12 @@ func newPromotionRun(t *testing.T, codex bool) *promotionRun {
 
 func preparePromotionRun(t *testing.T, codex bool, setup func(string)) *promotionRun {
 	t.Helper()
+	return preparePromotionRunOn(t, codex, setup, nil)
+}
+
+// preparePromotionRunOn は、統合ブランチを切る前に、宛先 main へ足すもの（起動できる CI など）を pre で整える版。
+func preparePromotionRunOn(t *testing.T, codex bool, setup func(string), pre func(*fixture)) *promotionRun {
+	t.Helper()
 	p := &promotionRun{t: t, codex: codex, flow: "merge-to-default"}
 	if codex {
 		p.cx = newCodexTicketFixture(t)
@@ -38,6 +44,9 @@ func preparePromotionRun(t *testing.T, codex bool, setup func(string)) *promotio
 		p.f = newFixture(t, "5.3.0")
 	}
 	f := p.f
+	if pre != nil {
+		pre(f)
+	}
 	f.branch = "integration/c-1"
 	git(t, f.repo, "checkout", "-q", "-b", f.branch)
 	writeFile(t, filepath.Join(f.repo, "gate.sh"), `#!/bin/bash
@@ -189,7 +198,7 @@ func TestReflectPromotionFailureWaitsAndFixPushesOnlyThePassingHead(t *testing.T
 			}
 			git(t, f.origin, "cat-file", "-e", fixed+":ok.txt")
 			path := strings.Join(f.lightEvents(p.id).all, " ")
-			for _, want := range []string{"promotion-gate:fail→promotion-failed", "promotion-failed:fix→promotion-fix", "promotion-fix:fixed→promotion-gate", "promotion-gate:pass→promotion-push", "promotion-push:pushed→review"} {
+			for _, want := range []string{"promotion-gate:fail→promotion-failed", "promotion-failed:fix→promotion-fix", "promotion-fix:fixed→promotion-gate", "promotion-gate:pass→promotion-push", "promotion-push:pushed→ci-route"} {
 				if !strings.Contains(path, want) {
 					t.Errorf("transitions lack %q: %s", want, path)
 				}
@@ -371,7 +380,7 @@ func TestReflectPromotionFailureAfterLandSharesTheFixLimit(t *testing.T) {
 				t.Fatal("the sync commit was not pushed before the gate")
 			}
 			path := strings.Join(f.lightEvents(p.id).all, " ")
-			for _, want := range []string{"land:behind→land-sync", "land-push:pushed→land-ci", "promotion-gate:fail→promotion-failed"} {
+			for _, want := range []string{"land:behind→land-sync", "land-push:pushed→promotion-gate", "promotion-gate:fail→promotion-failed"} {
 				if !strings.Contains(path, want) {
 					t.Errorf("transitions lack %q: %s", want, path)
 				}

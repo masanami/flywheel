@@ -1,5 +1,5 @@
 #!/bin/bash
-# linux-ci.sh --pr <番号> --base <ブランチ> --head <コミット> [--timeout <秒>] [--always <true|false>]
+# linux-ci.sh --pr <番号> --base <ブランチ> --head <コミット> [--timeout <秒>] [--always <true|false>] [--branch <ブランチ>]
 #
 # ticket 系のフローの linux-ci（#1536）。Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）を
 # 含む PR は、レビュー待ちの前に、PR の先頭のコミットで Linux の CI（workflow_dispatch）を回し、結果（run の URL・結論・対象のコミット）を
@@ -20,6 +20,10 @@
 #   重い機械の検査を、手元の品質ゲートではなく PR の先頭の CI で 1 回回すフロー（ticket-light-v2 で、宛先の宣言 .claude-harness/pr-check.json が
 #   where: ci、かつ PR の push では CI が走らないとき）が渡す。宣言の enabled: false・起動できる CI が無いときの扱い（disabled・skipped_no_ci）は変わらない。
 #   渡さない・false のときは、今までどおり規則で決める。
+#
+# --branch <ブランチ>: CI を起動して run を探す先のブランチ。渡さなければ、作業ツリーの今のブランチ（git rev-parse --abbrev-ref HEAD）を使う。
+#   作業ツリーが detached（ブランチの上に無い）でも起動できるようにする（上げるフローの作業ツリーは detached。統合ブランチの先頭で CI を回す）。
+#   渡さない呼び出しの結果は変わらない。
 #
 # 見分ける規則（既定。宛先の宣言 .claude-harness/linux-ci.json で上書きできる）:
 #   - 変わったパスが paths のどれかに当たる（末尾が / なら前方一致、それ以外は case の glob。* は / も越える）
@@ -49,12 +53,13 @@ set -u -o pipefail
 step_start="$(date +%s)" # run の待ちは、ここからの経過で打ち切る（ステップの時間切れに、判定・起動・探索の時間も収める）。
 decl_path=".claude-harness/linux-ci.json"
 excerpt_bytes=4000
-usage="usage: linux-ci.sh --pr <number> --base <branch> --head <commit> [--timeout <seconds>] [--always <true|false>]"
+usage="usage: linux-ci.sh --pr <number> --base <branch> --head <commit> [--timeout <seconds>] [--always <true|false>] [--branch <branch>]"
 pr=""
 base=""
 head=""
 wait_secs=""
 always="false"
+branch_arg=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; pr="$2"; shift 2 ;;
@@ -62,6 +67,7 @@ while [ $# -gt 0 ]; do
     --head) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; head="$2"; shift 2 ;;
     --timeout) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; wait_secs="$2"; shift 2 ;;
     --always) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; always="$2"; shift 2 ;;
+    --branch) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; branch_arg="$2"; shift 2 ;;
     *) echo "Error: unknown argument '$1' ($usage)" >&2; exit 2 ;;
   esac
 done
@@ -84,6 +90,10 @@ if [ -n "$wait_secs" ] && ! [[ "$wait_secs" =~ ^[1-9][0-9]*$ ]]; then
 fi
 if [ "$always" != "true" ] && [ "$always" != "false" ]; then
   echo "Error: --always must be true or false, got '${always}'" >&2
+  exit 2
+fi
+if [ -n "$branch_arg" ] && { [[ "$branch_arg" == -* ]] || ! [[ "$branch_arg" =~ ^[A-Za-z0-9._/-]+$ ]]; }; then
+  echo "Error: --branch must be a branch name, got '${branch_arg}'" >&2
   exit 2
 fi
 if ! command -v jq >/dev/null 2>&1; then
@@ -110,7 +120,10 @@ notes=""
 workflow_changed=false
 declaration_changed=false
 needed=false
-branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+branch="$branch_arg"
+if [ -z "$branch" ]; then
+  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+fi
 workflow="$default_workflow"
 run_id=""
 run_url=""

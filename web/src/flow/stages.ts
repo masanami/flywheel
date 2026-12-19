@@ -55,6 +55,9 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   "ci-decide": "pr",
   "ci-head": "pr",
   "linux-ci": "pr",
+  "linux-ci-failed": "pr",
+  "ci-route": "pr",
+  "merge-only": "pr",
   "ci-pending": "pr",
   // レビュー: レビュー待ち・指摘対応・人の判断待ち
   review: "review",

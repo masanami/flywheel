@@ -143,42 +143,20 @@ func TestHeadCheckMovedIsOverridableOnlyWhereQualityIsSkippable(t *testing.T) {
 	}
 }
 
-// flywheel#1922: reflect 系の 2 本のフローも、取り込みの push で先頭が動いたら（land-push の pushed）、新しい先頭の CI を起動する
-// ステップ land-ci を通ってから、昇格前の検査へ進む。land-ci は ticket 系と同じスクリプトで、作業ツリーが detached なので、起動する先
-// （受けた PR のブランチ）を渡す。どの結果でも、取り込みの説明を添えて昇格前の検査へ進む（実行を失敗にしない）。先頭が動かなかった
-// とき（unchanged）は、これまでどおり昇格前の検査へ直接進む。
-func TestReflectFlowsDispatchCIAfterTheLandPush(t *testing.T) {
+// ci-wait-once-before-main（S1）: reflect 系の 2 本のフローは、取り込みの push で先頭が動いても（land-push の pushed）、land-ci を通らない
+// （land-ci のステップを持たない。スクリプト land-ci.sh は複製したフローのために残す）。pushed も unchanged も、取り込みの説明を添えて昇格前の
+// 検査へ進む。新しい先頭の Linux の CI は、昇格前の検査の後の ci-route 以降（衝突の無い取り込みだけなら通らない）が扱う。
+func TestReflectFlowsDoNotDispatchCIAfterTheLandPush(t *testing.T) {
 	for _, id := range []string{"merge-to-default", "merge-to-default-codex"} {
 		wf := parseEmbedded(t, id)
-		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
-			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)
+		if wf.Step("land-ci") != nil {
+			t.Errorf("%s still has a land-ci step", id)
 		}
-		toGate := func(step, outcome string) {
-			tr := wf.Step(step).OnFor(outcome)
+		for _, outcome := range []string{"pushed", "unchanged"} {
+			tr := wf.Step("land-push").OnFor(outcome)
 			if tr == nil || tr.Kind != workflow.TGoto || tr.Target != "promotion-gate" || bindingText(tr.With) != "detail=$steps.land-push.detail" {
-				t.Errorf("%s: %s.%s = %s, want promotion-gate with the land-push detail", id, step, outcome, transitionText(tr))
+				t.Errorf("%s: land-push.%s = %s, want promotion-gate with the land-push detail", id, outcome, transitionText(tr))
 			}
-		}
-		toGate("land-push", "unchanged")
-		ci := wf.Step("land-ci")
-		if ci == nil {
-			t.Fatalf("%s has no land-ci step", id)
-		}
-		if ci.Kind != "command" || ci.Run != "land-ci" || ci.Output != "schemas/land-ci.json" || ci.OutcomeField != "outcome" {
-			t.Errorf("%s: land-ci = kind %s run %s output %s outcome_field %s", id, ci.Kind, ci.Run, ci.Output, ci.OutcomeField)
-		}
-		if got := bindingText(ci.With); got != "base=$steps.adopt.base,head=$steps.land-push.head_sha,prev=$steps.land.head_sha,branch=$steps.adopt.branch" {
-			t.Errorf("%s: land-ci with = %s", id, got)
-		}
-		if len(ci.On) != 7 {
-			t.Errorf("%s: land-ci has %d outcomes, want 7", id, len(ci.On))
-		}
-		if ci.Timeout <= 0 || ci.Timeout.Minutes() > 5 {
-			t.Errorf("%s: land-ci timeout = %v, want at most 5m", id, ci.Timeout)
-		}
-		// 予約の結果（時間切れ・誤り・形の違う出力）でも、push まで済んだ実行を失敗で終えず、昇格前の検査へ進む。
-		for _, outcome := range []string{"started", "not_needed", "disabled", "unverified", "step_timeout", "step_error", "invalid_output"} {
-			toGate("land-ci", outcome)
 		}
 	}
 }

@@ -84,19 +84,27 @@ func (r *j5LinuxCIRecord) markMergedIn(ctx context.Context, compare UpstreamComp
 }
 
 // loadJ5LinuxCIRecord は、検証するタスク t の契約の実行（loadJ5QualityRecord と同じ実行）の Linux の CI の記録を読む。
-// 課題の単位の確かめ・タスクが無いとき・実行が無いときは nil。記録が壊れていても検証を止めない（記録が無いものとして扱う）。
-func loadJ5LinuxCIRecord(ctx context.Context, tx *sql.Tx, cid int64, t *Task) (*j5LinuxCIRecord, error) {
-	if t == nil {
-		return nil, nil
-	}
-	id := taskIDPtr(t)
-	if id == nil {
-		return nil, nil
-	}
+// 課題の単位の確かめ（challengeUnit。t は nil）では、その課題の上げる依頼（契約の実行の kind が reflect）の最後の 1 件の記録を読む
+// （ci-wait-once-before-main: 上げるフローも main に入れる前に Linux の CI を回し、linux_ci を残す。作業の検証と同じ規則で扱う）。
+// どちらでもないとき・実行が無いときは nil。記録が壊れていても検証を止めない（記録が無いものとして扱う）。
+func loadJ5LinuxCIRecord(ctx context.Context, tx *sql.Tx, cid int64, t *Task, challengeUnit bool) (*j5LinuxCIRecord, error) {
 	var rowID int64
 	var raw sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT id, linux_ci FROM contract_run WHERE challenge_id = ? AND task_id = ? AND kind = 'task' ORDER BY id DESC LIMIT 1`,
-		cid, *id).Scan(&rowID, &raw)
+	var err error
+	switch {
+	case t != nil:
+		id := taskIDPtr(t)
+		if id == nil {
+			return nil, nil
+		}
+		err = tx.QueryRowContext(ctx, `SELECT id, linux_ci FROM contract_run WHERE challenge_id = ? AND task_id = ? AND kind = 'task' ORDER BY id DESC LIMIT 1`,
+			cid, *id).Scan(&rowID, &raw)
+	case challengeUnit:
+		err = tx.QueryRowContext(ctx, `SELECT id, linux_ci FROM contract_run WHERE challenge_id = ? AND kind = 'reflect' ORDER BY id DESC LIMIT 1`,
+			cid).Scan(&rowID, &raw)
+	default:
+		return nil, nil
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

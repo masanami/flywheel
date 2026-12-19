@@ -520,7 +520,7 @@ func (s *Store) loadJ5ContextFor(ctx context.Context, ch Challenge, taskID *int6
 		if vc.Quality, err = loadJ5QualityRecord(ctx, tx, cid, vc.Task); err != nil {
 			return err
 		}
-		if vc.LinuxCI, err = loadJ5LinuxCIRecord(ctx, tx, cid, vc.Task); err != nil {
+		if vc.LinuxCI, err = loadJ5LinuxCIRecord(ctx, tx, cid, vc.Task, vc.ChallengeScope != nil); err != nil {
 			return err
 		}
 		var lastID int64

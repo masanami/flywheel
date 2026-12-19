@@ -142,14 +142,15 @@ func TestContentHashOfAFallenBackAgentEqualsTheSharedOneOfTheSameContent(t *test
 // 値は、定義が指す資材（スクリプトを含む）が変わると変わる。flywheel#1974 で、6 本が共有する scripts/linux-ci.sh に任意の引数 --always を
 // 足したので、その時点の値へ置き換えた（6 本の定義・指示文は変えていない。--always を渡すのは ticket-light-v2 だけ）。
 // #2083 で同じ 6 本が参照する共通の競合解消の指示文を変更したため、再計算した。
+// ci-wait-once-before-main（S1）で、scripts/linux-ci.sh に任意の引数 --branch を足したため（6 本の定義・指示文は変えていない。渡さない呼び出しの結果は変わらない）、再計算した。
 func TestContentHashOfDefinitionsWithoutMentionsIsUnchanged(t *testing.T) {
 	want := map[string]string{
-		"ticket":                           "53196af9e097ffb8f71894370d08d69f6ef9e70355d0d5227030a17bb48b8ef1",
-		"ticket-light":                     "7e84702c0b28fc9dc778b5443fdc33a175a94854eba4236972881324ec81721b",
-		"ticket-codex":                     "b37608337b636a0443faca907f6dabef9debbfc8a652fe6ed8ae444f08ae2744",
-		"ticket-codex-claude-review":       "7c6c6bc2980b02c677702e3bb2c64b582249a82f0075767a18283a9bab06b18a",
-		"ticket-light-codex":               "2c4b7997a54e268bde7c13a5719000a1f9dbbd03a4cb5fda2a72ab161e84abc6",
-		"ticket-light-codex-claude-review": "44778cec4467bf490efadcff96af6aa1a7917401489269744894dedbcc98f861",
+		"ticket":                           "f0e0b6cbeb2f3c9ae6abd31ea67d5f09a70395af33234b377c2fea87a1dec1dc",
+		"ticket-light":                     "a233af12ee1ce639ef9f2b2fcafd8f8fab40a8c37fbe9c94fad4e8b4cda197c6",
+		"ticket-codex":                     "09004848ec592b38a5038e36f24abe4d85f5fb3aafa582e414c87cda9f29e4a9",
+		"ticket-codex-claude-review":       "3b71387c3f1c412bca4543b3cb3c6bc0b5067a01719a71c7c21504abbfccf923",
+		"ticket-light-codex":               "df5b57072858e495968a3dd5db0d6c682f0d0154faa5ba4b1e5dbdc95633ca85",
+		"ticket-light-codex-claude-review": "050344070200e8c876d9bc99a1a9e200425a8399d4f5189a7bde17fc7e56fc7b",
 	}
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
