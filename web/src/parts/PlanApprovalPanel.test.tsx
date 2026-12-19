@@ -284,6 +284,63 @@ it("AC-3ea6253b・AC-6894af8c: 答えが要る問いが無いと「答えが要�
   expect(screen.queryByTestId("plan-panel-replan-note")).toBeNull();
 });
 
+it("全部答え済みの計画は、答え済みの問いの文を出さず「承認」だけで、承認は版だけを送る", async () => {
+  const answered = plan({
+    topics: [
+      {
+        ...topic,
+        questions: [
+          { ...baseQuestion, answer: 1 },
+          {
+            ...baseQuestion,
+            number: 2,
+            question: "二つ目の答え済みの問い。",
+            answer: 2,
+          },
+        ] as never,
+      },
+    ],
+  });
+  const { requests } = open(summary({ plan: answered }), {
+    [APPROVE]: { cycle: { reason: "started", started: true } },
+  });
+  expect(await screen.findByTestId("open-questions-none")).toHaveTextContent(
+    "答えが要る問いはありません。",
+  );
+  const panel = screen.getByTestId("plan-panel");
+  expect(panel).not.toHaveTextContent("どちらにしますか。");
+  expect(panel).not.toHaveTextContent("二つ目の答え済みの問い。");
+  expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(/^承認$/);
+  expect(panel).not.toHaveTextContent("おすすめのまま承認");
+  expect(screen.queryByTestId("answer-in-chat")).toBeNull();
+  expect(screen.queryByTestId("plan-panel-replan-note")).toBeNull();
+  await approve();
+  await waitFor(() => expect(posts(requests)).toEqual(['{"version":7}']));
+});
+
+it("決定済みの論点だけの計画は、論点の題名と決めたことを出さず「承認」だけが出る", async () => {
+  open(
+    summary({
+      plan: plan({
+        topics: [
+          {
+            title: "決定済みの論点の題",
+            decision: "決めたことの文章",
+            questions: [],
+          },
+        ],
+      }),
+    }),
+  );
+  expect(await screen.findByTestId("open-questions-none")).toHaveTextContent(
+    "答えが要る問いはありません。",
+  );
+  const panel = screen.getByTestId("plan-panel");
+  expect(panel).not.toHaveTextContent("決定済みの論点の題");
+  expect(panel).not.toHaveTextContent("決めたことの文章");
+  expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(/^承認$/);
+});
+
 // AC-453ce1fc: 「おすすめのまま承認」は、いまの承認と同じ内容（版だけ）を送る。
 it("AC-453ce1fc: 「おすすめのまま承認」は版だけを承認の口へ送る", async () => {
   const { requests } = open(summary({ plan: richPlan() }), {
