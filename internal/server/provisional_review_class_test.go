@@ -106,3 +106,22 @@ func TestChatWaitingReturnedOnlyRecordOnlyMakesNoSentence(t *testing.T) {
 	coretest.SetProvisionalReviewClass(t, e.ws, "PD-1", "record_only", "", "", "")
 	waitingNull(t, e, returnedEmpty)
 }
+
+// 見てほしいものが 0 件で、記録だけのものが 2 件あり、まだ知らせていない待ちが上がったときは、待ちの知らせだけの文が 1 つ出る。
+// 「代わりに決めたこと」と一覧へのリンク、記録だけのものの件数・問い・決めたこと・ID は入らない。
+func TestChatWaitingReturnedRecordOnlyWithWaitingSaysOnlyTheWaiting(t *testing.T) {
+	e := newChatEnv(t)
+	cycle := seedChatPending(t, e) // PD-1
+	coretest.SeedProvisionalDecision(t, e.ws, cycle, 1, "answer", `["誰が？"]`, "担当者", "2026-01-01T00:00:02.000Z")
+	coretest.SetProvisionalReviewClass(t, e.ws, "PD-1", "record_only", "", "", "")
+	coretest.SetProvisionalReviewClass(t, e.ws, "PD-2", "record_only", "", "", "")
+	m := notifyWaiting(t, e, `{"returned":true,"waiting":[`+planItem+`]}`)
+	if !strings.Contains(m.Body, "計画の承認") {
+		t.Fatalf("body %q, want the waiting notice", m.Body)
+	}
+	for _, bad := range []string{"代わりに決めたことが", "任せた判断", decisionsLink, "PD-", "どこで？", "いつ？", "東京で明日", "誰が？", "担当者", "2 件"} {
+		if strings.Contains(m.Body, bad) {
+			t.Errorf("body %q must not contain %q", m.Body, bad)
+		}
+	}
+}
