@@ -177,11 +177,11 @@ func TestImplHeavyPassesSkipCIAndRoutesByWhere(t *testing.T) {
 			if got := def.Steps["linux-ci"].With["always"]; got != "$edge.always" {
 				t.Errorf("linux-ci.always = %v", got)
 			}
-			if !strings.Contains(string(readEmbedded(t, name)), `green: { goto: linux-ci, with: { always: "false" } }`) {
+			if !strings.Contains(string(readEmbedded(t, name)), `green: { goto: ci-head, with: { always: "false" } }`) {
 				t.Error("ci.green does not pass always: \"false\"")
 			}
 			for _, o := range []string{"none", "skipped"} {
-				want := map[string]any{"goto": "linux-ci", "with": map[string]any{"always": "$steps.check-where.ci_always"}}
+				want := map[string]any{"goto": "ci-head", "with": map[string]any{"always": "$steps.check-where.ci_always"}}
 				if got, _ := def.Steps["ci"].On[o].(map[string]any); got["goto"] != want["goto"] || fmt.Sprint(got["with"]) != fmt.Sprint(want["with"]) {
 					t.Errorf("ci.%s = %v", o, def.Steps["ci"].On[o])
 				}

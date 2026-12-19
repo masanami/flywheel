@@ -1789,6 +1789,8 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "統合ブランチの片付け retire",
     "PR作成 publish",
     "CI ci",
+    "CI を待つかの判定 ci-decide",
+    "Linux の CI に渡す先頭の取得 ci-head",
     "指摘対応 respond",
     "PR のマージ land",
     "PR のマージ前の取り込み land-sync",

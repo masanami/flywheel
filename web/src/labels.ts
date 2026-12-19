@@ -464,6 +464,8 @@ export const STEP_LABELS: Record<string, string> = {
   retire: "統合ブランチの片付け",
   publish: "PR作成",
   ci: "CI",
+  "ci-decide": "CI を待つかの判定",
+  "ci-head": "Linux の CI に渡す先頭の取得",
   respond: "指摘対応",
   land: "PR のマージ",
   "land-sync": "PR のマージ前の取り込み",

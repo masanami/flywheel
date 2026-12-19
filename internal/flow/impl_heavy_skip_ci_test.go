@@ -17,10 +17,11 @@ type heavyRun struct {
 	start    func(extra ...string) string // 始めて、レビュー待ちまで進める
 	mergeRev func(head string)            // 統合ブランチへ入れる確かめ（merge-review）が approve を返すようにする
 	resolve  func(n int)                  // n 回目の AI の呼び出し（衝突を解くステップ）が、衝突を解いてマージのコミットを作るようにする
+	afterFix func(file string)            // Linux の CI が落ちて fix へ進んだ後の応答（直す・レビュー・コミット）を足す。コミットは file を足す
 }
 
 func commitScript(file, msg string) string {
-	return fmt.Sprintf("echo %s > %s && git add %s && git commit -q -m %q\n", file, file, file, msg)
+	return fmt.Sprintf("mkdir -p $(dirname %s) && echo %s > %s && git add %s && git commit -q -m %q\n", file, file, file, file, msg)
 }
 
 // clashScript は、実装のステップが作業ブランチと宛先（main）が同じファイルを別の中身で足す状態を作る。
@@ -50,10 +51,16 @@ var heavyVariants = []string{"impl-heavy", "impl-heavy-codex"}
 // 実装の間に宛先と衝突し、取り込みの衝突を直すステップが直す。
 func newHeavyRun(t *testing.T, variant string, mode string) *heavyRun {
 	t.Helper()
+	return newHeavyRunFile(t, variant, mode, "widget.txt")
+}
+
+// newHeavyRunFile は newHeavyRun の、コミットが足すファイルを選べる版（Linux で壊れうる規則に当たるパスを足したいとき）。
+func newHeavyRunFile(t *testing.T, variant string, mode string, file string) *heavyRun {
+	t.Helper()
 	if variant == "impl-heavy" {
 		f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 		f.branch = v2Branch
-		f.commitsAs(4, "widget.txt", "feat: add the widget")
+		f.commitsAs(4, file, "feat: add the widget")
 		switch mode {
 		case "clash":
 			writeFile(t, filepath.Join(f.fdir, "responses", "2.run"), clashScript(f), 0o644)
@@ -71,6 +78,12 @@ func newHeavyRun(t *testing.T, variant string, mode string) *heavyRun {
 				f.respond(5, claudeStructured(map[string]any{"outcome": "approve", "summary": "確かめの結果: approve", "reviewed_head": head}, 0.5))
 			},
 			resolve: f.resolveClashAs,
+			afterFix: func(fixed string) {
+				f.respond(5, fixPass())
+				f.respond(6, reviewCleanV2())
+				f.respond(7, commitOK())
+				f.commitsAs(7, fixed, "fix: repair the Linux failure")
+			},
 		}
 	}
 	c := newCodexTicketFixture(t)
@@ -81,7 +94,7 @@ func newHeavyRun(t *testing.T, variant string, mode string) *heavyRun {
 	c.f.respond(1, claudeStructured(map[string]any{"outcome": "reviewed", "summary": "0 件", "report": `{"findings":[],"unverified":[]}`}, 0.5))
 	c.respond(3, implHeavyCodexReview("clean", "claude", "complete", ""))
 	c.respond(4, ticketCommitPass())
-	writeFile(t, filepath.Join(c.dir, "4.run"), commitScript("widget.txt", "feat: add the widget"), 0o644)
+	writeFile(t, filepath.Join(c.dir, "4.run"), commitScript(file, "feat: add the widget"), 0o644)
 	if mode == "advance" {
 		writeFile(t, filepath.Join(c.dir, "2.run"), advanceScript(c.f), 0o644)
 	}
@@ -102,6 +115,13 @@ func newHeavyRun(t *testing.T, variant string, mode string) *heavyRun {
 		resolve: func(n int) {
 			c.respond(n, map[string]any{"outcome": "resolved", "summary": "ok"})
 			writeFile(t, filepath.Join(c.dir, fmt.Sprint(n)+".run"), clashResolveScript, 0o644)
+		},
+		afterFix: func(fixed string) {
+			c.respond(5, map[string]any{"outcome": "pass", "summary": "fixed", "deviation_report": ""})
+			c.f.respond(2, claudeStructured(map[string]any{"outcome": "reviewed", "summary": "0 件", "report": `{"findings":[],"unverified":[]}`}, 0.5))
+			c.respond(6, implHeavyCodexReview("clean", "claude", "complete", ""))
+			c.respond(7, ticketCommitPass())
+			writeFile(t, filepath.Join(c.dir, "7.run"), commitScript(fixed, "fix: repair the Linux failure"), 0o644)
 		},
 	}
 }
@@ -144,7 +164,7 @@ func TestImplHeavyMarksTheFirstPushedHeadOnlyWhenSkipCIOnPushIsTrue(t *testing.T
 				}
 				id := r.start()
 				mustContainAll(t, strings.Join(r.f.lightEvents(id).all, " "), "commit:committed→check-where", "check-where:ok→skip-ci-mark", "skip-ci-mark:ok→sync",
-					"check-route:local→quality", "quality:pass→publish", "publish:opened→ci")
+					"check-route:local→quality", "quality:pass→publish", "publish:opened→ci-decide")
 				if got := r.f.originMessage(); got != c.want {
 					t.Errorf("the pushed head's message = %q, want %q", got, c.want)
 				}
@@ -184,7 +204,9 @@ func TestImplHeavyRunsTheLocalGateBeforeThePRUnlessWhereIsCI(t *testing.T) {
 					r.f.fakeCIAtTheBranchHead("success")
 				}
 				id := r.start()
-				mustContainAll(t, strings.Join(r.f.lightEvents(id).all, " "), "sync:current→check-route", c.route, "publish:opened→ci")
+				mustContainAll(t, strings.Join(r.f.lightEvents(id).all, " "), "sync:current→check-route", c.route, "publish:opened→ci-decide")
+				// 待つ作業は、ci・linux-ci を通ってからレビュー待ちに入る（where: ci で品質ゲートが 0 回でも同じ）
+				assertOrdered(t, strings.Join(r.f.lightEvents(id).all, " "), "publish:opened→ci-decide", "ci-decide:wait→ci", "ci-head:ok→linux-ci", "linux-ci:", "→review")
 				if n := r.f.qualityRuns(id); n != c.gateRuns {
 					t.Errorf("the local quality gate ran %d times, want %d", n, c.gateRuns)
 				}
@@ -222,12 +244,12 @@ func TestImplHeavyStartsCIOnlyWhenWhereIsCIAndThePRRunsNone(t *testing.T) {
 		ciDispatchs int
 		want        string
 	}{
-		{"ci and skipped", `{"where": "ci"}`, true, 1, "ci:skipped→linux-ci"},
-		{"local and skipped", `{"where": "local"}`, true, 0, "ci:skipped→linux-ci"},
-		{"ci and green", `{"where": "ci"}`, false, 0, "ci:green→linux-ci"},
-		{"local and green", `{"where": "local"}`, false, 0, "ci:green→linux-ci"},
-		{"ci and none", `{"where": "ci"}`, false, 1, "ci:none→linux-ci"},
-		{"local and none", `{"where": "local"}`, false, 0, "ci:none→linux-ci"},
+		{"ci and skipped", `{"where": "ci"}`, true, 1, "ci:skipped→ci-head"},
+		{"local and skipped", `{"where": "local"}`, true, 0, "ci:skipped→ci-head"},
+		{"ci and green", `{"where": "ci"}`, false, 0, "ci:green→ci-head"},
+		{"local and green", `{"where": "local"}`, false, 0, "ci:green→ci-head"},
+		{"ci and none", `{"where": "ci"}`, false, 1, "ci:none→ci-head"},
+		{"local and none", `{"where": "local"}`, false, 0, "ci:none→ci-head"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

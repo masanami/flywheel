@@ -57,9 +57,11 @@ flywheel を会社でも使う。会社の GitHub Actions の利用枠は、よ�
 
 通常の道（宣言が「CI で回す」のとき）:
 
-`resolve → (integration) → branch → workspace → implement → codex-review → self-review → commit → check-where → skip-ci-mark → sync → check-route → publish → ci → linux-ci → review → land → cleanup`
+`resolve → (integration) → branch → workspace → implement → codex-review → self-review → commit → check-where → skip-ci-mark → sync → check-route → publish → ci-decide → ci → ci-head → linux-ci → review → land → cleanup`
 
-AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`commit`）、重い機械の検査は 1 回（`linux-ci` が PR の先頭で起動する CI）。`skip-ci-mark` は AI を呼ばないステップで、宣言の `skip_ci_on_push` が偽のときは何も変えない。
+`ci-decide`（CI を待つかを決めるステップ。仕様は `docs/features/ci-wait-once-before-main.md`）は、PR を出した（`publish` の `opened`・`updated`）直後と、取り込んだ先頭を push した（`land-push` の `pushed`）直後に通る。行き先は 2 つだけ: 待つ作業は `ci`、待たない作業はレビュー待ち。スクリプトの時間切れ・誤り・型に合わない出力は `ci`（待つ側）へ進む。`ci-head` は `linux-ci` に渡す今の先頭（作業ツリーの HEAD）を読むだけのステップで、`publish` の先頭は取り込みの push の後で古くなるため、どの道から来ても同じ先頭で `linux-ci` を回すために挟む。
+
+AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`commit`）、重い機械の検査は 1 回（`linux-ci` が PR の先頭で起動する CI）。上の並びは、宛先が main の作業と、作業ごとに待つ宣言を持つ製品の作業の道。課題の統合先（`uses_integration` が真の実行の宛先 `integration/…`）へ入れる作業は、作業ごとに待つ宣言（`pr-check.json` の `where: ci`・`ci.json` の `after-merge` でない `trigger`）が無ければ、`ci-decide` からレビュー待ちへ直接進み、`ci`・`linux-ci` を通らない（CI を起動も待ちもしない。main に入れる前に、上げるフローが累積の差分で Linux の CI を回して確かめる）。待たなかった理由は、`ci-decide` の出力の `detail` に残る（「main の前にまとめて確かめる」）。人が `base` の入力か Issue の `Base:` の行で選んだ、main でも統合先でもないブランチ宛ては、宣言によらず `ci`・`linux-ci` を通る。宣言を読めないときは待つ。前に `linux-ci` を確かめた先頭から、衝突の無い取り込みだけで動いた先頭も待たない（`scripts/merge-only-check.sh` が git の事実で見分け、前の記録が無い・結果が `failed`・`unverified`・`failed_no_log`・`skipped_no_ci`・手の変更が混ざるときは待つ）。`skip-ci-mark` は AI を呼ばないステップで、宣言の `skip_ci_on_push` が偽のときは何も変えない。
 
 1. 作る（`implement`。実装と、関係する領域の試験）
 2. Codex のレビュー（`codex-review`。flywheel が Codex を直接起動する。1 回の実行につき 1 回だけ）
@@ -81,7 +83,7 @@ AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`co
 | 手元の品質ゲートが落ちた | 待ち（`quality-failed`）で止まる（いままでどおり。答える者が、回し直すか直しへ回すかを選ぶ） |
 | 決まった形で返さなかった（`commit`・`self-review-fix`・`fix`・`implement-fix`） | 同じステップを 1 回だけやり直す（実装の会話の続きで、もう一度返させる）。それでも駄目なら失敗（重い実装の両方の版 `impl-heavy`・`impl-heavy-codex` も、`self-review-fix`・`fix`・`commit` に同じ形を持つ。`implement-fix` は無い） |
 | 実装の途中で設計・要件の逸脱を見つけた | 待ち（`implement-deviation`）→ 人の指示で続きを実装（`implement-fix`）→ `codex-review`（レビューを通らずに PR へは進まない） |
-| レビュー待ちで差し戻された（`respond`） | `respond → quality → publish → ci → linux-ci → review`（いままでどおり。通常の道では通らない） |
+| レビュー待ちで差し戻された（`respond`） | `respond → quality → publish → ci-decide → (ci → ci-head → linux-ci →) review`（通常の道では通らない。統合先へ入れる作業では、`ci-decide` がレビュー待ちへ直接戻す） |
 | 入れる操作が「宛先より遅れている」を返した | `land-sync` で取り込む。衝突なしなら宣言で振り分け（`check-route`）、衝突を解いたら手元の品質ゲート（`land-sync-resolved → quality`） |
 
 ## 重い機械の検査をどこで回すか（プロダクトの宣言）
@@ -145,13 +147,13 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 
 ### flywheel が起動する CI は、この宣言では止めない
 
-- `[skip ci]` が止めるのは、PR への push と PR の更新をきっかけに走るワークフローだけ。flywheel が手動で起動する CI（`linux-ci`。取り込みの後の `land-ci`・`sync-ci`）は、この宣言では止めない。止めたいプロダクトは、いまある宣言 `.claude-harness/linux-ci.json` の `{"enabled": false}` を使う（`linux-ci`・`land-ci`・`sync-ci` は `disabled` を返して起動しない）。GitHub Actions をまったく使わずに回すときの組は、`pr-check.json` の `{"where": "local", "skip_ci_on_push": true}`・`ci.json` の `{"trigger": "after-merge"}`・`linux-ci.json` の `{"enabled": false}` の 3 つ。
+- `[skip ci]` が止めるのは、PR への push と PR の更新をきっかけに走るワークフローだけ。flywheel が手動で起動する CI（`linux-ci`。複製したフローが持つ取り込みの後の `land-ci`・`sync-ci` を含む）は、この宣言では止めない。止めたいプロダクトは、いまある宣言 `.claude-harness/linux-ci.json` の `{"enabled": false}` を使う（`linux-ci`・`land-ci`・`sync-ci` は `disabled` を返して起動しない）。GitHub Actions をまったく使わずに回すときの組は、`pr-check.json` の `{"where": "local", "skip_ci_on_push": true}`・`ci.json` の `{"trigger": "after-merge"}`・`linux-ci.json` の `{"enabled": false}` の 3 つ。
 
 ### 入れる操作が、チェックの付かない先頭で待ち続けないこと（masanami/flywheel#1995 との関係）
 
 - 印を付けた先頭には、PR の push で走るチェックが付かない。`land` のチェックの確かめ（`checksNotPassing`）は、チェックが 0 件の PR を通すので、チェックが無いことでは止まらない（いまの決まり。この仕様では変えない）。
 - `ci` のステップは、チェックが 0 件のまま約 2 分続けば `none` で進む（いまの決まり）。待ち続けない。
-- 取り込みの後に `land-ci`・`sync-ci` が CI を起動した先頭は、その run のチェックが終わっていなくても、`land` は未完了だけを理由に `blocked` を返さない（待つかは「入れてよい」を返す core が決める。衝突の無い取り込みだけなら、取り込む前の中身のチェックを根拠に待たずに入れる。[ci-wait-once-before-main.md](ci-wait-once-before-main.md)）。失敗・取り消しがあれば `blocked` を返してレビュー待ちへ戻る。この run は `[skip ci]` では止まらない。
+- 組み込みの定義は、取り込みの後に `land-ci`・`sync-ci` で CI を起動しない（取り込んだ先頭は `ci-decide` を通る。待つ作業は `ci`・`linux-ci` で Linux の CI を確かめ直し、衝突の無い取り込みだけなら待たない）。スクリプト `land-ci.sh` は、複製したフローのために残してある。複製したフローで `land-ci`・`sync-ci` が起動した先頭は、その run のチェックが終わっていなくても、`land` は未完了だけを理由に `blocked` を返さない（待つかは「入れてよい」を返す core が決める。衝突の無い取り込みだけなら、取り込む前の中身のチェックを根拠に待たずに入れる。[ci-wait-once-before-main.md](ci-wait-once-before-main.md)）。失敗・取り消しがあれば `blocked` を返してレビュー待ちへ戻る。この run は `[skip ci]` では止まらない。
 
 ### 必須のチェックがあるリポジトリでは宣言しない
 
@@ -179,7 +181,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 | マージ前の確かめとその後ろ（`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`） | 持つ | 持たない |
 | PR の push で CI を走らせない宣言（`pr-check.json` の `skip_ci_on_push`） | 読まない | 読む。真なら、push しうるコミットに `[skip ci]` を付ける（`skip-ci-mark`・取り込みのマージのコミット）。squash には付けない |
 
-レビュー待ちの `land` から先（`land`・`land-push`・`land-ci`）・Claude のステップのモデルと effort・予算は `ticket-light` と同じ（`land`・取り込みの action へ `skip_ci` を渡すことを除く）。レビューの指摘の直しは 1 回（レビューへ戻らないので、回数の上限 `limits.self_review` は持たない）。Codex のレビューのステップのモデルは `gpt-6.2-sol`、effort は `medium`。
+レビュー待ちの `land` から先（`land`・`land-push`）・Claude のステップのモデルと effort・予算は `ticket-light` と同じ（`land`・取り込みの action へ `skip_ci` を渡すことを除く）。レビューの指摘の直しは 1 回（レビューへ戻らないので、回数の上限 `limits.self_review` は持たない）。Codex のレビューのステップのモデルは `gpt-6.2-sol`、effort は `medium`。
 
 ## プラグインに頼らない
 
@@ -286,7 +288,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 - レビュー対応（`respond`）が push するコミットに印を付けること。プラグインのスキルが自分でコミットと push をするので、flywheel の側から付けられない。レビュー対応の中身を flywheel へ移すとき（masanami/flywheel#1962）に決める。
 - 宛先へ入れる squash のコミットに印を付けること。宛先への push の CI は会社の運用に任せる（宛先の CI まで止めると、マージの後の検査が無くなる）。
 - 宛先の保護の「必須のチェック」を読んで、宣言を拒む・知らせること。`check-where` は git だけを使う決まりで、保護の設定を読むには `gh` と権限が要る。文書に「宣言しない」と書くことで代える。
-- flywheel が手動で起動する CI（`linux-ci`・`land-ci`・`sync-ci`）を、この宣言で止めること。止めるのは、いまある `linux-ci.json` の `enabled: false` の役目で、1 つの宣言に 2 つの意味を持たせない。
+- flywheel が手動で起動する CI（`linux-ci`。複製したフローの `land-ci`・`sync-ci`）を、この宣言で止めること。止めるのは、いまある `linux-ci.json` の `enabled: false` の役目で、1 つの宣言に 2 つの意味を持たせない。
 - `[skip ci]` 以外の印（`[ci skip]`・`[no ci]`・`skip-checks: true` など）を選べるようにすること。オーナーの決定は `[skip ci]` で、選べる必要が文面に無い。
 - 人が作業ブランチへ push したコミットに印を付けること。flywheel が作ったコミットではない。
 
