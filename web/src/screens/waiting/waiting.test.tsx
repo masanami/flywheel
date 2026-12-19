@@ -2468,3 +2468,61 @@ it("「AI が対応中」の行の番号は、Issue の番号を持つ課題で�
   expect(id).toHaveTextContent("C-4");
   expect(ai).not.toHaveTextContent("#1491");
 });
+
+// AC-51f8e944: 依頼の要約・違う点の囲み・規模の 1 行は計画の承認の行だけ。問い・完了確認（main マージの承認）の行には出ない。
+it("AC-51f8e944: 問い・完了確認（main マージ）の行を開いても、違う点が書かれた計画の値を応答に持たせても、依頼の要約・違う点の囲み・規模の 1 行は出ない", async () => {
+  const withDiff = (id: string, title: string) => {
+    const base = approvalSummary(5).approval;
+    return {
+      approval: {
+        ...base,
+        challenge_id: id,
+        title,
+        plan: {
+          ...base.plan,
+          request_summary: "依頼の要約の文",
+          request_differences: [
+            { kind: "added", text: "設定の移行が増えた" },
+            { kind: "ai_decided", text: "再送は 5 回までにした" },
+          ],
+        },
+      },
+    };
+  };
+  const done = {
+    id: "C-4",
+    title: "完了確認の課題",
+    status: "awaiting_completion_approval",
+    impact: { main_merge: true },
+  };
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": fleet([answer, done]),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({ questions: [q("H-1")], unreadable_workspaces: [] }),
+      ),
+    "/api/v1/workspaces/alpha/challenges/C-1/approval": withDiff(
+      "C-1",
+      "回答待ちの課題",
+    ),
+    "/api/v1/workspaces/alpha/challenges/C-4/approval": withDiff(
+      "C-4",
+      "完了確認の課題",
+    ),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  for (const name of ["回答待ちの課題", "完了確認の課題"]) {
+    const row = await openRow(name);
+    // 開いた中身が描き終わるのを待ってから見る。
+    await within(row).findByRole("link", { name: "詳細" });
+    expect(within(row).queryByTestId("plan-panel-request-summary")).toBeNull();
+    expect(within(row).queryByTestId("plan-panel-differences")).toBeNull();
+    expect(within(row).queryByTestId("plan-panel-scale-line")).toBeNull();
+    expect(row).not.toHaveTextContent("依頼の要約の文");
+    expect(row).not.toHaveTextContent("依頼と違う点が");
+    expect(row).not.toHaveTextContent("設定の移行が増えた");
+  }
+});

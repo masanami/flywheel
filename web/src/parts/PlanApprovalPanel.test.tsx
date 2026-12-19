@@ -638,6 +638,43 @@ async function openDiff(over: Partial<ApprovalPlan>) {
   return screen.findByTestId("plan-panel-differences");
 }
 
+it("AC-51f8e944: 詳細ページの判断の箱（box）は、要約・違う点が書かれた計画でも、要約・違う点の囲み・規模の 1 行を出さない（問いあり・問いなし）", async () => {
+  for (const topics of [undefined, [] as PlanTopic[]]) {
+    installFakes({
+      [APPROVAL]: summary({
+        plan: richPlan({
+          request_differences: DIFFS,
+          ...(topics ? { topics } : {}),
+        }),
+      }),
+    });
+    render(
+      <PlanApprovalPanel
+        live={{ revision: { alpha: 1 } } as never}
+        agentName="alpha"
+        id="C-1"
+        variant="box"
+        proposal={false}
+        rejectable
+      />,
+    );
+    const count = await screen.findByTestId("plan-panel-question-count");
+    if (topics) {
+      expect(count).toHaveTextContent("答えが要る問いはありません。");
+    } else {
+      expect(count).toHaveTextContent("決めてほしいこと 2 件");
+    }
+    expect(screen.queryByTestId("plan-panel-request-summary")).toBeNull();
+    expect(screen.queryByTestId("plan-panel-differences")).toBeNull();
+    expect(screen.queryByTestId("plan-panel-scale-line")).toBeNull();
+    const panel = screen.getByTestId("plan-panel");
+    expect(panel).not.toHaveTextContent("依頼の要約の文");
+    expect(panel).not.toHaveTextContent("依頼と違う点が");
+    expect(panel).not.toHaveTextContent("設定の移行が増えた");
+    cleanup();
+  }
+});
+
 it("AC-231971d7・AC-531accb5: 違う点が 0 件なら「依頼どおりの計画です」を落ち着いた色で出す", async () => {
   const box = await openDiff({ request_differences: [] });
   expect(box).toHaveTextContent("依頼どおりの計画です");
