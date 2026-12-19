@@ -523,3 +523,51 @@ func TestChatCompact_EndingsAndEarlierRowsSurviveReopeningTheStore(t *testing.T)
 		})
 	}
 }
+
+// 圧縮の最中に続けられなくなった（session_lost）会話は閉じる。その会話を続けて開くと、圧縮のオーナーの行と state が
+// session_lost の結果の行が読め、圧縮より前の messages[] は変わらない。ストアを閉じて開き直した後も同じ。
+func TestChatCompact_SessionLostRowsSurviveResumingAndReopeningTheStore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, dir := newWorkspaceStore(t)
+	turn := mustPost(t, s, "最初", nil)
+	must(t, s.MarkChatEngineStarted(ctx, turn.SessionID))
+	must(t, s.AppendChatSpeech(ctx, turn.ReplyMessageID, "返事"))
+	must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, usd(0.5), nil))
+	before, err := s.ReadChat(ctx)
+	must(t, err)
+
+	compact, err := s.StartChatCompact(ctx, "残して")
+	must(t, err)
+	must(t, s.FinishChatCompact(ctx, compact.ResultMessageID, ChatStateSessionLost, usd(0.75), ""))
+	if closed, err := s.ReadChat(ctx); err != nil || closed.Session != nil || len(closed.Messages) != 0 {
+		t.Fatalf("the conversation is still open: %+v (%v)", closed, err)
+	}
+	must(t, s.ResumeChatSession(ctx, turn.EngineSession, true))
+
+	check := func(t *testing.T, s *Store) {
+		t.Helper()
+		after, err := s.ReadChat(ctx)
+		must(t, err)
+		n := len(before.Messages)
+		if len(after.Messages) != n+2 {
+			t.Fatalf("messages = %d, want %d", len(after.Messages), n+2)
+		}
+		if !reflect.DeepEqual(after.Messages[:n], before.Messages) {
+			t.Errorf("messages before the compaction changed")
+		}
+		owner, result := after.Messages[n], after.Messages[n+1]
+		if owner.Kind != ChatKindCompact || owner.Role != ChatRoleOwner || owner.Body != "/compact 残して" {
+			t.Errorf("owner row = %+v", owner)
+		}
+		if result.Kind != ChatKindCompact || result.State != ChatStateSessionLost || result.ID != compact.ResultMessageID {
+			t.Errorf("result row = %+v", result)
+		}
+	}
+	check(t, s)
+	must(t, s.Close())
+	re, err := OpenWorkspace(dir)
+	must(t, err)
+	defer func() { _ = re.Close() }()
+	check(t, re)
+}

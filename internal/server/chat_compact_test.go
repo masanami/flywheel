@@ -507,26 +507,52 @@ func TestChatCompact_RefusalsChangeNothingAndFollowTheOrder(t *testing.T) {
 				t.Errorf("body %q = %d, want 400", body, code)
 			}
 		}
-		// CSRF の値が無い要求と、許されない Origin の要求は、会話を変えない。
-		for name, mutate := range map[string]func(*http.Request){
-			"no CSRF token": func(*http.Request) {},
-			"foreign origin": func(r *http.Request) {
+		// CSRF の値が無い要求・Origin だけが誤りの要求・Host だけが誤りの要求は、どれも断られ、会話の行も会話の数も変えず、
+		// 実行エンジンへ何も渡さない。Origin と Host の要求には、正しい CSRF の値と Cookie を付ける（CSRF の検査で
+		// 断られたのでは、Origin・Host の検査の有無を見分けられない）。
+		allSessions := func() int {
+			n, err := openChatStore(t, e.ws).ListChatSessions(context.Background(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(n)
+		}
+		sessions := allSessions()
+		token, _ := fetchToken(t, e.port)
+		withToken := func(r *http.Request) {
+			r.AddCookie(&http.Cookie{Name: "flywheel_csrf_" + strconv.Itoa(e.port), Value: token})
+			r.Header.Set(CSRFHeader, token)
+		}
+		for _, tc := range []struct {
+			name   string
+			mutate func(*http.Request)
+		}{
+			{"no CSRF token", func(*http.Request) {}},
+			{"foreign origin with a valid CSRF token", func(r *http.Request) {
+				withToken(r)
 				r.Header.Set("Origin", "http://evil.example")
-			},
+			}},
+			{"foreign host with a valid CSRF token", func(r *http.Request) {
+				withToken(r)
+				r.Host = "evil.example:" + strconv.Itoa(e.port)
+			}},
 		} {
 			req, _ := http.NewRequest("POST", "http://127.0.0.1:"+itoa(e.port)+chatBase+compactPath, strings.NewReader(`{}`))
-			mutate(req)
+			tc.mutate(req)
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}
 			_ = resp.Body.Close()
 			if resp.StatusCode != 403 {
-				t.Errorf("%s = %d, want 403", name, resp.StatusCode)
+				t.Errorf("%s = %d, want 403", tc.name, resp.StatusCode)
 			}
 		}
 		if got := chatCount(t, e.ws, "messages"); got != messages {
 			t.Errorf("messages %d -> %d", messages, got)
+		}
+		if got := allSessions(); got != sessions {
+			t.Errorf("sessions %d -> %d", sessions, got)
 		}
 		noCompact(t, conv)
 	})
@@ -799,4 +825,45 @@ func TestChatCompact_CodexIsRefusedBeforeTheBodyIsChecked(t *testing.T) {
 	if code != 409 || !strings.Contains(body, CodeChatCompactUnsupported) {
 		t.Errorf("compact = %d %s, want 409 %s", code, body, CodeChatCompactUnsupported)
 	}
+}
+
+// 圧縮の最中に続けられなくなった（session_lost）会話は閉じる。その会話を「続ける」で開くと、GET …/chat には、圧縮のオーナーの
+// 行（kind が compact）と、state が session_lost の結果の行が返り、圧縮より前の messages[] は変わらない。サーバを作り直した後
+// （同じストア）も同じ。
+func TestChatCompact_SessionLostRowsAreShownAfterResumingTheClosedSession(t *testing.T) {
+	e, conv := startedEnv(t)
+	engineSession := conv.in.SessionID
+	before := getChat(t, e.port).Messages
+	id := e.compactOK(t, "残して")
+	waitCompact(t, conv)
+	conv.end(core.ChatStateSessionLost, usdTotal(0.3), "")
+	if c := getChat(t, e.port); c.SessionID != nil || len(c.Messages) != 0 {
+		t.Fatalf("the conversation is still open: %+v", c)
+	}
+
+	e.inv.setTranscript(engineSession)
+	e.post(t, "/sessions/"+engineSession+"/resume", http.StatusNoContent)
+	check := func(t *testing.T, c view.ChatResponse) {
+		t.Helper()
+		if c.SessionID == nil || *c.SessionID != engineSession {
+			t.Fatalf("open session = %+v", c.SessionID)
+		}
+		if len(c.Messages) != len(before)+2 {
+			t.Fatalf("messages = %d, want %d: %+v", len(c.Messages), len(before)+2, c.Messages)
+		}
+		if !reflect.DeepEqual(c.Messages[:len(before)], before) {
+			t.Errorf("messages before the compaction changed:\n%+v\n%+v", before, c.Messages[:len(before)])
+		}
+		owner, result := lastTwo(c)
+		if owner.Kind != "compact" || owner.Role != "owner" || owner.Body != "/compact 残して" {
+			t.Errorf("owner row = %+v", owner)
+		}
+		if result.Kind != "compact" || result.State != "session_lost" || result.ID != id {
+			t.Errorf("result row = %+v", result)
+		}
+	}
+	check(t, getChat(t, e.port))
+
+	_, port := startChatServer(t, newFakeChat(), eventsConfig{}, core.FleetWorkspace{Name: "w", Path: e.ws})
+	check(t, getChat(t, port))
 }
