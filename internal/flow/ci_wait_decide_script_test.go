@@ -121,7 +121,7 @@ func TestMergeOnlyCheckSeparatesCleanMergesFromEverythingElse(t *testing.T) {
 			advanceMain(t, r, "c.txt", "c\n")
 			git(t, r.wt, "merge", "-q", "--no-edit", "main")
 		}, "merge_only", "merge_only", true},
-		{"head did not move", func(t *testing.T, r *linuxCIRepo) {}, "merge_only", "same_head", true},
+		{"head did not move", func(_ *testing.T, _ *linuxCIRepo) {}, "merge_only", "same_head", true},
 		{"merge with a hand-made change mixed in", func(t *testing.T, r *linuxCIRepo) {
 			advanceMain(t, r, "b.txt", "b\n")
 			git(t, r.wt, "merge", "-q", "--no-commit", "--no-ff", "main")

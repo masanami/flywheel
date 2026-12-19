@@ -46,10 +46,10 @@ func TestImplFlowsPassTheSameDecideStepRightAfterPublish(t *testing.T) {
 			// 行き先は 2 つだけ（ci と、レビュー待ちのゲート）。
 			targets := map[string]string{}
 			for _, e := range s.On {
-				switch {
-				case e.T.Kind == workflow.TStep:
+				switch e.T.Kind {
+				case workflow.TStep:
 					targets[e.Outcome] = e.T.Target
-				case e.T.Kind == workflow.TGate:
+				case workflow.TGate:
 					targets[e.Outcome] = "gate:" + e.T.Target
 				default:
 					t.Errorf("%s.%s is %s, want a step or the review gate", ciDecideStep, e.Outcome, e.T.Kind)
