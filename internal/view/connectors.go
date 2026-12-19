@@ -34,3 +34,42 @@ func FromConnectorOperationAdd(r core.AddFlowOperationResult) ConnectorOperation
 		Version:   r.Version,
 	}
 }
+
+// SettingsFlowsUpdateResponse は `flywheel settings set --flow` の成功の形。changed は connectors.json を書き換えたか
+// （選択が変わらなければ false）、before・after は変更の前後の選択（フローの内部の名前）、notices は選ぶ時点の知らせ、
+// version は connectors.json の版。
+type SettingsFlowsUpdateResponse struct {
+	After   []string       `json:"after"`
+	Before  []string       `json:"before"`
+	Changed []string       `json:"changed"`
+	Commit  SettingsCommit `json:"commit"`
+	Notices []string       `json:"notices"`
+	Version string         `json:"version"`
+}
+
+// FromPlanFlowsUpdate は core の結果を JSON の形へ写す。changed は、書き換えたとき ["connectors.json"]、書かなければ []。
+func FromPlanFlowsUpdate(r core.PlanFlowsResult) SettingsFlowsUpdateResponse {
+	optional := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	list := func(in []string) []string { return append([]string{}, in...) }
+	changed := []string{}
+	if r.Changed {
+		changed = append(changed, "connectors.json")
+	}
+	return SettingsFlowsUpdateResponse{
+		After:   list(r.After),
+		Before:  list(r.Before),
+		Changed: changed,
+		Commit: SettingsCommit{
+			Commit:  optional(r.Commit.Commit),
+			Detail:  optional(r.Commit.Detail),
+			Outcome: string(r.Commit.Outcome),
+		},
+		Notices: list(r.Notices),
+		Version: r.Version,
+	}
+}

@@ -1,5 +1,7 @@
 package flow
 
+import "slices"
+
 // システムのフローの古い名前（flywheel#1867）。名前を変えた・引退したシステムのフローの、古い名前 → いまの名前の対応は
 // この表だけに持つ。古い名前は、ワークスペースに同じ名前の定義が無いときだけ読み替える（置いた定義が先）。
 //
@@ -36,4 +38,17 @@ func currentBuiltinName(name string) string {
 func renamedFrom(name string) (string, bool) {
 	n, ok := renamedBuiltins[name]
 	return n, ok
+}
+
+// renamedFromNames は、いまの名前 name へ読み替わる古い名前の一覧（昇順）。表を読む唯一の口で、flow list の renamed_from が使う。
+// ワークスペースに同じ名前の定義がある古い名前は、読み替わらない（置いた定義が先）ので、呼び出し側が除く。
+func renamedFromNames(name string) []string {
+	var old []string
+	for from, to := range renamedBuiltins {
+		if to == name {
+			old = append(old, from)
+		}
+	}
+	slices.Sort(old)
+	return old
 }

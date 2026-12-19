@@ -329,7 +329,7 @@ func TestFlowListEntryHasEveryField(t *testing.T) {
 	for _, fl := range flows {
 		assertKeys(t, fl["name"].(string), fl, "name", "display_name", "source", "kind", "layout", "path", "description",
 			"derived_from", "lineage", "upstream_newer", "purpose", "engine", "ok", "problems", "problem_count", "unchecked_reason", "readable", "content_sha256", "sha256", "version",
-			"system_display_name", "derived_state", "derived_changed", "diff", "runs_as")
+			"system_display_name", "derived_state", "derived_changed", "diff", "runs_as", "renamed_from")
 	}
 	for name, want := range map[string][4]string{
 		"ticket":       {"builtin", "builtin", "builtin", ""},

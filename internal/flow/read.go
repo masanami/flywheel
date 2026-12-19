@@ -89,6 +89,10 @@ type listEntry struct {
 	// 主の AI に合わせて読み替えた組み込みの名前（主の AI が codex のときの組み込みなど。読み替え先が組み込みに無ければ自分の名前）。
 	// 一覧の名前は字面のままで、読み替えは flow start・flow check と同じ規則（builtinForEngine）。
 	RunsAs string `json:"runs_as"`
+	// RenamedFrom は、この行のフローへ読み替わる古い名前の一覧（昇順。無ければ []）。読み替えの表（names.go）の写しで、
+	// ワークスペースに同じ名前の定義がある古い名前は含まない（その名前は自分の行を持つ）。core は表を持たず、これで古い名前と
+	// いまの名前の対応を知る。
+	RenamedFrom []string `json:"renamed_from"`
 }
 
 // showDoc は flow show --json の出力。
@@ -242,6 +246,7 @@ func List(env Env) int {
 		wf, _ := r.parseSource(d)
 		e := listEntry{flowIdentity: r.identityOf(d, wf, env.Version), OK: d.ok(), Problems: r.problems(d.Problems), Readable: wf != nil}
 		e.RunsAs = r.runsAs(name)
+		e.RenamedFrom = r.renamedFrom(name)
 		if slices.Contains(embedded, name) {
 			e.SystemDisplayName = nonEmpty(builtinDisplayName(name))
 		}
@@ -388,6 +393,17 @@ func newFlowReader(env Env) (*flowReader, error) {
 }
 
 func (r *flowReader) close() { _ = os.RemoveAll(r.tmp) }
+
+// renamedFrom は name へ読み替わる古い名前（ListEntry.RenamedFrom）。ワークスペースに同じ名前の定義がある古い名前は除く。
+func (r *flowReader) renamedFrom(name string) []string {
+	out := []string{}
+	for _, old := range renamedFromNames(name) {
+		if !hasWorkspaceDefinition(r.env.Workspace, old) {
+			out = append(out, old)
+		}
+	}
+	return out
+}
 
 // runsAs は name で始めるときに実際に動く定義の名前（ListEntry.RunsAs）。
 func (r *flowReader) runsAs(name string) string {
