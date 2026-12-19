@@ -10,13 +10,10 @@ import (
 
 func TestEmbeddedImplCodexPassesValidation(t *testing.T) { validateEmbedded(t, "impl-codex") }
 
-// ステップの集合は impl（skip-ci-mark を除く）と同じで、Codex のレビュー（codex-review）が Claude の別系統のレビュー（peer-review）に替わるだけ。
+// ステップの集合は impl と同じで（skip-ci-mark を含む。flywheel#2010 の S2 で impl-codex も印を付ける）、Codex のレビュー（codex-review）が Claude の別系統のレビュー（peer-review）に替わるだけ。
 func TestImplCodexHasTheStepsOfImplWithAPeerReview(t *testing.T) {
 	want := []string{}
 	for _, id := range stepIDs(parseEmbedded(t, "impl")) {
-		if id == "skip-ci-mark" {
-			continue // [skip ci] の印（flywheel#2010）は impl だけが付ける。impl-codex は skip_ci_on_push を読まない（S2 として後回し）
-		}
 		if id == "codex-review" {
 			id = "peer-review"
 		}
