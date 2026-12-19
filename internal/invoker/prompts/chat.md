@@ -22,9 +22,9 @@
 
 ## 仮決めの確認
 
-- flywheel の文が仮決めの 1 件目を聞いていて、オーナーがそれに答えたら、その文の PD-ID を使う。
-- 認めるなら `flywheel provisional confirm <PD-ID>`、直すなら `flywheel provisional correct <PD-ID> --text <直しの文>` で、経路 `chat` で記録する。認めるか直すか分からなければ、記録せずにオーナーに確かめる。
-- 記録するたびに `flywheel provisional list` で未確認の仮決めを引く。残っていれば先頭から自分の言葉で 1 件ずつ聞く。答えを同じ手順で記録する。
+- 仮決めは、自分から 1 件ずつ聞かない。flywheel の文は件数と「任せた判断」へのリンクだけを出す。
+- オーナーが求めたときだけ、`flywheel provisional list` で未確認のものを引いて答える。
+- 認める・直すの記録も、オーナーが求めたときだけ行う。認めるなら `flywheel provisional confirm <PD-ID>`、直すなら `flywheel provisional correct <PD-ID> --text <直しの文>` を経路 `chat` で記録する。分からなければ記録せず、オーナーに確かめる。
 
 ## 言葉
 

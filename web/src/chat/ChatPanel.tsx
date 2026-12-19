@@ -26,6 +26,7 @@ import { ChatRuntimeControls, useChatRuntime } from "./ChatRuntimeControls.tsx";
 import { AnswerBubble, PromptView } from "./PromptView.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { errorText } from "./errorText.ts";
+import { decisionsHref } from "./flywheelHref.ts";
 import { type ReplyPart, splitReply } from "./segments.ts";
 import {
   CHAT_ADDITIONS_LABEL,
@@ -210,7 +211,8 @@ function MessageView({
     );
   }
   // 試作の置き場の下を指すリンクは、その会話のワークスペースの試作を配る口の URL に直す
-  const mapHref = (url: string) => prototypeHref(agentName, url);
+  const mapHref = (url: string) =>
+    prototypeHref(agentName, url) ?? decisionsHref(agentName, url);
   const delivery =
     m.role === "owner" ? CHAT_DELIVERY_TEXTS[m.delivery] : undefined;
   return (
@@ -224,7 +226,11 @@ function MessageView({
           <span className="chat-role-label" data-testid="chat-role-label">
             flywheel
           </span>
-          <Markdown text={m.body} mapHref={mapHref} />
+          {/* 画面内の行き先のリンクは、flywheel の文だけに許す（実行エンジンの返事には許さない） */}
+          <Markdown
+            text={m.body}
+            mapHref={(url) => mapHref(url) ?? decisionsHref(agentName, url)}
+          />
         </>
       ) : (
         <>
