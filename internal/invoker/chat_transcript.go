@@ -165,6 +165,17 @@ func appendTranscriptEntries(out []core.ChatTranscriptEntry, r transcriptRecord,
 	}
 	var text string
 	if json.Unmarshal(r.Message.Content, &text) == nil {
+		if fromOwner {
+			// 圧縮の行: 札で包まれた /compact の行は、実行エンジンへ渡した文のオーナーの発言 1 つにし、コマンドの出力の
+			// 行は出さない。行の全体がその形のときだけで、普通の発言の本文に同じ札の文字があっても書き換えない。
+			if keep, ok := compactCommandLine(text); ok {
+				add(core.ChatTranscriptEntry{Kind: core.ChatTranscriptOwner, Text: chatCompactText(keep)})
+				return out
+			}
+			if isLocalCommandStdout(text) {
+				return out
+			}
+		}
 		ownerText(text)
 		return out
 	}
@@ -212,4 +223,23 @@ func cutTranscriptResult(s string) string {
 		n++
 	}
 	return s
+}
+
+// compactCommandRe は、会話のファイルに入る /compact の行（<command-name>・<command-message>・<command-args> の札で
+// 全体が包まれたもの）。札の間の空白は実行エンジンが入れる。
+var compactCommandRe = regexp.MustCompile(`^<command-name>/compact</command-name>\s*<command-message>compact</command-message>\s*<command-args>((?s:.*))</command-args>$`)
+
+// compactCommandLine は text が /compact の行ならそうだと返し、残してほしいこと（前後の空白を除く）を返す。
+func compactCommandLine(text string) (string, bool) {
+	m := compactCommandRe.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return "", false
+	}
+	return strings.TrimSpace(m[1]), true
+}
+
+// isLocalCommandStdout は、行の全体が <local-command-stdout>…</local-command-stdout> かを返す（中が空でもよい）。
+func isLocalCommandStdout(text string) bool {
+	t := strings.TrimSpace(text)
+	return strings.HasPrefix(t, localCommandStdoutOpen) && strings.HasSuffix(t, localCommandStdoutClose)
 }
