@@ -1,5 +1,4 @@
 import type { PlanQuestion } from "../api/types.gen.ts";
-import { PLAN_QUESTION_EXAMPLE_LABEL } from "../labels.ts";
 import { ClampedText } from "./ClampedText.tsx";
 
 // 問いの表示（計画の論点の問いと、下書きづくりの保留の問いで同じもの）。
@@ -33,10 +32,9 @@ export function PlanQuestionView({
               <span className="plan-recommended-mark">{recommendedMark}</span>
             )}
             {showExample && o.example ? (
-              <span className="plan-option-example" data-field="example">
-                {" "}
-                {PLAN_QUESTION_EXAMPLE_LABEL}: <ClampedText text={o.example} />
-              </span>
+              <div className="plan-option-example" data-field="example">
+                <ClampedText text={o.example} />
+              </div>
             ) : null}
           </li>
         ))}

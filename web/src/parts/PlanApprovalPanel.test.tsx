@@ -258,7 +258,11 @@ it("AC-3ea6253b・AC-6894af8c: 答えの無い問いだけが選択肢・おす�
   expect(topics).not.toHaveTextContent("太字");
   const first = qs[0] as HTMLElement;
   expect(first).toHaveTextContent("A を選ぶと X になる");
-  expect(first.querySelectorAll(".plan-option-example")).toHaveLength(1);
+  const examples = first.querySelectorAll(".plan-option-example");
+  expect(examples).toHaveLength(1);
+  expect((examples[0] as HTMLElement).textContent?.trim()).toBe(
+    "A を選ぶと X になる",
+  );
   expect(first.querySelector('[data-recommended="true"]')).toHaveTextContent(
     "案B",
   );

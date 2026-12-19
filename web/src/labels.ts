@@ -575,7 +575,6 @@ export const PLAN_ANSWER_REPLAN_NOTE =
   "おすすめと違う答えにすると、計画を作り直してから、もう一度承認をお願いします。";
 export const NO_OPEN_QUESTIONS_TEXT = "答えが要る問いはありません。";
 export const OPEN_QUESTIONS_HEADING = "決めてほしいこと";
-export const PLAN_QUESTION_EXAMPLE_LABEL = "選ぶと";
 
 // タスクにフローを出す行の見出しと、理由の見出し・行頭。
 export const TASK_FLOW_LABEL = "フロー";
