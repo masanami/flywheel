@@ -31,7 +31,6 @@ import {
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
 import { ImpactTag } from "../parts/ListMarks.tsx";
-import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { Tag } from "../parts/Tag.tsx";
@@ -51,8 +50,9 @@ import { SliceSplitHold } from "./SliceSplitHold.tsx";
 import { SpecDraftHold } from "./SpecDraftHold.tsx";
 import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
 
-// 計画の承認・提案の採用の部品。開いたときだけ承認の要約を読む（詳細を開いただけでは読まない）。
-function OpenPlanPanel({
+// 計画の承認・提案の採用の箱の中身。「決めてほしいこと N 件」とボタンだけを出す（計画の中身は下の節で読める）。
+// 件数を出すので、承認の要約は詳細を開いたときに読む。
+function PlanPanelBox({
   live,
   agentName,
   id,
@@ -64,10 +64,12 @@ function OpenPlanPanel({
   onPassed,
   onFeedbackActive,
   listed,
+  readVersion,
 }: {
   live: LiveState;
   agentName: string;
   id: string;
+  readVersion: number | null;
   proposal: boolean;
   rejectable: boolean;
   rejectInChat: boolean;
@@ -77,37 +79,33 @@ function OpenPlanPanel({
   onFeedbackActive: (active: boolean) => void;
   listed: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   return (
     <div data-testid="detail-plan-panel">
-      <OpenToggle
-        data-testid="detail-plan-panel-toggle"
-        open={open}
-        openLabel="計画を開いて確かめる"
-        onToggle={() => setOpen((o) => !o)}
+      <PlanApprovalPanel
+        live={live}
+        agentName={agentName}
+        id={id}
+        variant="box"
+        readVersion={readVersion}
+        proposal={proposal}
+        rejectable={rejectable}
+        rejectInChat={rejectInChat}
+        onApproved={onApproved}
+        onRejected={onRejected}
+        onPassed={onPassed}
+        onFeedbackActive={onFeedbackActive}
+        listed={listed}
       />
-      {open ? (
-        <PlanApprovalPanel
-          live={live}
-          agentName={agentName}
-          id={id}
-          proposal={proposal}
-          rejectable={rejectable}
-          rejectInChat={rejectInChat}
-          onApproved={onApproved}
-          onRejected={onRejected}
-          onPassed={onPassed}
-          onFeedbackActive={onFeedbackActive}
-          listed={listed}
-        />
-      ) : null}
     </div>
   );
 }
 
 // 種類の札（あなた待ちの行と同じ塗りの札）。完了確認・問い・計画の承認・提案は 4 区分の語、ほかは種類の語（shell/waiting.ts）。
 // 知らないコードは生のコードを無色の札で出す。
-function KindTag({ action, proposal }: { action: string; proposal: boolean }) {
+export function KindTag({
+  action,
+  proposal,
+}: { action: string; proposal: boolean }) {
   const k = waitingKindsOfActions([action])[0];
   if (!k)
     return (
@@ -120,6 +118,26 @@ function KindTag({ action, proposal }: { action: string; proposal: boolean }) {
     <Tag fill tone={CATEGORY_TONES[category]} className="detail-judge-kind">
       {category === "other" ? WAITING_LABELS[k] : CATEGORY_LABELS[category]}
     </Tag>
+  );
+}
+
+// あなた待ちの一覧の、この課題の行（状況の API の値）。
+export function needsHumanEntryOf(
+  live: LiveState,
+  agentName: string,
+  id: string,
+) {
+  return live.needsHuman?.workspaces
+    .find((w) => w.name === agentName)
+    ?.needs_human.challenges.find((c) => c.id === id);
+}
+
+export function isProposal(entry: { proposal?: boolean | null } | undefined) {
+  return (
+    categoryOf({
+      kind: "plan_approval",
+      proposal: entry?.proposal ?? undefined,
+    }) === "proposal"
   );
 }
 
@@ -164,12 +182,8 @@ export function Waiting({
 }) {
   const id = show.challenge.id;
   // 計画の承認待ちのうち提案（状況の応答の proposal）は、同じ操作を「採用」の語で出す（「あなた待ち」の行と同じ決め方）。
-  const entry = live.needsHuman?.workspaces
-    .find((w) => w.name === agentName)
-    ?.needs_human.challenges.find((c) => c.id === id);
-  const proposal =
-    categoryOf({ kind: "plan_approval", proposal: entry?.proposal }) ===
-    "proposal";
+  const entry = needsHumanEntryOf(live, agentName, id);
+  const proposal = isProposal(entry);
   // 提案かどうかが分からない間は、却下を出さない。提案は出どころが改修の提案のときだけ出す。
   const rejectable =
     entry !== undefined &&
@@ -231,13 +245,18 @@ export function Waiting({
       <ul className="detail-judge-items">
         {actions.map((a) => (
           <li key={a} data-action={a}>
-            <KindTag action={a} proposal={proposal} />
-            {a === "approve_plan" || a === "approve_completion" ? (
-              <ImpactTag impact={impact} />
-            ) : null}
+            {/* 計画の承認の種類・影響の札は、題名の下（ChallengeDetail の PlanTags）へ移した */}
+            {a === "approve_plan" ? null : (
+              <KindTag action={a} proposal={proposal} />
+            )}
+            {a === "approve_completion" ? <ImpactTag impact={impact} /> : null}
             {a === "approve_plan" ? (
               <>
-                <OpenPlanPanel
+                <PlanPanelBox
+                  readVersion={show.plans.reduce<number | null>(
+                    (m, p) => (m === null || p.version > m ? p.version : m),
+                    null,
+                  )}
                   live={live}
                   agentName={agentName}
                   id={id}

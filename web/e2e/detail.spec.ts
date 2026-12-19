@@ -108,9 +108,9 @@ test("仕様づくりの費用を保ち、独立した会話の一覧を出さ�
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-3");
-  await expect(page.getByTestId("spec-cost")).toContainText(
-    "仕様づくり 0.42 USD（実装の予算には数えません）",
-  );
+  const specCost = page.getByTestId("spec-cost");
+  await expect(specCost).toContainText("仕様づくり");
+  await expect(specCost).toContainText("0.42 USD（実装の予算には数えません）");
   await expect(page.getByTestId("detail-chat-sessions")).toHaveCount(0);
 });
 
@@ -123,40 +123,59 @@ test("#1288: 全文が無くなった会話の全文の画面は、欄の記録�
   );
 });
 
-test("計画承認待ちでは背景より前に承認の入口があり、期待と決定を同じ画面で読める", async ({
+test("計画承認待ちでは、判断の箱の下に何を・なぜ → 決めてほしいこと → 費用の上限が開いて並び、期待・背景・計画の本文が畳んで続く", async ({
   page,
 }) => {
-  // 回答済みの問いを外すのは詳細の API の値だけで行う（承認の要約の API は読まない）。
-  const approvalRequests: string[] = [];
-  page.on("request", (r) => {
-    if (r.url().endsWith("/approval")) approvalRequests.push(r.url());
-  });
   await page.goto("/#/a/alpha/challenges/C-3");
-  // 人の番の判断の箱（#1777）: 頭は種類の札（区分の「あなた待ち」は重ねて出さない）。
+  // 人の番の判断の箱（#1777）: 計画の承認待ちの箱は、件数とボタンだけ。札は題名の下にある。
   const judgment = page.getByTestId("detail-judgment");
   await expect(judgment).toHaveAttribute("data-turn", "human");
-  await expect(judgment.getByTestId("detail-waiting")).toContainText(
+  await expect(judgment.getByTestId("detail-waiting")).toBeVisible();
+  await expect(judgment.getByTestId("detail-plan-panel")).toBeVisible();
+  await expect(judgment.getByTestId("plan-panel-question-count")).toBeVisible();
+  await expect(judgment.getByText("計画を開いて確かめる")).toHaveCount(0);
+  await expect(page.getByTestId("detail-plan-tags")).toContainText(
     "計画の承認",
   );
-  await expect(judgment.getByTestId("detail-plan-panel-toggle")).toBeVisible();
+  // 開いたまま並ぶ節は判断の箱より後、畳んだ節（期待・背景・計画の本文）はその後に続く。
+  const order = [
+    "detail-judgment",
+    "detail-decide",
+    "detail-cost",
+    "stages-detail",
+    "detail-background",
+    "detail-answers",
+  ];
+  const follows = await page.evaluate(
+    (ids) =>
+      ids.map((id, i) => {
+        const prev =
+          i === 0
+            ? null
+            : document.querySelector(`[data-testid="${ids[i - 1]}"]`);
+        const cur = document.querySelector(`[data-testid="${id}"]`);
+        return (
+          cur !== null &&
+          (prev === null ||
+            !!(
+              prev.compareDocumentPosition(cur) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+            ))
+        );
+      }),
+    order,
+  );
+  expect(follows).toEqual(order.map(() => true));
   const background = page.getByTestId("detail-background");
+  await background.locator("summary").click();
   await expect(background).toContainText("同じ通知が 2 通届く");
-  expect(
-    await judgment.evaluate(
-      (el) =>
-        !!(
-          el.compareDocumentPosition(
-            document.querySelector('[data-testid="detail-background"]') ?? el,
-          ) & Node.DOCUMENT_POSITION_FOLLOWING
-        ),
-    ),
-  ).toBe(true);
+  await page.getByTestId("stages-detail").locator("summary").click();
   await expect(page.getByTestId("stages-detail")).toContainText("現状");
   await expect(page.getByTestId("stages-detail")).toContainText("変更後");
   await expect(page.getByTestId("detail-answers")).toContainText(
     "送信側で冪等キーを持つ",
   );
-  const issues = page.getByTestId("detail-issues");
+  const issues = page.getByTestId("detail-decide");
   await expect(issues).toContainText("再送の回数に上限を付けますか。");
   await expect(issues.locator('[data-recommended="true"]')).toContainText(
     "付ける（5 回まで）",
@@ -165,7 +184,18 @@ test("計画承認待ちでは背景より前に承認の入口があり、期�
     "失敗が続いたとき、あなたに知らせますか。",
   );
   await expect(issues).not.toContainText("再送の重複をどこで止めますか");
-  expect(approvalRequests).toEqual([]);
+});
+
+test("幅 360px で、計画承認待ちの詳細は、畳んだ節をすべて開いてもページ全体が横にスクロールしない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/challenges/C-3");
+  await expect(page.getByTestId("detail-decide")).toBeVisible();
+  await page.evaluate(() => {
+    for (const d of document.querySelectorAll("details")) d.open = true;
+  });
+  await expectNoPageOverflow(page);
 });
 
 test("進行中の課題の一覧と詳細で区分が一致し、core の今のステップと回数を表示する", async ({

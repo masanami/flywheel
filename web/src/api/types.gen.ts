@@ -500,10 +500,29 @@ export interface StageExpected {
 
 export interface PlanDetail {
   body: string;
+  brief: ApprovalPlanBrief | null;
   created_at: string;
   spec: unknown;
+  tasks: PlanDetailTask[];
   topics: PlanTopic[];
   version: number;
+}
+
+export interface ApprovalPlanBrief {
+  what: string;
+  why: string;
+}
+
+export interface PlanDetailTask {
+  budget_impl_usd: number | null;
+  budget_review_usd: number | null;
+  depends_on: string[];
+  flow_reason: string | null;
+  id: string;
+  key: string;
+  planned_flow: string | null;
+  status: string | null;
+  title: string;
 }
 
 export interface PlanTopic {
@@ -1124,11 +1143,6 @@ export interface ApprovalPlan {
   topics: PlanTopic[];
   uses_integration: boolean | null;
   version: number;
-}
-
-export interface ApprovalPlanBrief {
-  what: string;
-  why: string;
 }
 
 export interface ApprovalPlanTask {

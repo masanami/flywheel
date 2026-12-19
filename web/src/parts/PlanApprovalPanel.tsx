@@ -5,23 +5,23 @@ import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import { planQuestionDraft, proposalRejectDraft } from "../chat/drafts.ts";
 import {
-  BUDGET_UNSET_TEXT,
   BUTTON_LABELS,
+  NO_OPEN_QUESTIONS_TEXT,
+  OPEN_QUESTIONS_HEADING,
+  PLAN_ANSWER_IN_CHAT_LABEL,
+  PLAN_ANSWER_REPLAN_NOTE,
+  PLAN_APPROVE_RECOMMENDED_LABEL,
   PROPOSAL_ACTION,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
-import { Markdown } from "../markdown/Markdown.tsx";
-import { hrefOf } from "../shell/route.ts";
+import { DETAIL_LINK } from "../screens/waiting/words.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { TaskTree } from "../tree/TaskTree.tsx";
-import { formatUsd } from "../usd.ts";
 import { ErrorText } from "./ErrorText.tsx";
 import { Loading } from "./Loading.tsx";
-import { PlanTaskFlows } from "./PlanTaskFlows.tsx";
-import { PlanTopicView } from "./PlanTopicView.tsx";
+import { OpenQuestionList } from "./OpenQuestionList.tsx";
 import { RejectControl } from "./RejectControl.tsx";
-import { SpecAnswerList } from "./SpecAnswers.tsx";
 import { SENDING_LABEL, isActive } from "./decision.ts";
+import { openQuestionsOf, startLine } from "./planSummary.ts";
 import {
   CONFLICT_TEXT,
   PASS_CONFLICT_TEXT,
@@ -59,6 +59,9 @@ export function PlanApprovalPanel({
   onFeedbackActive,
   listed = true,
   heading = "h4",
+  variant = "summary",
+  detailHref,
+  readVersion,
 }: {
   live: LiveState;
   agentName: string;
@@ -82,6 +85,13 @@ export function PlanApprovalPanel({
   listed?: boolean;
   // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
   heading?: "h3" | "h4";
+  // summary: あなた待ちの行の要約（1 行の文・決めてほしいこと・ボタンと詳細へのリンク）。
+  // box: 詳細ページの判断の箱（決めてほしいことの件数とボタンだけ。詳細へのリンクは出さない）。
+  variant?: "summary" | "box";
+  // 要約に添える詳細ページへのリンク（summary のときだけ出す）。
+  detailHref?: string;
+  // 詳細ページが読んだ最新の計画の版（box のとき）。承認の要約の版と違えば、読んだ内容と違う版を承認させないよう承認を止める。
+  readVersion?: number | null;
 }) {
   const { result, reload } = useScreenData(
     live,
@@ -122,6 +132,9 @@ export function PlanApprovalPanel({
       <PanelBody
         summary={kept.current.summary}
         heading={heading}
+        variant={variant}
+        detailHref={detailHref}
+        readVersion={readVersion}
         agentName={agentName}
         id={id}
         proposal={kept.current.proposal}
@@ -146,7 +159,14 @@ export function PlanApprovalPanel({
     return isNotAwaitingError(result.error) ? (
       <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>
     ) : (
-      <ErrorText error={result.error} />
+      <>
+        <ErrorText error={result.error} />
+        {variant === "summary" && detailHref ? (
+          <a href={detailHref} data-testid="plan-panel-detail-link">
+            {DETAIL_LINK}
+          </a>
+        ) : null}
+      </>
     );
   }
   const summary = result.data.approval;
@@ -157,6 +177,9 @@ export function PlanApprovalPanel({
     <PanelBody
       summary={summary}
       heading={heading}
+      variant={variant}
+      detailHref={detailHref}
+      readVersion={readVersion}
       agentName={agentName}
       id={id}
       proposal={proposal}
@@ -180,6 +203,9 @@ export function PlanApprovalPanel({
 function PanelBody({
   summary,
   heading: Heading,
+  variant,
+  detailHref,
+  readVersion,
   agentName,
   id,
   proposal,
@@ -196,6 +222,9 @@ function PanelBody({
 }: {
   summary: ApprovalSummary;
   heading: "h3" | "h4";
+  variant: "summary" | "box";
+  detailHref?: string;
+  readVersion?: number | null;
   agentName: string;
   id: string;
   proposal: boolean;
@@ -241,84 +270,45 @@ function PanelBody({
   }
   const sending = phase.kind === "sending" ? phase.op : null;
   const plan = summary.plan;
-  const questionCount =
+  const openQuestions = openQuestionsOf(plan);
+  const openCount = openQuestions.length;
+  // 提案の行のボタンは、答えが要る問いの有無によらず、いまのまま（問いが 1 つでも付いていれば「対話の欄で伝える」）。
+  const anyQuestion =
     plan?.topics.reduce((n, t) => n + t.questions.length, 0) ?? 0;
+  const stale =
+    variant === "box" &&
+    readVersion != null &&
+    summary.plan != null &&
+    readVersion !== summary.plan.version;
+  const recommendedApprove = !proposal && openCount > 0;
   const brief = plan?.brief ?? null;
-  // 承認の本文が無い計画では、要旨（無ければ計画の本文）を代わりに出す。
-  const body = plan?.summary ?? plan?.body ?? null;
   return (
     <div className="plan-panel" data-testid="plan-panel">
-      {brief !== null ? (
-        <section aria-label="承認の本文" data-testid="plan-panel-brief">
-          <Heading>何を・どこまで</Heading>
-          <p className="plan-brief-text">{brief.what}</p>
-          <Heading>なぜいま</Heading>
-          <p className="plan-brief-text">{brief.why}</p>
-        </section>
-      ) : body !== null ? (
-        <section aria-label="計画の要旨" data-testid="plan-panel-summary">
-          <Markdown text={body} />
-        </section>
-      ) : null}
-      {plan ? (
-        <p data-testid="plan-panel-budget">
-          費用の上限{" "}
-          {plan.budget_limit_usd !== null
-            ? formatUsd(plan.budget_limit_usd)
-            : BUDGET_UNSET_TEXT}
+      {variant === "summary" ? (
+        <>
+          <p className="plan-start-line" data-testid="plan-panel-start-line">
+            {startLine(plan, proposal)}
+          </p>
+          {proposal && brief !== null ? (
+            <p className="plan-brief-text" data-testid="plan-panel-why">
+              <b>なぜいま:</b> {brief.why}
+            </p>
+          ) : null}
+          <section
+            aria-label={OPEN_QUESTIONS_HEADING}
+            data-testid="plan-panel-topics"
+          >
+            <Heading>{OPEN_QUESTIONS_HEADING}</Heading>
+            <OpenQuestionList items={openQuestions} />
+          </section>
+        </>
+      ) : (
+        <p data-testid="plan-panel-question-count">
+          {openCount > 0
+            ? `${OPEN_QUESTIONS_HEADING} ${openCount} 件`
+            : NO_OPEN_QUESTIONS_TEXT}
         </p>
-      ) : null}
-      {plan ? (
-        <p data-testid="plan-panel-estimate">
-          費用の見込み{" "}
-          {plan.budget_usd !== null
-            ? formatUsd(plan.budget_usd)
-            : BUDGET_UNSET_TEXT}
-        </p>
-      ) : null}
-      {plan && plan.budget_limit_reason !== null ? (
-        <p data-testid="plan-panel-limit-reason">
-          上限の理由: {plan.budget_limit_reason}
-        </p>
-      ) : null}
-      {plan?.issue_repo ? (
-        <p data-testid="plan-panel-issue-repo">
-          Issue 作成先: {plan.issue_repo}
-        </p>
-      ) : null}
-      {plan?.has_source_binding ? (
-        <p data-testid="plan-panel-source-scope">
-          取り込み元の Issue:{" "}
-          {plan.source_issue_scope === "partial"
-            ? SOURCE_SCOPE_PARTIAL_TEXT
-            : SOURCE_SCOPE_WHOLE_TEXT}
-        </p>
-      ) : null}
-      {plan && plan.tasks.length > 0 ? (
-        <section aria-label="計画のタスク" data-testid="plan-panel-tasks">
-          <Heading>計画のタスク（{plan.tasks.length}）</Heading>
-          {/* 承認の前はタスクの ID が無いので、箱は押せない */}
-          <TaskTree tasks={plan.tasks} />
-        </section>
-      ) : null}
-      {plan ? <PlanTaskFlows tasks={plan.tasks} heading={Heading} /> : null}
-      {summary.spec_draft_answers.length > 0 ? (
-        <section
-          aria-label="下書きづくりで答えた問い"
-          data-testid="plan-panel-spec-answers"
-        >
-          <Heading>下書きづくりで答えた問い</Heading>
-          <SpecAnswerList answers={summary.spec_draft_answers} showBy />
-        </section>
-      ) : null}
-      {plan && plan.topics.length > 0 ? (
-        <section aria-label="決めてほしいこと" data-testid="plan-panel-topics">
-          <Heading>決めてほしいこと</Heading>
-          {plan.topics.map((t, i) => (
-            <PlanTopicView key={`${i}:${t.title}`} topic={t} />
-          ))}
-        </section>
-      ) : null}
+      )}
       {phase.kind === "accepted" ? (
         <p className="decision-accepted" data-testid="decision-accepted">
           {phase.text}
@@ -333,37 +323,53 @@ function PanelBody({
               {PLAN_UPDATED_TEXT}
             </p>
           ) : null}
+          {stale ? (
+            <p role="alert" data-testid="plan-stale">
+              {PLAN_UPDATED_TEXT}
+            </p>
+          ) : null}
           <div className="plan-panel-actions">
             <button
               type="button"
               className="primary"
               data-testid="plan-panel-approve"
-              disabled={busy}
+              disabled={busy || stale}
               onClick={() => void approve()}
             >
               {sending === "plan_approve" || sending === "proposal_adopt"
                 ? SENDING_LABEL
                 : proposal
                   ? PROPOSAL_ACTION
-                  : BUTTON_LABELS.plan.approve}
+                  : recommendedApprove
+                    ? PLAN_APPROVE_RECOMMENDED_LABEL
+                    : BUTTON_LABELS.plan.approve}
             </button>{" "}
-            {questionCount > 0 ? (
+            {recommendedApprove ? (
+              <ChatTellButton
+                draft={planQuestionDraft(summary.title, id)}
+                testId="answer-in-chat"
+                label={PLAN_ANSWER_IN_CHAT_LABEL}
+              />
+            ) : proposal && anyQuestion > 0 ? (
               <ChatTellButton
                 draft={planQuestionDraft(summary.title, id)}
                 testId="answer-in-chat"
               />
-            ) : null}{" "}
-            <a
-              href={hrefOf({
-                kind: "challenge",
-                name: agentName,
-                id,
-                view: "plan",
-              })}
-            >
-              計画を見る
-            </a>
+            ) : null}
+            {variant === "summary" && detailHref ? (
+              <>
+                {" "}
+                <a href={detailHref} data-testid="plan-panel-detail-link">
+                  {DETAIL_LINK}
+                </a>
+              </>
+            ) : null}
           </div>
+          {recommendedApprove ? (
+            <p className="hint" data-testid="plan-panel-replan-note">
+              {PLAN_ANSWER_REPLAN_NOTE}
+            </p>
+          ) : null}
           {rejectable ? (
             <RejectControl
               label={BUTTON_LABELS.plan.reject}

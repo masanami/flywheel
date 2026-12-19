@@ -1,4 +1,5 @@
 import type { ApprovalPlan } from "../api/types.gen.ts";
+import { SCENE_PLANS } from "./scenes.ts";
 
 // 計画の承認（課題の詳細とあなた待ちの行の承認の欄）の偽のデータ。タスクを持つ形の計画（キーは「エージェント/課題」）。
 // ここに無い課題は、過去の形（本文だけ）の計画を返す。
@@ -73,7 +74,10 @@ export const RICH_PLANS: Record<string, Omit<ApprovalPlan, "version">> = {
             question: "再送の回数に上限を付けますか。",
             recommended: 1,
             options: [
-              { label: "付ける（5 回まで）", example: null },
+              {
+                label: "付ける（5 回まで）",
+                example: "5 回で止め、あとは失敗として一覧に残す。",
+              },
               { label: "付けない", example: null },
             ],
             answer: null,
@@ -84,7 +88,10 @@ export const RICH_PLANS: Record<string, Omit<ApprovalPlan, "version">> = {
             recommended: 2,
             options: [
               { label: "毎回知らせる", example: null },
-              { label: "3 回続いたら知らせる", example: null },
+              {
+                label: "3 回続いたら知らせる",
+                example: "一時的な失敗では知らせず、続いたときだけ届く。",
+              },
             ],
             answer: {
               choice: 2,
@@ -102,4 +109,5 @@ export const RICH_PLANS: Record<string, Omit<ApprovalPlan, "version">> = {
       },
     ],
   },
+  ...SCENE_PLANS,
 };

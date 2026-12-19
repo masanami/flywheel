@@ -20,6 +20,9 @@ test("#2125: 課題の詳細の「試作を開く（ファイル名）」を押�
   });
   await page.goto("/#/a/alpha/challenges/C-28");
   const background = page.getByTestId("detail-background");
+  // 計画のある課題では、背景は畳んで出る。
+  if ((await background.getAttribute("open")) === null)
+    await background.locator("summary").click();
   const links = background.getByTestId("detail-prototype-link");
   await expect(links).toHaveCount(2);
   const link = background.getByRole("link", {

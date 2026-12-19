@@ -111,6 +111,58 @@ export function alphaTree(): TreeResponse {
         ],
       },
     ),
+    // 作り直し中（scenes.ts の C-37）。承認済みの版 1 のタスクを、既存のタスクの行（TaskRows）へ渡す。
+    base(
+      "C-37",
+      "請求の丸めを直す",
+      "awaiting_plan_approval",
+      "計画の承認待ち",
+      {
+        budget_usd: 60,
+        next_human_actions: ["approve_plan"],
+        tasks_done: 1,
+        tasks_total: 2,
+        uses_integration: true,
+        tasks: [
+          task("a", "丸めの計算を直す", "done", [], "T-371", 2.4),
+          task("b", "突合のコマンドを足す", "running", ["a"], "T-372", 1.1),
+        ],
+      },
+    ),
+    // 前提の課題あり（終わっていないものと終わったもの）。計画の承認まわりの場面（scenes.ts）。
+    base(
+      "C-39",
+      "売上表を新しい表へ移す",
+      "awaiting_plan_approval",
+      "計画の承認待ち",
+      {
+        budget_usd: 24,
+        dependencies: [
+          {
+            challenge_id: "C-5",
+            satisfied: false,
+            status: "in_progress",
+            status_label: "進行中",
+            title: "ビルドの高速化",
+          },
+          {
+            challenge_id: "C-12",
+            satisfied: true,
+            status: "done",
+            status_label: "完了",
+            title: "古い設定の削除",
+          },
+        ],
+        next_human_actions: ["approve_plan"],
+        tasks_total: 3,
+        tasks: [
+          task("a", "表を足す", "next", [], null),
+          task("b", "書き込みを新しい表へ向ける", "blocked", ["a"], null),
+          task("c", "読み込みを新しい表へ向ける", "blocked", ["a", "b"], null),
+        ],
+        uses_integration: true,
+      },
+    ),
     base("C-11", "決済画面の改修", "in_progress", "進行中", {
       budget_usd: 30,
       cost_usd: 11.2,

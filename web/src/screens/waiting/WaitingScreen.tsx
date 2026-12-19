@@ -436,6 +436,7 @@ function WaitingItem({
               id={row.challengeId}
               proposal={category === "proposal"}
               heading="h3"
+              detailHref={detailHref ?? undefined}
               rejectable={rejectableOf(row)}
               rejectInChat={rejectInChatOf(row)}
               onFeedbackActive={feedbackActive}
@@ -445,7 +446,7 @@ function WaitingItem({
               listed={listedKeys.has(row.key)}
             />
           ) : null}
-          {detailHref !== null ? (
+          {detailHref !== null && row.kind !== "plan_approval" ? (
             <p className="waiting-more">
               <a href={detailHref}>{DETAIL_LINK}</a>
             </p>
