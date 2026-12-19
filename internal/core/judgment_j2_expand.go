@@ -661,6 +661,9 @@ func (s *Store) expandAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult
 
 // runJ2ExpandOnce は判断点を「足す」の形で 1 回起動し、出力を受け口へ渡す。実行の記録はタスクの指定を持たない。
 func (s *Store) runJ2ExpandOnce(ctx context.Context, in J2AutoInput, jc *JudgmentCycle, ch Challenge, tg expandTarget) (*J2AutoItem, *NotStarted, error) {
+	if in.liveConn {
+		in.ConnDecl = s.liveConnectors(in.ConnDecl)
+	}
 	if jc.RateLimited() {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
 	}
