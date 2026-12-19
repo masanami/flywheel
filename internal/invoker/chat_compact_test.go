@@ -484,3 +484,20 @@ func TestCompact_WriteFailureLeavesNoCompactingState(t *testing.T) {
 		t.Errorf("end = %+v, want done", e)
 	}
 }
+
+// 完了条件 3: 圧縮の途中で止めた後、--resume で続けた普通の返事（実物の写し）が、会話の始まり・返事の本文 1 回・done の
+// 終わり・写しの費用の累計のまま読める。
+func TestCompact_ReplyAfterStoppedCompactionResumes(t *testing.T) {
+	in := startInput(t)
+	in.Resume = true
+	conv, rec := startFake(t, fakeClaudeFixture{Script: []fakeStep{{Read: true, Out: joinLines(compactLines(t, "chat_compact_resume_after_stopped.jsonl"))}}}, in)
+	send(t, conv, "覚えている合言葉を短く答えて。")
+	rec.waitEnds(t, 1)
+	if got, want := rec.snapshot(), []string{"started", "speech ぶどう", "end done"}; !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+	e := rec.ends[0]
+	if e.State != core.ChatStateDone || e.ErrorSummary != "" || e.CostTotalUSD == nil || *e.CostTotalUSD != 0.00033476999999999997 {
+		t.Errorf("end = %+v, want done with the cost total 0.00033476999999999997", e)
+	}
+}
