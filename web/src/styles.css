@@ -1663,3 +1663,44 @@ details.detail-section > summary {
   cursor: pointer;
   font-weight: 600;
 }
+
+/* 会話の一覧の 1 つの会話（2 行の枠）。1 行目は折り返さず、長い名前は「…」で切る。2 行目は幅が狭いときだけ折り返す。 */
+.chat-session-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.chat-session-line.chat-session-meta {
+  flex-wrap: wrap;
+}
+.chat-session-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-session-line > button,
+.chat-session-mark {
+  flex: none;
+  white-space: nowrap;
+}
+.chat-session-current {
+  border: 2px solid var(--board-link);
+}
+.chat-session-mark {
+  font-weight: bold;
+}
+.chat-session-toggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.chat-session-meta .chat-session-actions {
+  flex: none;
+}

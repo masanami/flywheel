@@ -97,6 +97,7 @@ const seedSessions = (name: string): MockSession[] =>
             links: [
               {
                 challenge_id: "C-3",
+                status: "in_progress",
                 title: "通知メールの再送制御",
                 cost_usd: 0.42,
               },
@@ -430,22 +431,39 @@ export function chatMock(ctx: MockContext) {
     },
     async chatSessions(name) {
       await ctx.wait();
+      const lastOwnerAt = (s: MockSession) =>
+        s.messages.filter((m) => m.role === "owner").at(-1)?.created_at ?? null;
+      const closedState = (st: string) => st === "done" || st === "withdrawn";
+      const listed = sessionsOf(name).filter(
+        (s) => s.closed_at === null || lastOwnerAt(s) !== null,
+      );
+      const open = listed.filter((s) => s.closed_at === null);
+      const rest = listed
+        .filter((s) => s.closed_at !== null)
+        .sort(
+          (a, b) =>
+            Date.parse(lastOwnerAt(b) ?? "") - Date.parse(lastOwnerAt(a) ?? ""),
+        );
       return {
-        sessions: [...sessionsOf(name)]
-          .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
-          .map((s) => ({
-            challenges: s.links.map(({ challenge_id, title }) => ({
-              challenge_id,
-              title,
-            })),
-            closed_at: s.closed_at,
-            cost_usd: costOf(s),
-            first_message: s.messages[0]?.body.slice(0, 80) ?? "",
-            id: s.id,
-            open: s.closed_at === null,
-            started_at: s.started_at,
-            transcript_available: s.transcript_available,
+        sessions: [...open, ...rest].map((s) => ({
+          challenges: [
+            ...s.links.filter((l) => !closedState(l.status)),
+            ...s.links.filter((l) => closedState(l.status)),
+          ].map(({ challenge_id, status, title }) => ({
+            challenge_id,
+            status,
+            title,
           })),
+          closed_at: s.closed_at,
+          cost_usd: costOf(s),
+          first_message:
+            s.messages.find((m) => m.role === "owner")?.body.slice(0, 80) ?? "",
+          id: s.id,
+          last_message_at: lastOwnerAt(s),
+          open: s.closed_at === null,
+          started_at: s.started_at,
+          transcript_available: s.transcript_available,
+        })),
       };
     },
     async chatResume(name, sessionId) {

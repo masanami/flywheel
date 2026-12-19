@@ -1,9 +1,11 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +20,8 @@ const ChatFirstMessageLimit = 80
 type ChatSessionChallenge struct {
 	ChallengeID string
 	Title       string
+	// Status は課題のいまの状態（ほかの口の課題の状態と同じ値）。
+	Status Status
 }
 
 // ChatSessionSummary は会話の一覧の要素。
@@ -37,13 +41,19 @@ type ChatSessionSummary struct {
 	Open       bool
 	// TranscriptAvailable は全文のファイルが見つかるか。
 	TranscriptAvailable bool
+	// LastMessageAt は最後のオーナーの発言（role が owner の行）の時刻。無ければ nil。
+	LastMessageAt *time.Time
+
+	lastOwnerMessageID int64
 }
 
 func chatFirstMessageHead(body string) string {
 	return cutRunes(strings.Join(strings.Fields(body), " "), ChatFirstMessageLimit)
 }
 
-// ListChatSessions は閉じた会話を含むすべての会話を、新しい順に返す（無ければ空のスライス）。
+// ListChatSessions は会話の一覧を返す（無ければ空のスライス）。並びは、開いている会話を先頭に、ほかは最後のオーナーの
+// 発言の新しい順（時刻が同じなら、後に記録した発言の会話が上）。オーナーの発言が無い閉じた会話は返さない（読むたびに
+// 決め、記録は変えない）。課題は、完了と取り下げ以外を先に、それぞれの中は紐づいた順。
 // transcriptAvailable は会話の識別ごとに全文のファイルが見つかるかを返す関数で、読み取りの後に呼ぶ。
 // nil なら、どの会話も TranscriptAvailable は偽。
 func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(engineSession string) bool) ([]ChatSessionSummary, error) {
@@ -52,19 +62,28 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 		index := map[int64]int{}
 		if err := forEachRow(ctx, tx, `SELECT s.id, s.engine_session, s.started_at, s.closed_at, s.engine, s.cost_unknown,
 				COALESCE((SELECT body FROM chat_message WHERE session_id = s.id AND role = ? ORDER BY id LIMIT 1), ''),
-				COALESCE((SELECT SUM(cost_usd) FROM chat_message WHERE session_id = s.id), 0)
-			FROM chat_session s ORDER BY s.id DESC`, []any{string(ChatRoleOwner)}, func(rows *sql.Rows) error {
+				COALESCE((SELECT SUM(cost_usd) FROM chat_message WHERE session_id = s.id), 0),
+				(SELECT created_at FROM chat_message WHERE session_id = s.id AND role = ? ORDER BY id DESC LIMIT 1),
+				COALESCE((SELECT MAX(id) FROM chat_message WHERE session_id = s.id AND role = ?), 0)
+			FROM chat_session s ORDER BY s.id DESC`, []any{string(ChatRoleOwner), string(ChatRoleOwner), string(ChatRoleOwner)}, func(rows *sql.Rows) error {
 			var (
 				id             int64
 				sum            ChatSessionSummary
 				started, first string
-				closed         sql.NullString
+				closed, last   sql.NullString
 				micros         int64
 			)
-			if err := rows.Scan(&id, &sum.EngineSession, &started, &closed, &sum.Engine, &sum.CostUnknown, &first, &micros); err != nil {
+			if err := rows.Scan(&id, &sum.EngineSession, &started, &closed, &sum.Engine, &sum.CostUnknown, &first, &micros, &last, &sum.lastOwnerMessageID); err != nil {
 				return err
 			}
 			var err error
+			if last.Valid {
+				t, err := parseTimestamp(last.String)
+				if err != nil {
+					return err
+				}
+				sum.LastMessageAt = &t
+			}
 			if sum.StartedAt, err = parseTimestamp(started); err != nil {
 				return err
 			}
@@ -76,6 +95,9 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 				sum.ClosedAt = &t
 			}
 			sum.Open = !closed.Valid
+			if !sum.Open && sum.LastMessageAt == nil {
+				return nil // オーナーの発言が無い閉じた会話は一覧に出さない（記録は残す）
+			}
 			sum.FirstMessage, sum.CostUSD, sum.Challenges = chatFirstMessageHead(first), microsToUSD(micros), []ChatSessionChallenge{}
 			index[id] = len(out)
 			out = append(out, sum)
@@ -83,15 +105,15 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 		}); err != nil {
 			return err
 		}
-		return forEachRow(ctx, tx, `SELECT l.session_id, c.id, c.title FROM chat_link l JOIN challenge c ON c.id = l.challenge_id ORDER BY l.id`,
+		return forEachRow(ctx, tx, `SELECT l.session_id, c.id, c.title, c.status FROM chat_link l JOIN challenge c ON c.id = l.challenge_id ORDER BY l.id`,
 			nil, func(rows *sql.Rows) error {
 				var sessionID, challengeID int64
-				var title string
-				if err := rows.Scan(&sessionID, &challengeID, &title); err != nil {
+				var title, status string
+				if err := rows.Scan(&sessionID, &challengeID, &title, &status); err != nil {
 					return err
 				}
 				if i, ok := index[sessionID]; ok {
-					out[i].Challenges = append(out[i].Challenges, ChatSessionChallenge{ChallengeID: formatChallengeID(challengeID), Title: title})
+					out[i].Challenges = append(out[i].Challenges, ChatSessionChallenge{ChallengeID: formatChallengeID(challengeID), Title: title, Status: Status(status)})
 				}
 				return nil
 			})
@@ -99,12 +121,52 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 	if err != nil {
 		return nil, classifyReadWriteErr(err)
 	}
+	for i := range out {
+		// 完了と取り下げ以外を先に（それぞれの中は紐づいた順のまま）。
+		slices.SortStableFunc(out[i].Challenges, func(a, b ChatSessionChallenge) int {
+			return chatChallengeClosed(a.Status) - chatChallengeClosed(b.Status)
+		})
+	}
+	slices.SortStableFunc(out, func(a, b ChatSessionSummary) int {
+		if a.Open != b.Open {
+			if a.Open {
+				return -1
+			}
+			return 1
+		}
+		if a.Open || a.LastMessageAt == nil || b.LastMessageAt == nil {
+			return 0
+		}
+		if c := b.LastMessageAt.Compare(*a.LastMessageAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.lastOwnerMessageID, a.lastOwnerMessageID)
+	})
 	if transcriptAvailable != nil {
 		for i := range out {
 			out[i].TranscriptAvailable = transcriptAvailable(out[i].EngineSession)
 		}
 	}
 	return out, nil
+}
+
+func chatChallengeClosed(st Status) int {
+	if st == StatusDone || st == StatusWithdrawn {
+		return 1
+	}
+	return 0
+}
+
+// ChatSessionExists は、会話の識別の会話がストアにあるか（閉じた会話・一覧に出ない会話を含む）を返す。
+func (s *Store) ChatSessionExists(ctx context.Context, engineSession string) (bool, error) {
+	var n int
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_session WHERE engine_session = ?`, engineSession).Scan(&n)
+	})
+	if err != nil {
+		return false, classifyReadWriteErr(err)
+	}
+	return n > 0, nil
 }
 
 func forEachRow(ctx context.Context, tx *sql.Tx, query string, args []any, fn func(*sql.Rows) error) error {

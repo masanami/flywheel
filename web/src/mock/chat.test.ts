@@ -41,11 +41,16 @@ it("「止める」は、進行中の返事を止め、答えを待つ確認を 
   expect(m?.activity[0]?.state).toBe("error");
 });
 
-it("会話の一覧は新しい順。続けると開く会話が入れ替わり、断るときは何も変えない", async () => {
+it("会話の一覧は、開いている会話が先頭で、ほかは最後の発言の新しい順。続けると開く会話が入れ替わり、断るときは何も変えない", async () => {
   const api = mock();
   await api.chatSend("alpha", { text: "こんにちは" });
   const { sessions } = await api.chatSessions("alpha");
   expect(sessions.map((s) => s.open)).toEqual([true, false, false]);
+  expect(sessions.slice(1).map((s) => s.id)).toEqual([
+    "mock-alpha-spec",
+    "mock-alpha-gone",
+  ]);
+  expect(sessions[1]?.last_message_at).toBe("2026-11-24T09:00:00.000Z");
   await expect(api.chatResume("alpha", "nothing")).rejects.toEqual(status(404));
   await expect(api.chatResume("alpha", "mock-alpha-gone")).rejects.toEqual(
     status(409, "transcript_unavailable"),

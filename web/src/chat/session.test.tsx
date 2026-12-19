@@ -91,6 +91,7 @@ const session = (o: Partial<ChatSessionSummary> = {}): ChatSessionSummary => ({
   cost_usd: 0,
   first_message: "仕様を作りたい",
   id: "s-closed",
+  last_message_at: "2026-11-24T09:12:00.000Z",
   open: false,
   started_at: "2026-11-24T09:00:00.000Z",
   transcript_available: true,
@@ -704,29 +705,177 @@ async function openList() {
 }
 const rows = () => panel().getAllByTestId("chat-session");
 
-it("会話の一覧の各行に、始めた時刻・最初の発言の先頭・費用の合計・紐づいた課題の題名・「全文」が出る", async () => {
+const toggleButton = (r: HTMLElement) =>
+  within(r).getByRole("button", { name: /^課題 \d+ 件/ });
+const ch = (id: string, title: string, status: string) => ({
+  challenge_id: id,
+  title,
+  status,
+});
+
+it("1 つの会話は枠で囲まれ、1 行目に名前と「続ける」、2 行目に最後の発言・課題 N 件・費用・「全文」が出て、始めた日時は出ない", async () => {
   sessions = [
     session({
       cost_usd: 1.5,
-      challenges: [{ challenge_id: "C-3", title: "通知メールの再送制御" }],
+      challenges: [ch("C-3", "通知メールの再送制御", "in_progress")],
     }),
   ];
   await openList();
   const r = within(rows()[0] as HTMLElement);
-  expect(rows()[0]?.querySelector("time")).toHaveAttribute(
-    "dateTime",
-    "2026-11-24T09:00:00.000Z",
-  );
+  const times = rows()[0]?.querySelectorAll("time") ?? [];
+  expect(times).toHaveLength(1);
+  expect(times[0]).toHaveAttribute("dateTime", "2026-11-24T09:12:00.000Z");
+  expect(rows()[0]).toHaveTextContent("最後の発言");
+  expect(rows()[0]).not.toHaveTextContent("09:00");
   expect(r.getByText("仕様を作りたい")).toBeInTheDocument();
+  expect(r.getByRole("button", { name: "続ける" })).toBeInTheDocument();
+  expect(rows()[0]).toHaveTextContent("課題 1 件");
   expect(rows()[0]).toHaveTextContent("$1.50");
-  expect(r.getByRole("link", { name: "通知メールの再送制御" })).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-3",
-  );
   expect(r.getByRole("link", { name: "全文" })).toHaveAttribute(
     "href",
     "#/a/alpha/chat/s-closed",
   );
+});
+
+it("費用の注記: Codex の会話は「（概算）」、一部不明の会話は「・一部不明」が付く", async () => {
+  sessions = [
+    session({ id: "a", cost_usd: 2, engine: "codex", cost_unknown: true }),
+  ];
+  await openList();
+  expect(rows()[0]).toHaveTextContent("概算");
+  expect(rows()[0]).toHaveTextContent("一部不明");
+});
+
+it("課題はたたまれていて題名が出ず、「課題 N 件」を押すと開き、もう一度押すと閉じる。aria-expanded が開閉を伝える", async () => {
+  sessions = [
+    session({ challenges: [ch("C-3", "通知メールの再送制御", "in_progress")] }),
+  ];
+  await openList();
+  const row = rows()[0] as HTMLElement;
+  expect(within(row).queryByText("通知メールの再送制御")).toBeNull();
+  expect(toggleButton(row)).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(toggleButton(row));
+  expect(toggleButton(row)).toHaveAttribute("aria-expanded", "true");
+  const link = within(row).getByRole("link", { name: "通知メールの再送制御" });
+  expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-3");
+  expect(row).toHaveTextContent("C-3");
+  expect(row).toHaveTextContent("進行中");
+  fireEvent.click(toggleButton(row));
+  expect(toggleButton(row)).toHaveAttribute("aria-expanded", "false");
+  expect(within(row).queryByText("通知メールの再送制御")).toBeNull();
+});
+
+it("「課題 N 件」はふつうのボタンで、キーボードのフォーカスを受け、課題が無い会話には出ない", async () => {
+  sessions = [
+    session({ id: "a", challenges: [ch("C-1", "課題", "done")] }),
+    session({ id: "b", challenges: [] }),
+  ];
+  await openList();
+  const btn = toggleButton(rows()[0] as HTMLElement);
+  expect(btn.tagName).toBe("BUTTON");
+  expect(btn).toHaveAttribute("type", "button");
+  btn.focus();
+  expect(btn).toHaveFocus();
+  expect(rows()[1]).not.toHaveTextContent("課題");
+});
+
+it("開いた課題は、サーバが返した並び（完了・取り下げが後）のまま、状態の言葉つきで出る", async () => {
+  sessions = [
+    session({
+      challenges: [
+        ch("C-2", "進行中の課題", "in_progress"),
+        ch("C-5", "待ちの課題", "awaiting_human"),
+        ch("C-1", "完了の課題", "done"),
+        ch("C-4", "取り下げの課題", "withdrawn"),
+      ],
+    }),
+  ];
+  await openList();
+  fireEvent.click(toggleButton(rows()[0] as HTMLElement));
+  const items = rows()[0]?.querySelectorAll(".chat-session-challenges li");
+  expect(
+    Array.from(items ?? []).map((li) => li.textContent?.split(" ")[0]),
+  ).toEqual(["C-2", "C-5", "C-1", "C-4"]);
+  expect(items?.[2]).toHaveTextContent("完了");
+  expect(items?.[3]).toHaveTextContent("取り下げ");
+});
+
+it("課題の開け閉めは会話ごとに別々で、一覧が読み直されても開いたまま。一覧を閉じて開き直すとたたまれる", async () => {
+  sessions = [
+    session({ id: "a", challenges: [ch("C-1", "課題 A", "in_progress")] }),
+    session({ id: "b", challenges: [ch("C-2", "課題 B", "in_progress")] }),
+  ];
+  await openList();
+  fireEvent.click(toggleButton(rows()[0] as HTMLElement));
+  expect(screen.queryByText("課題 A")).toBeInTheDocument();
+  expect(screen.queryByText("課題 B")).toBeNull();
+  fireEvent.click(toggleButton(rows()[1] as HTMLElement));
+  fireEvent.click(toggleButton(rows()[1] as HTMLElement));
+  expect(screen.queryByText("課題 A")).toBeInTheDocument();
+  expect(screen.queryByText("課題 B")).toBeNull();
+  // ストアの変化の知らせで一覧が読み直されても、開いたまま。
+  sessions = [
+    session({ id: "a", challenges: [ch("C-1", "課題 A", "in_progress")] }),
+    session({
+      id: "b",
+      first_message: "読み直し後",
+      challenges: [ch("C-2", "課題 B", "in_progress")],
+    }),
+  ];
+  await act(async () => {
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    });
+  });
+  await panel().findByText("読み直し後");
+  expect(screen.queryByText("課題 A")).toBeInTheDocument();
+  // 一覧を閉じて開き直すと、たたまれた状態に戻る。
+  fireEvent.click(button("会話の一覧を閉じる"));
+  fireEvent.click(button("会話の一覧"));
+  await panel().findByTestId("chat-sessions");
+  expect(screen.queryByText("課題 A")).toBeNull();
+  expect(toggleButton(rows()[0] as HTMLElement)).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+it("開いている会話が応答に無いときは、記録の無い「いまの会話」の枠を一番上に 1 つ足す。「会話はまだありません。」は出ない", async () => {
+  sessions = [];
+  await openList();
+  const ph = panel().getByTestId("chat-session-placeholder");
+  expect(ph).toHaveTextContent("新しい会話(まだ発言なし)");
+  expect(ph).toHaveTextContent("いまの会話");
+  expect(ph).toHaveTextContent("始めたばかり");
+  expect(ph).not.toHaveTextContent("全文");
+  expect(ph).not.toHaveTextContent("$");
+  expect(ph).not.toHaveTextContent("課題");
+  expect(panel().queryByText("会話はまだありません。")).toBeNull();
+  expect(panel().queryAllByTestId("chat-session")).toHaveLength(0);
+});
+
+it("オーナーの発言だけが閉じた会話があっても枠は先頭に出て、開いている会話があれば足さない。名前の無い会話は「新しい会話(まだ発言なし)」・日時の代わりは「始めたばかり」", async () => {
+  sessions = [
+    session({
+      id: "s-open",
+      open: true,
+      closed_at: null,
+      first_message: "",
+      last_message_at: null,
+      transcript_available: false,
+    }),
+    session(),
+  ];
+  await openList();
+  expect(panel().queryByTestId("chat-session-placeholder")).toBeNull();
+  const openRow = rows()[0] as HTMLElement;
+  expect(openRow).toHaveTextContent("新しい会話(まだ発言なし)");
+  expect(openRow).toHaveTextContent("いまの会話");
+  expect(openRow).toHaveTextContent("始めたばかり");
+  expect(openRow.className).toContain("chat-session-current");
+  expect(rows()[1]?.className).not.toContain("chat-session-current");
+  expect(within(openRow).queryByRole("button", { name: "続ける" })).toBeNull();
 });
 
 it("「続ける」は閉じた会話の行に出て、開いている会話の行には出ない", async () => {
@@ -749,6 +898,9 @@ it("全文のファイルが無い会話の行には「続ける」も「全文�
   expect(r.queryByRole("button", { name: "続ける" })).toBeNull();
   expect(r.queryByRole("link", { name: "全文" })).toBeNull();
   expect(r.getByText("全文はもう無い")).toBeInTheDocument();
+  expect(rows()[0]?.querySelector(".chat-session-meta")).toHaveTextContent(
+    "全文はもう無い",
+  );
 });
 
 it("「続ける」を押すと、その会話を続ける口を呼び、一覧を閉じて、その会話の記録を出す", async () => {
@@ -781,9 +933,9 @@ it("「続ける」が transcript_unavailable で断られると、一覧のま�
   expect(panel().getByTestId("chat-sessions")).toBeInTheDocument();
 });
 
-it("一覧は、もう一度ボタンを押すと閉じて、欄の記録に戻る。会話が無ければその旨を出す", async () => {
+it("一覧は、もう一度ボタンを押すと閉じて、欄の記録に戻る。会話が無ければ記録の無いいまの会話の枠を出す", async () => {
   await openList();
-  expect(await panel().findByText("会話はまだありません。")).toBeVisible();
+  expect(await panel().findByTestId("chat-session-placeholder")).toBeVisible();
   fireEvent.click(button("会話の一覧を閉じる"));
   expect(screen.queryByTestId("chat-sessions")).toBeNull();
   expect(screen.getByTestId("chat-log")).toBeVisible();
