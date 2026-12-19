@@ -223,7 +223,7 @@ GitHub は、既定ブランチへ入ったときにだけ Issue を閉じる。
 
 #### 範囲が一部だけの課題は、取り込み元の Issue を閉じない（入力 `keep_open_issue`）
 
-課題の範囲が取り込み元の Issue の一部だけのとき、PR は取り込み元の Issue を `Closes` でなく `Refs` で参照するだけにする。入力 `keep_open_issue`（1 以上の整数）が、その Issue の番号を運ぶ。
+課題の範囲が取り込み元の Issue の一部だけのとき、PR は取り込み元の Issue を `Closes` でなく `Refs` で参照するだけにする。この節の対象は、S3（docs/features/partial-source-issue-scope.md）より前の計画で一部だけと記録された課題（列 `challenge.source_issue_scope` が `partial`）に限られる。S3 の後、取り込み元の Issue がある課題の一部だけの計画は承認へ進まず、オーナーに分けるかを聞く（分けた後の計画は全部になる）ので、新しく `partial` と記録される課題は増えない。入力 `keep_open_issue`（1 以上の整数）が、その Issue の番号を運ぶ。
 
 - **渡る条件**: core が、課題の取り込み元の範囲が一部だけで、取り込み元の Issue が PR を作るリポジトリのものであるときに、`ticket` 系（`impl`・`impl-heavy`・`impl-heavy-codex` を含む）の開始と `reflect` の開始へ `--input keep_open_issue=<番号>` を渡す（統合先を使うか・タスクの数には依らない）。渡さない実行のコマンド・本文・出力は、足す前と同じ。
 - **`resolve`**（`resolve-ticket.sh --keep_open_issue <番号>`）: 1 以上の整数でなければ、標準エラーに理由を出して終了コード 2。参照の決め方の最後に、決めた `closes` がその番号なら `closes` を 0 にして `refs` に足す（重複は足さない）。統合先を使わない実行で `issue` が、統合先を使う実行で `challenge_issue` がその番号なら、本文の `Closes:` 行（`Closes: なし` を含む）に依らず `refs` に足す。`closes` とも `challenge_issue` とも違う番号（タスクが対応する取り込み元の子など）なら何も変えない。`links_invalid` の扱いは変えない。
