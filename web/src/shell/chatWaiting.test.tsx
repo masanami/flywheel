@@ -235,6 +235,7 @@ it("待ちが増えると入力なしで欄にflywheelの発言が1つ増える"
           state: "done",
           cost_usd: 0,
           delivery: "",
+          kind: "",
           activity: [],
           prompts: [],
           viewing: null,

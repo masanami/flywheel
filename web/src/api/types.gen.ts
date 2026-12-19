@@ -1485,6 +1485,7 @@ export interface ChatMessage {
   created_at: string;
   delivery: string;
   id: number;
+  kind: string;
   prompts: ChatPrompt[];
   role: string;
   state: string;
