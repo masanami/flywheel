@@ -166,17 +166,28 @@ it("#1777: 頭はパンくず・題名・判断の箱の順。人の番は橙の
     expect(
       (order[i - 1] as Node).compareDocumentPosition(order[i] as Node),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  // 状態の帯・あなたを待っているもの・使った額は、判断の箱の中にある。
-  for (const id of ["detail-status", "detail-waiting", "detail-used"])
-    expect(judge).toContainElement(q(root).getByTestId(id));
-  expect(await within(judge).findByTestId("impact")).toHaveTextContent(
+  // 計画の承認待ちでは、あなたを待っているものだけが判断の箱の中にあり、
+  // 状態・種類・影響の札は題名の下へ、使った額は費用の上限の節へ移る。
+  expect(judge).toContainElement(q(root).getByTestId("detail-waiting"));
+  for (const id of ["detail-status", "detail-used", "impact"])
+    expect(within(judge).queryByTestId(id)).toBeNull();
+  const tags = q(root).getByTestId("detail-plan-tags");
+  expect(tags).toContainElement(q(root).getByTestId("detail-status"));
+  expect(await within(tags).findByTestId("impact")).toHaveTextContent(
     "費用 180 USD まで",
   );
   expect(
-    within(q(root).getByTestId("detail-waiting")).getByText("計画の承認"),
-  ).toHaveAttribute("data-fill", "true");
-  expect(q(root).getByTestId("detail-used")).toHaveTextContent(
-    /^使った額 62 USD／上限 180 USD/,
+    (q(root).getByTestId("detail-title") as Node).compareDocumentPosition(tags),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect((tags as Node).compareDocumentPosition(judge)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(within(tags).getByText("計画の承認")).toHaveAttribute(
+    "data-fill",
+    "true",
+  );
+  expect(q(root).getByTestId("cost-used")).toHaveTextContent(
+    /使った額\s*62 USD/,
   );
 });
 
@@ -1555,13 +1566,14 @@ it.each([
     );
     const ids = [
       "detail-judgment",
-      "detail-background",
+      "detail-decide",
       "detail-tree-view",
+      "detail-cost",
       "stages-detail",
       "detail-non-goals",
-      "detail-issues",
-      "detail-answers",
+      "detail-background",
       "plan-body",
+      "detail-answers",
     ];
     const nodes = ids.map((id) => q(root).getByTestId(id));
     for (const [i, node] of nodes.slice(1).entries())
@@ -1886,7 +1898,7 @@ const approvalUrl = `${BASE}/challenges/C-1/approval`;
 it("構造化された最新版の計画の未回答の問いだけを、詳細の API だけで表示する", async () => {
   const { root, requests } = await open(structuredDetail());
   await q(root).findByText("新しい問い");
-  const issues = q(root).getByTestId("detail-issues");
+  const issues = q(root).getByTestId("detail-decide");
   expect(issues).toHaveTextContent("新しい問い");
   expect(issues).toHaveTextContent("案一");
   expect(issues).toHaveTextContent("案二");
@@ -1904,7 +1916,9 @@ it.each(["in_progress", "awaiting_completion_approval", "classified", "done"])(
   "計画承認待ちでない %s では計画の問いを出さない",
   async (status) => {
     const { root, requests } = await open(structuredDetail(status));
-    expect(q(root).queryByTestId("detail-issues")).toBeNull();
+    await q(root).findByTestId("detail-background");
+    expect(q(root).queryByTestId("detail-decide")).toBeNull();
+    expect(root).not.toHaveTextContent("新しい問い");
     expect(requests.some((r) => r.url === approvalUrl)).toBe(false);
   },
 );
@@ -1963,12 +1977,15 @@ it("欠けた区分の値が null でも状態札を推測しない", async () =
   expect(q(root).getByTestId("detail-status")).not.toHaveTextContent("進行中");
 });
 
-it("構造化計画の全問回答済みなら節を隠す", async () => {
+it("構造化計画の全問回答済みなら、判断の節は残り「答えが要る問いはありません。」と出して、回答済みの問いは出さない", async () => {
   const { root, requests } = await open(
     structuredDetail("awaiting_plan_approval", [answered, answered]),
   );
   await q(root).findByTestId("detail-background");
-  expect(q(root).queryByTestId("detail-issues")).toBeNull();
+  const decide = q(root).getByTestId("detail-decide");
+  expect(decide).toHaveTextContent("答えが要る問いはありません。");
+  expect(decide).not.toHaveTextContent("新しい問い");
+  expect(decide).not.toHaveTextContent("記録済みの問い");
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
@@ -1980,6 +1997,7 @@ it("計画の問いへの回答が記録され課題の版が進むと、詳細�
     },
   });
   await q(root).findByText("新しい問い");
+  expect(q(root).getByTestId("detail-decide")).toHaveTextContent("新しい問い");
   detail = structuredDetail("awaiting_plan_approval", [answered, answered]);
   act(() =>
     FakeEventSource.latest.send({
@@ -1988,7 +2006,9 @@ it("計画の問いへの回答が記録され課題の版が進むと、詳細�
     }),
   );
   await waitFor(() =>
-    expect(q(root).queryByTestId("detail-issues")).toBeNull(),
+    expect(q(root).getByTestId("detail-decide")).not.toHaveTextContent(
+      "新しい問い",
+    ),
   );
 });
 

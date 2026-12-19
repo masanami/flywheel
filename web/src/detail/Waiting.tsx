@@ -102,7 +102,10 @@ function PlanPanelBox({
 
 // 種類の札（あなた待ちの行と同じ塗りの札）。完了確認・問い・計画の承認・提案は 4 区分の語、ほかは種類の語（shell/waiting.ts）。
 // 知らないコードは生のコードを無色の札で出す。
-function KindTag({ action, proposal }: { action: string; proposal: boolean }) {
+export function KindTag({
+  action,
+  proposal,
+}: { action: string; proposal: boolean }) {
   const k = waitingKindsOfActions([action])[0];
   if (!k)
     return (
@@ -115,6 +118,26 @@ function KindTag({ action, proposal }: { action: string; proposal: boolean }) {
     <Tag fill tone={CATEGORY_TONES[category]} className="detail-judge-kind">
       {category === "other" ? WAITING_LABELS[k] : CATEGORY_LABELS[category]}
     </Tag>
+  );
+}
+
+// あなた待ちの一覧の、この課題の行（状況の API の値）。
+export function needsHumanEntryOf(
+  live: LiveState,
+  agentName: string,
+  id: string,
+) {
+  return live.needsHuman?.workspaces
+    .find((w) => w.name === agentName)
+    ?.needs_human.challenges.find((c) => c.id === id);
+}
+
+export function isProposal(entry: { proposal?: boolean | null } | undefined) {
+  return (
+    categoryOf({
+      kind: "plan_approval",
+      proposal: entry?.proposal ?? undefined,
+    }) === "proposal"
   );
 }
 
@@ -159,12 +182,8 @@ export function Waiting({
 }) {
   const id = show.challenge.id;
   // 計画の承認待ちのうち提案（状況の応答の proposal）は、同じ操作を「採用」の語で出す（「あなた待ち」の行と同じ決め方）。
-  const entry = live.needsHuman?.workspaces
-    .find((w) => w.name === agentName)
-    ?.needs_human.challenges.find((c) => c.id === id);
-  const proposal =
-    categoryOf({ kind: "plan_approval", proposal: entry?.proposal }) ===
-    "proposal";
+  const entry = needsHumanEntryOf(live, agentName, id);
+  const proposal = isProposal(entry);
   // 提案かどうかが分からない間は、却下を出さない。提案は出どころが改修の提案のときだけ出す。
   const rejectable =
     entry !== undefined &&
@@ -226,10 +245,11 @@ export function Waiting({
       <ul className="detail-judge-items">
         {actions.map((a) => (
           <li key={a} data-action={a}>
-            <KindTag action={a} proposal={proposal} />
-            {a === "approve_plan" || a === "approve_completion" ? (
-              <ImpactTag impact={impact} />
-            ) : null}
+            {/* 計画の承認の種類・影響の札は、題名の下（ChallengeDetail の PlanTags）へ移した */}
+            {a === "approve_plan" ? null : (
+              <KindTag action={a} proposal={proposal} />
+            )}
+            {a === "approve_completion" ? <ImpactTag impact={impact} /> : null}
             {a === "approve_plan" ? (
               <>
                 <PlanPanelBox

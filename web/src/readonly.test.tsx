@@ -234,6 +234,7 @@ function awaitingApproval(): Record<string, unknown> {
     [`${base}/challenges`]: { challenges: [{ ...challenge, card }] },
     [`${base}/challenges/C-1`]: {
       approvals: [],
+      budget: { estimate_usd: null, limit_reason: null, limit_usd: null },
       card,
       challenge,
       conflict_fixes: [],

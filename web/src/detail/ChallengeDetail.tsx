@@ -1,10 +1,11 @@
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
+import type { ShowCardResponse } from "../api/types.gen.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { FigureView } from "../parts/FigureView.tsx";
 import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
-import { IssueNumberTag } from "../parts/ListMarks.tsx";
+import { ImpactTag, IssueNumberTag } from "../parts/ListMarks.tsx";
 import { Loading } from "../parts/Loading.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { safeHref } from "../safeHref.ts";
@@ -13,19 +14,34 @@ import {
   CRUMB_CHALLENGE,
   JUDGE_AI_LABEL,
   JUDGE_HUMAN_LABEL,
+  SOURCE_HEADING,
 } from "../screens/challenge/words.ts";
 import { NotFound } from "../shell/NotFound.tsx";
 import { TOP_ITEMS } from "../shell/TopBar.tsx";
 import { type ChallengeView, hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { DetailStages } from "./DetailStages.tsx";
+import { DetailAnswers, DetailExpected } from "./DetailStages.tsx";
 import { JudgeStatus, JudgeUsed, SourceInfo } from "./Items.tsx";
+import {
+  AiDecisions,
+  CostSection,
+  PlanBrief,
+  PlanDecide,
+  latestPlanOf,
+  useApprovalPlan,
+} from "./PlanSections.tsx";
 import { Body, PlanView } from "./PlanView.tsx";
 import { PrototypeLinks } from "./PrototypeLinks.tsx";
 import { Relation } from "./Relation.tsx";
 import { RequirementSection } from "./RequirementSection.tsx";
 import { SourceChildren, TreeView } from "./TreeView.tsx";
-import { Waiting, showsSpecDraftHold } from "./Waiting.tsx";
+import {
+  KindTag,
+  Waiting,
+  isProposal,
+  needsHumanEntryOf,
+  showsSpecDraftHold,
+} from "./Waiting.tsx";
 import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
 
 // 課題の詳細の画面。理解と判断のための情報を一続きに出す。
@@ -74,6 +90,13 @@ export function ChallengeDetail({
   const impact = live.needsHuman?.workspaces
     .find((w) => w.name === agentName)
     ?.needs_human.challenges.find((c) => c.id === id)?.impact;
+  const awaitingPlan = show.card.next_human_actions.includes("approve_plan");
+  const hasBackground = Boolean(
+    show.challenge.description.trim() ||
+      show.stages.figure?.trim() ||
+      show.request_document?.prototype ||
+      show.requirement,
+  );
   return (
     <article
       className="detail"
@@ -101,14 +124,27 @@ export function ChallengeDetail({
       {show.card.headline?.trim() && (
         <p className="detail-headline">{show.card.headline}</p>
       )}
-      {/* 判断の箱（試作 v8 の .st-judge）: 区分の札・あなたを待っているもの（要約・推奨・ボタン）・使った額を 1 つにまとめる。 */}
+      {awaitingPlan ? (
+        <div className="detail-plan-tags" data-testid="detail-plan-tags">
+          <JudgeStatus show={show} humanTurn={humanTurn} />
+          <KindTag
+            action="approve_plan"
+            proposal={isProposal(needsHumanEntryOf(live, agentName, id))}
+          />
+          <ImpactTag impact={impact} />
+        </div>
+      ) : null}
+      {/* 判断の箱（試作 v8 の .st-judge）: 区分の札・あなたを待っているもの（要約・推奨・ボタン）・使った額を 1 つにまとめる。
+          計画の承認待ちの箱は、件数とボタンだけにする（札は題名の下、使った額は費用の上限の節へ移した）。 */}
       <section
         data-testid="detail-judgment"
         className="detail-judge"
         data-turn={humanTurn ? "human" : "ai"}
         aria-label={humanTurn ? JUDGE_HUMAN_LABEL : JUDGE_AI_LABEL}
       >
-        <JudgeStatus show={show} humanTurn={humanTurn} />
+        {awaitingPlan ? null : (
+          <JudgeStatus show={show} humanTurn={humanTurn} />
+        )}
         <Waiting
           impact={impact}
           live={live}
@@ -116,21 +152,26 @@ export function ChallengeDetail({
           agentName={agentName}
           reload={reload}
         />
-        <JudgeUsed show={show} />
+        {awaitingPlan ? null : <JudgeUsed show={show} />}
       </section>
-      {show.challenge.description.trim() ||
-      show.stages.figure?.trim() ||
-      show.request_document?.prototype ||
-      show.requirement ||
-      show.source_binding ||
-      show.source_children.length ||
-      show.issue_lifecycle ? (
-        <section
+      {/* 並び: 判断の箱 → 何を・どこまで → なぜいま → 決めてほしいこと → 計画のタスク → 費用の上限（開いたまま）
+          → AI が決めたこと → 期待する結果 → やらないこと → 背景 → 計画の本文（畳む）→ 残す情報 */}
+      <PlanFacts
+        live={live}
+        show={show}
+        agentName={agentName}
+        awaiting={awaitingPlan}
+      />
+      <AiDecisions show={show} />
+      <DetailExpected show={show} />
+      {hasBackground ? (
+        <details
           className="detail-section"
           aria-label={BACKGROUND_HEADING}
           data-testid="detail-background"
+          open={show.plans.length === 0}
         >
-          <h3>{BACKGROUND_HEADING}</h3>
+          <summary>{BACKGROUND_HEADING}</summary>
           {show.challenge.description.trim() && (
             <div data-testid="detail-description">
               <Body text={show.challenge.description} />
@@ -149,6 +190,30 @@ export function ChallengeDetail({
               agentName={agentName}
             />
           )}
+        </details>
+      ) : null}
+      <PlanView
+        key={`${agentName}/${id}`}
+        show={show}
+        focusPlan={view === "plan"}
+      />
+      {canOpenSpec(show.challenge) && !showsSpecDraftHold(show) ? (
+        <SpecDocument
+          key={specDocumentKey(agentName, show.challenge)}
+          agentName={agentName}
+          challengeId={id}
+        />
+      ) : null}
+      {/* 背景の外へ出した、取り込み元・子・Issue の状況 */}
+      {show.source_binding ||
+      show.source_children.length ||
+      show.issue_lifecycle ||
+      show.requirement?.issue_lifecycle ? (
+        <section
+          className="detail-section"
+          aria-label={SOURCE_HEADING}
+          data-testid="detail-source"
+        >
           <SourceInfo show={show} />
           <SourceChildren show={show} />
           {show.issue_lifecycle && (
@@ -167,27 +232,47 @@ export function ChallengeDetail({
           )}
         </section>
       ) : null}
-      {canOpenSpec(show.challenge) && !showsSpecDraftHold(show) ? (
-        <SpecDocument
-          key={specDocumentKey(agentName, show.challenge)}
-          agentName={agentName}
-          challengeId={id}
-        />
-      ) : null}
-      {/* 試作 v8 の並び: 背景 → タスク → 関係 → 期待する結果 → やらないこと → 決めてほしいこと → 決めた問い */}
-      <TreeView show={show} agentName={agentName} />
       <Relation
         show={show}
         agentName={agentName}
         titleOf={titleOf}
         stateLabelOf={stateLabelOf}
       />
-      <DetailStages show={show} />
-      <PlanView
-        key={`${agentName}/${id}`}
-        show={show}
-        focusPlan={view === "plan"}
-      />
+      <DetailAnswers show={show} />
     </article>
+  );
+}
+
+// 計画の事実の節（開いたまま）: 何を・どこまで → なぜいま → 決めてほしいこと → 計画のタスク → 費用の上限。
+// 計画の承認待ちの間だけ、承認の要約の API も読む（Issue の作成先と、本文の無い計画の要旨のため）。
+function PlanFacts({
+  live,
+  show,
+  agentName,
+  awaiting,
+}: {
+  live: LiveState;
+  show: ShowCardResponse;
+  agentName: string;
+  awaiting: boolean;
+}) {
+  const approvalPlan = useApprovalPlan(
+    live,
+    agentName,
+    show.challenge.id,
+    awaiting,
+    latestPlanOf(show)?.version ?? null,
+  );
+  return (
+    <>
+      <PlanBrief show={show} approvalPlan={approvalPlan} />
+      <PlanDecide show={show} />
+      <TreeView show={show} agentName={agentName} />
+      <CostSection
+        show={show}
+        approvalPlan={approvalPlan}
+        awaiting={awaiting}
+      />
+    </>
   );
 }
