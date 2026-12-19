@@ -121,6 +121,8 @@ const approval = (planOver: Record<string, unknown> = {}) => ({
         budget_usd: null,
         has_source_binding: false,
         issue_repo: null,
+        request_differences: null,
+        request_summary: null,
         source_issue_scope: null,
         summary: null,
         tasks: [],

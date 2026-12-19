@@ -912,7 +912,7 @@ J4 に回す範囲は 2 つで、同じ指示文・出力の型・再開の上�
 | 判断点 | 出力 |
 |---|---|
 | J1 | 担当か、優先度、大きさ、判断理由、必要な問い、区切り 1 つに収まるかを返す。分割の条件と検査は [request-to-plan-s3.md](request-to-plan-s3.md)。 |
-| J2 | 方針・論点と問い・タスクのツリー、対象リポジトリと操作、予算、達成条件を返す。オーナー向けの承認の本文（`approval_brief`。[m4-ui-server.md](m4-ui-server.md)）も返す。受入基準の受け持ちと見送り理由、下書きを入れるタスク、必要なら下書きづくりへ回す判定（`needs_spec`）も扱う。計画への受入基準の写しは本体が行う。正本は [core-redesign.md](core-redesign.md)・[request-to-plan.md](request-to-plan.md)・[request-to-plan-s2b.md](request-to-plan-s2b.md)。 |
+| J2 | 方針・論点と問い・タスクのツリー、対象リポジトリと操作、予算、達成条件を返す。オーナー向けの承認の本文（`approval_brief`。[m4-ui-server.md](m4-ui-server.md)）も返す。依頼の要約（`request_summary`。文字列か `null`。前後の空白を除いて 1〜200 字で改行なし）と依頼と違う点（`request_differences`。配列か `null`。0〜20 件で、要素は札 `kind`〔`missing`・`added`・`ai_decided`・`hard_to_undo` のどれか〕と文 `text`〔前後の空白を除いて 1〜120 字で改行なし〕。違う点が無いと確かめたときだけ空の配列、見比べられなかったときは `null`）も返す（どちらも必須にせず、`plan` の判定だけ読む。記録は `task_plan.spec` の中で、ストアの列は足さない。使えない値は計画を不正にせず、その欄だけを捨てて `spec` にも残さない。違う点は 1 件でも使えないものがあるか 20 件を超えれば一覧の全体を捨てる〔使えるものだけを残さない〕。2 つの欄は別々に扱う。判断点を起動するエンジンへ渡す緩めた型 `j2LenientOutputSchema` は、この 2 つの欄の字数と件数の上限も外す。承認した計画へ後から作業を足す呼び出しの出力の型 `j2ExpandOutputSchema` には足さない。[plan-approval-summary.md](plan-approval-summary.md) 8.1・8.4）。受入基準の受け持ちと見送り理由、下書きを入れるタスク、必要なら下書きづくりへ回す判定（`needs_spec`）も扱う。計画への受入基準の写しは本体が行う。正本は [core-redesign.md](core-redesign.md)・[request-to-plan.md](request-to-plan.md)・[request-to-plan-s2b.md](request-to-plan-s2b.md)。 |
 | J3 | 委譲の指示文を返す。 |
 | J4 | 委譲先の問いごとに答えるかオーナーへ上げるかを判断する（旧来の仕組み。後続のスーパーバイザー仕様を参照）。 |
 | J5 | 達成条件を満たすか、判断理由、指摘または問い、反映後・人の操作後にしか満たせない条件を返す。後続の仕様に従い予想に対応する実物も扱う。 |

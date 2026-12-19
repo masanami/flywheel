@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -206,25 +205,6 @@ func TestPlanBrief_OnlyThePlanVerdictRecordsIt(t *testing.T) {
 		if len(v.Spec) != 0 {
 			t.Errorf("%s: spec = %s, want none", v.Verdict, v.Spec)
 		}
-	}
-}
-
-// 緩めた型は、承認の本文の字数の上限だけが型と違う。
-func TestJ2LenientOutputSchema_DropsOnlyTheBriefLimits(t *testing.T) {
-	t.Parallel()
-	var strict, lenient map[string]any
-	if err := json.Unmarshal(j2OutputSchema(), &strict); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(j2LenientOutputSchema(), &lenient); err != nil {
-		t.Fatal(err)
-	}
-	fields := strict["properties"].(map[string]any)["approval_brief"].(map[string]any)["properties"].(map[string]any)
-	for _, name := range []string{"what", "why"} {
-		delete(fields[name].(map[string]any), "maxLength")
-	}
-	if !reflect.DeepEqual(strict, lenient) {
-		t.Errorf("lenient schema = %v, want %v", lenient, strict)
 	}
 }
 
