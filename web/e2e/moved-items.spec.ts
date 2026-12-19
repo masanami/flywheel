@@ -24,7 +24,7 @@ test("#1582: あなた待ちに、停滞中の印・まだ承認できない操�
   ).toBeVisible();
 });
 
-test("#1582: あなた待ちの行で計画を開くと、見込み・上限の理由・作成先・タスクとフロー・下書きづくりの答えが出る", async ({
+test("#1582・AC-a2c301d4: あなた待ちの行で計画を開くと、見込み・上限の理由・作成先・タスクとフロー・下書きづくりの答えは出ず、1 行の文と決めてほしいことだけが出る（それらは詳細ページで読む）", async ({
   page,
 }) => {
   await page.goto("/?mock=moved#/a/alpha/waiting");
@@ -33,18 +33,20 @@ test("#1582: あなた待ちの行で計画を開くと、見込み・上限の�
     .locator('[data-kind="plan_approval"][data-challenge-id="C-3"]');
   await row.locator(".waiting-head").click();
   const panel = row.getByTestId("plan-panel");
-  await expect(panel).toContainText("費用の見込み 12");
-  await expect(panel).toContainText("上限の理由: 調査が要る");
-  await expect(panel).toContainText("Issue 作成先: example/repo");
-  await expect(panel.getByTestId("plan-panel-tasks")).toContainText(
-    "誤りの種類を洗う",
+  await expect(panel.getByTestId("plan-panel-start-line")).toContainText(
+    "承認すると、",
   );
-  await expect(panel.getByTestId("plan-task-flows")).toContainText(
-    "通常の変更",
-  );
-  await expect(panel.getByTestId("plan-panel-spec-answers")).toContainText(
-    "今月分だけ",
-  );
+  await expect(panel.getByTestId("plan-panel-topics")).toBeVisible();
+  for (const t of [
+    "plan-panel-tasks",
+    "plan-task-flows",
+    "plan-panel-spec-answers",
+    "plan-panel-estimate",
+    "plan-panel-limit-reason",
+    "plan-panel-issue-repo",
+  ])
+    await expect(panel.getByTestId(t)).toHaveCount(0);
+  await expect(panel).not.toContainText("上限の理由");
 });
 
 test("#1582: 古い完了の承認の URL から開いた課題の詳細に、取り込みの可否・後から入ったコミット・コンフリクトの解消が出る", async ({

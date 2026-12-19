@@ -9,10 +9,13 @@ export function ChatTellButton({
   draft,
   subject,
   testId,
+  label = CHAT_TELL_LABEL,
 }: {
   draft: string;
   subject?: string;
   testId?: string;
+  // ボタンの言葉。既定は共通の言葉で、変えるのは計画の承認の「対話の欄で答える」のように場面が決めたときだけ。
+  label?: string;
 }) {
   const chat = useChat();
   return (
@@ -20,12 +23,10 @@ export function ChatTellButton({
       type="button"
       className="chat-tell-button"
       data-testid={testId ?? "chat-tell"}
-      aria-label={
-        subject ? `${CHAT_TELL_LABEL}（${subject}について）` : undefined
-      }
+      aria-label={subject ? `${label}（${subject}について）` : undefined}
       onClick={() => chat.openAndFocus(draft)}
     >
-      {CHAT_TELL_LABEL}
+      {label}
     </button>
   );
 }

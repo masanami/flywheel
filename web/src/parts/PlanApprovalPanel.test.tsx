@@ -11,9 +11,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type {
   ApprovalPlan,
   ApprovalSummary,
+  PlanQuestion,
   PlanTopic,
 } from "../api/types.gen.ts";
-import { BUDGET_UNSET_TEXT, RELOAD_TEXT } from "../labels.ts";
+import { ChatContext } from "../chat/context.ts";
+import { planQuestionDraft } from "../chat/drafts.ts";
+import { RELOAD_TEXT } from "../labels.ts";
 import { installFakes } from "../testing/fakes.ts";
 import {
   PANEL_NOT_AWAITING_TEXT,
@@ -68,21 +71,20 @@ const plan = (over: Partial<ApprovalPlan> = {}): ApprovalPlan => ({
   ...over,
 });
 
+const baseQuestion: PlanQuestion = {
+  number: 1,
+  question: "どちらにしますか。",
+  recommended: 2,
+  options: [
+    { label: "案A", example: null },
+    { label: "案B", example: null },
+  ],
+  answer: null,
+};
 const topic: PlanTopic = {
   title: "論点の題",
   decision: "**太字**で決めたこと",
-  questions: [
-    {
-      number: 1,
-      question: "どちらにしますか。",
-      recommended: 2,
-      options: [
-        { label: "案A", example: null },
-        { label: "案B", example: null },
-      ],
-      answer: null,
-    },
-  ],
+  questions: [baseQuestion],
 };
 
 const summary = (over: Partial<ApprovalSummary> = {}) => ({
@@ -117,76 +119,279 @@ const approve = async () =>
 const posts = (requests: { method: string; body: string | null }[]) =>
   requests.filter((r) => r.method === "POST").map((r) => r.body);
 
-it("AC-314 #811: 上限と見込みが無いときは「未設定」を出し、上限の理由の行は出さない", async () => {
-  open(summary({ plan: plan({ budget_limit_usd: null, budget_usd: null }) }));
-  expect(await screen.findByTestId("plan-panel-budget")).toHaveTextContent(
-    BUDGET_UNSET_TEXT,
-  );
-  expect(screen.getByTestId("plan-panel-estimate")).toHaveTextContent(
-    BUDGET_UNSET_TEXT,
-  );
-  expect(screen.queryByTestId("plan-panel-limit-reason")).toBeNull();
+const task = (key: string, flow: string | null = "impl") => ({
+  key,
+  title: `題 ${key}`,
+  depends_on: [],
+  flow_reason: null,
+  planned_flow: flow,
+  phase: "next",
+  source: null,
+  budget_impl_usd: null,
+  budget_review_usd: null,
 });
 
-// AC-742cd1bd: 偽のデータで source_issue_scope が "partial" の計画を表示すると、「一部だけ」の文を出す。
-it("AC-742cd1bd: 取り込み元の対応がある課題で source_issue_scope が partial の計画には、「一部だけ（PR は Refs で…）」の文を出す", async () => {
-  open(
-    summary({
-      plan: plan({ has_source_binding: true, source_issue_scope: "partial" }),
+const richPlan = (over: Partial<ApprovalPlan> = {}) =>
+  plan({
+    tasks: [task("a"), task("b"), task("c")],
+    budget_limit_usd: 122.5,
+    budget_limit_reason: "上限の理由の文",
+    budget_usd: 80,
+    issue_repo: "o/r",
+    has_source_binding: true,
+    source_issue_scope: "partial",
+    brief: { what: "何をの文", why: "なぜいまの文" },
+    topics: [
+      {
+        ...topic,
+        questions: [
+          {
+            ...baseQuestion,
+            options: [
+              { label: "案A", example: "A を選ぶと X になる" },
+              { label: "案B", example: null },
+            ],
+          },
+          {
+            ...baseQuestion,
+            number: 2,
+            answer: null,
+            question: "二つ目の問い。",
+          },
+        ],
+      },
+    ],
+    ...over,
+  });
+
+// AC-1463e7bf・AC-a2c301d4: 題名の繰り返しも、決めるのに要らない情報も出さず、1 行の文 → 決めてほしいこと → ボタンとリンクの順で出る。
+it("AC-1463e7bf・AC-a2c301d4: あなた待ちの要約は、1 行の文・決めてほしいこと・ボタンとリンクの順で、決めるのに要らない情報は出さない", async () => {
+  installFakes({
+    [APPROVAL]: summary({
+      plan: richPlan(),
+      spec_draft_answers: [
+        {
+          answered_by: "supervisor",
+          question: "下書きの問い",
+          answer: "答え",
+        },
+      ] as never,
     }),
+  });
+  render(
+    <PlanApprovalPanel
+      live={{ revision: { alpha: 1 } } as never}
+      agentName="alpha"
+      id="C-1"
+      proposal={false}
+      rejectable
+      detailHref="#/detail"
+    />,
   );
-  const line = await screen.findByTestId("plan-panel-source-scope");
-  expect(line).toHaveTextContent(
-    "取り込み元の Issue: 一部だけ（PR は Refs で参照するだけで、Issue を閉じない。閉じるかは人が決める）",
-  );
-  expect(line).not.toHaveTextContent("全部");
-});
-
-it.each([
-  ["whole", "whole" as const],
-  ["null", null],
-])(
-  "取り込み元の対応がある課題で source_issue_scope が %s の計画には、「全部」の文を出す",
-  async (_n, scope) => {
-    open(
-      summary({
-        plan: plan({ has_source_binding: true, source_issue_scope: scope }),
-      }),
-    );
+  const panel = await screen.findByTestId("plan-panel");
+  const order = [
+    "plan-panel-start-line",
+    "plan-panel-topics",
+    "plan-panel-approve",
+    "plan-panel-detail-link",
+  ].map((t) => within(panel).getByTestId(t));
+  for (let i = 1; i < order.length; i++)
     expect(
-      await screen.findByTestId("plan-panel-source-scope"),
-    ).toHaveTextContent(
-      "取り込み元の Issue: 全部（PR が反映先へ入ると Issue が閉じる）",
-    );
-  },
-);
+      order[i - 1]?.compareDocumentPosition(order[i] as Node) ?? 0,
+    ).toBeGreaterThanOrEqual(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(order[0]).toHaveTextContent(
+    "承認すると、3 件の作業（すべて標準の実装）を、上限 122.5 USD で始めます。",
+  );
+  expect(order[3]).toHaveAttribute("href", "#/detail");
+  expect(panel).not.toHaveTextContent("通知の再送");
+  for (const t of [
+    "plan-panel-tasks",
+    "plan-panel-brief",
+    "plan-panel-summary",
+    "plan-panel-budget",
+    "plan-panel-estimate",
+    "plan-panel-limit-reason",
+    "plan-panel-issue-repo",
+    "plan-panel-source-scope",
+    "plan-panel-spec-answers",
+    "plan-panel-why",
+    "task-box",
+  ])
+    expect(within(panel).queryByTestId(t)).toBeNull();
+  for (const w of [
+    "何をの文",
+    "なぜいまの文",
+    "上限の理由の文",
+    "o/r",
+    "下書きの問い",
+    "決めたこと",
+    "計画を見る",
+  ])
+    expect(panel).not.toHaveTextContent(w);
+  expect(within(panel).getAllByRole("link")).toHaveLength(1);
+});
 
-it("取り込み元の対応が無い課題では、partial の計画でも取り込み元の Issue の文を出さない", async () => {
+// AC-3ea6253b・AC-6894af8c: 答えが要る問いだけを、選択肢・おすすめの印・選ぶとどうなるかと出す。example が空なら行を出さない。
+it("AC-3ea6253b・AC-6894af8c: 答えの無い問いだけが選択肢・おすすめ・選ぶとどうなるかと出て、「おすすめのまま承認」と「対話の欄で答える」と案内が出る", async () => {
+  const answered: PlanTopic = {
+    title: "済み",
+    decision: "決め済み",
+    questions: [
+      {
+        ...baseQuestion,
+        number: 9,
+        question: "答え済みの問い。",
+        answer: { choice: 1, label: "案A", recommended: true, text: null },
+      },
+    ],
+  };
   open(
     summary({
-      plan: plan({ has_source_binding: false, source_issue_scope: "partial" }),
+      plan: richPlan({ topics: [...richPlan().topics, answered] }),
     }),
   );
-  await screen.findByTestId("plan-panel-budget");
-  expect(screen.queryByTestId("plan-panel-source-scope")).toBeNull();
-});
-
-it("AC-324・AC-332 #811: 承認の前のタスクの箱はリンクでなく、問いに選べる入力の要素は無い。論点の太字は強調になる", async () => {
-  open(summary({ plan: plan({ topics: [topic] }) }));
   const topics = await screen.findByTestId("plan-panel-topics");
-  expect(within(topics).getByText("太字").tagName).toBe("STRONG");
-  expect(topics).toHaveTextContent("どちらにしますか。");
-  expect(topics).toHaveTextContent("案A");
-  expect(topics.querySelector("input")).toBeNull();
-  expect(screen.getByTestId("task-box").tagName).not.toBe("A");
+  const qs = within(topics).getAllByTestId("plan-question");
+  expect(qs).toHaveLength(2);
+  expect(topics).not.toHaveTextContent("答え済みの問い");
+  expect(topics).not.toHaveTextContent("決め済み");
+  expect(topics).not.toHaveTextContent("太字");
+  const first = qs[0] as HTMLElement;
+  expect(first).toHaveTextContent("A を選ぶと X になる");
+  expect(first.querySelectorAll(".plan-option-example")).toHaveLength(1);
+  expect(first.querySelector('[data-recommended="true"]')).toHaveTextContent(
+    "案B",
+  );
+  expect(topics.querySelector("input, button, a")).toBeNull();
+  expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(
+    "おすすめのまま承認",
+  );
+  expect(screen.getByTestId("answer-in-chat")).toHaveTextContent(
+    "対話の欄で答える",
+  );
+  expect(screen.getByTestId("plan-panel-replan-note")).toHaveTextContent(
+    "おすすめと違う答えにすると、計画を作り直してから、もう一度承認をお願いします。",
+  );
 });
 
-it("AC-350 #811: 要旨の無い過去の形の計画では、計画の本文を出し、「承認」も出る", async () => {
-  open(summary({ plan: plan({ summary: null, tasks: [] }) }));
-  expect(await screen.findByTestId("plan-panel-summary")).toHaveTextContent(
-    "過去の形の本文",
+it("AC-3ea6253b・AC-6894af8c: 答えが要る問いが無いと「答えが要る問いはありません。」と「承認」だけで、「対話の欄で答える」も案内も出ない", async () => {
+  open(summary({ plan: richPlan({ topics: [] }) }));
+  expect(await screen.findByTestId("open-questions-none")).toHaveTextContent(
+    "答えが要る問いはありません。",
   );
-  expect(screen.getByTestId("plan-panel-approve")).toBeEnabled();
+  expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(/^承認$/);
+  expect(screen.queryByTestId("answer-in-chat")).toBeNull();
+  expect(screen.queryByTestId("plan-panel-replan-note")).toBeNull();
+});
+
+// AC-453ce1fc: 「おすすめのまま承認」は、いまの承認と同じ内容（版だけ）を送る。
+it("AC-453ce1fc: 「おすすめのまま承認」は版だけを承認の口へ送る", async () => {
+  const { requests } = open(summary({ plan: richPlan() }), {
+    [APPROVE]: { cycle: { reason: "started", started: true } },
+  });
+  await approve();
+  await waitFor(() => expect(posts(requests)).toEqual(['{"version":7}']));
+});
+
+it("AC-0f8aef61: 「対話の欄で答える」は対話の欄を開いて計画の問いへの答えの下書きを入れ、送信しない", async () => {
+  const openAndFocus = vi.fn();
+  installFakes({ [APPROVAL]: summary({ plan: richPlan() }) });
+  render(
+    <ChatContext.Provider value={{ openAndFocus, reportTask: () => {} }}>
+      <PlanApprovalPanel
+        live={{ revision: { alpha: 1 } } as never}
+        agentName="alpha"
+        id="C-1"
+        proposal={false}
+        rejectable
+      />
+    </ChatContext.Provider>,
+  );
+  fireEvent.click(await screen.findByTestId("answer-in-chat"));
+  expect(openAndFocus).toHaveBeenCalledWith(
+    planQuestionDraft("通知の再送", "C-1"),
+  );
+});
+
+// AC-9d7311e0・AC-dc107f1e・AC-5b112bdd: 提案の行。
+it("AC-9d7311e0・AC-dc107f1e・AC-5b112bdd: 提案の行は「採用すると、…」の後に「なぜいま」（本文があるときだけ）が出て、ボタンはいまのまま", async () => {
+  const f = (p: ApprovalPlan) =>
+    installFakes({ [APPROVAL]: summary({ plan: p }) });
+  const view = () =>
+    render(
+      <PlanApprovalPanel
+        live={{ revision: { alpha: 1 } } as never}
+        agentName="alpha"
+        id="C-1"
+        proposal
+        rejectable
+      />,
+    );
+  f(richPlan());
+  view();
+  const line = await screen.findByTestId("plan-panel-start-line");
+  expect(line).toHaveTextContent(
+    "採用すると、3 件の作業（すべて標準の実装）を、上限 122.5 USD で始めます。",
+  );
+  expect(screen.getByTestId("plan-panel-why")).toHaveTextContent(
+    "なぜいまの文",
+  );
+  expect(
+    line.compareDocumentPosition(screen.getByTestId("plan-panel-why")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(/^採用$/);
+  expect(screen.getByTestId("answer-in-chat")).toHaveTextContent(
+    /^対話の欄で伝える$/,
+  );
+  expect(screen.getByTestId("pass-control")).toBeInTheDocument();
+  expect(screen.queryByTestId("plan-panel-replan-note")).toBeNull();
+  cleanup();
+  f(richPlan({ brief: null, topics: [] }));
+  view();
+  await screen.findByTestId("plan-panel-start-line");
+  expect(screen.queryByTestId("plan-panel-why")).toBeNull();
+  expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(/^採用$/);
+  expect(screen.queryByTestId("answer-in-chat")).toBeNull();
+});
+
+it("AC-51f8e944: 詳細ページの判断の箱（box）は、決めてほしいことの件数とボタンだけを出し、詳細へのリンクは出さない", async () => {
+  installFakes({ [APPROVAL]: summary({ plan: richPlan() }) });
+  render(
+    <PlanApprovalPanel
+      live={{ revision: { alpha: 1 } } as never}
+      agentName="alpha"
+      id="C-1"
+      variant="box"
+      detailHref="#/detail"
+      proposal={false}
+      rejectable
+    />,
+  );
+  expect(
+    await screen.findByTestId("plan-panel-question-count"),
+  ).toHaveTextContent("決めてほしいこと 2 件");
+  expect(screen.queryByTestId("plan-panel-start-line")).toBeNull();
+  expect(screen.queryByTestId("plan-panel-topics")).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(
+    "おすすめのまま承認",
+  );
+  cleanup();
+  installFakes({ [APPROVAL]: summary({ plan: richPlan({ topics: [] }) }) });
+  render(
+    <PlanApprovalPanel
+      live={{ revision: { alpha: 1 } } as never}
+      agentName="alpha"
+      id="C-1"
+      variant="box"
+      proposal={false}
+      rejectable
+    />,
+  );
+  expect(
+    await screen.findByTestId("plan-panel-question-count"),
+  ).toHaveTextContent("答えが要る問いはありません。");
 });
 
 it("#798: 読み直しで計画の版が変わると知らせが出て、押すと新しい版を送って知らせは消える", async () => {
@@ -288,5 +493,51 @@ it("計画の「承認」は主のボタンの印を持つ", async () => {
   open(summary());
   expect(await screen.findByTestId("plan-panel-approve")).toHaveClass(
     "primary",
+  );
+});
+
+it("詳細ページが読んだ計画の版と承認の要約の版が違うとき、箱は更新の知らせを出して承認を止める", async () => {
+  installFakes({ [APPROVAL]: summary({ plan: richPlan() }) });
+  const view = (readVersion: number) => (
+    <PlanApprovalPanel
+      live={{ revision: { alpha: 1 } } as never}
+      agentName="alpha"
+      id="C-1"
+      variant="box"
+      readVersion={readVersion}
+      proposal={false}
+      rejectable
+    />
+  );
+  render(view(6));
+  expect(await screen.findByTestId("plan-stale")).toHaveTextContent(
+    PLAN_UPDATED_TEXT,
+  );
+  expect(screen.getByTestId("plan-panel-approve")).toBeDisabled();
+  cleanup();
+  render(view(7));
+  await screen.findByTestId("plan-panel-approve");
+  expect(screen.queryByTestId("plan-stale")).toBeNull();
+  expect(screen.getByTestId("plan-panel-approve")).toBeEnabled();
+});
+
+it("承認の要約が読めないとき、要約の行は詳細ページへのリンクを残す", async () => {
+  installFakes({
+    [APPROVAL]: () =>
+      json(500, { error: { code: "internal_error", message: "x" } }),
+  });
+  render(
+    <PlanApprovalPanel
+      live={{ revision: { alpha: 1 } } as never}
+      agentName="alpha"
+      id="C-1"
+      proposal={false}
+      rejectable
+      detailHref="#/detail"
+    />,
+  );
+  expect(await screen.findByTestId("plan-panel-detail-link")).toHaveAttribute(
+    "href",
+    "#/detail",
   );
 });

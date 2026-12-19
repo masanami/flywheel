@@ -5,7 +5,6 @@ import { expectNoPageOverflow } from "./overflow.ts";
 
 async function openPlan(page: Page, id: string) {
   await page.goto(`/#/a/alpha/challenges/${id}`);
-  await page.getByTestId("detail-plan-panel-toggle").click();
   const panel = page.getByTestId("plan-panel");
   await expect(panel).toBeVisible();
   return panel;
@@ -21,28 +20,20 @@ test("AC-427 #811: 偽のデータで「承認」を押すと、承認した旨�
   );
 });
 
-test("AC-328・AC-329・AC-331・AC-333・AC-433 #1383: 計画の部品の答えの一覧に、問い・答え・答えた者・根拠の場所・添え書きの文が出る。幅 360px でも横にスクロールしない", async ({
+test("AC-a2c301d4・AC-51f8e944: 判断の箱には下書きづくりで答えた問い・タスク・費用の上限の行が出ず（詳細ページの節で読む）、幅 360px でも横にスクロールしない", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const panel = await openPlan(page, "C-4");
-  const items = panel
-    .getByTestId("plan-panel-spec-answers")
-    .getByRole("listitem");
-  await expect(items).toHaveCount(3);
-  await expect(items.nth(0)).toContainText("権限の表は、どこに置きますか");
-  await expect(items.nth(0)).toContainText("いまの設定の読み込みに足す");
-  await expect(items.nth(0)).toContainText("答えた者: スーパーバイザー");
-  await expect(items.nth(0)).toContainText("docs/architecture.md（設定の節）");
-  await expect(items.nth(1)).toContainText(
-    "断るときの文は、どこまで詳しくしますか",
-  );
-  await expect(items.nth(1)).toContainText("理由を 1 行だけ添える");
-  await expect(items.nth(2)).toContainText("断るときの文は、短くしてほしい");
-  await page.getByRole("button", { name: "仕様の文書を開く" }).first().click();
-  await expect(
-    page.getByRole("heading", { name: "権限チェックの仕様" }),
-  ).toBeVisible();
+  await expect(panel.getByTestId("plan-panel-question-count")).toBeVisible();
+  for (const t of [
+    "plan-panel-spec-answers",
+    "plan-panel-tasks",
+    "plan-panel-budget",
+    "plan-panel-topics",
+  ])
+    await expect(panel.getByTestId(t)).toHaveCount(0);
+  await expect(page.getByText("計画を開いて確かめる")).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
 

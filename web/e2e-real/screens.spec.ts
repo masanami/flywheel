@@ -279,7 +279,8 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   await openWaitingRow(planLinkRow);
   await planLinkRow.getByRole("link", { name: "詳細" }).click();
   await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-1$/);
-  await expect(page.getByTestId("detail-plan-panel-toggle")).toBeVisible();
+  await expect(page.getByTestId("detail-plan-panel")).toBeVisible();
+  await expect(page.getByTestId("plan-panel-question-count")).toBeVisible();
   // #1557: 行を開くと、本物の承認の要約から中身が出て、そこでだけ「承認」が押せる（押さない。種は最後の試験が使う）
   await page.goBack();
   const planRow = rows
@@ -292,10 +293,11 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
     planRow.getByRole("button", { name: "承認", exact: true }),
   ).toHaveCount(0);
   await openWaitingRow(planRow);
-  await expect(planRow.getByTestId("plan-panel")).toContainText("費用の上限");
-  await expect(
-    planRow.getByRole("button", { name: "承認", exact: true }),
-  ).toBeVisible();
+  // 要約は 1 行の文（上限の額を含む）。「費用の上限」の行は詳細ページへ移った
+  await expect(planRow.getByTestId("plan-panel-start-line")).toContainText(
+    "承認すると、",
+  );
+  await expect(planRow.getByTestId("plan-panel-approve")).toBeVisible();
   // 問いの行を開くと、ボタンで選べる選択肢のボタンか「対話の欄で答える」が出る
   const answerRow = rows.locator('[data-kind="answer"]').first();
   await openWaitingRow(answerRow);
@@ -625,7 +627,6 @@ test("AC-352 #813: 本物の serve で、課題の詳細の計画の部品の「
   expect(await stateOf()).toBe("awaiting_plan_approval");
 
   await page.goto(`/#/a/${AGENT}/challenges/C-1`);
-  await page.getByTestId("detail-plan-panel-toggle").click();
   await page.getByTestId("plan-panel-approve").click();
   await expect(page.getByText("承認しました。")).toBeVisible();
   expect(await stateOf()).toBe("in_progress");
