@@ -205,13 +205,13 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   24536,
+		"j2.md":   24574,
 		"j3.md":   8192,
 		"j5.md":   18452,
 		"j6.md":   6583,
 		"j8.md":   8192,
 		"sv.md":   18569,
-		"chat.md": 7816,
+		"chat.md": 8116,
 
 		"chat_requirements.md": 4586,
 	}
@@ -1095,10 +1095,14 @@ func TestJ2Prompt_SaysTheLightFlowIsTheDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Instructions(J2): %v", err)
 	}
-	line := promptLine(t, ins, "- フローは「標準の実装」を既定にする。")
+	line := promptLine(t, ins, "- フローは「標準の実装」が選べるなら既定。")
 	requirePhrases(t, "j2.md", line,
-		"「重い実装」を選ぶのは、戻せないもの（ストアの移行・main へ入れる操作の判定・承認の扱い）に触るタスクだけ",
-		"core・API・出力の形・新しい画面に触ること、ファイル数や受入基準の件数が多いことは、重い実装を選ぶ理由にしない")
+		"「重い実装」は戻せないもの（ストアの移行・main へ入れる操作の判定・承認の扱い）に触るタスクだけ",
+		"core・API・出力の形・新しい画面に触ること、ファイル数や受入基準の件数が多いことは理由にしない")
+	// docs/features/plan-flow-selection.md: 標準の実装が選べないとき・選べる操作が 1 つのときの選び方。
+	requirePhrases(t, "j2.md", promptLine(t, ins, "- システム以外のフローは"),
+		"合わなければ「標準の実装」、無ければ最も合うもの",
+		"「フロー:」のある操作が 1 つだけなら flow_reason に設定で固定と書く")
 	for _, gone := range []string{"迷ったら標準のフロー", "簡略なフロー（ticket-light）", "標準のフロー（ticket）"} {
 		if strings.Contains(ins, gone) {
 			t.Errorf("j2.md still contains %q", gone)

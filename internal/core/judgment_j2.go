@@ -243,6 +243,9 @@ type j2ValidationContext struct {
 	// SkipFlowReason が真のとき、flow_reason の検査と planned_flow の書き足しをしない（承認済みの計画・保留中の足す依頼の spec を、
 	// 委譲の段・回答の段で検査し直すとき。S2 より前に承認した計画は flow_reason を持たず、宣言もその後に変わりうる）。
 	SkipFlowReason bool
+	// PlanOnly が真のとき、操作の `plan` が false のものを「宣言に無い操作」と同じく不正にする（新しい J2 の出力の検査だけが立てる。
+	// 承認済みの計画・保留中の足す依頼の検査し直し・個別の付け替えは立てず、宣言に操作が在ることだけを見る）。
+	PlanOnly bool
 	// SkipRunLimit が真のとき、実装の枠と 1 回の実行の上限（max_run_budget_usd）との比べをしない（承認済みの計画を委譲の段で
 	// 検査し直すとき。比べは checkApprovedPlanRunLimit が、枠の出どころごとの額で行う）。新しく作る計画の検査は偽のまま。
 	SkipRunLimit bool
@@ -926,7 +929,7 @@ func validateJ2TaskFields(t j2RawTask, vc j2ValidationContext, requireBudgets bo
 			break
 		}
 	}
-	if op == nil {
+	if op == nil || (vc.PlanOnly && !op.IsPlanCandidate()) {
 		return j2Task{}, "operation is not declared for the repo"
 	}
 	// 起動できる操作だけを選べる。委譲の起動（StartContractDelegation）も同じ関数で検査する。
@@ -1684,6 +1687,9 @@ func (s *Store) j2FlowHints(ctx context.Context, in J2AutoInput) map[string]stri
 			continue
 		}
 		for _, op := range connector.Operations {
+			if !op.IsPlanCandidate() {
+				continue
+			}
 			if _, builtin := flowDisplayNames[op.Flow]; builtin || op.Flow == "" || checked[op.Flow] {
 				continue
 			}
@@ -1723,6 +1729,9 @@ func formatJ2DeclarationSection(workspace string, conn *ConnectorsDeclaration, h
 		b.WriteString("  接続ツール: " + connector.ID + "（形態: " + string(connector.Form) + "）\n")
 		b.WriteString("  操作:\n")
 		for _, op := range connector.Operations {
+			if !op.IsPlanCandidate() {
+				continue // 計画の候補にしない操作（plan: false）は J2 の入力に出さない
+			}
 			artifacts := op.Artifacts
 			if artifacts == "" {
 				artifacts = "指定なし"
@@ -2169,6 +2178,8 @@ type J2AutoInput struct {
 	AgentDecl   *AgentDeclaration
 	// ConnDecl は宣言の接続ツール・リポジトリ（LoadConnectorsDeclaration の結果）。
 	ConnDecl *ConnectorsDeclaration
+	// liveConn が真なら、判断 1 件の入力を組み立てる前に操作の並びを読み直す（周の段だけが立てる）。入力と出力の検査には同じ値を使う。
+	liveConn bool
 	Invoker  JudgmentInvoker
 	// Upstream は J2 の起動の直前の上流の取得（core の IF。実装は
 	// internal/adapters/github）。取り込み元の対応の無い課題では呼ばれない。
@@ -2351,6 +2362,9 @@ func (s *Store) j2AutoPreLaunch(ctx context.Context, in J2AutoInput, cid int64) 
 // なら周の上限で起動できないとき ErrBudgetExceeded を返す。
 // 返り値の items は run ごとに 1 件（J2 の呼び出しは 1 回）。
 func (s *Store) planOneJ2(ctx context.Context, in J2AutoInput, jc *JudgmentCycle, ch Challenge) ([]J2AutoItem, *NotStarted, error) {
+	if in.liveConn {
+		in.ConnDecl = s.liveConnectors(in.ConnDecl)
+	}
 	if jc != nil && jc.RateLimited() {
 		// 枠超過を記録した周では、上流の取得（gh の呼び出し）もしない。
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
@@ -2417,7 +2431,7 @@ func (s *Store) runJ2Once(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 	item := J2AutoItem{ChallengeID: res.ChallengeID, RunID: res.RunID, Result: res.Result}
 	if res.Result == RunResultSucceeded {
 		fin, err := s.finalizeJ2Output(ctx, res.RunID, res.ChallengeID, res.StructuredOutput, j2Finalize{
-			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, CorrectionSig: prepared.CorrectionSig, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
+			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, PlanOnly: true, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, CorrectionSig: prepared.CorrectionSig, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
 			Read:       prepared.Read,
 			Direct:     in.ChallengeID != nil,
 		})

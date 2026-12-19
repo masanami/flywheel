@@ -166,6 +166,11 @@ func planAddFlowOperation(data []byte, decl *ConnectorsDeclaration, in AddFlowOp
 		return nil, nil, fmt.Errorf("%w: 操作の ID が空です", ErrValidation)
 	}
 	for _, op := range c.Operations {
+		if op.Flow == in.Flow && !op.IsPlanCandidate() {
+			return nil, nil, fmt.Errorf("%w: 委譲先 %q の操作 %q がすでにフロー %q を指していますが、計画の候補にしない（plan: false）印が付いています。足さずに、`flywheel settings set --flow %s ...` でフローを選び直してください", ErrValidation, c.ID, op.ID, in.Flow, in.Flow)
+		}
+	}
+	for _, op := range c.Operations {
 		if op.ID == opID {
 			return nil, nil, fmt.Errorf("%w: 委譲先 %q に操作 %q がすでにあります", ErrValidation, c.ID, opID)
 		}
@@ -338,6 +343,14 @@ func onlySpan(spans map[string][]jsonSpan, key string, base int) (jsonSpan, bool
 // id と flow だけの操作を足した中身を返す。足す場所のほかのバイトは変えない。operations が無いときはキーごと足し、
 // 空の配列のときは 1 要素の配列にする。書式は、最後の操作が複数行ならその字下げに合わせ、そうでなければ 1 行にする。
 func appendConnectorOperation(data []byte, connectorID, opID, flowName string) ([]byte, error) {
+	return appendConnectorOperationMembers(data, connectorID, []opMember{{"id", jsonString(opID)}, {"flow", jsonString(flowName)}})
+}
+
+// opMember は足す操作のキー 1 つ（値は JSON のリテラル）。
+type opMember struct{ key, literal string }
+
+// appendConnectorOperationMembers は appendConnectorOperation の本体。足す操作は members の並びのキーを持つ。
+func appendConnectorOperationMembers(data []byte, connectorID string, members []opMember) ([]byte, error) {
 	top, err := jsonObjectValueSpans(data)
 	if err != nil {
 		return nil, err
@@ -355,11 +368,11 @@ func appendConnectorOperation(data []byte, connectorID, opID, flowName string) (
 	}
 	for _, e := range elems {
 		cs := jsonSpan{connsSpan.start + e.start, connsSpan.start + e.end}
-		members, err := jsonObjectValueSpans(data[cs.start:cs.end])
+		cmembers, err := jsonObjectValueSpans(data[cs.start:cs.end])
 		if err != nil {
 			return nil, err
 		}
-		idSpan, ok, err := onlySpan(members, "id", cs.start)
+		idSpan, ok, err := onlySpan(cmembers, "id", cs.start)
 		if err != nil {
 			return nil, err
 		}
@@ -370,11 +383,11 @@ func appendConnectorOperation(data []byte, connectorID, opID, flowName string) (
 		if json.Unmarshal(data[idSpan.start:idSpan.end], &id) != nil || id != connectorID {
 			continue
 		}
-		opsSpan, has, err := onlySpan(members, "operations", cs.start)
+		opsSpan, has, err := onlySpan(cmembers, "operations", cs.start)
 		if err != nil {
 			return nil, err
 		}
-		oneLine := "{" + `"id": ` + jsonString(opID) + `, "flow": ` + jsonString(flowName) + "}"
+		oneLine := oneLineOperation(members, ": ", ", ")
 		if !has {
 			next, err := setTopLevelJSONValues(data[cs.start:cs.end], []jsonEdit{{key: "operations", value: "[" + oneLine + "]"}})
 			if err != nil {
@@ -399,10 +412,10 @@ func appendConnectorOperation(data []byte, connectorID, opID, flowName string) (
 		lastText := data[last.start:last.end]
 		switch {
 		case bytes.IndexByte(lastText, '\n') >= 0:
-			text = multiLineOperation(lastText, sep, opID, flowName)
+			text = multiLineOperation(lastText, sep, members)
 		case !bytes.Contains(lastText, []byte(": ")) && !bytes.Contains(lastText, []byte(", ")):
 			// 空白を詰めた 1 行の書き方に合わせる。
-			text = "{" + `"id":` + jsonString(opID) + `,"flow":` + jsonString(flowName) + "}"
+			text = oneLineOperation(members, ":", ",")
 		case len(ops) == 1 && len(sep) == 0:
 			// 要素が 1 つだけの 1 行の配列は、直前の空白から区切りの書き方を読めない。空白を入れた書き方に合わせる。
 			sep = []byte(" ")
@@ -413,8 +426,17 @@ func appendConnectorOperation(data []byte, connectorID, opID, flowName string) (
 	return nil, fmt.Errorf("委譲先 %q が connectors.json にありません", connectorID)
 }
 
+// oneLineOperation は members を 1 行に並べた操作のテキスト（kv はキーと値の間、sep はキーどうしの間）。
+func oneLineOperation(members []opMember, kv, sep string) string {
+	parts := make([]string, 0, len(members))
+	for _, m := range members {
+		parts = append(parts, jsonString(m.key)+kv+m.literal)
+	}
+	return "{" + strings.Join(parts, sep) + "}"
+}
+
 // multiLineOperation は、複数行で書かれた最後の操作 lastText（前の空白が sep）の字下げに合わせた、新しい操作のテキスト。
-func multiLineOperation(lastText, sep []byte, opID, flowName string) string {
+func multiLineOperation(lastText, sep []byte, members []opMember) string {
 	elemIndent := ""
 	if i := bytes.LastIndexByte(sep, '\n'); i >= 0 {
 		elemIndent = string(sep[i+1:])
@@ -425,5 +447,9 @@ func multiLineOperation(lastText, sep []byte, opID, flowName string) string {
 	if bytes.IndexByte(memberSep, '\n') < 0 {
 		memberSep = []byte("\n" + elemIndent + "  ")
 	}
-	return "{" + string(memberSep) + `"id": ` + jsonString(opID) + "," + string(memberSep) + `"flow": ` + jsonString(flowName) + "\n" + elemIndent + "}"
+	parts := make([]string, 0, len(members))
+	for _, m := range members {
+		parts = append(parts, jsonString(m.key)+": "+m.literal)
+	}
+	return "{" + string(memberSep) + strings.Join(parts, ","+string(memberSep)) + "\n" + elemIndent + "}"
 }
