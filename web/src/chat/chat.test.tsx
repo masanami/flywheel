@@ -561,6 +561,19 @@ it("AC-768b1dc1: Codex の会話では「/」の候補が /clear だけ（会話
   expect(panel().queryByRole("list", { name: "コマンドの候補" })).toBeNull();
 });
 
+it("Codex の会話に履歴があっても、「/」の候補に /compact は出ない", async () => {
+  chatBody = chatOf({
+    engine: "codex",
+    messages: [msg({ id: 1, role: "owner", body: "前" })],
+  });
+  await open();
+  await panel().findByText("前");
+  fireEvent.change(input(), { target: { value: "/" } });
+  const list = await panel().findByRole("list", { name: "コマンドの候補" });
+  expect(within(list).getAllByRole("button")).toHaveLength(1);
+  expect(list).not.toHaveTextContent("/compact");
+});
+
 it("先頭が「/」でない文や、文の途中の「/」では候補を出さない", async () => {
   await open();
   fireEvent.change(input(), { target: { value: "a /" } });
@@ -2182,22 +2195,33 @@ describe("/compact の送り方", () => {
   });
 
   it("AC-05aab580: 返事の進行中は、/compact も残してほしいことを添えた形も送れない（ボタンもキーも）", async () => {
+    setPlatform("MacIntel");
     chatBody = chatOf({ state: "replying" });
     await open();
     await panel().findByRole("button", { name: "止める" });
     for (const value of ["/compact", "/compact 残して"]) {
       fireEvent.change(input(), { target: { value } });
       expect(panel().getByRole("button", { name: "送る" })).toBeDisabled();
-      fireEvent.keyDown(input(), {
-        key: "Enter",
-        metaKey: true,
-        ctrlKey: true,
-      });
+      fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
     }
     expect(calls).toEqual([]);
+    expect(sendBodies).toHaveLength(0);
   });
 
-  it("圧縮の進行中と、読まれていない追加の指示がある間も、/compact は送れない", async () => {
+  it("AC-05aab580: Ctrl+Enter（Mac 以外）でも、返事の進行中は /compact の要求が出ない", async () => {
+    setPlatform("Win32");
+    chatBody = chatOf({ state: "replying" });
+    await open();
+    await panel().findByRole("button", { name: "止める" });
+    for (const value of ["/compact", "/compact 残して"]) {
+      fireEvent.change(input(), { target: { value } });
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    }
+    expect(calls).toEqual([]);
+    expect(sendBodies).toHaveLength(0);
+  });
+
+  it("圧縮の進行中は、/compact は送れない", async () => {
     chatBody = chatOf({
       messages: [
         msg({ id: 1, role: "owner", body: "/compact", kind: "compact" }),
@@ -2209,6 +2233,32 @@ describe("/compact の送り方", () => {
     fireEvent.change(input(), { target: { value: "/compact" } });
     expect(panel().getByRole("button", { name: "送る" })).toBeDisabled();
     expect(calls).toEqual([]);
+  });
+
+  it("読まれていない追加の指示がある間（返事は進行中でない）も、/compact は送れない", async () => {
+    setPlatform("MacIntel");
+    chatBody = chatOf({
+      state: "idle",
+      messages: [msg({ id: 1, role: "owner", body: "前" })],
+      additions: [
+        {
+          id: 8,
+          body: "渡した指示",
+          state: "sent",
+          created_at: "2026-11-22T00:00:02.000Z",
+          viewing: null,
+        },
+      ],
+    });
+    await open();
+    await panel().findByRole("button", { name: "止める" });
+    for (const value of ["/compact", "/compact 残して"]) {
+      fireEvent.change(input(), { target: { value } });
+      expect(panel().getByRole("button", { name: "送る" })).toBeDisabled();
+      fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
+    }
+    expect(calls).toEqual([]);
+    expect(sendBodies).toHaveLength(0);
   });
 
   it("AC-f871addc・AC-daa83436・AC-b7fea363: Codex の会話で送ると、どの口にも要求を出さず、使えない旨を出して文を残す", async () => {
@@ -2236,6 +2286,7 @@ describe("/compact の送り方", () => {
     expect(await panel().findByTestId("chat-error")).toHaveTextContent(
       "Codex の会話では /compact を使えません。",
     );
+    expect(input()).toHaveValue("/compact");
     expect(calls).toEqual([]);
   });
 
@@ -2514,5 +2565,26 @@ describe("圧縮の行の出方", () => {
       "前の返事が止まったので送っていません",
     );
     expect(result()).toHaveTextContent("要約を止めました。");
+  });
+
+  it("圧縮が失敗で終わった後も、圧縮中に送った発言は「送っていない」で残り、失敗の文が出る", async () => {
+    chatBody = chatOf({
+      messages: [
+        ...rows("failed", "上限です").messages.slice(0, 4),
+        msg({
+          id: 6,
+          role: "owner",
+          body: "要約中に送った発言",
+          delivery: "dropped",
+        }),
+      ],
+    });
+    await open();
+    expect(await panel().findByTestId("chat-delivery")).toHaveTextContent(
+      "送っていません",
+    );
+    expect(result()).toHaveTextContent(
+      "会話を要約できませんでした。理由: 上限です",
+    );
   });
 });

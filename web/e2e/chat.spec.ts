@@ -117,10 +117,20 @@ test("AC-f225b2f3・AC-02edee94: 会話の無い欄で /compact を送ると、�
 }) => {
   await page.goto("/");
   const panel = page.getByTestId("chat-panel");
+  const sessions = panel.getByTestId("chat-session");
+  await (await menuItem(panel, "会話の一覧")).click();
+  await expect(sessions.first()).toBeVisible();
+  const before = await sessions.count();
   await send(page, "/compact");
   await expect(panel.getByTestId("chat-error")).toContainText(
     "要約する会話がまだありません。",
   );
+  // 断られた後も、会話の一覧は増えていない（開き直して数える）
+  const close = panel.getByRole("button", { name: "会話の一覧を閉じる" });
+  if (await close.isVisible()) await close.click();
+  await (await menuItem(panel, "会話の一覧", true)).click();
+  await expect(sessions.first()).toBeVisible();
+  await expect(sessions).toHaveCount(before);
   await expect(
     panel.getByRole("textbox", { name: "オーケストレーターへの文" }),
   ).toHaveValue("/compact");
