@@ -4,6 +4,10 @@
 GOLANGCI_LINT_VERSION := v2.10.1
 BUILD_DIR := build
 BINARY := $(BUILD_DIR)/flywheel
+# 検査（vet・test・golangci-lint）の go のコマンドに -trimpath を渡す。作業ツリーの場所が違ってもビルドのキャッシュを共有するため。
+# 利用者が GOFLAGS を設定していれば、その値の前に足す（Make 3.81 でも動く書き方）。
+# build だけは -trimpath を外す（-trimpath だとビルド情報に -ldflags が残らず、配布版が flywheel update の同一性の検査に通らなくなる）。
+export GOFLAGS := -trimpath $(GOFLAGS)
 # UI（web/）。ビルド成果物は internal/server/dist/ui（git の追跡外）へ出て、go:embed で
 # バイナリへ入る。Node が無くても go build は通る（最小の index.html を返す）。
 NPM := npm
@@ -150,6 +154,7 @@ CORE_PKG := github.com/masanami/flywheel/internal/core
 STAMP_REV = $(if $(filter $(shell git rev-parse --show-toplevel 2>/dev/null),$(shell pwd -P)),$(shell git rev-parse HEAD 2>/dev/null))
 STAMP_TIME = $(shell TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD 2>/dev/null)
 STAMP_MOD = $(if $(shell git status --porcelain 2>/dev/null),true,false)
+build: export GOFLAGS := $(GOFLAGS) -trimpath=false
 build:
 	@echo "==> CGO_ENABLED=0 go build ./cmd/flywheel"
 	@mkdir -p $(BUILD_DIR)
