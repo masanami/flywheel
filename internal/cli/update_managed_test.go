@@ -348,7 +348,9 @@ func buildManagedUpdateBinary(t *testing.T, out, commit, stampTime string) {
 	flags := fmt.Sprintf("-X %s.stampRevision=%s -X %s.stampTime=%s -X %s.stampModified=false", pkg, commit, pkg, stampTime, pkg)
 	cmd := exec.Command("go", "build", "-buildvcs=false", "-ldflags", flags, "-o", out, "./cmd/flywheel")
 	cmd.Dir = "../.."
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	// -trimpath はビルド情報から -ldflags の記録を消し、リリースの同一性の検査に通らなくなるため外す。
+	// 既存の GOFLAGS（引用符つきを含む）はそのまま保ち、末尾の -trimpath=false で打ち消す。
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -trimpath=false"))
 	if data, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build managed binary: %v %s", err, data)
 	}
