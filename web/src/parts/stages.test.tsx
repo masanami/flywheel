@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import type { StagePair, Stages } from "../api/types.gen.ts";
-import { DetailStages } from "../detail/DetailStages.tsx";
+import { DetailExpected } from "../detail/DetailStages.tsx";
+import { PlanDecide } from "../detail/PlanSections.tsx";
 import { show } from "../testing/detailFixture.ts";
 import { PairsView } from "./StagesDetail.tsx";
 import { ACTUAL_MISSING_MARK, EXPECTED_MISSING_MARK } from "./stage-marks.ts";
@@ -11,10 +12,12 @@ function StagesDetail({
   stages,
   pairs,
 }: { stages: Stages; pairs: StagePair[] }) {
+  const s = show({ stages, pairs, challenge: { done_criteria: "" } });
   return (
-    <DetailStages
-      show={show({ stages, pairs, challenge: { done_criteria: "" } })}
-    />
+    <>
+      <PlanDecide show={s} />
+      <DetailExpected show={s} />
+    </>
   );
 }
 

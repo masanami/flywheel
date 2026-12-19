@@ -166,17 +166,28 @@ it("#1777: 頭はパンくず・題名・判断の箱の順。人の番は橙の
     expect(
       (order[i - 1] as Node).compareDocumentPosition(order[i] as Node),
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  // 状態の帯・あなたを待っているもの・使った額は、判断の箱の中にある。
-  for (const id of ["detail-status", "detail-waiting", "detail-used"])
-    expect(judge).toContainElement(q(root).getByTestId(id));
-  expect(await within(judge).findByTestId("impact")).toHaveTextContent(
+  // 計画の承認待ちでは、あなたを待っているものだけが判断の箱の中にあり、
+  // 状態・種類・影響の札は題名の下へ、使った額は費用の上限の節へ移る。
+  expect(judge).toContainElement(q(root).getByTestId("detail-waiting"));
+  for (const id of ["detail-status", "detail-used", "impact"])
+    expect(within(judge).queryByTestId(id)).toBeNull();
+  const tags = q(root).getByTestId("detail-plan-tags");
+  expect(tags).toContainElement(q(root).getByTestId("detail-status"));
+  expect(await within(tags).findByTestId("impact")).toHaveTextContent(
     "費用 180 USD まで",
   );
   expect(
-    within(q(root).getByTestId("detail-waiting")).getByText("計画の承認"),
-  ).toHaveAttribute("data-fill", "true");
-  expect(q(root).getByTestId("detail-used")).toHaveTextContent(
-    /^使った額 62 USD／上限 180 USD/,
+    (q(root).getByTestId("detail-title") as Node).compareDocumentPosition(tags),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect((tags as Node).compareDocumentPosition(judge)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  expect(within(tags).getByText("計画の承認")).toHaveAttribute(
+    "data-fill",
+    "true",
+  );
+  expect(q(root).getByTestId("cost-used")).toHaveTextContent(
+    /使った額\s*62 USD/,
   );
 });
 
@@ -1555,13 +1566,14 @@ it.each([
     );
     const ids = [
       "detail-judgment",
-      "detail-background",
+      "detail-decide",
       "detail-tree-view",
+      "detail-cost",
       "stages-detail",
       "detail-non-goals",
-      "detail-issues",
-      "detail-answers",
+      "detail-background",
       "plan-body",
+      "detail-answers",
     ];
     const nodes = ids.map((id) => q(root).getByTestId(id));
     for (const [i, node] of nodes.slice(1).entries())
@@ -1886,7 +1898,7 @@ const approvalUrl = `${BASE}/challenges/C-1/approval`;
 it("構造化された最新版の計画の未回答の問いだけを、詳細の API だけで表示する", async () => {
   const { root, requests } = await open(structuredDetail());
   await q(root).findByText("新しい問い");
-  const issues = q(root).getByTestId("detail-issues");
+  const issues = q(root).getByTestId("detail-decide");
   expect(issues).toHaveTextContent("新しい問い");
   expect(issues).toHaveTextContent("案一");
   expect(issues).toHaveTextContent("案二");

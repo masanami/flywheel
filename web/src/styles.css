@@ -1706,3 +1706,40 @@ div.hint {
   margin-top: var(--space-2);
   overflow-wrap: anywhere;
 }
+
+/* 詳細ページの並び（計画の承認待ちの札・費用の上限・AI が決めたこと） */
+.detail-plan-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0;
+}
+.detail-cost > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.detail-cost dt {
+  min-width: 8em;
+}
+.detail-cost dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.detail-ai-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+.detail-ai-list > li > details {
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
+}
+.detail-ai-list summary {
+  cursor: pointer;
+}
+details.detail-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+}

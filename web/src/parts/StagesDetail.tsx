@@ -10,20 +10,24 @@ export function IssuesView({
   detail = false,
   heading = "論点",
   notice,
+  embedded = false,
 }: {
   issues: StageIssue[];
   detail?: boolean;
   heading?: string;
   notice?: string;
+  // 別の節の中に置く（自分の見出しと枠を持たない）。
+  embedded?: boolean;
 }) {
+  const Wrap = embedded ? "div" : "section";
   return (
-    <section
-      aria-label={heading}
+    <Wrap
+      aria-label={embedded ? undefined : heading}
       data-stage="issues"
       data-testid={detail ? "detail-issues" : undefined}
-      className={detail ? "detail-section" : undefined}
+      className={detail && !embedded ? "detail-section" : undefined}
     >
-      <h3>{heading}</h3>
+      {embedded ? null : <h3>{heading}</h3>}
       {notice && <output>{notice}</output>}
       {issues.length > 0 && (
         <ol>
@@ -57,7 +61,7 @@ export function IssuesView({
           ))}
         </ol>
       )}
-    </section>
+    </Wrap>
   );
 }
 
@@ -190,22 +194,32 @@ export function NonGoalsView({
   nonGoals,
   detail = false,
 }: { nonGoals: string[]; detail?: boolean }) {
+  const list = (
+    <ul>
+      {nonGoals.map((g, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
+        <li key={i}>
+          <ClampedText text={g} />
+        </li>
+      ))}
+    </ul>
+  );
+  // 課題の詳細では畳んだ節で出す。
+  if (detail)
+    return (
+      <details
+        className="detail-section"
+        data-stage="non-goals"
+        data-testid="detail-non-goals"
+      >
+        <summary>やらないこと</summary>
+        {list}
+      </details>
+    );
   return (
-    <section
-      aria-label="やらないこと"
-      data-stage="non-goals"
-      data-testid={detail ? "detail-non-goals" : undefined}
-      className={detail ? "detail-section" : undefined}
-    >
+    <section aria-label="やらないこと" data-stage="non-goals">
       <h3>やらないこと</h3>
-      <ul>
-        {nonGoals.map((g, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
-          <li key={i}>
-            <ClampedText text={g} />
-          </li>
-        ))}
-      </ul>
+      {list}
     </section>
   );
 }
