@@ -14,7 +14,12 @@ import {
 } from "../parts/decision.ts";
 import { errorMessage } from "../parts/errorMessage.ts";
 import { useOperationNotices } from "../shell/operationNotices.tsx";
-import { HOLD_BUTTON_NOTE } from "./words.ts";
+import {
+  CONFIRM_WITH_COMPLETION_NOTE,
+  DRAFT_BLOCKS_APPROVE_TEXT,
+  HOLD_BUTTON_NOTE,
+  REREAD_BLOCKS_APPROVE_TEXT,
+} from "./words.ts";
 
 export const COMPLETION_CONFLICT_TEXT =
   "承認の対象が更新されていました。最新の要約を読み直しました。内容を確かめて、もう一度ボタンを押してください。";
@@ -35,8 +40,14 @@ export function CompletionApproveControl({
   onActive,
   onAccepted,
   present,
+  provisionalIds,
+  blockedBy,
 }: {
   approval: ApprovalSummary;
+  // 箱に見せている、認めたことになる見てほしいものの組。承認の要求へそのまま添える。
+  provisionalIds: string[];
+  // 承認を押せない理由。draft は書きかけの直し、unsynced は箱の組と承認の要約の組が違う（読めていないときを含む）。
+  blockedBy: "draft" | "unsynced" | null;
   agentName: string;
   id: string;
   reload: () => void;
@@ -65,6 +76,7 @@ export function CompletionApproveControl({
     setNotice(COMPLETION_CONFLICT_TEXT);
   }, [approval]);
   const busy = isActive(flow.phase) || awaitingReload;
+  const blocked = blockedBy !== null;
   const activeNow = isActive(flow.phase);
   const onActiveRef = useRef(onActive);
   onActiveRef.current = onActive;
@@ -116,7 +128,14 @@ export function CompletionApproveControl({
       // 同時に承認されると示した release はその head、示さなかった release は null（判定が変われば conflict）。
       for (const r of approval.releases)
         heads[r.id] = r.approved_with_completion ? r.head_sha : null;
-      const res = await api.approve(agentName, id, approval.version, heads);
+      const res = await api.approve(
+        agentName,
+        id,
+        approval.version,
+        heads,
+        undefined,
+        provisionalIds,
+      );
       report(agentName, res.notice);
     });
   // main マージを承認せず、完了だけを承認する。release の head は添えない（release を承認しないので照合が要らない）。
@@ -128,6 +147,7 @@ export function CompletionApproveControl({
         approval.version,
         undefined,
         true,
+        provisionalIds,
       );
       report(agentName, res.notice);
     });
@@ -151,7 +171,7 @@ export function CompletionApproveControl({
         <button
           type="button"
           className="approval-control-confirm primary"
-          disabled={busy}
+          disabled={busy || blocked}
           onClick={() => void approve()}
         >
           {sending === "completion_approve"
@@ -162,7 +182,7 @@ export function CompletionApproveControl({
           type="button"
           className="approval-control-secondary"
           data-testid="completion-approve-hold"
-          disabled={busy}
+          disabled={busy || blocked}
           onClick={() => void approveHold()}
         >
           {sending === "completion_hold"
@@ -170,6 +190,21 @@ export function CompletionApproveControl({
             : HOLD_APPROVE_BUTTON_TEXT}
         </button>
       </div>
+      {provisionalIds.length > 0 ? (
+        <p data-testid="completion-confirm-note">
+          {CONFIRM_WITH_COMPLETION_NOTE(provisionalIds.length)}
+        </p>
+      ) : null}
+      {blockedBy === "draft" ? (
+        <p data-testid="completion-blocked-draft">
+          {DRAFT_BLOCKS_APPROVE_TEXT}
+        </p>
+      ) : null}
+      {blockedBy === "unsynced" ? (
+        <p data-testid="completion-blocked-unsynced">
+          {REREAD_BLOCKS_APPROVE_TEXT}
+        </p>
+      ) : null}
       <p data-testid="completion-button-note">{COMPLETION_BUTTON_NOTE}</p>
       <p data-testid="completion-hold-note">{HOLD_BUTTON_NOTE}</p>
       <RejectControl

@@ -64,3 +64,17 @@ export const BRIEF_REMAINING_LABEL = "残した点・確かめられなかった
 // あなた待ちの行の完了確認と、課題の詳細の判断の箱が同じ書き方を使う。
 export const usedText = (spent: number, limit: number | null): string =>
   `使った額 ${formatUsd(spent)}${limit !== null ? `／上限 ${formatUsd(limit)}` : ""}`;
+
+// 「この課題で代わりに決めたこと」の箱（仕様 §9）。行の部品の語は screens/decisions/words.ts と共通。
+export const decidedHeading = (n: number): string =>
+  `この課題で代わりに決めたこと: ${n} 件`;
+export const CONFIRM_WITH_COMPLETION_NOTE = (n: number): string =>
+  `完了を承認すると、上の ${n} 件も認めたことになります。`;
+export const DRAFT_BLOCKS_APPROVE_TEXT =
+  "書きかけの直しがあります。送るか、取り消してください。";
+export const REREAD_BLOCKS_APPROVE_TEXT =
+  "代わりに決めたことの組を読み直しています。そろうと承認できます。";
+export const REPLAN_NOTE =
+  "直しを送ると計画を作り直します。作り直した計画の承認と検証が済んでから、もう一度完了確認に進んでください。";
+export const BOX_CONFLICT_TEXT =
+  "見せた後に、この課題の代わりに決めたことが変わっていました。読み直したので、増えた分を見てから、もう一度押してください（何も変えていません）。";

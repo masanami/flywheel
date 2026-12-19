@@ -7,6 +7,7 @@ import type { ApiClient } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { ProvisionalDecisionWithStatus } from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
+import { STATUS_LABEL } from "./store.ts";
 
 const row = (
   id: string,
@@ -97,6 +98,39 @@ const seed = (): ProvisionalDecisionWithStatus[] => [
     question_index: null,
     decision: "計画の版 2 を承認した。",
   }),
+  // 完了確認待ちの C-7（あなた待ちの行・課題の詳細）に見せる分。見てほしいもの 2 件と記録だけのもの 1 件。
+  row("PD-907", {
+    challenge_id: "C-7",
+    challenge_status: "awaiting_completion_approval",
+    challenge_title: "料金表の計算を直す",
+    summary: "端数は請求書と同じく切り捨てにした",
+    recorded_at: "2026-12-13T01:00:00.000Z",
+    reason: "請求書の計算と同じ規則にそろえるため。",
+    alternatives: ["四捨五入にする"],
+    questions: ["料金表の端数をどう丸めるか"],
+    decision: "切り捨てにする。",
+    basis: [{ locator: "§3", path: "docs/billing.md" }],
+  }),
+  row("PD-908", {
+    challenge_id: "C-7",
+    challenge_status: "awaiting_completion_approval",
+    challenge_title: "料金表の計算を直す",
+    summary: "税込の表示だけを直し、税抜は触らないことにした",
+    recorded_at: "2026-12-13T02:00:00.000Z",
+    questions: ["税抜の表示も直すか"],
+    decision: "税込の表示だけを直す。",
+  }),
+  row("PD-909", {
+    challenge_id: "C-7",
+    challenge_status: "awaiting_completion_approval",
+    challenge_title: "料金表の計算を直す",
+    summary: "落ちた検査を回し直した",
+    recorded_at: "2026-12-13T03:00:00.000Z",
+    review_class: "record_only",
+    questions: ["検査が落ちた。回し直すか"],
+    decision: "回し直した。",
+    reason: "一時的な通信の失敗だった。",
+  }),
 ];
 
 let ALPHA: ProvisionalDecisionWithStatus[] = seed();
@@ -114,6 +148,22 @@ export function pendingReviewCount(name: string): number {
     ? ALPHA.filter((d) => d.status === "pending" && d.review_class === "review")
         .length
     : 0;
+}
+
+/** 課題の未確認の見てほしいものの ID（承認の要約の provisional_ids。alpha だけが持つ）。 */
+export function pendingReviewIds(cid: string): string[] {
+  return pendingReview(cid).map((d) => d.id);
+}
+
+/** 人の完了の承認で、課題の見てほしいものを認めたことにする（偽の承認の口が呼ぶ）。 */
+export function confirmPendingReview(cid: string): void {
+  const at = new Date().toISOString();
+  for (const d of pendingReview(cid)) {
+    d.status = "confirmed";
+    d.confirmed_at = at;
+    d.confirmed_route = "ui";
+    d.confirmed_method = "none";
+  }
 }
 
 const pendingReview = (cid: string) =>
@@ -194,7 +244,13 @@ export function decisionsMock(
       else if (d.challenge_status === "done") {
         d.correction_effect = "new_challenge";
         d.correction_challenge_id = `C-${nextChallenge++}`;
-      } else d.correction_effect = "replan";
+      } else {
+        d.correction_effect = "replan";
+        // 課題は分類済へ戻る（計画の作り直し）。
+        for (const x of ALPHA)
+          if (x.challenge_id === d.challenge_id)
+            x.challenge_status = "classified";
+      }
       return { provisional_decision: { ...d } };
     },
   };

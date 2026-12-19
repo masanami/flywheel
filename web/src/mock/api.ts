@@ -28,7 +28,11 @@ import { benchmarkMock } from "./benchmark.ts";
 import { chatMock } from "./chat.ts";
 import type { MockContext } from "./context.ts";
 import { cycleMock, cycleScreenExtras } from "./cycle.ts";
-import { decisionsMock } from "./decisions.ts";
+import {
+  confirmPendingReview,
+  decisionsMock,
+  pendingReviewIds,
+} from "./decisions.ts";
 import { flowMetricsMock } from "./flowMetrics.ts";
 import { flowsMock } from "./flows.ts";
 import { alphaGoal, goalsMock } from "./goals.ts";
@@ -441,7 +445,7 @@ export function createMockApi(
             .filter((o) => o.state === "pending" && o.kind !== "release")
             .map((o) => ({ id: o.id, kind: o.kind, summary: o.summary })),
           pairs: pairsOf(m.stages),
-          provisional_ids: [],
+          provisional_ids: kind === "completion" ? pendingReviewIds(id) : [],
           plan:
             kind === "plan" && plan
               ? {
@@ -526,6 +530,7 @@ export function createMockApi(
       version,
       _heads,
       holdRelease,
+      provisionalIds,
     ): Promise<ApproveResponse> {
       await wait();
       const m = itemOf(name, id);
@@ -534,6 +539,18 @@ export function createMockApi(
       const completion = m.c.status === "awaiting_completion_approval";
       if (!completion && m.c.status !== "awaiting_plan_approval")
         throw new ApiError("invalid_transition", "承認待ちではない", 409);
+      // 本物と同じく、見せた組がいまの未確認の見てほしいものと違えば conflict で、何も変えない（組を添えない呼び出しは照らさない）。
+      if (completion && provisionalIds !== undefined) {
+        const now = pendingReviewIds(id);
+        const shown = new Set(provisionalIds);
+        if (now.length !== shown.size || !now.every((x) => shown.has(x)))
+          throw new ApiError(
+            "conflict",
+            "見せた後に、この課題の未確認の見てほしいものが変わりました（何も変えていません）",
+            409,
+          );
+        confirmPendingReview(id);
+      }
       if (holdRelease === true && !completion)
         throw new ApiError(
           "validation_failed",

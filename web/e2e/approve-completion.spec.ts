@@ -225,3 +225,45 @@ test("#930: 幅 360px で、完了確認の承認の部品を開いた課題の�
   await expect(page.getByTestId("completion-approval")).toBeVisible();
   await expectNoPageOverflow(page);
 });
+
+// ---- 「この課題で代わりに決めたこと」の箱（偽のデータ: C-7 に見てほしいもの 2 件・記録だけのもの 1 件） ----
+
+test("箱: 完了確認で箱を開いて理由とほかの案を見て、承認するところまで通せる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-7");
+  const w = page.getByTestId("detail-waiting");
+  const box = w.getByTestId("decisions-box");
+  await expect(box.getByTestId("decisions-box-heading")).toHaveText(
+    "この課題で代わりに決めたこと: 2 件",
+  );
+  await expect(box.getByTestId("decision-summary")).toHaveText([
+    "端数は請求書と同じく切り捨てにした",
+    "税込の表示だけを直し、税抜は触らないことにした",
+  ]);
+  await expect(box.getByTestId("decision-record-only-count")).toHaveText(
+    "記録だけのもの: 1 件",
+  );
+  // 開くと理由とほかの案が見える。記録が無い行は、無い旨が出る。
+  await box.getByRole("button", { name: "PD-907 の中身" }).click();
+  await expect(box).toContainText("請求書の計算と同じ規則にそろえるため。");
+  await expect(box).toContainText("四捨五入にする");
+  await box.getByRole("button", { name: "PD-908 の中身" }).click();
+  await expect(box).toContainText("理由の記録はありません");
+  await expect(w.getByTestId("completion-confirm-note")).toHaveText(
+    "完了を承認すると、上の 2 件も認めたことになります。",
+  );
+  // 書きかけの直しがある間は承認できない。取り消すと解ける。
+  const row = box.locator('[data-decision-id="PD-907"]');
+  await row.getByRole("button", { name: "直す" }).click();
+  await row.getByLabel("直しの文").fill("四捨五入にしたい");
+  await expect(
+    w.getByRole("button", { name: "承認", exact: true }),
+  ).toBeDisabled();
+  await expect(w.getByTestId("completion-blocked-draft")).toBeVisible();
+  await row.getByRole("button", { name: "直すのをやめる" }).click();
+  await w.getByRole("button", { name: "承認", exact: true }).click();
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の完了を承認しました。",
+  );
+});
