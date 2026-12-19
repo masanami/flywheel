@@ -75,7 +75,7 @@ export function alphaPlanScenes(): MockChallenge[] {
           superseded_at: null,
           superseded_by: null,
           superseded_reason: null,
-          target_version: 1,
+          target_version: 3,
           verification: "none",
         },
       ],

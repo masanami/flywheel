@@ -36,14 +36,14 @@ export function TreeView({
       ? latestPlan.tasks
       : null;
   // 前の版は、承認済みの版があるときだけ「前の計画のタスク」として出す（tree.tasks は承認済みの版が無ければ最新の版）。
+  // 承認の後にだけタスクの状態（status）が付く（承認の前の版は null）。最新より前の版に状態つきのタスクがあれば、承認済みの版がある。
+  // 承認の target_version は課題の版なので、計画の版との比較には使わない。
   const hasApprovedEarlier =
     latestPlan !== undefined &&
-    show.approvals.some(
-      (a) =>
-        a.kind === "plan" &&
-        a.decision === "approved" &&
-        a.superseded_at === null &&
-        a.target_version < latestPlan.version,
+    show.plans.some(
+      (p) =>
+        p.version < latestPlan.version &&
+        p.tasks.some((t) => t.status !== null),
     );
   const hasTree =
     planTasks !== null ||

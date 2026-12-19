@@ -275,6 +275,11 @@ const treeTask = (key: string, id: string, title: string): TreeTask =>
     title,
   }) as TreeTask;
 
+const approvedTasks = ptasks(["古い a"]).map((t) => ({
+  ...t,
+  status: "done",
+}));
+
 it("AC-834cb895・AC-5feb7cf0: 作り直して承認を待つ課題では、新しい版のタスクが出て、前の版の状態が畳んだ「前の計画のタスク」で読める", async () => {
   const r = await open(
     show({
@@ -296,15 +301,22 @@ it("AC-834cb895・AC-5feb7cf0: 作り直して承認を待つ課題では、新�
           superseded_at: null,
           superseded_by: null,
           superseded_reason: null,
-          target_version: 1,
+          target_version: 3,
           verification: "none",
         },
       ],
       plans: [
-        plan(1, ptasks(["古い a"])),
+        plan(1, approvedTasks),
         plan(2, ptasks(["新しい a"], ["新しい b", ["1"]])),
       ],
-      tree: { tasks: [treeTask("a", "T-371", "丸めの計算を直す")] },
+      tree: {
+        tasks: [
+          {
+            ...treeTask("a", "T-371", "丸めの計算を直す"),
+            progress: "verified",
+          },
+        ],
+      },
     }),
   );
   const rows = r.getAllByTestId("plan-task-row");
@@ -318,6 +330,11 @@ it("AC-834cb895・AC-5feb7cf0: 作り直して承認を待つ課題では、新�
   expect(within(prev).getByTestId("task-row")).toHaveTextContent("T-371");
   expect(within(prev).getByTestId("task-row")).toHaveTextContent(
     "丸めの計算を直す",
+  );
+  // 前の版のタスクの状態（区分の札・細かい進み）が節の中で読める
+  expect(within(prev).getByTestId("task-row")).toHaveTextContent("完了");
+  expect(within(prev).getByTestId("task-progress")).toHaveTextContent(
+    "検証済み",
   );
 });
 
@@ -363,4 +380,45 @@ it("承認した後の課題でも、前提の課題があれば「先に終わ�
     }),
   );
   expect(r.getByTestId("plan-needs")).toHaveTextContent("課題 C-5");
+});
+
+it("統合先が「使わない」のときに出て、未定（null）のときは出ない", async () => {
+  const off = await open(
+    awaiting(ptasks(["a"]), { tree: { uses_integration: false } }),
+  );
+  expect(off.getByTestId("detail-integration")).toHaveTextContent("使わない");
+  cleanup();
+  const unset = await open(
+    awaiting(ptasks(["a"]), { tree: { uses_integration: null } }),
+  );
+  expect(unset.queryByTestId("detail-integration")).toBeNull();
+});
+
+it("細かい進みが無いときは札が出ず、不可逆操作が 0 件なら一覧も出ない", async () => {
+  const r = await open(awaiting(ptasks(["a"]), { tree: { progress: null } }));
+  expect(r.queryByTestId("challenge-progress")).toBeNull();
+  expect(r.queryByTestId("detail-operations")).toBeNull();
+});
+
+it("前提の課題が 1 件のとき、1 行とリンク先が正しい", async () => {
+  const r = await open(
+    awaiting(ptasks(["a"]), {
+      tree: {
+        dependencies: [
+          {
+            challenge_id: "C-5",
+            satisfied: false,
+            status: "in_progress",
+            status_label: "進行中",
+            title: "課題 C-5",
+          },
+        ],
+      },
+    }),
+  );
+  const line = r.getByTestId("plan-needs");
+  const links = within(line).getAllByRole("link");
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAttribute("href", "#/a/alpha/challenges/C-5");
+  expect(line).toHaveTextContent("課題 C-5");
 });
