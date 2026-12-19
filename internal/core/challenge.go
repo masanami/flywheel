@@ -246,6 +246,10 @@ type ChallengeDetail struct {
 	// PlanTopics は計画の版ごとの論点に回答の記録（plan_answer）を付けたもの（Plan.Spec は J2 の出力そのままで回答を含まない）。
 	// 構造化していない計画・論点が無い計画の版は載せない。
 	PlanTopics map[int][]PlanTopicView
+	// PlanBriefs・PlanTasks は計画の版ごとの承認の本文（検査を通ったものだけ）とタスク（loadPlanViewVersion と同じ読み方）。
+	// 構造化していない計画の版は載せない。PlanTasks の前提は、承認の前の版は計画の中の識別子（key）、承認の後の版はタスクの ID。
+	PlanBriefs map[int]*PlanBrief
+	PlanTasks  map[int][]PlanTaskView
 	Approvals  []Approval
 	Holds      []Hold
 	// DirectCompletions は親が直接行った完了の記録（古い順。無ければ空のスライス）。1 件以上あることが「親が直接行った」印。
@@ -1054,7 +1058,21 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 		}
 		detail.Plans = plans
 		detail.PlanTopics = map[int][]PlanTopicView{}
+		detail.PlanBriefs = map[int]*PlanBrief{}
+		detail.PlanTasks = map[int][]PlanTaskView{}
 		for _, p := range plans {
+			pv, err := loadPlanViewVersion(ctx, tx, cid, int64(p.Version), agent)
+			if err != nil {
+				return err
+			}
+			if pv != nil && pv.Structured {
+				if pv.Brief != nil {
+					detail.PlanBriefs[p.Version] = pv.Brief
+				}
+				if len(pv.Tasks) > 0 {
+					detail.PlanTasks[p.Version] = pv.Tasks
+				}
+			}
 			topics, err := loadPlanTopicViews(ctx, tx, cid, int64(p.Version), p.Spec)
 			if err != nil {
 				return err
