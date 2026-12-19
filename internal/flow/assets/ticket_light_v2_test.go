@@ -346,8 +346,8 @@ func TestTicketLightV2LandsOnlyTheHeadApprovedAtTheReviewGate(t *testing.T) {
 	if tr := v2.Step("review").OnFor("ready"); tr == nil || tr.Kind != workflow.TGate || tr.Target != "human-merge" {
 		t.Errorf("review.ready = %s, want the human-merge gate", transitionText(tr))
 	}
-	// land は ticket-light と同じ。違うのは、squash の本文を決めるために skip_ci を受けること（flywheel#2010）だけ。
-	if got, want := strings.Replace(stepText(v2.Step("land")), ",skip_ci=$steps.check-where.skip_ci", "", 1), stepText(light.Step("land")); got != want {
+	// land は impl-codex と同じ（どちらも squash の本文を決めるために skip_ci を受ける。flywheel#2010）。
+	if got, want := stepText(v2.Step("land")), stepText(light.Step("land")); got != want {
 		t.Errorf("land differs from ticket-light:\n%s\n---\n%s", got, want)
 	}
 }

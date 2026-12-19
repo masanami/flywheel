@@ -526,7 +526,7 @@ merge が behind を返したときも同じ形（merge-sync・merge-sync-resolv
 S6 でやること（上の項目は S1）:
 
 - 両方の版の定義（`impl-heavy.yaml`・`impl-heavy-codex.yaml`）と、レビューの指示文（`prompts/ticket-v2-self-review.md`・`prompts/impl-heavy-codex-review.md`）を、「標準の実装とそろえる点（S6）」と「レビューを強める点（S6）」のとおりに直す。資材の照合の値（`internal/flow/assets/SHA256SUMS`）を更新する。
-- 検査の場所の宣言・`skip_ci_on_push`・`keep_open_issue`・形の崩れのやり直しを「標準の実装だけが読む・持つ」と書いている文書（`internal/flow/README.md`・`docs/features/flow-customization.md`・`docs/features/ticket-light-v2.md`）を、重い実装の両方の版も読む・持つと直す。標準の Codex 版 `impl-codex` が `skip_ci_on_push` をまだ読まないことは、そのまま書いておく。
+- 検査の場所の宣言・`skip_ci_on_push`・`keep_open_issue`・形の崩れのやり直しを「標準の実装だけが読む・持つ」と書いている文書（`internal/flow/README.md`・`docs/features/flow-customization.md`・`docs/features/ticket-light-v2.md`）を、重い実装の両方の版も読む・持つと直す。標準の Codex 版 `impl-codex` が `skip_ci_on_push` をまだ読まないことは、そのまま書いておく。（後の追記: `impl-codex` は、標準の実装の仕様 `docs/features/ticket-light-v2.md` の S2 で `skip_ci_on_push` を読むようにした。）
 - 「`ticket-minimal`（いまの `impl-minimal`）の入力は `ticket-v2` と同じ」という決まりを、「`keep_open_issue` を除いて同じ」に直す（文書と、入力を比べる試験）。
 - 「レビュー待ちから後のステップは、最小の実装と重い実装で同じ」という決まりを、「レビュー待ちの後の取り込みも検査に通す」に書いた違いを除いて同じ、に直す（`internal/flow/README.md` と、遷移を比べる試験）。
 - 取り込みの後の検査が重い実装に無いと書いている文書（`internal/flow/README.md` の「仕様への指摘（取り込みの後の品質ゲートで、決めた規則から外れる点）」）と、`merge` の後の取り込みの道を `merge-sync` → `merge-push` → `review` と書いている文書（`docs/features/ticket-v2-respond-merge-review.md`）を、新しい道へ直す。
@@ -598,7 +598,7 @@ S6 の範囲外:
 - 設計・E2E・レビューなど、標準の実装がやり直さないステップへ、形の崩れのやり直しを広げること。要求は標準がやり直すステップに限っており、会話を新しく始めるステップはやり直すと最初からになるため。
 - 要求に挙がっていない標準との違い（`self-review-fix` の 90 分の上限・`linux-ci` が落ちたときの自動の回し直し・取り込みの衝突を解くステップの軽いモデル）をそろえること。決めた範囲を広げないため。
 - レビュー対応（`respond`）が push するコミットに `[skip ci]` の印を付けること。標準の実装も付けておらず、要求は標準と同じにすることのため。
-- 標準の Codex 版 `impl-codex` に `skip_ci_on_push` を読ませること。今回の対象は重い実装の 2 つの版で、`impl-codex` は標準の実装の仕様（`docs/features/ticket-light-v2.md`）が後の区切りとして受け持っているため。
+- 標準の Codex 版 `impl-codex` に `skip_ci_on_push` を読ませること。今回の対象は重い実装の 2 つの版で、`impl-codex` は標準の実装の仕様（`docs/features/ticket-light-v2.md`）が後の区切りとして受け持っているため。（後の追記: その S2 で、`impl-codex` も `skip_ci_on_push` を読むようにした。この節の記述は S6 の時点のまま残す。）
 - 標準の実装 `impl` と最小の実装 `impl-minimal` の定義の変更。今回は重い実装の側だけをそろえるため。`impl-minimal` にも、レビュー待ちの後の取り込みのコミットが検査を通らない同じ穴があるが、S6 では残る。
 - レビューの指示文のとおりに本物の AI が動くこと（再レビューの Codex・疑う範囲・軽い指摘の理由）を、試験で確かめること。受入基準は指示文が求めていることまでにする決定のため。
 - Codex 版の `peer-review` が返す指摘を重さで間引くこと。疑う範囲を絞るだけで、軽い指摘も PR に残すため。
