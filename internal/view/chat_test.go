@@ -46,8 +46,8 @@ func TestFromChat_MessagesViewingActivityAndState(t *testing.T) {
 	}
 	got := chatJSON(t, view.FromChat(chat, nil))
 	want := `{"additions":[],"cost_usd":1.5,"messages":[` +
-		`{"activity":[],"body":"q","cost_usd":0,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":1,"prompts":[],"role":"owner","state":"done","viewing":{"challenge_id":"C-1","task_id":null,"title":"題"}},` +
-		`{"activity":[{"id":"toolu_1","state":"error","target":"flywheel status","tool":"Bash"}],"body":"a","cost_usd":1.5,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":2,"prompts":[],"role":"orchestrator","state":"replying","viewing":null}` +
+		`{"activity":[],"body":"q","cost_usd":0,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":1,"kind":"","prompts":[],"role":"owner","state":"done","viewing":{"challenge_id":"C-1","task_id":null,"title":"題"}},` +
+		`{"activity":[{"id":"toolu_1","state":"error","target":"flywheel status","tool":"Bash"}],"body":"a","cost_usd":1.5,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":2,"kind":"","prompts":[],"role":"orchestrator","state":"replying","viewing":null}` +
 		`],"rate_limits":[],"session_id":"uuid-1","started_at":"2026-11-22T01:02:03.000Z","state":"replying"}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
