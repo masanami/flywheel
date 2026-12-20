@@ -419,8 +419,8 @@ export function ChatPanel({
           )
       : null;
   const session = result.state === "ready" ? result.data.session_id : null;
-  // 最初の発言より先に flywheel の知らせが会話を作ったら、選択済みの設定をその会話に結び付ける。
-  // 別の会話へ移ったときは、以前の会話の設定を引き継がない。
+  // 最初の発言より先に、flywheel の知らせか名前の保存が会話を作ったら（発言が 0 件か、すべて flywheel の文）、
+  // 選択済みの設定をその会話に結び付ける。オーナーの発言がある別の会話へ移ったときは、以前の会話の設定を引き継がない。
   useLayoutEffect(() => {
     if (result.state !== "ready") return;
     const { messages } = result.data;
@@ -428,7 +428,7 @@ export function ChatPanel({
       if (!draft || draft.session === session) return draft;
       if (
         draft.session === null &&
-        messages.length > 0 &&
+        session !== null &&
         messages.every((m) => m.role === "flywheel")
       )
         return { session, value: draft.value };
@@ -684,6 +684,7 @@ export function ChatPanel({
           live={live}
           agentName={agentName}
           resumeDisabled={busy || engaged}
+          onNamedNewSession={reload}
           onResumed={() => {
             setListOpen(false);
             forgetConversation();

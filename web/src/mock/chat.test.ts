@@ -87,6 +87,34 @@ it("会話の名前は、開いている会話にも閉じた会話にも付き�
   expect(await nameOf()).toBe("");
 });
 
+it("発言の前のいまの会話の名前: 開いている会話が無ければ記録を作り、最初の発言はその会話に入る。空は何も作らず、開いている会話があれば 409、形の誤りは 400", async () => {
+  const api = mock();
+  await api.chatNew("alpha");
+  await api.chatNewSessionName("alpha", " \u3000");
+  expect((await api.chat("alpha")).session_id).toBeNull();
+  for (const bad of ["😀".repeat(61), "上\n下"]) {
+    await expect(api.chatNewSessionName("alpha", bad)).rejects.toEqual(
+      status(400, "validation_failed"),
+    );
+  }
+  await api.chatNewSessionName("alpha", "  先に名前 ");
+  const chat = await api.chat("alpha");
+  expect(chat.session_id).not.toBeNull();
+  expect(chat.messages).toEqual([]);
+  const listed = (await api.chatSessions("alpha")).sessions[0];
+  expect(listed).toMatchObject({
+    id: chat.session_id,
+    name: "先に名前",
+    open: true,
+    last_message_at: null,
+  });
+  await expect(api.chatNewSessionName("alpha", "別の名前")).rejects.toEqual(
+    status(409, "conflict"),
+  );
+  await api.chatSend("alpha", { text: "最初の発言" });
+  expect((await api.chat("alpha")).session_id).toBe(chat.session_id);
+});
+
 it("返事が進行中の続きは 409。開いている会話の続きは、進行中でも何もせず成功", async () => {
   const api = mock();
   await api.chatSend("alpha", { text: MOCK_PERMISSION_WORD });

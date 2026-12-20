@@ -110,6 +110,10 @@ let resumed: string[];
 let transcriptAsked: string[];
 let stops: number;
 let nameCalls: [string, string][];
+let newNameCalls: string[];
+let newNameError: ApiError | null;
+let newNameHold: Promise<void> | null;
+let sendBodies: unknown[];
 let nameError: ApiError | null;
 let sessionsFail: boolean;
 
@@ -141,6 +145,10 @@ beforeEach(() => {
   transcriptAsked = [];
   stops = 0;
   nameCalls = [];
+  newNameCalls = [];
+  newNameError = null;
+  newNameHold = null;
+  sendBodies = [];
   nameError = null;
   sessionsFail = false;
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -170,6 +178,43 @@ beforeEach(() => {
         x.id === id ? { ...x, name: name.trim() } : x,
       );
       return {};
+    },
+    chatNewSessionName: async (_n, name) => {
+      newNameCalls.push(name);
+      if (newNameError) throw newNameError;
+      if (name.trim() === "") return {};
+      sessions = [
+        session({
+          id: "named",
+          open: true,
+          closed_at: null,
+          first_message: "",
+          last_message_at: null,
+          name: name.trim(),
+          transcript_available: false,
+        }),
+        ...sessions,
+      ];
+      chatBody = chatOf({ session_id: "named" });
+      if (newNameHold) await newNameHold;
+      return {};
+    },
+    chatSend: async (_n, req) => {
+      sendBodies.push(req);
+      const at = "2026-12-21T01:02:03.000Z";
+      chatBody = chatOf({
+        session_id: chatBody.session_id ?? "created",
+        messages: [msg({ id: 1, role: "owner", body: req.text })],
+      });
+      if (!sessions.some((x) => x.open))
+        sessions = [
+          session({ id: "created", open: true, closed_at: null }),
+          ...sessions,
+        ];
+      sessions = sessions.map((x) =>
+        x.open ? { ...x, first_message: req.text, last_message_at: at } : x,
+      );
+      return { id: 1 };
     },
     chatResume: async (_n, id) => {
       resumed.push(id);
@@ -2063,4 +2108,226 @@ it("名前は書いた文字のまま出る（Markdown・HTML として解釈し
   expect(r.querySelector("strong")).toBeNull();
   expect(r.querySelectorAll(".chat-session-line")).toHaveLength(2);
   expect(r.querySelector(".chat-session-challenges")).toBeNull();
+});
+
+// ---- 発言の前のいまの会話に名前を付ける（S5） ----
+
+const placeholder = () => panel().getByTestId("chat-session-placeholder");
+const placeholderInput = () =>
+  within(placeholder()).getByRole("textbox", { name: "会話の名前" });
+const startNamingNewSession = () =>
+  fireEvent.click(
+    within(placeholder()).getByRole("button", { name: "名前を変える" }),
+  );
+const currentFrames = () =>
+  panel()
+    .queryAllByTestId(/^chat-session(-placeholder)?$/)
+    .filter((e) => e.className.includes("chat-session-current"));
+
+it("記録の無いいまの会話の枠にも「名前を変える」が出る。書いて「保存」を押すと、新しい口へ書いた文を送り、枠が 1 つのまま 1 行目が書いた名前・「始めたばかり」・費用・「全文はもう無い」になる", async () => {
+  await openList();
+  expect(placeholder()).toHaveTextContent("名前を変える");
+  startNamingNewSession();
+  expect(placeholderInput()).toHaveValue("");
+  fireEvent.change(placeholderInput(), {
+    target: { value: "通知メールの再送" },
+  });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(newNameCalls).toEqual(["通知メールの再送"]);
+  expect(currentFrames()).toHaveLength(1);
+  const r = rows()[0] as HTMLElement;
+  expect(r.querySelector(".chat-session-name")).toHaveTextContent(
+    "通知メールの再送",
+  );
+  expect(r).toHaveTextContent("いまの会話");
+  expect(r).toHaveTextContent("始めたばかり");
+  expect(r).toHaveTextContent("$");
+  expect(r).toHaveTextContent("全文はもう無い");
+  expect(within(r).queryByRole("button", { name: "続ける" })).toBeNull();
+  expect(within(r).queryByRole("link", { name: "全文" })).toBeNull();
+});
+
+it("名前を空（空白だけを含む）にして保存すると、元の 1 行目の枠へ戻る。会話の記録は作られない", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "  \u3000 " } });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(newNameCalls).toHaveLength(1));
+  await waitFor(() =>
+    expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull(),
+  );
+  expect(placeholder()).toHaveTextContent("新しい会話(まだ発言なし)");
+  expect(panel().queryAllByTestId("chat-session")).toHaveLength(0);
+});
+
+it("61 文字の名前は「保存」が押せず、口を呼ばない。「やめる」で元の枠へ戻る", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "あ".repeat(61) } });
+  expect(
+    within(placeholder()).getByRole("button", { name: "保存" }),
+  ).toBeDisabled();
+  expect(newNameCalls).toEqual([]);
+  fireEvent.click(
+    within(placeholder()).getByRole("button", { name: "やめる" }),
+  );
+  expect(placeholder()).toHaveTextContent("新しい会話(まだ発言なし)");
+});
+
+it("保存の口が誤りを返すと、失敗の文が出て、書いた文は入力欄に残る", async () => {
+  await openList();
+  newNameError = new ApiError("internal", "保存できません", 500);
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "残る文" } });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  expect(await within(placeholder()).findByRole("alert")).toBeInTheDocument();
+  expect(placeholderInput()).toHaveValue("残る文");
+});
+
+it("モデルと effort を選んでから名前を付けて発言すると、送る要求の設定に選んだ値が入る。枠は名前を付けた後も発言の後も 1 つだけ", async () => {
+  await open();
+  const model = panel().getByLabelText("対話モデル");
+  const effort = panel().getByLabelText("対話 effort");
+  await waitFor(() => expect(model).toBeEnabled());
+  fireEvent.change(model, { target: { value: "sonnet" } });
+  fireEvent.change(effort, { target: { value: "medium" } });
+  fireEvent.click(button("会話の一覧"));
+  await panel().findByTestId("chat-sessions");
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "先に名前" } });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(currentFrames()).toHaveLength(1);
+  // 名前を付けた会話（発言 0 件）へ引き継がれて、選んだ値が残る。
+  await waitFor(() => expect(model).toHaveValue("sonnet"));
+  expect(effort).toHaveValue("medium");
+
+  fireEvent.click(button("会話の一覧を閉じる"));
+  fireEvent.change(screen.getByLabelText("オーケストレーターへの文"), {
+    target: { value: "最初の発言" },
+  });
+  fireEvent.click(button("送る"));
+  await waitFor(() =>
+    expect(sendBodies).toEqual([
+      { text: "最初の発言", settings: { model: "sonnet", effort: "medium" } },
+    ]),
+  );
+  fireEvent.click(button("会話の一覧"));
+  await panel().findByTestId("chat-sessions");
+  await waitFor(() => expect(rows()[0]).toHaveTextContent("最後の発言"));
+  expect(currentFrames()).toHaveLength(1);
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "先に名前",
+  );
+});
+
+it("書いている間に flywheel の文で会話ができると、書きかけがその会話の入力欄に残り、保存するとその会話に付く", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  sessions = [
+    session({
+      id: "fw",
+      open: true,
+      closed_at: null,
+      first_message: "",
+      last_message_at: null,
+      transcript_available: false,
+    }),
+  ];
+  await reloadList();
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(nameInput()).toHaveValue("書きかけ");
+  fireEvent.click(rowButton("保存"));
+  await waitFor(() => expect(nameCalls).toEqual([["fw", "書きかけ"]]));
+  expect(newNameCalls).toEqual([]);
+});
+
+it("書いている間に、前に読んだ一覧にあった会話が「続ける」で開かれると、書きかけは残らず、その会話の名前は変わらない", async () => {
+  sessions = [session({ id: "old", name: "元の名前" })];
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  sessions = [
+    session({ id: "old", name: "元の名前", open: true, closed_at: null }),
+  ];
+  await reloadList();
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull();
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "元の名前",
+  );
+  expect(newNameCalls).toEqual([]);
+  expect(nameCalls).toEqual([]);
+});
+
+it("保存が 409 で断られたときは、一覧を読み直して同じ決まりで扱う（新しく現れた会話へ書きかけを移す。名前は変わらない）", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  newNameError = new ApiError("conflict", "開いている会話があります", 409);
+  sessions = [
+    session({
+      id: "fw",
+      open: true,
+      closed_at: null,
+      first_message: "",
+      last_message_at: null,
+      transcript_available: false,
+    }),
+  ];
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(newNameCalls).toEqual(["書きかけ"]));
+  await waitFor(() => expect(nameInput()).toHaveValue("書きかけ"));
+  expect(panel().queryByRole("alert")).toBeNull();
+  expect(nameCalls).toEqual([]);
+});
+
+it("保存の応答より先に読み直しが終わっても、保存した名前の入力欄は残らない。保存中に書き足した文は残る", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "保存する名前" } });
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  newNameHold = held;
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(newNameCalls).toEqual(["保存する名前"]));
+  await reloadList();
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  await act(async () => {
+    release();
+  });
+  await waitFor(() =>
+    expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull(),
+  );
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "保存する名前",
+  );
+});
+
+it("書き始めた後の読み直しで一覧に増えた閉じた会話が「続ける」で開かれると、書きかけは残らず、その会話の名前は変わらない", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  sessions = [session({ id: "late", name: "後から増えた" })];
+  await reloadList();
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  sessions = [
+    session({ id: "late", name: "後から増えた", open: true, closed_at: null }),
+  ];
+  await reloadList();
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull();
+  expect(nameCalls).toEqual([]);
 });
