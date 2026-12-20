@@ -189,12 +189,14 @@ func (sv *specSupervision) apply(attempts int, questions []SpecDraftQuestion, tr
 			places[k] = SpecDraftBasis(b)
 		}
 		text := a.Answer
+		var choiceName, choiceEffect string
 		if a.Choice != nil {
+			choiceName, choiceEffect = q.ownerChoice(int64(*a.Choice))
 			// 番号を持つ答えは、出力の答えの文でなく、記録の問いの選択肢の見出しをそのまま（整えずに）写す。範囲は検査で確かめ済み。
 			text = q.Options[*a.Choice-1].Label
 		}
 		sv.answers = append(sv.answers, SpecDraftAnswer{Kind: SpecDraftAnswerKindAnswer, Attempt: attempts,
-			Question: q.Question, Answer: text, By: supervisorActorName, Basis: places})
+			Question: q.Question, Title: q.Title, Answer: text, ChoiceName: choiceName, ChoiceEffect: choiceEffect, By: supervisorActorName, Basis: places})
 		options := make([]string, len(q.Options))
 		for k, o := range q.Options {
 			options[k] = o.Label

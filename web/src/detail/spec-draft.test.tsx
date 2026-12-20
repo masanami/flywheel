@@ -86,6 +86,9 @@ const QUESTIONS: SpecDraft["questions"] = [
     options: [{ label: "実行中にも効かせる" }, { label: "待ちの処理だけ" }],
     recommended: 1,
     reason: "Issue の本文が「すぐ止めたい」と書いているため",
+    title: null,
+    owner_text: null,
+    owner_text_unused_reason: null,
   },
   {
     question: "取り消した記録を残すか",
@@ -96,6 +99,9 @@ const QUESTIONS: SpecDraft["questions"] = [
     ],
     recommended: 2,
     reason: "後から調べられるようにするため",
+    title: null,
+    owner_text: null,
+    owner_text_unused_reason: null,
   },
 ];
 
@@ -306,12 +312,18 @@ it("#1791: 問いが 4 問残った下書きの保留では、問いごとに番
       options: [{ label: "本人だけ" }, { label: "店舗にも" }],
       recommended: 2,
       reason: "店舗が空きの変わりに気付けるため",
+      title: null,
+      owner_text: null,
+      owner_text_unused_reason: null,
     },
     {
       question: "期限はいつまでか",
       options: [{ label: "前日まで" }, { label: "期限なし" }],
       recommended: 1,
       reason: "課題の説明に期限の指定が無いため",
+      title: null,
+      owner_text: null,
+      owner_text_unused_reason: null,
     },
   ];
   const { root } = await open(questionDetail({ questions: four }));
@@ -414,6 +426,9 @@ it("#1357: 答えの by に知らない値を持つ記録でも、画面は誤�
           kind: "answer",
           attempt: 1,
           question: "前の問い",
+          title: null,
+          choice_name: null,
+          choice_effect: null,
           answer: "前の答え",
           by: "supervisor",
           basis: [{ path: "docs/a.md", locator: "L1" }],

@@ -158,7 +158,7 @@ func ownerSpecDraftAnswers(d *SpecDraft, items []PlanAnswerItem) (answers []Spec
 		if text != nil || choice != int64(q.Recommended) {
 			changed = append(changed, int64(i+1))
 		}
-		a := SpecDraftAnswer{Kind: SpecDraftAnswerKindAnswer, Attempt: d.Attempts, Question: q.Question, By: specDraftAnsweredByOwner,
+		a := SpecDraftAnswer{Kind: SpecDraftAnswerKindAnswer, Attempt: d.Attempts, Question: q.Question, Title: q.Title, By: specDraftAnsweredByOwner,
 			Basis: []SpecDraftBasis{}}
 		if text != nil {
 			a.Answer = *text
@@ -167,6 +167,7 @@ func ownerSpecDraftAnswers(d *SpecDraft, items []PlanAnswerItem) (answers []Spec
 				return nil, nil, fmt.Errorf("core: spec draft question %d has no recommended option", i+1)
 			}
 			a.Answer = q.Options[choice-1].Label
+			a.ChoiceName, a.ChoiceEffect = q.ownerChoice(choice)
 		}
 		answers[i] = a
 	}

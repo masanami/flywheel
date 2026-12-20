@@ -188,10 +188,10 @@ func TestSpecDraftKeepsModelEffortBudgetAndTimeout(t *testing.T) {
 	}
 }
 
-// S2b-2 の AC-379: 出力の型は変えない。値は、この区切りの前の SHA256SUMS の値。
+// 出力の型の値を固定する。critique の型は、問いに題名と読む文を足したときに変えた（docs/features/spec-draft-questions.md の要件 1）。write の型は変えない。
 func TestSpecDraftOutputSchemaHashesAreUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
-		"schemas/spec-draft-critique.json": "6d88a055062cdf6816f0c19e6745e492c94268595055f69924f9c449e4abefef",
+		"schemas/spec-draft-critique.json": "d4d44ac1236e31f98bf6088d66fa668a068722c3df533716f5ea719b1edebf67",
 		"schemas/spec-draft-write.json":    "68955d08d8de0530c4f6e893a9c589530b074dfa61540d95af74881435dfe59a",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))
@@ -412,7 +412,12 @@ func question(options int) map[string]any {
 	for range options {
 		opts = append(opts, map[string]any{"label": "選択肢"})
 	}
-	return map[string]any{"question": "どうするか", "options": opts, "recommended": 1, "reason": "理由"}
+	read := []any{}
+	for range options {
+		read = append(read, map[string]any{"name": "名前", "effect": "結果", "decision_change": nil})
+	}
+	return map[string]any{"question": "どうするか", "options": opts, "recommended": 1, "reason": "理由", "title": "題名",
+		"owner_text": map[string]any{"why": "なぜ", "now": "いま", "recommended_reason": "おすすめの理由", "options": read}}
 }
 
 func critiqueOutput(questions ...map[string]any) map[string]any {
