@@ -459,6 +459,21 @@ func TestSpecDraftCritiquePrompts(t *testing.T) {
 	})
 }
 
+// 批評役の「どこを読むか（scope）」の決まり。
+func TestSpecDraftCritiquePromptsScopeTheReading(t *testing.T) {
+	checkPhrases(t, "spec-draft-critique-first.md", []phraseCase{
+		{"first-changes-after-fix", []string{"`scope` を `changes`", "`after_fix` が `\"true\"`"}},
+		{"first-changes-answered", []string{"`started_from` が `\"existing\"`", "`changes` が空でなく", "「## これまでの問いと答え」の節がある"}},
+		{"first-changes-reads-only", []string{"直した所と、その影響を受ける所だけ"}},
+		{"first-full", []string{"それ以外", "批評を終えずに失敗した後", "`scope` を `full`", "全体を読む"}},
+		{"first-unchanged-spots", []string{"直していない所への新しい指摘", "重大なものと", "依頼・決まった答えとの食い違いだけを採る"}},
+	})
+	checkPhrases(t, "spec-draft-critique-second.md", []phraseCase{
+		{"second-scope", []string{"`scope` が `changes` なら", "直した所と、その影響を受ける所だけを見る", "`full` なら全体を見る"}},
+		{"second-unchanged-spots", []string{"直していない所への新しい指摘は", "重大なものと", "依頼・決まった答えとの食い違いだけを採る"}},
+	})
+}
+
 // 振り分けの決まり: 問いの線引き・迷うときの決め方・書き方だけ・実装の中身だけ・依頼や決まった答えとの食い違い。
 func TestSpecDraftTriagePromptDrawsTheLineOfQuestions(t *testing.T) {
 	checkPhrases(t, "spec-draft-triage.md", []phraseCase{

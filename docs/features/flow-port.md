@@ -623,7 +623,7 @@ Codex レビューの有無と結果を記録でき、標準・簡略のどち�
 
 ### システムのフロー `spec-draft`
 
-- 定義は `internal/flow/assets/files/workflows/spec-draft.yaml`。指示文は `prompts/spec-draft-write.md`・`prompts/spec-draft-critique.md`、出力の型は `schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json`（写した元の無い flywheel の資材。`SHA256SUMS` に載せる）。
+- 定義は `internal/flow/assets/files/workflows/spec-draft.yaml`。指示文は `prompts/spec-draft-write.md`・批評・振り分け・直しの指示文（`prompts/spec-draft-critique-first.md` ほか）、出力の型は `schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json`（写した元の無い flywheel の資材。`SHA256SUMS` に載せる）。
 - ステップは `llm` の 2 つで、`write`（失敗の理由 `write_failed`）の後に `critique`（`critique_failed`）。どちらもセッションは新しく始め、やり直しの遷移は持たない。`critique` は、プラグインの批評役（`claude-harness:spec-critic`）を 3 つの観点で並べて呼び、修正役（`claude-harness:spec-fixer`）に直させる。問いが残っても成功で終わる。
 - 入力は `draft_file`・`brief_file`・`brief_dir`・`repo_dir`・`base_path`（任意）・`challenge_id`。`facts` は、`spec_questions`（`critique` の出力の問いの配列）と `spec_step_summary`（ステップの要約の文字列）の 2 つ。`spec_step_summary` は 2 つのステップの要約を並べて書き（`[$steps.write.summary, $steps.critique.summary]`）、値は、出力を返して最後に終わったステップの要約になる。core が使うのは、最後のステップの結果が `failure` のときの失敗の保留の問いの文だけで、1 行にして 500 文字で切る（区切り S2b-2 で足した。超えるときは先頭と末尾を残して中ほどを「…」で省く。（オーナーの決定 2026-12-03・#1399））。
 - 2 つのステップは、`add_dirs` に入力 `repo_dir`・`brief_dir` を持ち、`tools` は `Read`・`Grep`・`Glob`・`Write`・`Edit`・`Agent` だけ。
