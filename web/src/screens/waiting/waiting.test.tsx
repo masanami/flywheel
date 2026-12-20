@@ -1794,10 +1794,13 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       if (mode === "回答後") await afterAccepted();
     } else await refresh();
     if (finishOld) {
-      expect(row.querySelector(".waiting-questions")).toBeNull();
+      // 先に始めた読み取りが終わってから、予約の読み取りが走る（同時には走らない）。
       const finish = finishOld;
       await act(async () =>
         finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
+      );
+      await waitFor(() =>
+        expect(row.querySelector(".waiting-questions")).toBeNull(),
       );
     }
     if (mode === "回答後") {
@@ -2186,12 +2189,13 @@ it.each([200, 409])(
       expect(posts()).toHaveLength(1);
       return;
     }
-    expect(headOf(row)).toHaveTextContent(challenge.title);
-    expect(row.querySelector(".waiting-questions")).toBeNull();
     await act(async () =>
       finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
     );
-    expect(row.querySelector(".waiting-questions")).toBeNull();
+    await waitFor(() =>
+      expect(row.querySelector(".waiting-questions")).toBeNull(),
+    );
+    expect(headOf(row)).toHaveTextContent(challenge.title);
     expect(within(row).getByRole("link")).toHaveTextContent("詳細");
     expect(posts()).toHaveLength(1);
   },
@@ -2319,7 +2323,6 @@ it.each([
         ),
       ).toEqual(newOK ? [b.question] : []);
     };
-    check();
     await act(async () =>
       finish(
         oldOK
@@ -2330,7 +2333,8 @@ it.each([
           : new Response("{}", { status: 500 }),
       ),
     );
-    check();
+    // 先発の結果の後に、予約の読み取り（後発）の結果へ変わる。
+    await waitFor(check);
   },
 );
 
