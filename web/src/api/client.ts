@@ -85,16 +85,113 @@ async function failure(res: Response, what: string): Promise<ApiError> {
   return new ApiError(code, message, res.status, problems);
 }
 
-// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・フローの複製・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(path, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) {
-    throw await failure(res, `GET ${path}`);
+// ブラウザは同じ相手への接続を 6 本ほどに絞る。SSE・会話の読み取り・書き込みの分を空けるため、
+// 会話の読み取りを除く GET は合わせて同時に MAX_READS 本までにし、超えた分は来た順に待たせる。
+// 画面を開いた・移ったときの最初の読み込み（markInitial した signal の GET）は、待っている普通の読み取りより先に出す。
+// 走っている読み取りは追い出さない。待っている間に signal が中止されたら、始めずに捨てる。
+export const MAX_READS = 3;
+let maxReads = MAX_READS;
+
+const initialSignals = new WeakSet<AbortSignal>();
+// 最初の読み込みの GET に渡す signal を印付けする。
+export function markInitial(signal: AbortSignal): void {
+  initialSignals.add(signal);
+}
+
+interface Waiter {
+  grant: () => void;
+  reject: (e: unknown) => void;
+  signal?: AbortSignal;
+  onAbort: () => void;
+}
+let readsRunning = 0;
+const initialQueue: Waiter[] = [];
+const normalQueue: Waiter[] = [];
+
+// 試験用: 枠の状態（走っている数・待ち）を空に戻し、上限を指定する（既定は MAX_READS）。止まったままの要求が次の試験へ枠を持ち越さないようにする。
+export function resetReadLimiter(limit: number = MAX_READS): void {
+  maxReads = limit;
+  readsRunning = 0;
+  initialQueue.length = 0;
+  normalQueue.length = 0;
+}
+
+function abortError(signal: AbortSignal): unknown {
+  return (
+    signal.reason ??
+    new DOMException("The operation was aborted.", "AbortError")
+  );
+}
+
+function dispatchReads(): void {
+  while (readsRunning < maxReads) {
+    const w = initialQueue.shift() ?? normalQueue.shift();
+    if (!w) return;
+    w.signal?.removeEventListener("abort", w.onAbort);
+    readsRunning++;
+    w.grant();
   }
-  return (await res.json()) as T;
+}
+
+// 枠が空いていれば取って null を返す（すぐ fetch できる）。埋まっていれば、枠が回ってきたときに解ける Promise を返す。
+function acquireRead(signal: AbortSignal | undefined): Promise<void> | null {
+  if (signal?.aborted) return Promise.reject(abortError(signal));
+  if (readsRunning < maxReads) {
+    readsRunning++;
+    return null;
+  }
+  return new Promise<void>((grant, reject) => {
+    const queue =
+      signal && initialSignals.has(signal) ? initialQueue : normalQueue;
+    const w: Waiter = {
+      grant,
+      reject,
+      signal,
+      onAbort: () => {
+        const i = queue.indexOf(w);
+        if (i >= 0) queue.splice(i, 1);
+        reject(abortError(signal as AbortSignal));
+      },
+    };
+    signal?.addEventListener("abort", w.onAbort, { once: true });
+    queue.push(w);
+  });
+}
+
+function releaseRead(): void {
+  readsRunning--;
+  dispatchReads();
+}
+
+// 取り消しの失敗か。画面は、取り消した読み取りを失敗として見せない。
+export function isAbort(e: unknown): boolean {
+  return e instanceof DOMException && e.name === "AbortError";
+}
+
+// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・フローの複製・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
+// uncounted は会話の読み取り（GET …/chat）。同時の数に数えず、待たせない。枠は、成功・失敗・取り消しのどれでも必ず空ける。
+async function get<T>(
+  path: string,
+  signal?: AbortSignal,
+  uncounted = false,
+): Promise<T> {
+  if (!uncounted) {
+    const wait = acquireRead(signal);
+    if (wait) await wait;
+  }
+  try {
+    const res = await fetch(path, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal,
+    });
+    if (!res.ok) {
+      throw await failure(res, `GET ${path}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    if (!uncounted) releaseRead();
+  }
 }
 
 // サーバが index.html に埋め込む CSRF の値。無ければ空のまま送り、サーバの 403 で拒否させる。
@@ -132,63 +229,98 @@ export type CycleSideCode = "plan" | "exec" | "retro";
 const ws = (name: string) => `/api/v1/workspaces/${encodeURIComponent(name)}`;
 
 export interface ReadApi {
-  workspaces(): Promise<WorkspaceList>;
-  status(name: string): Promise<StatusResponse>;
+  workspaces(signal?: AbortSignal): Promise<WorkspaceList>;
+  status(name: string, signal?: AbortSignal): Promise<StatusResponse>;
   // 取り込めるもの（上流の読み取り）を含む状況。手動の取り込みの節を出す画面だけが呼ぶ。
   // サーバは上流の Issue の一覧を短時間保持する。refresh なら保持を使わずに読み直させる（「読み直す」）。
   statusIngestable(
     name: string,
     opts?: { refresh?: boolean },
+    signal?: AbortSignal,
   ): Promise<StatusResponse>;
   // 課題のツリー（表示の区分・タスクの進み・費用は core の値）。
-  tree(name: string): Promise<TreeResponse>;
-  challenges(name: string): Promise<ListCardResponse>;
+  tree(name: string, signal?: AbortSignal): Promise<TreeResponse>;
+  challenges(name: string, signal?: AbortSignal): Promise<ListCardResponse>;
   // サイクルの様子（`flywheel cycle status --json` と同じ形）。
-  cycle(name: string): Promise<CycleStatus>;
-  challenge(name: string, id: string): Promise<ShowCardResponse>;
+  cycle(name: string, signal?: AbortSignal): Promise<CycleStatus>;
+  challenge(
+    name: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ShowCardResponse>;
   // 課題の仕様の文書の本文。読む場所は core が決める（送るのは課題の ID だけ）。
-  challengeSpec(name: string, id: string): Promise<ChallengeSpecResponse>;
-  runReport(name: string, runId: string): Promise<RunReportResponse>;
+  challengeSpec(
+    name: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ChallengeSpecResponse>;
+  runReport(
+    name: string,
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<RunReportResponse>;
   // 束ねた状態確認の中身（課題の詳細の observation_groups の 1 要素を開く）。
   observedRuns(
     name: string,
     challengeId: string,
     group: RunObservationGroup,
+    signal?: AbortSignal,
   ): Promise<RunsResponse>;
   // since（RFC3339）より後に始まった実行の記録。
-  runs(name: string, since: string): Promise<RunsResponse>;
-  needsHuman(): Promise<NeedsHumanResponse>;
-  questions(): Promise<QuestionsResponse>;
+  runs(
+    name: string,
+    since: string,
+    signal?: AbortSignal,
+  ): Promise<RunsResponse>;
+  needsHuman(signal?: AbortSignal): Promise<NeedsHumanResponse>;
+  questions(signal?: AbortSignal): Promise<QuestionsResponse>;
   // 起きたことの知らせ（新しい順に、直近の 20 件まで）。
-  notices(name: string): Promise<NoticesResponse>;
+  notices(name: string, signal?: AbortSignal): Promise<NoticesResponse>;
   // 任せた判断（SV の仮決め）の一覧（?all=true。記録だけのものと確かめた済みを含む全部で、区分 review_class・状態 status で見分ける）。
   // challengeId を渡すとその課題の分だけ（課題の状態に関わらず。無ければ空の配列）。「任せた判断」の画面は challengeId なしで 1 回読む。
   provisionalDecisionsAll(
     name: string,
     opts?: { challengeId?: string },
+    signal?: AbortSignal,
   ): Promise<ProvisionalDecisionsAllResponse>;
   // 目標の一覧（表示だけ。status 省略は active。active・withdrawn・all）。
-  goals(name: string, status?: string): Promise<GoalListResponse>;
+  goals(
+    name: string,
+    status?: string,
+    signal?: AbortSignal,
+  ): Promise<GoalListResponse>;
   // いま効いている設定（表示だけ。書く口は無い）。
-  settings(name: string): Promise<SettingsResponse>;
+  settings(name: string, signal?: AbortSignal): Promise<SettingsResponse>;
   // ポジションのファイルの優先度の節（表示だけ。読めない・節が無いときも成功で、state で返る）。
-  priorities(name: string): Promise<PrioritiesResponse>;
+  priorities(name: string, signal?: AbortSignal): Promise<PrioritiesResponse>;
   // フローの一覧（読み取りだけ。ワークスペースのフローとシステムのフロー。欄の振り分けに要る用途・対象の AI・主の AI を含む）。
-  flows(name: string): Promise<FlowListResponse>;
+  flows(name: string, signal?: AbortSignal): Promise<FlowListResponse>;
   // フロー 1 つの詳細（読み取りだけ。ステップ・行き先・上限・検査の結果。名前が無ければ not_found）。flow はフローの内部の名前。
-  flowDetail(name: string, flow: string): Promise<FlowDetailResponse>;
+  flowDetail(
+    name: string,
+    flow: string,
+    signal?: AbortSignal,
+  ): Promise<FlowDetailResponse>;
   // フローの実績（読み取りだけ。版ごとの数値とステップの表）。filter は省略でき、省略は全期間・絞り込みなし。
   // since・until は YYYY-MM-DD、repo・flow は繰り返せて、どれかに一致するもの。空の値は送らない（サーバーが 400 にする）。
   flowMetrics(
     name: string,
     filter?: FlowMetricsFilter,
+    signal?: AbortSignal,
   ): Promise<FlowMetricsResponse>;
   // ベンチマーク（読み取りだけ）。題材の組・進み具合（作った順）・成績。成績の set は default か full、run は実行の識別（題材ごとの結果も返す）、flow は内部の名前（その行だけ）。
-  benchmarkSets(name: string): Promise<BenchmarkSetListResponse>;
-  benchmarkRuns(name: string): Promise<BenchmarkStatusResponse>;
+  benchmarkSets(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<BenchmarkSetListResponse>;
+  benchmarkRuns(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<BenchmarkStatusResponse>;
   benchmarkResults(
     name: string,
     query?: BenchmarkResultsQuery,
+    signal?: AbortSignal,
   ): Promise<BenchmarkResultsResponse>;
 }
 
@@ -238,7 +370,11 @@ export type ApproveResponse = Omit<ShowCardResponse, "tree"> & {
 // 完了確認は、① が示した release ごとの head（releaseHeads。取れなかったものは null）も添える。押した時点の
 // head と食い違えば conflict（409）で拒まれ、画面は ① を取り直す。
 export interface ApprovalApi {
-  approvalSummary(name: string, id: string): Promise<ApprovalSummaryResponse>;
+  approvalSummary(
+    name: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ApprovalSummaryResponse>;
   approve(
     name: string,
     id: string,
@@ -278,8 +414,8 @@ export interface CycleApi {
 // 対話の欄。読み取りは GET …/chat・会話の一覧・全文、書き込みは文を送る・止める・新しい会話・確認への答え・
 // 閉じた会話の続き（CSRF つきの POST）。
 export interface ChatApi {
-  chat(name: string): Promise<ChatResponse>;
-  chatRuntime(name: string): Promise<ChatRuntimeInfo>;
+  chat(name: string, signal?: AbortSignal): Promise<ChatResponse>;
+  chatRuntime(name: string, signal?: AbortSignal): Promise<ChatRuntimeInfo>;
   chatWaiting(
     name: string,
     req: ChatWaitingRequest,
@@ -300,11 +436,15 @@ export interface ChatApi {
     promptId: number,
     req: ChatPromptAnswerRequest,
   ): Promise<unknown>;
-  chatSessions(name: string): Promise<ChatSessionsResponse>;
+  chatSessions(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<ChatSessionsResponse>;
   chatResume(name: string, sessionId: string): Promise<unknown>;
   chatTranscript(
     name: string,
     sessionId: string,
+    signal?: AbortSignal,
   ): Promise<ChatTranscriptResponse>;
 }
 
@@ -376,26 +516,33 @@ export type ApiClient = ReadApi &
   ScreenWriteApi;
 
 const readApi: ReadApi = {
-  workspaces: () => get<WorkspaceList>("/api/v1/workspaces"),
-  status: (name) => get<StatusResponse>(`${ws(name)}/status`),
-  statusIngestable: (name, opts) =>
+  workspaces: (signal) => get<WorkspaceList>("/api/v1/workspaces", signal),
+  status: (name, signal) => get<StatusResponse>(`${ws(name)}/status`, signal),
+  statusIngestable: (name, opts, signal) =>
     get<StatusResponse>(
       `${ws(name)}/status?ingestable=true${opts?.refresh ? "&refresh=true" : ""}`,
+      signal,
     ),
-  tree: (name) => get<TreeResponse>(`${ws(name)}/tree`),
-  challenges: (name) => get<ListCardResponse>(`${ws(name)}/challenges`),
-  cycle: (name) => get<CycleStatus>(`${ws(name)}/cycle`),
-  challenge: (name, id) =>
-    get<ShowCardResponse>(`${ws(name)}/challenges/${encodeURIComponent(id)}`),
-  challengeSpec: (name, id) =>
+  tree: (name, signal) => get<TreeResponse>(`${ws(name)}/tree`, signal),
+  challenges: (name, signal) =>
+    get<ListCardResponse>(`${ws(name)}/challenges`, signal),
+  cycle: (name, signal) => get<CycleStatus>(`${ws(name)}/cycle`, signal),
+  challenge: (name, id, signal) =>
+    get<ShowCardResponse>(
+      `${ws(name)}/challenges/${encodeURIComponent(id)}`,
+      signal,
+    ),
+  challengeSpec: (name, id, signal) =>
     get<ChallengeSpecResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/spec`,
+      signal,
     ),
-  runReport: (name, runId) =>
+  runReport: (name, runId, signal) =>
     get<RunReportResponse>(
       `${ws(name)}/runs/${encodeURIComponent(runId)}/report`,
+      signal,
     ),
-  observedRuns: (name, challengeId, g) => {
+  observedRuns: (name, challengeId, g, signal) => {
     const q = new URLSearchParams({
       challenge: challengeId,
       observed_first: g.first_run_id,
@@ -406,48 +553,63 @@ const readApi: ReadApi = {
     } else if (g.task_id !== null) {
       q.set("task", g.task_id);
     }
-    return get<RunsResponse>(`${ws(name)}/runs?${q.toString()}`);
+    return get<RunsResponse>(`${ws(name)}/runs?${q.toString()}`, signal);
   },
-  runs: (name, since) =>
-    get<RunsResponse>(`${ws(name)}/runs?since=${encodeURIComponent(since)}`),
-  needsHuman: () => get<NeedsHumanResponse>("/api/v1/needs-human"),
-  questions: () => get<QuestionsResponse>("/api/v1/questions"),
-  notices: (name) => get<NoticesResponse>(`${ws(name)}/notices`),
-  provisionalDecisionsAll: (name, opts) =>
+  runs: (name, since, signal) =>
+    get<RunsResponse>(
+      `${ws(name)}/runs?since=${encodeURIComponent(since)}`,
+      signal,
+    ),
+  needsHuman: (signal) =>
+    get<NeedsHumanResponse>("/api/v1/needs-human", signal),
+  questions: (signal) => get<QuestionsResponse>("/api/v1/questions", signal),
+  notices: (name, signal) =>
+    get<NoticesResponse>(`${ws(name)}/notices`, signal),
+  provisionalDecisionsAll: (name, opts, signal) =>
     get<ProvisionalDecisionsAllResponse>(
       `${ws(name)}/provisional-decisions?all=true${
         opts?.challengeId === undefined
           ? ""
           : `&challenge_id=${encodeURIComponent(opts.challengeId)}`
       }`,
+      signal,
     ),
-  goals: (name, status) =>
+  goals: (name, status, signal) =>
     get<GoalListResponse>(
       `${ws(name)}/goals${status === undefined ? "" : `?status=${encodeURIComponent(status)}`}`,
+      signal,
     ),
-  settings: (name) => get<SettingsResponse>(`${ws(name)}/settings`),
-  priorities: (name) => get<PrioritiesResponse>(`${ws(name)}/priorities`),
-  flows: (name) => get<FlowListResponse>(`${ws(name)}/flows`),
-  flowDetail: (name, flow) =>
-    get<FlowDetailResponse>(`${ws(name)}/flows/${encodeURIComponent(flow)}`),
-  flowMetrics: (name, filter) =>
+  settings: (name, signal) =>
+    get<SettingsResponse>(`${ws(name)}/settings`, signal),
+  priorities: (name, signal) =>
+    get<PrioritiesResponse>(`${ws(name)}/priorities`, signal),
+  flows: (name, signal) => get<FlowListResponse>(`${ws(name)}/flows`, signal),
+  flowDetail: (name, flow, signal) =>
+    get<FlowDetailResponse>(
+      `${ws(name)}/flows/${encodeURIComponent(flow)}`,
+      signal,
+    ),
+  flowMetrics: (name, filter, signal) =>
     get<FlowMetricsResponse>(
       `${ws(name)}/flow-metrics${flowMetricsQuery(filter)}`,
+      signal,
     ),
-  benchmarkSets: (name) =>
-    get<BenchmarkSetListResponse>(`${ws(name)}/benchmark/sets`),
-  benchmarkRuns: (name) =>
-    get<BenchmarkStatusResponse>(`${ws(name)}/benchmark/runs`),
-  benchmarkResults: (name, q) =>
+  benchmarkSets: (name, signal) =>
+    get<BenchmarkSetListResponse>(`${ws(name)}/benchmark/sets`, signal),
+  benchmarkRuns: (name, signal) =>
+    get<BenchmarkStatusResponse>(`${ws(name)}/benchmark/runs`, signal),
+  benchmarkResults: (name, q, signal) =>
     get<BenchmarkResultsResponse>(
       `${ws(name)}/benchmark/results${benchmarkResultsQuery(q)}`,
+      signal,
     ),
 };
 
 const approvalApi: ApprovalApi = {
-  approvalSummary: (name, id) =>
+  approvalSummary: (name, id, signal) =>
     get<ApprovalSummaryResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/approval`,
+      signal,
     ),
   approve: (name, id, version, releaseHeads, holdRelease, provisionalIds) =>
     post<ApproveResponse>(
@@ -484,8 +646,10 @@ const chatSessionPath = (name: string, sessionId: string) =>
 
 // 開発時の mock モードの、画面の通しの試験が本物の要求を確かめるときにも使う（mock/install.ts）。
 export const chatApi: ChatApi = {
-  chat: (name) => get<ChatResponse>(`${ws(name)}/chat`),
-  chatRuntime: (name) => get<ChatRuntimeInfo>(`${ws(name)}/chat/runtime`),
+  // 会話の読み取りは同時の数に数えず、待たせない。
+  chat: (name, signal) => get<ChatResponse>(`${ws(name)}/chat`, signal, true),
+  chatRuntime: (name, signal) =>
+    get<ChatRuntimeInfo>(`${ws(name)}/chat/runtime`, signal),
   chatWaiting: (name, req) =>
     post<ChatMessage | null>(`${ws(name)}/chat/waiting`, req),
   chatSend: (name, req) =>
@@ -498,13 +662,14 @@ export const chatApi: ChatApi = {
     post<ChatCompactResponse>(`${ws(name)}/chat/compact`, req),
   chatAnswer: (name, promptId, req) =>
     post<unknown>(`${ws(name)}/chat/prompts/${promptId}/answer`, req),
-  chatSessions: (name) =>
-    get<ChatSessionsResponse>(`${ws(name)}/chat/sessions`),
+  chatSessions: (name, signal) =>
+    get<ChatSessionsResponse>(`${ws(name)}/chat/sessions`, signal),
   chatResume: (name, sessionId) =>
     post<unknown>(`${chatSessionPath(name, sessionId)}/resume`),
-  chatTranscript: (name, sessionId) =>
+  chatTranscript: (name, sessionId, signal) =>
     get<ChatTranscriptResponse>(
       `${chatSessionPath(name, sessionId)}/transcript`,
+      signal,
     ),
 };
 
@@ -575,37 +740,37 @@ export function resetApi(): void {
 
 // 呼び出し側は常に `api.xxx` と書く。差し替えは呼び出しの時点で効く。
 export const api: ApiClient = {
-  workspaces: () => impl.workspaces(),
-  status: (n) => impl.status(n),
-  statusIngestable: (n, o) => impl.statusIngestable(n, o),
-  tree: (n) => impl.tree(n),
-  challenges: (n) => impl.challenges(n),
-  cycle: (n) => impl.cycle(n),
-  challenge: (n, id) => impl.challenge(n, id),
-  challengeSpec: (n, id) => impl.challengeSpec(n, id),
-  runReport: (n, r) => impl.runReport(n, r),
-  observedRuns: (n, c, g) => impl.observedRuns(n, c, g),
-  runs: (n, since) => impl.runs(n, since),
-  needsHuman: () => impl.needsHuman(),
-  questions: () => impl.questions(),
-  notices: (n) => impl.notices(n),
-  goals: (n, s) => impl.goals(n, s),
-  settings: (n) => impl.settings(n),
-  priorities: (n) => impl.priorities(n),
-  flows: (n) => impl.flows(n),
-  flowDetail: (n, f) => impl.flowDetail(n, f),
-  flowMetrics: (n, f) => impl.flowMetrics(n, f),
-  benchmarkSets: (n) => impl.benchmarkSets(n),
-  benchmarkRuns: (n) => impl.benchmarkRuns(n),
-  benchmarkResults: (n, q) => impl.benchmarkResults(n, q),
-  approvalSummary: (n, id) => impl.approvalSummary(n, id),
+  workspaces: (s) => impl.workspaces(s),
+  status: (n, s) => impl.status(n, s),
+  statusIngestable: (n, o, s) => impl.statusIngestable(n, o, s),
+  tree: (n, s) => impl.tree(n, s),
+  challenges: (n, s) => impl.challenges(n, s),
+  cycle: (n, s) => impl.cycle(n, s),
+  challenge: (n, id, s) => impl.challenge(n, id, s),
+  challengeSpec: (n, id, s) => impl.challengeSpec(n, id, s),
+  runReport: (n, r, s) => impl.runReport(n, r, s),
+  observedRuns: (n, c, g, s) => impl.observedRuns(n, c, g, s),
+  runs: (n, since, s) => impl.runs(n, since, s),
+  needsHuman: (s) => impl.needsHuman(s),
+  questions: (s) => impl.questions(s),
+  notices: (n, s) => impl.notices(n, s),
+  goals: (n, st, s) => impl.goals(n, st, s),
+  settings: (n, s) => impl.settings(n, s),
+  priorities: (n, s) => impl.priorities(n, s),
+  flows: (n, s) => impl.flows(n, s),
+  flowDetail: (n, f, s) => impl.flowDetail(n, f, s),
+  flowMetrics: (n, f, s) => impl.flowMetrics(n, f, s),
+  benchmarkSets: (n, s) => impl.benchmarkSets(n, s),
+  benchmarkRuns: (n, s) => impl.benchmarkRuns(n, s),
+  benchmarkResults: (n, q, s) => impl.benchmarkResults(n, q, s),
+  approvalSummary: (n, id, s) => impl.approvalSummary(n, id, s),
   approve: (n, id, v, h, hold, p) => impl.approve(n, id, v, h, hold, p),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),
   pass: (n, id, v, r) => impl.pass(n, id, v, r),
   startCycle: (n) => impl.startCycle(n),
   setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
-  chat: (n) => impl.chat(n),
-  chatRuntime: (n) => impl.chatRuntime(n),
+  chat: (n, s) => impl.chat(n, s),
+  chatRuntime: (n, s) => impl.chatRuntime(n, s),
   chatWaiting: (n, r) => impl.chatWaiting(n, r),
   chatSend: (n, r) => impl.chatSend(n, r),
   chatStop: (n) => impl.chatStop(n),
@@ -613,15 +778,15 @@ export const api: ApiClient = {
   chatNew: (n) => impl.chatNew(n),
   chatCompact: (n, r) => impl.chatCompact(n, r),
   chatAnswer: (n, p, r) => impl.chatAnswer(n, p, r),
-  chatSessions: (n) => impl.chatSessions(n),
+  chatSessions: (n, s) => impl.chatSessions(n, s),
   chatResume: (n, s) => impl.chatResume(n, s),
-  chatTranscript: (n, s) => impl.chatTranscript(n, s),
+  chatTranscript: (n, id, s) => impl.chatTranscript(n, id, s),
   closeIssue: (n, t) => impl.closeIssue(n, t),
   answerHold: (n, c, h, r) => impl.answerHold(n, c, h, r),
   ingest: (n, r) => impl.ingest(n, r),
   cycleStop: (n, s) => impl.cycleStop(n, s),
   settingsUpdate: (n, r) => impl.settingsUpdate(n, r),
-  provisionalDecisionsAll: (n, o) => impl.provisionalDecisionsAll(n, o),
+  provisionalDecisionsAll: (n, o, s) => impl.provisionalDecisionsAll(n, o, s),
   provisionalConfirm: (n, r) => impl.provisionalConfirm(n, r),
   provisionalCorrect: (n, i, r) => impl.provisionalCorrect(n, i, r),
   goalAdd: (n, r) => impl.goalAdd(n, r),

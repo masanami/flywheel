@@ -95,7 +95,7 @@ function RunSection({ agentName }: { agentName: string }) {
   const sets = useTargetLoad(
     agentName,
     "",
-    () => api.benchmarkSets(agentName),
+    (signal) => api.benchmarkSets(agentName, signal),
     true,
   );
   const sizes = new Map(
@@ -134,10 +134,11 @@ function ProgressSection({
   useEffect(() => {
     let cancelled = false;
     let inFlight = false;
+    const ctrl = new AbortController();
     const load = () => {
       if (inFlight) return;
       inFlight = true;
-      api.benchmarkRuns(agentName).then(
+      api.benchmarkRuns(agentName, ctrl.signal).then(
         (data) => {
           inFlight = false;
           if (!cancelled) setResult({ state: "ready", data });
@@ -152,6 +153,7 @@ function ProgressSection({
     const t = setInterval(load, POLL_MS);
     return () => {
       cancelled = true;
+      ctrl.abort();
       clearInterval(t);
     };
   }, [agentName]);
@@ -256,7 +258,7 @@ function ResultsSection({
   const result = useTargetLoad(
     `${agentName}/${set}`,
     "",
-    () => api.benchmarkResults(agentName, { set }),
+    (signal) => api.benchmarkResults(agentName, { set }, signal),
     true,
   );
   return (

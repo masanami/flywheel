@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api/client.ts";
+import { api, resetReadLimiter } from "../api/client.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { FakeEventSource, fixtures, installFakes } from "../testing/fakes.ts";
 import { POLL_MS, RECONNECT_MS, useLive } from "./useLive.ts";
@@ -86,6 +86,8 @@ const tick = (ms: number) =>
 
 beforeEach(() => {
   window.location.hash = "#/a/alpha/waiting";
+  // この試験は読み直しの決まりだけを見る。同時の数の上限は api/readLimit.test.tsx で見る。
+  resetReadLimiter(1000);
 });
 afterEach(() => {
   vi.useRealTimers();

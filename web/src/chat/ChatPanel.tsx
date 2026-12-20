@@ -323,7 +323,7 @@ export function ChatPanel({
   const { result, reload } = useScreenData(
     live,
     agentName,
-    () => api.chat(agentName),
+    (signal) => api.chat(agentName, signal),
     [conversation],
     waitingRevision,
     true,

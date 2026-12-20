@@ -24,10 +24,10 @@ export function useNoticesSource(
   live: LiveState,
   agentName: string | null,
 ): SharedNotices {
-  const { result } = useScreenData(live, agentName ?? "", () =>
+  const { result } = useScreenData(live, agentName ?? "", (signal) =>
     agentName === null
       ? Promise.resolve({ notices: [] })
-      : api.notices(agentName),
+      : api.notices(agentName, signal),
   );
   return { agentName, result };
 }
