@@ -1,8 +1,9 @@
-package core_test
+package server
 
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/masanami/flywheel/internal/core"
 	"io"
 	"net"
 	"net/http"
@@ -10,28 +11,32 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/masanami/flywheel/internal/core"
-	"github.com/masanami/flywheel/internal/server"
+	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
 // フローが書き出す形の spec_questions から、下書きづくりの終わりの処理・保留・API の応答（GET /api/v1/questions）までを、
 // 同じ実ストアで通す（docs/features/spec-draft-questions.md の完了条件 6）。
 // 1 件目はフローの試験が書き出した値（internal/core/spec_draft_owner_text_test.go の flowFactsQuestions と同じ形）、
 // 2 件目は読む文の選択肢の数が全文と合わない問い（読む文だけが使われない）。
-const flowShapedQuestions = `[` +
+// recordedQuestions は、同じ質問を記録（spec_draft.questions）の形で書いたもの。
+const recordedQuestions = `[` +
 	`{"options":[{"label":"A"},{"label":"B"}],"owner_text":{"now":"いまは待ちの処理だけ止められる","options":[{"decision_change":"いまは待ちだけ止める決まりを、実行中も止める決まりに変える","effect":"実行中の処理もすぐ止まる","name":"実行中も止める"},{"decision_change":null,"effect":"待ちの処理だけ止まる","name":"待ちだけ止める"}],"recommended_reason":"すぐ止めたいという要望のため","why":"取り消しの効く範囲が決まっていない"},"question":"どうするか","reason":"理由","recommended":1,"title":"取り消しの効く範囲"},` +
-	`{"options":[{"label":"C"},{"label":"D"}],"owner_text":{"now":"いま","options":[{"decision_change":null,"effect":"結果","name":"一つだけ"}],"recommended_reason":"理由","why":"なぜ"},"question":"記録はどう残すか","reason":"全文の理由","recommended":2,"title":"記録の残し方"}` +
+	`{"options":[{"label":"C"},{"label":"D"}],"question":"記録はどう残すか","reason":"全文の理由","recommended":2,"title":"記録の残し方","owner_text_unused_reason":"選択肢の件数が全文と違う"}` +
 	`]`
 
 func TestQuestionsAPI_FlowShapedSpecQuestionsReachTheResponse(t *testing.T) {
 	t.Parallel()
-	ws := core.FinishSpecDraftWithFlowFactsForTest(t, flowShapedQuestions)
+	ws := browseWorkspace(t)
+	coretest.InsertSpecDraftHold(t, ws, 1, "spec_question", recordedQuestions, `[{"id":"answer","label":"推奨のまま進める"},{"id":"proceed","label":"いまの下書きで計画へ進む"},{"id":"skip","label":"仕様の文書なしで計画する"}]`)
+	const wantTitleSaved = "取り消しの効く範囲（ほか1問）"
+	coretest.Exec(t, ws, `UPDATE hold SET question_title = ?, explanation = ?`, wantTitleSaved,
+		`{"version":1,"source":"prepared","prepared_reason":"用意した文を出しています","title":"`+wantTitleSaved+`","happened":"仕様の下書きに、あなたに決めてほしい点が 2 件残りました。","assessment":"","recommendation":null,"options":[{"id":"answer","label":"推奨のまま進める","effect":"e1"},{"id":"proceed","label":"いまの下書きで計画へ進む","effect":"e2"},{"id":"skip","label":"仕様の文書なしで計画する","effect":"e3"}]}`)
 
-	ln, err := server.Listen(0)
+	ln, err := Listen(0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := server.New(ln, []core.FleetWorkspace{{Name: "w", Path: ws}})
+	srv := New(ln, []core.FleetWorkspace{{Name: "w", Path: ws}})
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve() }()
 	t.Cleanup(func() {
