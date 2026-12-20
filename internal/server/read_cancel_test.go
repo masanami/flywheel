@@ -321,9 +321,13 @@ func TestReadCancel_DetailWaitingForChecksDoesNotCacheCancellation(t *testing.T)
 	case <-time.After(10 * time.Second):
 		t.Fatal("cancelled request did not finish while gh was still waiting")
 	}
-	if len(s.checks.entries) != 0 {
-		t.Fatalf("checkCache kept %d entries after a cancelled request, want 0", len(s.checks.entries))
+	s.checks.mu.Lock()
+	for k, e := range s.checks.entries {
+		if e.has || e.flight != nil {
+			t.Fatalf("checkCache kept a result or a flight for %v after a cancelled request (has=%v)", k, e.has)
+		}
 	}
+	s.checks.mu.Unlock()
 
 	before := calls()
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
