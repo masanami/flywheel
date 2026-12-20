@@ -23,43 +23,81 @@ export function useTargetLoad<T>(
   } | null>(null);
   const loadRef = useRef(load);
   loadRef.current = load;
-  const stale = useRef(false);
+  const deferRef = useRef(deferWhileHidden);
+  deferRef.current = deferWhileHidden;
+  // 対象ごとの読み込みの状態。走っている間のきっかけは予約 1 つにまとめ、終わったら結果を反映して、
+  // 予約があれば続けて 1 回だけ読む（失敗でも）。対象が変わったら前の対象は終わりを待たずに捨てる。
+  const ctl = useRef<Control | null>(null);
+
+  useEffect(() => {
+    if (ctl.current) ctl.current.dead = false;
+    return () => {
+      if (ctl.current) ctl.current.dead = true;
+    };
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 読み直しの合図は target・signal だけ
   useEffect(() => {
-    let cancelled = false;
-    const run = () => {
-      loadRef.current().then(
-        (data) => {
-          if (!cancelled) setHeld({ target, result: { state: "ready", data } });
-        },
-        (e) => {
-          if (!cancelled)
-            setHeld({ target, result: { state: "error", error: e } });
-        },
+    if (ctl.current === null || ctl.current.target !== target) {
+      if (ctl.current) ctl.current.dead = true;
+      ctl.current = {
+        target,
+        dead: false,
+        running: false,
+        pending: false,
+        stale: false,
+      };
+    }
+    const c = ctl.current;
+    const hiddenNow = () =>
+      deferRef.current && document.visibilityState === "hidden";
+    const start = () => {
+      if (c.dead) return;
+      if (c.running) {
+        c.pending = true;
+        return;
+      }
+      c.running = true;
+      c.pending = false;
+      const done = (result: ScreenData<T>) => {
+        c.running = false;
+        if (c.dead) return;
+        setHeld({ target: c.target, result });
+        if (c.pending) {
+          c.pending = false;
+          if (hiddenNow()) c.stale = true;
+          else start();
+        }
+      };
+      let p: Promise<T>;
+      try {
+        p = loadRef.current();
+      } catch (e) {
+        p = Promise.reject(e);
+      }
+      p.then(
+        (data) => done({ state: "ready", data }),
+        (e) => done({ state: "error", error: e }),
       );
     };
     if (!deferWhileHidden) {
-      run();
-      return () => {
-        cancelled = true;
-      };
+      start();
+      return;
     }
-    if (document.visibilityState === "hidden") {
-      stale.current = true;
+    if (hiddenNow()) {
+      c.stale = true;
     } else {
-      stale.current = false;
-      run();
+      c.stale = false;
+      start();
     }
     const onVisible = () => {
-      if (document.visibilityState !== "hidden" && stale.current) {
-        stale.current = false;
-        run();
+      if (document.visibilityState !== "hidden" && c.stale) {
+        c.stale = false;
+        start();
       }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [target, signal]);
@@ -67,17 +105,29 @@ export function useTargetLoad<T>(
   return held && held.target === target ? held.result : { state: "loading" };
 }
 
+interface Control {
+  target: string;
+  dead: boolean;
+  running: boolean;
+  pending: boolean;
+  stale: boolean;
+}
+
 // 画面ごとの読み込みの形。その画面を開いている間だけ読み、そのエージェントの変化の通し番号が進んだら読み直す。
 // ほかのエージェントの合図では読み直さず、画面が裏に回っている間は読み直さない（表に戻ったときに 1 回だけ読む）。
 // 通し番号・手動の読み直しでは、いまの値を残す。
 export function useScreenData<T>(
-  live: Pick<LiveState, "revision">,
+  live: Pick<LiveState, "revision"> & Partial<Pick<LiveState, "chatSignal">>,
   workspace: string,
   load: () => Promise<T>,
   deps: readonly unknown[] = [],
   extraRevision = 0,
+  // 対話の欄の会話だけ true。一覧などの反映（revision）ではなく、合図を受けた時点の番号（chatSignal）で読む。
+  bySignal = false,
 ): { result: ScreenData<T>; reload: () => void } {
-  const rev = live.revision[workspace] ?? 0;
+  const rev = bySignal
+    ? (live.chatSignal?.[workspace] ?? 0)
+    : (live.revision[workspace] ?? 0);
   const [manual, setManual] = useState(0);
   const result = useTargetLoad(
     JSON.stringify([workspace, ...deps]),
