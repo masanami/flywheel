@@ -104,7 +104,7 @@ export function PlanApprovalPanel({
   const { result, reload } = useScreenData(
     live,
     agentName,
-    () => api.approvalSummary(agentName, id),
+    (signal) => api.approvalSummary(agentName, id, signal),
     [id],
   );
   const shownVersion =

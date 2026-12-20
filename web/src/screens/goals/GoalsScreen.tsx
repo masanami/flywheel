@@ -43,11 +43,11 @@ export function GoalsScreen({
   agentName: string;
 }) {
   const chat = useChat();
-  const { result } = useScreenData(live, agentName, () =>
-    api.priorities(agentName),
+  const { result } = useScreenData(live, agentName, (signal) =>
+    api.priorities(agentName, signal),
   );
-  const { result: goals, reload } = useScreenData(live, agentName, () =>
-    api.goals(agentName),
+  const { result: goals, reload } = useScreenData(live, agentName, (signal) =>
+    api.goals(agentName, undefined, signal),
   );
   // null: 閉じている。{goal: null}: 足す。{goal}: その目標を直す（開いた時点の目標を版の照合に使う）
   const [form, setForm] = useState<{ goal: Goal | null } | null>(null);

@@ -25,7 +25,7 @@ export function StatsTab({
   const result = useTargetLoad(
     `${agentName}/${flow}`,
     "",
-    () => api.flowMetrics(agentName, { flow: [flow] }),
+    (signal) => api.flowMetrics(agentName, { flow: [flow] }, signal),
     true,
   );
   if (result.state === "loading") return <Loading />;

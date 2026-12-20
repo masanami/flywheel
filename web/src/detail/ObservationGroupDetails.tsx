@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type { Run, RunObservationGroup } from "../api/types.gen.ts";
 import { NO_COST_LABEL } from "../labels.ts";
@@ -36,12 +36,18 @@ export function ObservationGroupDetails({
   group: RunObservationGroup;
 }) {
   const [load, setLoad] = useState<Load>({ state: "idle" });
+  const ctrl = useRef<AbortController | null>(null);
+  // 部品が外れたら、走っている要求を中止する。
+  useEffect(() => () => ctrl.current?.abort(), []);
   const onToggle = (e: React.SyntheticEvent<HTMLDetailsElement>) => {
     if (!e.currentTarget.open || load.state !== "idle") return;
     setLoad({ state: "loading" });
-    api.observedRuns(agentName, challengeId, group).then(
+    const c = new AbortController();
+    ctrl.current = c;
+    api.observedRuns(agentName, challengeId, group, c.signal).then(
       (r) => setLoad({ state: "ok", runs: r.runs }),
       (err) =>
+        !c.signal.aborted &&
         setLoad({
           state: "error",
           message: errorMessage(err),

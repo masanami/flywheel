@@ -90,7 +90,7 @@ export function TaskDetail({
   const { result, reload } = useScreenData(
     live,
     agentName,
-    () => api.challenge(agentName, id),
+    (signal) => api.challenge(agentName, id, signal),
     [id],
   );
   const taskTitle =
@@ -871,7 +871,8 @@ function RunsView({
     setReportFailed(false);
     if (latestDelegationId === null) return;
     let cancelled = false;
-    api.runReport(agentName, latestDelegationId).then(
+    const ctrl = new AbortController();
+    api.runReport(agentName, latestDelegationId, ctrl.signal).then(
       (r) => {
         if (!cancelled) setReport(r.report);
       },
@@ -883,6 +884,7 @@ function RunsView({
     );
     return () => {
       cancelled = true;
+      ctrl.abort();
     };
   }, [agentName, latestDelegationId, latestEndedAt]);
 

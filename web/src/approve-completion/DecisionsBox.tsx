@@ -43,7 +43,7 @@ export function useDecisionsBox(
   const { result, reload } = useScreenData(
     live,
     agentName,
-    () => api.provisionalDecisionsAll(agentName, { challengeId }),
+    (signal) => api.provisionalDecisionsAll(agentName, { challengeId }, signal),
     [challengeId],
   );
   const last = useRef<ProvisionalDecisionWithStatus[] | null>(null);
