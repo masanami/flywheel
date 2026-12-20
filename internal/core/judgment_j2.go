@@ -73,6 +73,10 @@ type j2RawOutput struct {
 	SpecDraft *j2SpecDraft `json:"spec_draft"`
 	// ApprovalBrief は計画の承認の本文（plan のときだけ読む）。形が違っても出力の全体を不正にしないよう、生のまま受けて parsePlanBrief が読む。
 	ApprovalBrief json.RawMessage `json:"approval_brief,omitempty"`
+	// RequestSummary・RequestDifferences は依頼の要約と依頼と違う点（plan のときだけ読む。plan_request.go）。承認の本文と同じく生のまま受け、
+	// 2 つを別々に読む（使えない欄だけを捨てる）。
+	RequestSummary     json.RawMessage `json:"request_summary,omitempty"`
+	RequestDifferences json.RawMessage `json:"request_differences,omitempty"`
 }
 
 // j2SpecDraft は出力の spec_draft。検査を通った値では、BasePath の空は nil、Reason は空白でない。
@@ -423,6 +427,8 @@ func j2OutputSchema() []byte {
 			"question":            nullableString,
 			"spec_draft":          specDraftSchema,
 			"approval_brief":      planBriefSchema(),
+			"request_summary":     requestSummarySchema(),
+			"request_differences": requestDifferencesSchema(),
 		},
 		"required":             []string{"verdict"},
 		"additionalProperties": false,
@@ -795,6 +801,8 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 	if raw.ApprovalBrief != nil && parsePlanBrief(raw.ApprovalBrief) == nil {
 		v.Spec = dropPlanBrief(v.Spec)
 	}
+	// 使えない依頼の要約・違う点も、その欄だけを捨てる（片方が使えなくても、もう片方は残る）。
+	v.Spec = dropUnusableRequestFields(v.Spec, raw.RequestSummary, raw.RequestDifferences)
 	if !vc.SkipFlowReason {
 		v.Spec = addPlannedFlow(v.Spec, tasks)
 	}
@@ -1618,6 +1626,9 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		prepared.SpecDraftRepos = draftTargets
 	}
 	sections = append(sections, JudgmentDataSection{Label: SpecDraftSectionName, Content: formatSpecDraftSection(unavailable, draftTargets)})
+	if t := formatSpecDraftAnswersSection(specDraft); t != "" {
+		sections = append(sections, JudgmentDataSection{Label: SpecDraftAnswersSectionLabel, Content: t})
+	}
 	if stagesText := formatJ2StagesSection(ch); stagesText != "" {
 		sections = append(sections, JudgmentDataSection{Label: "いまの予想・やらないこと・図", Content: stagesText})
 	}

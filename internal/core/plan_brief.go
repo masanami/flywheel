@@ -31,8 +31,8 @@ func planBriefSchema() map[string]any {
 	}
 }
 
-// j2LenientOutputSchema は J2 の出力の型から、承認の本文の字数の上限だけを外した型を返す
-// （本文の超過は、出力ごと不正にせず、parsePlanBrief が本文だけを捨てる）。
+// j2LenientOutputSchema は J2 の出力の型から、承認の本文の字数の上限と、依頼の要約・違う点の字数と件数の上限だけを外した型を返す
+// （超過は、出力ごと不正にせず、parsePlanBrief・parseRequest* がその欄だけを捨てる）。
 func j2LenientOutputSchema() []byte {
 	var doc map[string]any
 	if err := json.Unmarshal(j2OutputSchema(), &doc); err != nil {
@@ -42,6 +42,7 @@ func j2LenientOutputSchema() []byte {
 	for _, field := range brief["properties"].(map[string]any) {
 		delete(field.(map[string]any), "maxLength")
 	}
+	relaxRequestLimits(doc)
 	b, _ := json.Marshal(doc)
 	return b
 }
