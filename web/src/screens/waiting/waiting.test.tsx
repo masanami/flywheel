@@ -2609,3 +2609,94 @@ it.each([1, 2, 10])(
     expect(spec.textContent).not.toContain("H-1");
   },
 );
+
+// 保存された見出しの決まり（docs/features/spec-draft-questions.md 要件 3）の 5 つの場合。画面は保存された見出しをそのまま同じ文で出す。
+const FIXED_SPEC_HEADING = "仕様の下書きに残った問いにどう答えるか";
+const HEADING_CASES: [string, string][] = [
+  ["1 件", "取り消しの範囲"],
+  ["複数件", "取り消しの範囲（ほか2問）"],
+  ["1 件目の題名が無い", FIXED_SPEC_HEADING],
+  ["全体が 60 字ちょうど", `${"あ".repeat(54)}（ほか1問）`],
+  ["1 字超過", FIXED_SPEC_HEADING],
+];
+
+const headingHold = (heading: string, id = "H-1") =>
+  q(id, {
+    question: "下書き: .flywheel/specs/c-1.md",
+    question_title: heading,
+    title: heading,
+    task_id: null,
+    explanation: { ...specExplanation, title: heading },
+    spec_draft_questions: 1,
+    spec_questions: [specQuestion(1, true)],
+    options: [
+      {
+        id: "answer",
+        label: "推奨のまま進める",
+        description: "",
+        button: true,
+      },
+    ],
+  });
+
+it.each(HEADING_CASES)(
+  "下書きの保留が 1 つだけの行（%s）は、閉じた行の見出しに保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [headingHold(heading)],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const rows = await screen.findByTestId("waiting-rows");
+    const head = await waitFor(() => {
+      const found = within(rows)
+        .getAllByRole("listitem")
+        .map((r) => headOf(r))
+        .find((h) => h?.getAttribute("aria-expanded") === "false");
+      expect(found).toBeDefined();
+      return found as HTMLElement;
+    });
+    // 閉じたまま（行を開く前）に、切られずに全部読める
+    expect(head.textContent).toContain(heading);
+  },
+);
+
+it.each(HEADING_CASES)(
+  "同じ行に問いが 2 つ以上あるとき（%s）、開いた中の下書きの保留の見出しに保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [
+          headingHold(heading),
+          q("H-2", {
+            question_title: "別の問い",
+            title: "別の問い",
+            task_id: null,
+            spec_draft_questions: null,
+            spec_questions: null,
+          }),
+        ],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("回答待ちの課題");
+    const spec = within(row).getByTestId("spec-hold");
+    const li = spec.closest("li") as HTMLElement;
+    expect(
+      within(li).getAllByRole("heading", { level: 3 })[0]?.textContent,
+    ).toBe(heading);
+  },
+);

@@ -520,3 +520,30 @@ it("説明を持つ下書きの問いの保留は、課題の詳細でも同じ�
   expect(within(root).queryByTestId("hold-id")).toBeNull();
   expect(within(spec).queryByTestId("explained-record-body")).toBeNull();
 });
+
+// 保存された見出しの決まり（docs/features/spec-draft-questions.md 要件 3）の 5 つの場合。課題の詳細は保存された見出しをそのまま同じ文で出す。
+const FIXED_SPEC_HEADING = "仕様の下書きに残った問いにどう答えるか";
+it.each([
+  ["1 件", "取り消しの範囲"],
+  ["複数件", "取り消しの範囲（ほか2問）"],
+  ["1 件目の題名が無い", FIXED_SPEC_HEADING],
+  ["全体が 60 字ちょうど", `${"あ".repeat(54)}（ほか1問）`],
+  ["1 字超過", FIXED_SPEC_HEADING],
+])(
+  "下書きの保留の見出し（%s）は、保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const h: Hold = {
+      ...explainedHold("H-1"),
+      explanation: {
+        ...(explainedHold("H-1").explanation as NonNullable<
+          Hold["explanation"]
+        >),
+        title: heading,
+      },
+    };
+    const { root } = await open(questionDetail({}, [h]));
+    expect(within(root).getByTestId("spec-hold-heading").textContent).toBe(
+      heading,
+    );
+  },
+);

@@ -1316,3 +1316,15 @@ func TestImportRequiresChatWaitingTablesAndReferences(t *testing.T) {
 		}
 	}
 }
+
+// FinishSpecDraftWithFlowFactsForTest は、フローが書き出す形の spec_questions を入力に、下書きづくりの終わりの処理を実ストアで通し、
+// 保留を作ったワークスペースのディレクトリを返す（外の試験が、同じストアから API の応答まで通すため）。
+func FinishSpecDraftWithFlowFactsForTest(t *testing.T, specQuestions string) string {
+	t.Helper()
+	f := sfStart(t, SpecDraft{})
+	d := f.finish(t, sfOut(ContractStateSucceeded, specQuestions))
+	if d.Status != StatusAwaitingHuman {
+		t.Fatalf("status = %s", d.Status)
+	}
+	return f.s.workspace
+}
