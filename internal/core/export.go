@@ -394,9 +394,10 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜84 の書き出しは、版 85 のストアへだけ読み込める。無い表と列は、無い状態として読む:
-	// 版 84 までは表 completion_survey（完了の承認のアンケートの答え）が無い（答えを持たない）。
-	// 版 83 までは表 instruction_record（計画・対話の AI への指示の変更の記録）が無い（記録を持たない）。
+	// 版 65〜85 の書き出しは、版 86 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 85 までは表 completion_survey（完了の承認のアンケートの答え）が無い（答えを持たない）。
+	// 版 84 までは表 instruction_record（計画・対話の AI への指示の変更の記録）が無い（記録を持たない）。
+	// 版 83 までは chat_session.name（空の文字列。名前の無い会話）が無い。
 	// 版 82 までは chat_message.kind（空。圧縮の行ではない発言）が無い。
 	// 版 81 までは provisional_decision.review_class（approve_plan だけ record_only、ほかは review）・summary・reason・alternatives（NULL）が無い。
 	// 版 80 までは hold.explanation（NULL。説明を持たない問い）が無い。
@@ -532,6 +533,17 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 				if _, ok := row[col]; !ok {
 					row[col] = nil
 				}
+			}
+		}
+	}
+	if legacy && p.version < chatSessionNameSchemaVersion {
+		for _, row := range p.tables["chat_session"] {
+			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
+			if row == nil {
+				continue
+			}
+			if _, ok := row["name"]; !ok {
+				row["name"] = ""
 			}
 		}
 	}

@@ -1673,6 +1673,8 @@ export interface ChatSessionSummary {
   engine?: string;
   first_message: string;
   id: string;
+  last_message_at: string | null;
+  name: string;
   open: boolean;
   started_at: string;
   transcript_available: boolean;
@@ -1680,6 +1682,7 @@ export interface ChatSessionSummary {
 
 export interface ChatSessionChallenge {
   challenge_id: string;
+  status: string;
   title: string;
 }
 

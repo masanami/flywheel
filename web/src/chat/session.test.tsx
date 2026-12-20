@@ -92,6 +92,8 @@ const session = (o: Partial<ChatSessionSummary> = {}): ChatSessionSummary => ({
   cost_usd: 0,
   first_message: "仕様を作りたい",
   id: "s-closed",
+  last_message_at: "2026-11-24T09:12:00.000Z",
+  name: "",
   open: false,
   started_at: "2026-11-24T09:00:00.000Z",
   transcript_available: true,
@@ -108,6 +110,13 @@ let answers: [number, ChatPromptAnswerRequest][];
 let resumed: string[];
 let transcriptAsked: string[];
 let stops: number;
+let nameCalls: [string, string][];
+let newNameCalls: string[];
+let newNameError: ApiError | null;
+let newNameHold: Promise<void> | null;
+let sendBodies: unknown[];
+let nameError: ApiError | null;
+let sessionsFail: boolean;
 
 const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
   additions: [],
@@ -136,6 +145,13 @@ beforeEach(() => {
   resumed = [];
   transcriptAsked = [];
   stops = 0;
+  nameCalls = [];
+  newNameCalls = [];
+  newNameError = null;
+  newNameHold = null;
+  sendBodies = [];
+  nameError = null;
+  sessionsFail = false;
   vi.stubGlobal("EventSource", FakeEventSource);
   FakeEventSource.instances = [];
   const base = createMockApi(new MockStore(), { latencyMs: 0 });
@@ -152,7 +168,55 @@ beforeEach(() => {
       if (answerError) throw answerError;
       return {};
     },
-    chatSessions: async () => ({ sessions: structuredClone(sessions) }),
+    chatSessions: async () => {
+      if (sessionsFail) throw new ApiError("internal", "down", 500);
+      return { sessions: structuredClone(sessions) };
+    },
+    chatSessionName: async (_n, id, name) => {
+      nameCalls.push([id, name]);
+      if (nameError) throw nameError;
+      sessions = sessions.map((x) =>
+        x.id === id ? { ...x, name: name.trim() } : x,
+      );
+      return {};
+    },
+    chatNewSessionName: async (_n, name) => {
+      newNameCalls.push(name);
+      if (newNameError) throw newNameError;
+      if (name.trim() === "") return {};
+      sessions = [
+        session({
+          id: "named",
+          open: true,
+          closed_at: null,
+          first_message: "",
+          last_message_at: null,
+          name: name.trim(),
+          transcript_available: false,
+        }),
+        ...sessions,
+      ];
+      chatBody = chatOf({ session_id: "named" });
+      if (newNameHold) await newNameHold;
+      return {};
+    },
+    chatSend: async (_n, req) => {
+      sendBodies.push(req);
+      const at = "2026-12-21T01:02:03.000Z";
+      chatBody = chatOf({
+        session_id: chatBody.session_id ?? "created",
+        messages: [msg({ id: 1, role: "owner", body: req.text })],
+      });
+      if (!sessions.some((x) => x.open))
+        sessions = [
+          session({ id: "created", open: true, closed_at: null }),
+          ...sessions,
+        ];
+      sessions = sessions.map((x) =>
+        x.open ? { ...x, first_message: req.text, last_message_at: at } : x,
+      );
+      return { id: 1 };
+    },
     chatResume: async (_n, id) => {
       resumed.push(id);
       if (resumeError) throw resumeError;
@@ -705,29 +769,177 @@ async function openList() {
 }
 const rows = () => panel().getAllByTestId("chat-session");
 
-it("会話の一覧の各行に、始めた時刻・最初の発言の先頭・費用の合計・紐づいた課題の題名・「全文」が出る", async () => {
+const toggleButton = (r: HTMLElement) =>
+  within(r).getByRole("button", { name: /^課題 \d+ 件/ });
+const ch = (id: string, title: string, status: string) => ({
+  challenge_id: id,
+  title,
+  status,
+});
+
+it("1 つの会話は枠で囲まれ、1 行目に名前と「続ける」、2 行目に最後の発言・課題 N 件・費用・「全文」が出て、始めた日時は出ない", async () => {
   sessions = [
     session({
       cost_usd: 1.5,
-      challenges: [{ challenge_id: "C-3", title: "通知メールの再送制御" }],
+      challenges: [ch("C-3", "通知メールの再送制御", "in_progress")],
     }),
   ];
   await openList();
   const r = within(rows()[0] as HTMLElement);
-  expect(rows()[0]?.querySelector("time")).toHaveAttribute(
-    "dateTime",
-    "2026-11-24T09:00:00.000Z",
-  );
+  const times = rows()[0]?.querySelectorAll("time") ?? [];
+  expect(times).toHaveLength(1);
+  expect(times[0]).toHaveAttribute("dateTime", "2026-11-24T09:12:00.000Z");
+  expect(rows()[0]).toHaveTextContent("最後の発言");
+  expect(rows()[0]).not.toHaveTextContent("09:00");
   expect(r.getByText("仕様を作りたい")).toBeInTheDocument();
+  expect(r.getByRole("button", { name: "続ける" })).toBeInTheDocument();
+  expect(rows()[0]).toHaveTextContent("課題 1 件");
   expect(rows()[0]).toHaveTextContent("$1.50");
-  expect(r.getByRole("link", { name: "通知メールの再送制御" })).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-3",
-  );
   expect(r.getByRole("link", { name: "全文" })).toHaveAttribute(
     "href",
     "#/a/alpha/chat/s-closed",
   );
+});
+
+it("費用の注記: Codex の会話は「（概算）」、一部不明の会話は「・一部不明」が付く", async () => {
+  sessions = [
+    session({ id: "a", cost_usd: 2, engine: "codex", cost_unknown: true }),
+  ];
+  await openList();
+  expect(rows()[0]).toHaveTextContent("概算");
+  expect(rows()[0]).toHaveTextContent("一部不明");
+});
+
+it("課題はたたまれていて題名が出ず、「課題 N 件」を押すと開き、もう一度押すと閉じる。aria-expanded が開閉を伝える", async () => {
+  sessions = [
+    session({ challenges: [ch("C-3", "通知メールの再送制御", "in_progress")] }),
+  ];
+  await openList();
+  const row = rows()[0] as HTMLElement;
+  expect(within(row).queryByText("通知メールの再送制御")).toBeNull();
+  expect(toggleButton(row)).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(toggleButton(row));
+  expect(toggleButton(row)).toHaveAttribute("aria-expanded", "true");
+  const link = within(row).getByRole("link", { name: "通知メールの再送制御" });
+  expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-3");
+  expect(row).toHaveTextContent("C-3");
+  expect(row).toHaveTextContent("進行中");
+  fireEvent.click(toggleButton(row));
+  expect(toggleButton(row)).toHaveAttribute("aria-expanded", "false");
+  expect(within(row).queryByText("通知メールの再送制御")).toBeNull();
+});
+
+it("「課題 N 件」はふつうのボタンで、キーボードのフォーカスを受け、課題が無い会話には出ない", async () => {
+  sessions = [
+    session({ id: "a", challenges: [ch("C-1", "課題", "done")] }),
+    session({ id: "b", challenges: [] }),
+  ];
+  await openList();
+  const btn = toggleButton(rows()[0] as HTMLElement);
+  expect(btn.tagName).toBe("BUTTON");
+  expect(btn).toHaveAttribute("type", "button");
+  btn.focus();
+  expect(btn).toHaveFocus();
+  expect(rows()[1]).not.toHaveTextContent("課題");
+});
+
+it("開いた課題は、サーバが返した並び（完了・取り下げが後）のまま、状態の言葉つきで出る", async () => {
+  sessions = [
+    session({
+      challenges: [
+        ch("C-2", "進行中の課題", "in_progress"),
+        ch("C-5", "待ちの課題", "awaiting_human"),
+        ch("C-1", "完了の課題", "done"),
+        ch("C-4", "取り下げの課題", "withdrawn"),
+      ],
+    }),
+  ];
+  await openList();
+  fireEvent.click(toggleButton(rows()[0] as HTMLElement));
+  const items = rows()[0]?.querySelectorAll(".chat-session-challenges li");
+  expect(
+    Array.from(items ?? []).map((li) => li.textContent?.split(" ")[0]),
+  ).toEqual(["C-2", "C-5", "C-1", "C-4"]);
+  expect(items?.[2]).toHaveTextContent("完了");
+  expect(items?.[3]).toHaveTextContent("取り下げ");
+});
+
+it("課題の開け閉めは会話ごとに別々で、一覧が読み直されても開いたまま。一覧を閉じて開き直すとたたまれる", async () => {
+  sessions = [
+    session({ id: "a", challenges: [ch("C-1", "課題 A", "in_progress")] }),
+    session({ id: "b", challenges: [ch("C-2", "課題 B", "in_progress")] }),
+  ];
+  await openList();
+  fireEvent.click(toggleButton(rows()[0] as HTMLElement));
+  expect(screen.queryByText("課題 A")).toBeInTheDocument();
+  expect(screen.queryByText("課題 B")).toBeNull();
+  fireEvent.click(toggleButton(rows()[1] as HTMLElement));
+  fireEvent.click(toggleButton(rows()[1] as HTMLElement));
+  expect(screen.queryByText("課題 A")).toBeInTheDocument();
+  expect(screen.queryByText("課題 B")).toBeNull();
+  // ストアの変化の知らせで一覧が読み直されても、開いたまま。
+  sessions = [
+    session({ id: "a", challenges: [ch("C-1", "課題 A", "in_progress")] }),
+    session({
+      id: "b",
+      first_message: "読み直し後",
+      challenges: [ch("C-2", "課題 B", "in_progress")],
+    }),
+  ];
+  await act(async () => {
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    });
+  });
+  await panel().findByText("読み直し後");
+  expect(screen.queryByText("課題 A")).toBeInTheDocument();
+  // 一覧を閉じて開き直すと、たたまれた状態に戻る。
+  fireEvent.click(button("会話の一覧を閉じる"));
+  fireEvent.click(button("会話の一覧"));
+  await panel().findByTestId("chat-sessions");
+  expect(screen.queryByText("課題 A")).toBeNull();
+  expect(toggleButton(rows()[0] as HTMLElement)).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+it("開いている会話が応答に無いときは、記録の無い「いまの会話」の枠を一番上に 1 つ足す。「会話はまだありません。」は出ない", async () => {
+  sessions = [];
+  await openList();
+  const ph = panel().getByTestId("chat-session-placeholder");
+  expect(ph).toHaveTextContent("新しい会話(まだ発言なし)");
+  expect(ph).toHaveTextContent("いまの会話");
+  expect(ph).toHaveTextContent("始めたばかり");
+  expect(ph).not.toHaveTextContent("全文");
+  expect(ph).not.toHaveTextContent("$");
+  expect(ph).not.toHaveTextContent("課題");
+  expect(panel().queryByText("会話はまだありません。")).toBeNull();
+  expect(panel().queryAllByTestId("chat-session")).toHaveLength(0);
+});
+
+it("オーナーの発言だけが閉じた会話があっても枠は先頭に出て、開いている会話があれば足さない。名前の無い会話は「新しい会話(まだ発言なし)」・日時の代わりは「始めたばかり」", async () => {
+  sessions = [
+    session({
+      id: "s-open",
+      open: true,
+      closed_at: null,
+      first_message: "",
+      last_message_at: null,
+      transcript_available: false,
+    }),
+    session(),
+  ];
+  await openList();
+  expect(panel().queryByTestId("chat-session-placeholder")).toBeNull();
+  const openRow = rows()[0] as HTMLElement;
+  expect(openRow).toHaveTextContent("新しい会話(まだ発言なし)");
+  expect(openRow).toHaveTextContent("いまの会話");
+  expect(openRow).toHaveTextContent("始めたばかり");
+  expect(openRow.className).toContain("chat-session-current");
+  expect(rows()[1]?.className).not.toContain("chat-session-current");
+  expect(within(openRow).queryByRole("button", { name: "続ける" })).toBeNull();
 });
 
 it("「続ける」は閉じた会話の行に出て、開いている会話の行には出ない", async () => {
@@ -750,6 +962,9 @@ it("全文のファイルが無い会話の行には「続ける」も「全文�
   expect(r.queryByRole("button", { name: "続ける" })).toBeNull();
   expect(r.queryByRole("link", { name: "全文" })).toBeNull();
   expect(r.getByText("全文はもう無い")).toBeInTheDocument();
+  expect(rows()[0]?.querySelector(".chat-session-meta")).toHaveTextContent(
+    "全文はもう無い",
+  );
 });
 
 it("「続ける」を押すと、その会話を続ける口を呼び、一覧を閉じて、その会話の記録を出す", async () => {
@@ -782,9 +997,9 @@ it("「続ける」が transcript_unavailable で断られると、一覧のま�
   expect(panel().getByTestId("chat-sessions")).toBeInTheDocument();
 });
 
-it("一覧は、もう一度ボタンを押すと閉じて、欄の記録に戻る。会話が無ければその旨を出す", async () => {
+it("一覧は、もう一度ボタンを押すと閉じて、欄の記録に戻る。会話が無ければ記録の無いいまの会話の枠を出す", async () => {
   await openList();
-  expect(await panel().findByText("会話はまだありません。")).toBeVisible();
+  expect(await panel().findByTestId("chat-session-placeholder")).toBeVisible();
   fireEvent.click(button("会話の一覧を閉じる"));
   expect(screen.queryByTestId("chat-sessions")).toBeNull();
   expect(screen.getByTestId("chat-log")).toBeVisible();
@@ -1652,4 +1867,468 @@ it("途中経過を受けながら読んだ並びと、初めから読み込ん�
   await open();
   await panel().findByText("後");
   expect(order()).toEqual(streamed);
+});
+
+// ---- 会話の名前（S6） ----
+
+const nameInput = () =>
+  within(rows()[0] as HTMLElement).getByRole("textbox", { name: "会話の名前" });
+const rowButton = (name: string) =>
+  within(rows()[0] as HTMLElement).getByRole("button", { name });
+const reloadList = async () => {
+  await act(async () => {
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    });
+  });
+};
+
+it("1 行目は、名前・最初の発言の先頭・「新しい会話(まだ発言なし)」の順に、あるものを出す", async () => {
+  sessions = [
+    session({ id: "a", name: "付けた名前", first_message: "最初の発言" }),
+    session({ id: "b", name: "", first_message: "最初の発言 b" }),
+    session({ id: "c", name: "", first_message: "", open: true }),
+  ];
+  await openList();
+  const lines = rows().map(
+    (r) => r.querySelector(".chat-session-name")?.textContent,
+  );
+  expect(lines).toEqual([
+    "付けた名前",
+    "最初の発言 b",
+    "新しい会話(まだ発言なし)",
+  ]);
+});
+
+it("記録のある会話の 2 行目に「名前を変える」が出る。押すと 1 行目が入力欄に変わり、「保存」「やめる」が出る。始めの値は付いている名前（無ければ空）", async () => {
+  sessions = [
+    session({ id: "a", name: "付けた名前" }),
+    session({ id: "b", name: "" }),
+  ];
+  await openList();
+  const meta = rows()[0]?.querySelector(".chat-session-meta");
+  expect(meta).toHaveTextContent("名前を変える");
+  fireEvent.click(rowButton("名前を変える"));
+  expect(nameInput()).toHaveValue("付けた名前");
+  expect(rowButton("保存")).toBeEnabled();
+  expect(rowButton("やめる")).toBeEnabled();
+  expect(rows()[0]?.querySelector(".chat-session-name")).toBeNull();
+  fireEvent.click(
+    within(rows()[1] as HTMLElement).getByRole("button", {
+      name: "名前を変える",
+    }),
+  );
+  expect(
+    within(rows()[1] as HTMLElement).getByRole("textbox", {
+      name: "会話の名前",
+    }),
+  ).toHaveValue("");
+});
+
+it("閉じた会話にも、いまの会話にも、名前を書いて「保存」を押すと、1 行目がその名前になる。口へは書いた文を送り、読み直す", async () => {
+  sessions = [
+    session({
+      id: "cur",
+      open: true,
+      closed_at: null,
+      first_message: "いまの",
+    }),
+    session({ id: "old", first_message: "閉じた" }),
+  ];
+  await openList();
+  for (const [i, id, text] of [
+    [0, "cur", "いまの会話の名前"],
+    [1, "old", "通知メールの再送の仕様"],
+  ] as const) {
+    const r = within(rows()[i] as HTMLElement);
+    fireEvent.click(r.getByRole("button", { name: "名前を変える" }));
+    fireEvent.change(r.getByRole("textbox", { name: "会話の名前" }), {
+      target: { value: text },
+    });
+    fireEvent.click(r.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(rows()[i]?.querySelector(".chat-session-name")).toHaveTextContent(
+        text,
+      ),
+    );
+    expect(nameCalls.at(-1)).toEqual([id, text]);
+  }
+  expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull();
+});
+
+it("「やめる」を押すと、口を呼ばず、元の 1 行目に戻る。書きかけは残らない", async () => {
+  sessions = [session({ name: "元の名前" })];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.change(nameInput(), { target: { value: "書きかけ" } });
+  fireEvent.click(rowButton("やめる"));
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "元の名前",
+  );
+  expect(nameCalls).toEqual([]);
+  fireEvent.click(rowButton("名前を変える"));
+  expect(nameInput()).toHaveValue("元の名前");
+});
+
+it("名前のある会話で、空（空白だけを含む）にして保存すると、空の文を口へ送り、名前が無い状態の 1 行目に戻る", async () => {
+  sessions = [session({ name: "元の名前", first_message: "最初の発言" })];
+  await openList();
+  for (const text of ["", "  \u3000 "]) {
+    fireEvent.click(rowButton("名前を変える"));
+    fireEvent.change(nameInput(), { target: { value: text } });
+    fireEvent.click(rowButton("保存"));
+    await waitFor(() =>
+      expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+        "最初の発言",
+      ),
+    );
+    expect(nameCalls.at(-1)).toEqual(["s-closed", text]);
+    sessions = [session({ name: "元の名前", first_message: "最初の発言" })];
+    await reloadList();
+    await waitFor(() =>
+      expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+        "元の名前",
+      ),
+    );
+  }
+});
+
+it("61 文字以上の間は「60 文字まで」が出て「保存」を押せず、書いた文は切られない。前後の空白を除いて 60 文字なら押せる。絵文字は 1 文字と数える", async () => {
+  sessions = [session()];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  const long = "あ".repeat(61);
+  fireEvent.change(nameInput(), { target: { value: long } });
+  expect(screen.getByTestId("chat-session-name-limit")).toHaveTextContent(
+    "60 文字まで",
+  );
+  expect(rowButton("保存")).toBeDisabled();
+  expect(nameInput()).toHaveValue(long);
+  fireEvent.keyDown(nameInput(), { key: "Enter" });
+  expect(nameCalls).toEqual([]);
+  fireEvent.change(nameInput(), { target: { value: long.slice(1) } });
+  expect(screen.queryByTestId("chat-session-name-limit")).toBeNull();
+  expect(rowButton("保存")).toBeEnabled();
+  fireEvent.change(nameInput(), {
+    target: { value: ` \u3000${"あ".repeat(60)} ` },
+  });
+  expect(rowButton("保存")).toBeEnabled();
+  fireEvent.change(nameInput(), { target: { value: "😀".repeat(60) } });
+  expect(rowButton("保存")).toBeEnabled();
+  fireEvent.change(nameInput(), { target: { value: "😀".repeat(61) } });
+  expect(rowButton("保存")).toBeDisabled();
+});
+
+it("書きかけは、ストアの変化の知らせで一覧を読み直しても、読み直しが 1 回失敗して次に成功しても、残る", async () => {
+  sessions = [session(), session({ id: "b", first_message: "別の会話" })];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.change(nameInput(), { target: { value: "書きかけの名前" } });
+  await reloadList();
+  expect(nameInput()).toHaveValue("書きかけの名前");
+  sessionsFail = true;
+  await reloadList();
+  await waitFor(() => expect(panel().queryByTestId("chat-session")).toBeNull());
+  sessionsFail = false;
+  sessions = [session({ first_message: "読み直し後" }), session({ id: "b" })];
+  await reloadList();
+  await panel()
+    .findByText("別の会話")
+    .catch(() => undefined);
+  await waitFor(() => expect(nameInput()).toHaveValue("書きかけの名前"));
+});
+
+it("保存の口が誤りを返したら、失敗の文が出る。書いた文は入力欄に残り、もう一度保存すると付く", async () => {
+  sessions = [session()];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.change(nameInput(), { target: { value: "書いた名前" } });
+  nameError = new ApiError("validation_failed", "名前の形が違います", 400);
+  fireEvent.click(rowButton("保存"));
+  expect(await panel().findByRole("alert")).toHaveTextContent(
+    "名前の形が違います",
+  );
+  expect(nameInput()).toHaveValue("書いた名前");
+  nameError = null;
+  fireEvent.click(rowButton("保存"));
+  await waitFor(() =>
+    expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+      "書いた名前",
+    ),
+  );
+  expect(panel().queryByRole("alert")).toBeNull();
+});
+
+it("キーボードだけで、「名前を変える」から入力・Enter での保存と、Escape・「やめる」でのやめる操作ができる。IME の変換を確定する Enter では保存しない", async () => {
+  sessions = [session()];
+  await openList();
+  const start = rowButton("名前を変える");
+  start.focus();
+  fireEvent.click(start); // Enter・Space はふつうのボタンの押下になる
+  expect(nameInput()).toHaveFocus();
+  fireEvent.change(nameInput(), { target: { value: "かな" } });
+  // IME の変換を確定する Enter（isComposing・keyCode 229）は保存しない。
+  fireEvent.keyDown(nameInput(), { key: "Enter", isComposing: true });
+  fireEvent.keyDown(nameInput(), { key: "Enter", keyCode: 229 });
+  expect(nameCalls).toEqual([]);
+  fireEvent.keyDown(nameInput(), { key: "Enter" });
+  await waitFor(() => expect(nameCalls).toEqual([["s-closed", "かな"]]));
+  await waitFor(() =>
+    expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+      "かな",
+    ),
+  );
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.keyDown(nameInput(), { key: "Escape" });
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "かな",
+  );
+  expect(nameCalls).toHaveLength(1);
+  // 「保存」「やめる」はふつうのボタン（Tab で届き、Enter・Space で押せる）。
+  fireEvent.click(rowButton("名前を変える"));
+  expect(rowButton("保存").tagName).toBe("BUTTON");
+  expect(rowButton("やめる").tagName).toBe("BUTTON");
+});
+
+it("名前は書いた文字のまま出る（Markdown・HTML として解釈しない）。名前 60 文字・課題 33 件でも、たたんだ枠は 1 行目の 1 要素と 2 行目の 1 要素に収まる", async () => {
+  const name = `<b>強調</b> **太字** ${"あ".repeat(40)}`.slice(0, 60);
+  sessions = [
+    session({
+      name,
+      cost_unknown: true,
+      challenges: Array.from({ length: 33 }, (_, i) =>
+        ch(`C-${i + 1}`, `課題 ${i + 1}`, "in_progress"),
+      ),
+    }),
+  ];
+  await openList();
+  const r = rows()[0] as HTMLElement;
+  expect(r.querySelector(".chat-session-name")?.textContent).toBe(name);
+  expect(r.querySelector("b")).toBeNull();
+  expect(r.querySelector("strong")).toBeNull();
+  expect(r.querySelectorAll(".chat-session-line")).toHaveLength(2);
+  expect(r.querySelector(".chat-session-challenges")).toBeNull();
+});
+
+// ---- 発言の前のいまの会話に名前を付ける（S6） ----
+
+const placeholder = () => panel().getByTestId("chat-session-placeholder");
+const placeholderInput = () =>
+  within(placeholder()).getByRole("textbox", { name: "会話の名前" });
+const startNamingNewSession = () =>
+  fireEvent.click(
+    within(placeholder()).getByRole("button", { name: "名前を変える" }),
+  );
+const currentFrames = () =>
+  panel()
+    .queryAllByTestId(/^chat-session(-placeholder)?$/)
+    .filter((e) => e.className.includes("chat-session-current"));
+
+it("記録の無いいまの会話の枠にも「名前を変える」が出る。書いて「保存」を押すと、新しい口へ書いた文を送り、枠が 1 つのまま 1 行目が書いた名前・「始めたばかり」・費用・「全文はもう無い」になる", async () => {
+  await openList();
+  expect(placeholder()).toHaveTextContent("名前を変える");
+  startNamingNewSession();
+  expect(placeholderInput()).toHaveValue("");
+  fireEvent.change(placeholderInput(), {
+    target: { value: "通知メールの再送" },
+  });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(newNameCalls).toEqual(["通知メールの再送"]);
+  expect(currentFrames()).toHaveLength(1);
+  const r = rows()[0] as HTMLElement;
+  expect(r.querySelector(".chat-session-name")).toHaveTextContent(
+    "通知メールの再送",
+  );
+  expect(r).toHaveTextContent("いまの会話");
+  expect(r).toHaveTextContent("始めたばかり");
+  expect(r).toHaveTextContent("$");
+  expect(r).toHaveTextContent("全文はもう無い");
+  expect(within(r).queryByRole("button", { name: "続ける" })).toBeNull();
+  expect(within(r).queryByRole("link", { name: "全文" })).toBeNull();
+});
+
+it("名前を空（空白だけを含む）にして保存すると、元の 1 行目の枠へ戻る。会話の記録は作られない", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "  \u3000 " } });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(newNameCalls).toHaveLength(1));
+  await waitFor(() =>
+    expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull(),
+  );
+  expect(placeholder()).toHaveTextContent("新しい会話(まだ発言なし)");
+  expect(panel().queryAllByTestId("chat-session")).toHaveLength(0);
+});
+
+it("61 文字の名前は「保存」が押せず、口を呼ばない。「やめる」で元の枠へ戻る", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "あ".repeat(61) } });
+  expect(
+    within(placeholder()).getByRole("button", { name: "保存" }),
+  ).toBeDisabled();
+  expect(newNameCalls).toEqual([]);
+  fireEvent.click(
+    within(placeholder()).getByRole("button", { name: "やめる" }),
+  );
+  expect(placeholder()).toHaveTextContent("新しい会話(まだ発言なし)");
+});
+
+it("保存の口が誤りを返すと、失敗の文が出て、書いた文は入力欄に残る", async () => {
+  await openList();
+  newNameError = new ApiError("internal", "保存できません", 500);
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "残る文" } });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  expect(await within(placeholder()).findByRole("alert")).toBeInTheDocument();
+  expect(placeholderInput()).toHaveValue("残る文");
+});
+
+it("モデルと effort を選んでから名前を付けて発言すると、送る要求の設定に選んだ値が入る。枠は名前を付けた後も発言の後も 1 つだけ", async () => {
+  await open();
+  const model = panel().getByLabelText("対話モデル");
+  const effort = panel().getByLabelText("対話 effort");
+  await waitFor(() => expect(model).toBeEnabled());
+  fireEvent.change(model, { target: { value: "sonnet" } });
+  fireEvent.change(effort, { target: { value: "medium" } });
+  fireEvent.click(button("会話の一覧"));
+  await panel().findByTestId("chat-sessions");
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "先に名前" } });
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(currentFrames()).toHaveLength(1);
+  // 名前を付けた会話（発言 0 件）へ引き継がれて、選んだ値が残る。
+  await waitFor(() => expect(model).toHaveValue("sonnet"));
+  expect(effort).toHaveValue("medium");
+
+  fireEvent.click(button("会話の一覧を閉じる"));
+  fireEvent.change(screen.getByLabelText("オーケストレーターへの文"), {
+    target: { value: "最初の発言" },
+  });
+  fireEvent.click(button("送る"));
+  await waitFor(() =>
+    expect(sendBodies).toEqual([
+      { text: "最初の発言", settings: { model: "sonnet", effort: "medium" } },
+    ]),
+  );
+  fireEvent.click(button("会話の一覧"));
+  await panel().findByTestId("chat-sessions");
+  await waitFor(() => expect(rows()[0]).toHaveTextContent("最後の発言"));
+  expect(currentFrames()).toHaveLength(1);
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "先に名前",
+  );
+});
+
+it("書いている間に flywheel の文で会話ができると、書きかけがその会話の入力欄に残り、保存するとその会話に付く", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  sessions = [
+    session({
+      id: "fw",
+      open: true,
+      closed_at: null,
+      first_message: "",
+      last_message_at: null,
+      transcript_available: false,
+    }),
+  ];
+  await reloadList();
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(nameInput()).toHaveValue("書きかけ");
+  fireEvent.click(rowButton("保存"));
+  await waitFor(() => expect(nameCalls).toEqual([["fw", "書きかけ"]]));
+  expect(newNameCalls).toEqual([]);
+});
+
+it("書いている間に、前に読んだ一覧にあった会話が「続ける」で開かれると、書きかけは残らず、その会話の名前は変わらない", async () => {
+  sessions = [session({ id: "old", name: "元の名前" })];
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  sessions = [
+    session({ id: "old", name: "元の名前", open: true, closed_at: null }),
+  ];
+  await reloadList();
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull();
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "元の名前",
+  );
+  expect(newNameCalls).toEqual([]);
+  expect(nameCalls).toEqual([]);
+});
+
+it("保存が 409 で断られたときは、一覧を読み直して同じ決まりで扱う（新しく現れた会話へ書きかけを移す。名前は変わらない）", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  newNameError = new ApiError("conflict", "開いている会話があります", 409);
+  sessions = [
+    session({
+      id: "fw",
+      open: true,
+      closed_at: null,
+      first_message: "",
+      last_message_at: null,
+      transcript_available: false,
+    }),
+  ];
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(newNameCalls).toEqual(["書きかけ"]));
+  await waitFor(() => expect(nameInput()).toHaveValue("書きかけ"));
+  expect(panel().queryByRole("alert")).toBeNull();
+  expect(nameCalls).toEqual([]);
+});
+
+it("保存の応答より先に読み直しが終わっても、保存した名前の入力欄は残らない。保存中に書き足した文は残る", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "保存する名前" } });
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  newNameHold = held;
+  fireEvent.click(within(placeholder()).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(newNameCalls).toEqual(["保存する名前"]));
+  await reloadList();
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  await act(async () => {
+    release();
+  });
+  await waitFor(() =>
+    expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull(),
+  );
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "保存する名前",
+  );
+});
+
+it("書き始めた後の読み直しで一覧に増えた閉じた会話が「続ける」で開かれると、書きかけは残らず、その会話の名前は変わらない", async () => {
+  await openList();
+  startNamingNewSession();
+  fireEvent.change(placeholderInput(), { target: { value: "書きかけ" } });
+  sessions = [session({ id: "late", name: "後から増えた" })];
+  await reloadList();
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  sessions = [
+    session({ id: "late", name: "後から増えた", open: true, closed_at: null }),
+  ];
+  await reloadList();
+  await waitFor(() =>
+    expect(panel().queryByTestId("chat-session-placeholder")).toBeNull(),
+  );
+  expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull();
+  expect(nameCalls).toEqual([]);
 });

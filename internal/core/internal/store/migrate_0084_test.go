@@ -4,81 +4,81 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// 計画・対話の AI への指示の変更の記録の表 instruction_record を足す移行（版 84）。
-const migrationInstructionRecord = 84
-
-// 版 83 のストアに行を作ってから移行すると、既存の行は保たれ、新しい表は空で、決まった値だけを受ける。
-func TestMigrations_0084_InstructionRecord_KeepsExistingRowsAndCreatesAnEmptyTable(t *testing.T) {
+// 会話に名前の列（版 84）を足す移行。いまの行（開いている会話と閉じた会話）の値は変わらず、名前は空の文字列になる。
+func TestMigrations_0084_ChatSessionName_ExistingRowsKeepValuesAndGetEmptyName(t *testing.T) {
+	const prev, at = 83, "2026-12-01T00:00:00.000Z"
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
-	copyStoreAtVersion(t, path, migrationInstructionRecord-1)
-	old, err := Open(path, migrationsUpTo(t, migrationInstructionRecord-1))
+	copyStoreAtVersion(t, path, prev)
+	old, err := Open(path, migrationsUpTo(t, prev))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tableColumnInfo(t, old, "instruction_record")) != 0 {
-		t.Fatal("instruction_record exists before the migration")
+	if _, ok := tableColumnInfo(t, old, "chat_session")["name"]; ok {
+		t.Fatal("name exists before the migration")
 	}
-	insertChallenge(t, old, "a")
-	insertChallenge(t, old, "b")
+	if err := old.Write(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at, engine, model) VALUES ('closed-1', 1, '` + at + `', '` + at + `', 'codex', 'm1')`,
+			`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at) VALUES ('open-1', 0, '` + at + `', NULL)`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-
-	db, err := Open(path, migrationsUpTo(t, migrationInstructionRecord))
+	db, err := Open(path, migrationsUpTo(t, 84))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if got := userVersion(t, db); got != migrationInstructionRecord {
-		t.Errorf("user_version = %d, want %d", got, migrationInstructionRecord)
+	if got := userVersion(t, db); got != 84 {
+		t.Errorf("user_version = %d, want 84", got)
 	}
-	var challenges, records int
+	if notNull, ok := tableColumnInfo(t, db, "chat_session")["name"]; !ok || !notNull {
+		t.Errorf("chat_session.name: exists=%v notNull=%v, want a NOT NULL column", ok, notNull)
+	}
+	type row struct {
+		engineStarted       bool
+		closed              sql.NullString
+		engine, model, name string
+		startedAt           string
+	}
+	got := map[string]row{}
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM challenge`).Scan(&challenges); err != nil {
+		rows, err := tx.Query(`SELECT engine_session, engine_started, closed_at, engine, model, name, started_at FROM chat_session`)
+		if err != nil {
 			return err
 		}
-		return tx.QueryRow(`SELECT COUNT(*) FROM instruction_record`).Scan(&records)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id string
+			var r row
+			if err := rows.Scan(&id, &r.engineStarted, &r.closed, &r.engine, &r.model, &r.name, &r.startedAt); err != nil {
+				return err
+			}
+			got[id] = r
+		}
+		return rows.Err()
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if challenges != 2 || records != 0 {
-		t.Fatalf("challenges = %d (want 2), instruction_record rows = %d (want 0)", challenges, records)
+	if r := got["closed-1"]; !r.engineStarted || !r.closed.Valid || r.closed.String != at || r.engine != "codex" || r.model != "m1" || r.name != "" || r.startedAt != at {
+		t.Errorf("closed row = %+v, want its values unchanged and an empty name", r)
 	}
-
-	const at = "2026-12-01T00:00:00.000Z"
-	h := strings.Repeat("a", 64)
-	insert := func(target, kind string, p, sha any) error {
-		return db.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.Exec(`INSERT INTO instruction_record (target, kind, path, content_sha256, recorded_at) VALUES (?, ?, ?, ?, ?)`, target, kind, p, sha, at)
-			return err
-		})
+	if r := got["open-1"]; r.engineStarted || r.closed.Valid || r.engine != "claude" || r.name != "" || r.startedAt != at {
+		t.Errorf("open row = %+v, want its values unchanged and an empty name", r)
 	}
-	for name, err := range map[string]error{
-		"planner flywheel":                insert("planner", "flywheel", nil, h),
-		"chat user document":              insert("chat", "user_document", "CLAUDE.md", h),
-		"user document that is absent":    insert("chat", "user_document", "AGENTS.md", nil),
-		"user document in a subdirectory": insert("planner", "user_document", "positions/harness.md", h),
-	} {
-		if err != nil {
-			t.Errorf("%s was rejected: %v", name, err)
-		}
-	}
-	for name, err := range map[string]error{
-		"an unknown target":             insert("spec_draft", "flywheel", nil, h),
-		"an unknown kind":               insert("chat", "other", nil, h),
-		"a flywheel row with a path":    insert("chat", "flywheel", "CLAUDE.md", h),
-		"a flywheel row without a hash": insert("chat", "flywheel", nil, nil),
-		"an absolute path":              insert("chat", "user_document", "/Users/x/CLAUDE.md", h),
-		"an empty path":                 insert("chat", "user_document", "", h),
-		"a hash that is not 64 letters": insert("chat", "user_document", "CLAUDE.md", "abc"),
-	} {
-		if err == nil {
-			t.Errorf("%s was accepted", name)
-		}
+	if len(got) != 2 {
+		t.Errorf("rows = %d, want 2", len(got))
 	}
 }
