@@ -106,7 +106,9 @@ func (s *Store) loadJ8Context(ctx context.Context, threshold int) (*j8Context, e
 	return jc, nil
 }
 
-func loadJ8ContextTx(ctx context.Context, tx *sql.Tx, threshold int) (*j8Context, error) {
+// loadJ8TriggeringTx は起動の件数に入る発生（見送りの抑えを適用した後。ID の昇順）を読む。
+// J8 の入力（loadJ8ContextTx）と、サイクルを回すと進むものの数え（countImprove）が、同じ規則を使う。
+func loadJ8TriggeringTx(ctx context.Context, tx *sql.Tx, threshold int) ([]j8Candidate, error) {
 	cands, err := loadJ8Candidates(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -115,7 +117,14 @@ func loadJ8ContextTx(ctx context.Context, tx *sql.Tx, threshold int) (*j8Context
 	if err != nil {
 		return nil, err
 	}
-	cands = suppressJ8Candidates(cands, cut, threshold)
+	return suppressJ8Candidates(cands, cut, threshold), nil
+}
+
+func loadJ8ContextTx(ctx context.Context, tx *sql.Tx, threshold int) (*j8Context, error) {
+	cands, err := loadJ8TriggeringTx(ctx, tx, threshold)
+	if err != nil {
+		return nil, err
+	}
 
 	jc := &j8Context{Groups: groupJ8Candidates(cands), Triggering: len(cands)}
 	jc.Metrics = &MetricsResult{}
@@ -251,6 +260,7 @@ func groupJ8Candidates(cands []j8Candidate) []j8KeyGroup {
 // loadJ8Improvements は過去の改修課題（出どころ improvement）を新しい順に最大 10 件読む。完了した課題は、
 // 適用の時点を持てばそれを添え、未実行の release を持たなければ metrics --compare と同じ前後の指標も添える。
 func loadJ8Improvements(ctx context.Context, tx *sql.Tx) ([]j8Improvement, error) {
+	j8HeavyRead("improvements")
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, improvement_layer, improvement_target, status FROM challenge
 		 WHERE origin = ? ORDER BY id DESC LIMIT ?`,
