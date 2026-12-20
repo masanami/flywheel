@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -100,6 +101,35 @@ func chatResumeHandler(c *chatRunner) http.HandlerFunc {
 			defer cancel()
 			// 会話は開き直し終えたので、止め切れなくても成功にする（次の発言の前と、サーバの停止で止め直す）。
 			_ = c.stopProcess(ctx, a, p)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// chatSessionNameHandler は `POST …/chat/sessions/{id}/name`。本文は {"name": <文字列>} だけ（無い・文字列でない・知らない
+// キーは 400）。名前の検査は core が持つ。プロセスにも返事にも触らないので、返事が進行中でも受ける。
+func chatSessionNameHandler(c *chatRunner) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		// 構造体への復号はキーの大文字小文字を区別しないので、キーは map で受けて "name" だけを厳密に確かめる。
+		var req map[string]json.RawMessage
+		var name string
+		if ok := decodeChatBody(r, &req); !ok || len(req) != 1 || json.Unmarshal(req["name"], &name) != nil || req["name"] == nil || string(req["name"]) == "null" {
+			writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"name": <文字列>} だけを受け付ける`)
+			return
+		}
+		st, release, le := c.fleet.Acquire(r.Context(), r.PathValue("name"))
+		if le != nil {
+			writeError(w, le.Status, le.Code, le.Message)
+			return
+		}
+		defer release()
+		if err := st.SetChatSessionName(r.Context(), r.PathValue("id"), name); err != nil {
+			writeCoreError(w, err)
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

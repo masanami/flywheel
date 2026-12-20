@@ -496,6 +496,66 @@ test("会話の一覧: 1 つの会話は 2 行の枠で、課題はたたまれ�
   expect(firstHeight).toBeLessThan(lineHeight * 1.8);
 });
 
+test("会話の一覧: 名前の変更は、Tab・Enter・Space のキーだけで「名前を変える」から「保存」まで・「やめる」までできる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await (await menuItem(panel, "会話の一覧")).click();
+  // 名前を変えると文字での絞り込みが外れるので、行の位置で固定する。
+  const rows = panel.getByTestId("chat-session");
+  await expect(
+    rows.filter({ hasText: "通知メールの再送の仕様を作りたい" }),
+  ).toBeVisible();
+  const index = await rows.evaluateAll((els) =>
+    els.findIndex((el) =>
+      el.textContent?.includes("通知メールの再送の仕様を作りたい"),
+    ),
+  );
+  expect(index).toBeGreaterThanOrEqual(0);
+  const kept = rows.nth(index);
+  const firstLine = kept.locator(".chat-session-line").first();
+  const original = (
+    await firstLine.locator(".chat-session-name").innerText()
+  ).trim();
+
+  for (const [key, newName] of [
+    ["Enter", "キーで付けた名前 Enter"],
+    ["Space", "キーで付けた名前 Space"],
+  ] as const) {
+    // 保存まで: キーでフォーカスを移し、キーで押す。
+    const start = kept.getByRole("button", { name: "名前を変える" });
+    await start.focus();
+    await expect(start).toBeFocused();
+    await page.keyboard.press(key);
+    const input = kept.getByRole("textbox", { name: "会話の名前" });
+    await expect(input).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(newName);
+    await page.keyboard.press("Tab");
+    const save = kept.getByRole("button", { name: "保存" });
+    await expect(save).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(input).toHaveCount(0);
+    await expect(firstLine.locator(".chat-session-name")).toHaveText(newName);
+
+    // やめるまで: 文字を打っても、「やめる」を押せば名前は変わらない。
+    await kept.getByRole("button", { name: "名前を変える" }).focus();
+    await page.keyboard.press(key);
+    await expect(input).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("捨てる名前");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    const cancel = kept.getByRole("button", { name: "やめる" });
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(input).toHaveCount(0);
+    await expect(firstLine.locator(".chat-session-name")).toHaveText(newName);
+  }
+  expect(original).not.toBe("");
+});
+
 test("会話の一覧: 名前 60 文字・課題 33 件・一部不明の費用でも、たたんだ枠は 2 行のまま、1 行目は「…」で切れ、最小幅 280px でも枠から出ない", async ({
   page,
 }) => {
@@ -530,6 +590,7 @@ test("会話の一覧: 名前 60 文字・課題 33 件・一部不明の費用�
             cost_usd: 12.34,
             first_message: longName,
             id: "long-session",
+            name: longName,
             last_message_at: "2026-12-18T09:12:00.000Z",
             open: false,
             started_at: "2026-12-18T08:00:00.000Z",
@@ -556,7 +617,13 @@ test("会話の一覧: 名前 60 文字・課題 33 件・一部不明の費用�
   await expect(nameEl).toHaveCSS("text-overflow", "ellipsis");
   await expect(nameEl).toHaveCSS("white-space", "nowrap");
   const wide = await row.evaluate((el) => el.getBoundingClientRect().height);
-  expect(wide).toBeLessThan(lineHeight * 4);
+  // 枠の高さは、行ごとの高さ（ボタンの高さを含む）の和と枠の余白だけ。各行が 1 行に収まる（行の高さが行間の 2 倍未満）ことで 2 行を確かめる。
+  for (const h of await line.evaluateAll((els) =>
+    els.map((e) => e.getBoundingClientRect().height),
+  )) {
+    expect(h).toBeLessThan(lineHeight * 2);
+  }
+  expect(wide).toBeLessThan(lineHeight * 5);
 
   // 欄の最小幅（280px）: 名前は切れて「…」になり、2 行目だけが折り返して、枠から横にはみ出さない。
   await panel.evaluate((el) =>

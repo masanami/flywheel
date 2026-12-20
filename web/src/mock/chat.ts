@@ -35,6 +35,8 @@ interface MockSession {
   additions?: ChatAddition[];
   links: MockLink[];
   transcript_available: boolean;
+  // オーナーが付けた会話の名前。無ければ空の文字列。
+  name?: string;
 }
 
 const message = (
@@ -460,6 +462,7 @@ export function chatMock(ctx: MockContext) {
             s.messages.find((m) => m.role === "owner")?.body.slice(0, 80) ?? "",
           id: s.id,
           last_message_at: lastOwnerAt(s),
+          name: s.name ?? "",
           open: s.closed_at === null,
           started_at: s.started_at,
           transcript_available: s.transcript_available,
@@ -477,6 +480,19 @@ export function chatMock(ctx: MockContext) {
       }
       if (current) current.closed_at = new Date().toISOString();
       s.closed_at = null;
+      return {};
+    },
+    async chatSessionName(name, sessionId, sessionName) {
+      await ctx.wait();
+      const s = sessionOf(name, sessionId);
+      const trimmed = sessionName.trim();
+      if (
+        /[\r\n\u0085\u2028\u2029]/.test(trimmed) ||
+        [...trimmed].length > 60
+      ) {
+        throw new ApiError("validation_failed", "名前の形が違います", 400);
+      }
+      s.name = trimmed;
       return {};
     },
     async chatTranscript(name, sessionId) {

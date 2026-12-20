@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // このファイルは会話の一覧と、閉じた会話の続き（docs/features/chat-session.md「閉じた会話の一覧と、続き」）の
@@ -15,6 +16,43 @@ import (
 
 // ChatFirstMessageLimit は、会話の一覧に出す最初の発言の先頭の長さ（文字数）。
 const ChatFirstMessageLimit = 80
+
+// ChatSessionNameLimit は会話の名前の長さの上限（前後の空白を除いた Unicode のコードポイントの数）。
+const ChatSessionNameLimit = 60
+
+// NormalizeChatSessionName は会話の名前を検査し、前後の空白（全角を含む）を除いた値を返す。空なら名前を無くす（空の文字列を返す）。
+// 途中の改行・上限（ChatSessionNameLimit）を超える長さ・不正な UTF-8 は ErrValidation。
+func NormalizeChatSessionName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if !utf8.ValidString(name) || strings.ContainsAny(name, "\r\n\u0085\u2028\u2029") || utf8.RuneCountInString(name) > ChatSessionNameLimit {
+		return "", ErrValidation
+	}
+	return name, nil
+}
+
+// SetChatSessionName は engineSession の会話（開いている会話にも閉じた会話にも使える）の名前を変える。名前は
+// NormalizeChatSessionName で検査し、空なら名前を無くす。無い識別は ErrNotFound。断るときは何も変えない。
+// 返事が進行中でも受け、プロセスと返事には触らない。
+func (s *Store) SetChatSessionName(ctx context.Context, engineSession, name string) error {
+	name, err := NormalizeChatSessionName(name)
+	if err != nil {
+		return err
+	}
+	return s.chatWrite(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE chat_session SET name = ? WHERE engine_session = ?`, name, engineSession)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
 
 // ChatSessionChallenge は会話に紐づいた課題。
 type ChatSessionChallenge struct {
@@ -32,6 +70,8 @@ type ChatSessionSummary struct {
 	EngineSession string
 	StartedAt     time.Time
 	ClosedAt      *time.Time
+	// Name はオーナーが付けた会話の名前（無ければ空の文字列）。FirstMessage は名前があっても変えない。
+	Name string
 	// FirstMessage は最初のオーナーの発言の先頭（空白の並びは 1 つの空白にし、ChatFirstMessageLimit 文字で切る）。
 	FirstMessage string
 	// CostUSD は会話の発言の費用の合計。
@@ -60,7 +100,7 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 	out := []ChatSessionSummary{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		index := map[int64]int{}
-		if err := forEachRow(ctx, tx, `SELECT s.id, s.engine_session, s.started_at, s.closed_at, s.engine, s.cost_unknown,
+		if err := forEachRow(ctx, tx, `SELECT s.id, s.engine_session, s.started_at, s.closed_at, s.engine, s.cost_unknown, s.name,
 				COALESCE((SELECT body FROM chat_message WHERE session_id = s.id AND role = ? ORDER BY id LIMIT 1), ''),
 				COALESCE((SELECT SUM(cost_usd) FROM chat_message WHERE session_id = s.id), 0),
 				(SELECT created_at FROM chat_message WHERE session_id = s.id AND role = ? ORDER BY id DESC LIMIT 1),
@@ -73,7 +113,7 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 				closed, last   sql.NullString
 				micros         int64
 			)
-			if err := rows.Scan(&id, &sum.EngineSession, &started, &closed, &sum.Engine, &sum.CostUnknown, &first, &micros, &last, &sum.lastOwnerMessageID); err != nil {
+			if err := rows.Scan(&id, &sum.EngineSession, &started, &closed, &sum.Engine, &sum.CostUnknown, &sum.Name, &first, &micros, &last, &sum.lastOwnerMessageID); err != nil {
 				return err
 			}
 			var err error

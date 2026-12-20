@@ -92,6 +92,7 @@ const session = (o: Partial<ChatSessionSummary> = {}): ChatSessionSummary => ({
   first_message: "仕様を作りたい",
   id: "s-closed",
   last_message_at: "2026-11-24T09:12:00.000Z",
+  name: "",
   open: false,
   started_at: "2026-11-24T09:00:00.000Z",
   transcript_available: true,
@@ -108,6 +109,9 @@ let answers: [number, ChatPromptAnswerRequest][];
 let resumed: string[];
 let transcriptAsked: string[];
 let stops: number;
+let nameCalls: [string, string][];
+let nameError: ApiError | null;
+let sessionsFail: boolean;
 
 const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
   additions: [],
@@ -136,6 +140,9 @@ beforeEach(() => {
   resumed = [];
   transcriptAsked = [];
   stops = 0;
+  nameCalls = [];
+  nameError = null;
+  sessionsFail = false;
   vi.stubGlobal("EventSource", FakeEventSource);
   FakeEventSource.instances = [];
   const base = createMockApi(new MockStore(), { latencyMs: 0 });
@@ -152,7 +159,18 @@ beforeEach(() => {
       if (answerError) throw answerError;
       return {};
     },
-    chatSessions: async () => ({ sessions: structuredClone(sessions) }),
+    chatSessions: async () => {
+      if (sessionsFail) throw new ApiError("internal", "down", 500);
+      return { sessions: structuredClone(sessions) };
+    },
+    chatSessionName: async (_n, id, name) => {
+      nameCalls.push([id, name]);
+      if (nameError) throw nameError;
+      sessions = sessions.map((x) =>
+        x.id === id ? { ...x, name: name.trim() } : x,
+      );
+      return {};
+    },
     chatResume: async (_n, id) => {
       resumed.push(id);
       if (resumeError) throw resumeError;
@@ -1803,4 +1821,246 @@ it("途中経過を受けながら読んだ並びと、初めから読み込ん�
   await open();
   await panel().findByText("後");
   expect(order()).toEqual(streamed);
+});
+
+// ---- 会話の名前（S5） ----
+
+const nameInput = () =>
+  within(rows()[0] as HTMLElement).getByRole("textbox", { name: "会話の名前" });
+const rowButton = (name: string) =>
+  within(rows()[0] as HTMLElement).getByRole("button", { name });
+const reloadList = async () => {
+  await act(async () => {
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    });
+  });
+};
+
+it("1 行目は、名前・最初の発言の先頭・「新しい会話(まだ発言なし)」の順に、あるものを出す", async () => {
+  sessions = [
+    session({ id: "a", name: "付けた名前", first_message: "最初の発言" }),
+    session({ id: "b", name: "", first_message: "最初の発言 b" }),
+    session({ id: "c", name: "", first_message: "", open: true }),
+  ];
+  await openList();
+  const lines = rows().map(
+    (r) => r.querySelector(".chat-session-name")?.textContent,
+  );
+  expect(lines).toEqual([
+    "付けた名前",
+    "最初の発言 b",
+    "新しい会話(まだ発言なし)",
+  ]);
+});
+
+it("記録のある会話の 2 行目に「名前を変える」が出る。押すと 1 行目が入力欄に変わり、「保存」「やめる」が出る。始めの値は付いている名前（無ければ空）", async () => {
+  sessions = [
+    session({ id: "a", name: "付けた名前" }),
+    session({ id: "b", name: "" }),
+  ];
+  await openList();
+  const meta = rows()[0]?.querySelector(".chat-session-meta");
+  expect(meta).toHaveTextContent("名前を変える");
+  fireEvent.click(rowButton("名前を変える"));
+  expect(nameInput()).toHaveValue("付けた名前");
+  expect(rowButton("保存")).toBeEnabled();
+  expect(rowButton("やめる")).toBeEnabled();
+  expect(rows()[0]?.querySelector(".chat-session-name")).toBeNull();
+  fireEvent.click(
+    within(rows()[1] as HTMLElement).getByRole("button", {
+      name: "名前を変える",
+    }),
+  );
+  expect(
+    within(rows()[1] as HTMLElement).getByRole("textbox", {
+      name: "会話の名前",
+    }),
+  ).toHaveValue("");
+});
+
+it("閉じた会話にも、いまの会話にも、名前を書いて「保存」を押すと、1 行目がその名前になる。口へは書いた文を送り、読み直す", async () => {
+  sessions = [
+    session({
+      id: "cur",
+      open: true,
+      closed_at: null,
+      first_message: "いまの",
+    }),
+    session({ id: "old", first_message: "閉じた" }),
+  ];
+  await openList();
+  for (const [i, id, text] of [
+    [0, "cur", "いまの会話の名前"],
+    [1, "old", "通知メールの再送の仕様"],
+  ] as const) {
+    const r = within(rows()[i] as HTMLElement);
+    fireEvent.click(r.getByRole("button", { name: "名前を変える" }));
+    fireEvent.change(r.getByRole("textbox", { name: "会話の名前" }), {
+      target: { value: text },
+    });
+    fireEvent.click(r.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(rows()[i]?.querySelector(".chat-session-name")).toHaveTextContent(
+        text,
+      ),
+    );
+    expect(nameCalls.at(-1)).toEqual([id, text]);
+  }
+  expect(panel().queryByRole("textbox", { name: "会話の名前" })).toBeNull();
+});
+
+it("「やめる」を押すと、口を呼ばず、元の 1 行目に戻る。書きかけは残らない", async () => {
+  sessions = [session({ name: "元の名前" })];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.change(nameInput(), { target: { value: "書きかけ" } });
+  fireEvent.click(rowButton("やめる"));
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "元の名前",
+  );
+  expect(nameCalls).toEqual([]);
+  fireEvent.click(rowButton("名前を変える"));
+  expect(nameInput()).toHaveValue("元の名前");
+});
+
+it("名前のある会話で、空（空白だけを含む）にして保存すると、空の文を口へ送り、名前が無い状態の 1 行目に戻る", async () => {
+  sessions = [session({ name: "元の名前", first_message: "最初の発言" })];
+  await openList();
+  for (const text of ["", "  \u3000 "]) {
+    fireEvent.click(rowButton("名前を変える"));
+    fireEvent.change(nameInput(), { target: { value: text } });
+    fireEvent.click(rowButton("保存"));
+    await waitFor(() =>
+      expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+        "最初の発言",
+      ),
+    );
+    expect(nameCalls.at(-1)).toEqual(["s-closed", text]);
+    sessions = [session({ name: "元の名前", first_message: "最初の発言" })];
+    await reloadList();
+    await waitFor(() =>
+      expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+        "元の名前",
+      ),
+    );
+  }
+});
+
+it("61 文字以上の間は「60 文字まで」が出て「保存」を押せず、書いた文は切られない。前後の空白を除いて 60 文字なら押せる。絵文字は 1 文字と数える", async () => {
+  sessions = [session()];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  const long = "あ".repeat(61);
+  fireEvent.change(nameInput(), { target: { value: long } });
+  expect(screen.getByTestId("chat-session-name-limit")).toHaveTextContent(
+    "60 文字まで",
+  );
+  expect(rowButton("保存")).toBeDisabled();
+  expect(nameInput()).toHaveValue(long);
+  fireEvent.keyDown(nameInput(), { key: "Enter" });
+  expect(nameCalls).toEqual([]);
+  fireEvent.change(nameInput(), { target: { value: long.slice(1) } });
+  expect(screen.queryByTestId("chat-session-name-limit")).toBeNull();
+  expect(rowButton("保存")).toBeEnabled();
+  fireEvent.change(nameInput(), {
+    target: { value: ` \u3000${"あ".repeat(60)} ` },
+  });
+  expect(rowButton("保存")).toBeEnabled();
+  fireEvent.change(nameInput(), { target: { value: "😀".repeat(60) } });
+  expect(rowButton("保存")).toBeEnabled();
+  fireEvent.change(nameInput(), { target: { value: "😀".repeat(61) } });
+  expect(rowButton("保存")).toBeDisabled();
+});
+
+it("書きかけは、ストアの変化の知らせで一覧を読み直しても、読み直しが 1 回失敗して次に成功しても、残る", async () => {
+  sessions = [session(), session({ id: "b", first_message: "別の会話" })];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.change(nameInput(), { target: { value: "書きかけの名前" } });
+  await reloadList();
+  expect(nameInput()).toHaveValue("書きかけの名前");
+  sessionsFail = true;
+  await reloadList();
+  await waitFor(() => expect(panel().queryByTestId("chat-session")).toBeNull());
+  sessionsFail = false;
+  sessions = [session({ first_message: "読み直し後" }), session({ id: "b" })];
+  await reloadList();
+  await panel()
+    .findByText("別の会話")
+    .catch(() => undefined);
+  await waitFor(() => expect(nameInput()).toHaveValue("書きかけの名前"));
+});
+
+it("保存の口が誤りを返したら、失敗の文が出る。書いた文は入力欄に残り、もう一度保存すると付く", async () => {
+  sessions = [session()];
+  await openList();
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.change(nameInput(), { target: { value: "書いた名前" } });
+  nameError = new ApiError("validation_failed", "名前の形が違います", 400);
+  fireEvent.click(rowButton("保存"));
+  expect(await panel().findByRole("alert")).toHaveTextContent(
+    "名前の形が違います",
+  );
+  expect(nameInput()).toHaveValue("書いた名前");
+  nameError = null;
+  fireEvent.click(rowButton("保存"));
+  await waitFor(() =>
+    expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+      "書いた名前",
+    ),
+  );
+  expect(panel().queryByRole("alert")).toBeNull();
+});
+
+it("キーボードだけで、「名前を変える」から入力・Enter での保存と、Escape・「やめる」でのやめる操作ができる。IME の変換を確定する Enter では保存しない", async () => {
+  sessions = [session()];
+  await openList();
+  const start = rowButton("名前を変える");
+  start.focus();
+  fireEvent.click(start); // Enter・Space はふつうのボタンの押下になる
+  expect(nameInput()).toHaveFocus();
+  fireEvent.change(nameInput(), { target: { value: "かな" } });
+  // IME の変換を確定する Enter（isComposing・keyCode 229）は保存しない。
+  fireEvent.keyDown(nameInput(), { key: "Enter", isComposing: true });
+  fireEvent.keyDown(nameInput(), { key: "Enter", keyCode: 229 });
+  expect(nameCalls).toEqual([]);
+  fireEvent.keyDown(nameInput(), { key: "Enter" });
+  await waitFor(() => expect(nameCalls).toEqual([["s-closed", "かな"]]));
+  await waitFor(() =>
+    expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+      "かな",
+    ),
+  );
+  fireEvent.click(rowButton("名前を変える"));
+  fireEvent.keyDown(nameInput(), { key: "Escape" });
+  expect(rows()[0]?.querySelector(".chat-session-name")).toHaveTextContent(
+    "かな",
+  );
+  expect(nameCalls).toHaveLength(1);
+  // 「保存」「やめる」はふつうのボタン（Tab で届き、Enter・Space で押せる）。
+  fireEvent.click(rowButton("名前を変える"));
+  expect(rowButton("保存").tagName).toBe("BUTTON");
+  expect(rowButton("やめる").tagName).toBe("BUTTON");
+});
+
+it("名前は書いた文字のまま出る（Markdown・HTML として解釈しない）。名前 60 文字・課題 33 件でも、たたんだ枠は 1 行目の 1 要素と 2 行目の 1 要素に収まる", async () => {
+  const name = `<b>強調</b> **太字** ${"あ".repeat(40)}`.slice(0, 60);
+  sessions = [
+    session({
+      name,
+      cost_unknown: true,
+      challenges: Array.from({ length: 33 }, (_, i) =>
+        ch(`C-${i + 1}`, `課題 ${i + 1}`, "in_progress"),
+      ),
+    }),
+  ];
+  await openList();
+  const r = rows()[0] as HTMLElement;
+  expect(r.querySelector(".chat-session-name")?.textContent).toBe(name);
+  expect(r.querySelector("b")).toBeNull();
+  expect(r.querySelector("strong")).toBeNull();
+  expect(r.querySelectorAll(".chat-session-line")).toHaveLength(2);
+  expect(r.querySelector(".chat-session-challenges")).toBeNull();
 });

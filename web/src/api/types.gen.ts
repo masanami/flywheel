@@ -1615,6 +1615,7 @@ export interface ChatSessionSummary {
   first_message: string;
   id: string;
   last_message_at: string | null;
+  name: string;
   open: boolean;
   started_at: string;
   transcript_available: boolean;

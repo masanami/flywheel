@@ -69,6 +69,9 @@ const holdExplanationSchemaVersion = 81
 // provisionalReviewClassSchemaVersion は provisional_decision.review_class・summary・reason・alternatives（区分と行ごとの表示の値）を足したストアのスキーマ版（0082）。
 const provisionalReviewClassSchemaVersion = 82
 
+// chatSessionNameSchemaVersion は chat_session.name（オーナーが付けた会話の名前。空の文字列が名前の無い会話）を足したストアのスキーマ版（0083）。
+const chatSessionNameSchemaVersion = 83
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 
