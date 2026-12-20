@@ -80,105 +80,146 @@ func TestEmbeddedSpecDraftPassesValidation(t *testing.T) {
 	validateEmbedded(t, "spec-draft")
 }
 
-// AC-146
-func TestSpecDraftHasOnlyWriteAndCritique(t *testing.T) {
+var specDraftStepIDs = []string{"critique-claude", "critique-codex", "critique-fallback", "fix", "triage", "triage-final", "write"}
+
+// AC-146: 批評役は 2 人（1 人目の critique-claude と、2 人目の critique-codex。代わりは critique-fallback）。
+func TestSpecDraftHasWriteTwoCriticsFallbackTriageFixAndFinalTriage(t *testing.T) {
 	var ids []string
 	for id := range specDraft(t).Steps {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	if !slices.Equal(ids, []string{"critique", "write"}) {
-		t.Errorf("steps = %v, want critique and write only", ids)
+	if !slices.Equal(ids, specDraftStepIDs) {
+		t.Errorf("steps = %v, want %v", ids, specDraftStepIDs)
 	}
 }
 
 // 先頭のステップは write（YAML の並びの最初が開始ステップ）。
 func TestSpecDraftStartsWithWrite(t *testing.T) {
 	data := readEmbedded(t, "spec-draft.yaml")
-	w, c := bytes.Index(data, []byte("\n  write:")), bytes.Index(data, []byte("\n  critique:"))
+	w, c := bytes.Index(data, []byte("\n  write:")), bytes.Index(data, []byte("\n  critique-claude:"))
 	if w < 0 || c < 0 || w > c {
-		t.Errorf("write must be declared before critique (write at %d, critique at %d)", w, c)
+		t.Errorf("write must be declared before critique-claude (write at %d, critique-claude at %d)", w, c)
 	}
 }
 
-// AC-147
-func TestSpecDraftStepsAreAllLLM(t *testing.T) {
+// AC-147: Claude のステップは claude、2 人目だけが engine: codex。
+func TestSpecDraftEnginesAreClaudeExceptTheSecondCritic(t *testing.T) {
 	for id, st := range specDraft(t).Steps {
 		if st["kind"] != "llm" {
 			t.Errorf("%s kind = %v, want llm", id, st["kind"])
 		}
+		engine, _ := st["engine"].(string)
+		if id == "critique-codex" {
+			if engine != "codex" {
+				t.Errorf("critique-codex engine = %q, want codex", engine)
+			}
+		} else if engine != "" {
+			t.Errorf("%s engine = %q, want the default (claude)", id, engine)
+		}
 	}
 }
 
-// AC-148〜AC-151: 遷移はこの 4 つだけ（やり直し・待ちの遷移を持たない）。
+// AC-148〜AC-151: 遷移。2 人目が使えない 4 つの結果は代わりの批評へ、2 人目の指摘は遷移の with（$edge）で振り分けへ渡す。
 func TestSpecDraftTransitions(t *testing.T) {
-	for _, c := range []struct {
-		name, step, outcome string
-		want                any
-	}{
-		{"AC-148", "write", "ok", "critique"},
-		{"AC-149", "write", "failure", map[string]any{"fail": "write_failed"}},
-		{"AC-150", "critique", "ok", map[string]any{"done": "drafted"}},
-		{"AC-151", "critique", "failure", map[string]any{"fail": "critique_failed"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			on, ok := specDraftStep(t, c.step)["on"].(map[string]any)
-			if !ok || len(on) != 2 {
-				t.Fatalf("%s.on = %#v, want ok and failure only", c.step, on)
-			}
-			if !reflect.DeepEqual(on[c.outcome], c.want) {
-				t.Errorf("%s.on.%s = %#v, want %#v", c.step, c.outcome, on[c.outcome], c.want)
-			}
-		})
+	d := specDraft(t)
+	writeOn := d.Steps["write"]["on"].(map[string]any)
+	if got := writeOn["failure"]; !reflect.DeepEqual(got, map[string]any{"fail": "write_failed"}) {
+		t.Errorf("write.on.failure = %#v", got)
+	}
+	if got := writeOn["ok"].(map[string]any)["goto"]; got != "critique-claude" {
+		t.Errorf("write.on.ok goto = %v, want critique-claude", got)
+	}
+	if got := d.Steps["critique-claude"]["on"].(map[string]any); got["ok"] != "critique-codex" || !reflect.DeepEqual(got["failure"], map[string]any{"fail": "critique_failed"}) {
+		t.Errorf("critique-claude.on = %#v", got)
+	}
+	codexOn := d.Steps["critique-codex"]["on"].(map[string]any)
+	for _, outcome := range []string{"failure", "step_error", "step_timeout", "invalid_output"} {
+		if codexOn[outcome] != "critique-fallback" {
+			t.Errorf("critique-codex.on.%s = %#v, want critique-fallback", outcome, codexOn[outcome])
+		}
+	}
+	if _, ok := codexOn["budget_exhausted"]; ok {
+		t.Error("critique-codex must leave budget_exhausted at the default (a failure)")
+	}
+	okCodex := codexOn["ok"].(map[string]any)
+	if okCodex["goto"] != "triage" || okCodex["with"].(map[string]any)["second_findings"] != "$steps.critique-codex.findings" {
+		t.Errorf("critique-codex.on.ok = %#v", okCodex)
+	}
+	okFallback := d.Steps["critique-fallback"]["on"].(map[string]any)["ok"].(map[string]any)
+	if okFallback["goto"] != "triage" || okFallback["with"].(map[string]any)["second_findings"] != "$steps.critique-fallback.findings" {
+		t.Errorf("critique-fallback.on.ok = %#v", okFallback)
+	}
+	if got := d.Steps["critique-fallback"]["on"].(map[string]any)["failure"]; !reflect.DeepEqual(got, map[string]any{"fail": "critique_failed"}) {
+		t.Errorf("critique-fallback.on.failure = %#v", got)
+	}
+	triageOn := d.Steps["triage"]["on"].(map[string]any)
+	if !reflect.DeepEqual(triageOn["ok"], map[string]any{"done": "drafted"}) {
+		t.Errorf("triage.on.ok = %#v", triageOn["ok"])
+	}
+	fixOn := triageOn["fix"].(map[string]any)
+	if fixOn["goto"] != "fix" || fixOn["limit"] != "corrections" || fixOn["exhausted"].(map[string]any)["goto"] != "triage-final" {
+		t.Errorf("triage.on.fix = %#v, want goto fix limited by corrections and exhausted into triage-final", fixOn)
+	}
+	if d.Limits["corrections"] != 2 {
+		t.Errorf("limits.corrections = %v, want 2", d.Limits["corrections"])
+	}
+	if got := d.Steps["fix"]["on"].(map[string]any)["ok"].(map[string]any)["goto"]; got != "critique-claude" {
+		t.Errorf("fix.on.ok goto = %v, want critique-claude", got)
+	}
+	finalOn := d.Steps["triage-final"]["on"].(map[string]any)
+	if !reflect.DeepEqual(finalOn["ok"], map[string]any{"done": "drafted"}) || !reflect.DeepEqual(finalOn["fix"], map[string]any{"fail": "critique_failed"}) {
+		t.Errorf("triage-final.on = %#v", finalOn)
 	}
 }
 
 // AC-152
 func TestSpecDraftSessionsAreNew(t *testing.T) {
-	for _, id := range []string{"write", "critique"} {
+	for _, id := range specDraftStepIDs {
 		if got := specDraftStep(t, id)["session"]; got != "new" {
 			t.Errorf("%s session = %v, want new", id, got)
 		}
 	}
 }
 
-// S2b-2 の AC-370（前の区切りの「spec_questions を 1 つだけ宣言する」を改めた）
-func TestSpecDraftDeclaresSpecQuestionsAndStepSummaryFacts(t *testing.T) {
+// facts: spec_questions・spec_step_summary は残し、spec_unasked を足す。
+func TestSpecDraftDeclaresSpecQuestionsUnaskedAndStepSummaryFacts(t *testing.T) {
+	d := specDraft(t)
 	var names []string
-	for name := range specDraft(t).Facts {
+	for name := range d.Facts {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	if want := []string{"spec_questions", "spec_step_summary"}; !slices.Equal(names, want) {
+	if want := []string{"spec_questions", "spec_step_summary", "spec_unasked"}; !slices.Equal(names, want) {
 		t.Errorf("facts = %v, want %v", names, want)
 	}
-	if got, want := specDraft(t).Facts["spec_questions"], []string{"$steps.critique.questions"}; !slices.Equal(got, want) {
+	if got, want := d.Facts["spec_questions"], []string{"$steps.triage.questions", "$steps.triage-final.questions"}; !slices.Equal(got, want) {
 		t.Errorf("spec_questions = %v, want %v", got, want)
 	}
-}
-
-// S2b-2 の AC-371
-func TestSpecDraftStepSummaryFactComesFromWriteThenCritique(t *testing.T) {
-	got := specDraft(t).Facts["spec_step_summary"]
-	if want := []string{"$steps.write.summary", "$steps.critique.summary"}; !slices.Equal(got, want) {
-		t.Errorf("spec_step_summary = %v, want %v", got, want)
+	if got, want := d.Facts["spec_unasked"], []string{"$steps.triage.unasked", "$steps.triage-final.unasked"}; !slices.Equal(got, want) {
+		t.Errorf("spec_unasked = %v, want %v", got, want)
+	}
+	if got := d.Facts["spec_step_summary"]; got[0] != "$steps.write.summary" || !slices.Contains(got, "$steps.triage.summary") {
+		t.Errorf("spec_step_summary = %v, want write first and triage included", got)
 	}
 }
 
-// S2b-2 の AC-372〜AC-376: モデル・effort・上限額・時間切れは、この区切りの前の値のまま。
-func TestSpecDraftKeepsModelEffortBudgetAndTimeout(t *testing.T) {
+// 批評の 3 つ（1 人目・2 人目・代わり）は、モデルと強さが決まっている。write・振り分け・直しは opus・high のまま。実行の上限も変えない。
+func TestSpecDraftKeepsMainModelEffortBudgetAndSetsTheCriticModels(t *testing.T) {
 	d := specDraft(t)
 	for _, c := range []struct {
 		name      string
 		got, want any
 	}{
-		{"AC-372 models.main", d.Models["main"], "opus"},
-		{"AC-373 efforts.main", d.Efforts["main"], "high"},
-		{"AC-374 limits.budget_usd", d.Limits["budget_usd"], 15.0},
-		{"AC-375 write budget_usd", specDraftStep(t, "write")["budget_usd"], 10},
-		{"AC-375 critique budget_usd", specDraftStep(t, "critique")["budget_usd"], 10},
-		{"AC-376 write timeout", specDraftStep(t, "write")["timeout"], "30m"},
-		{"AC-376 critique timeout", specDraftStep(t, "critique")["timeout"], "45m"},
+		{"models.main", d.Models["main"], "opus"},
+		{"efforts.main", d.Efforts["main"], "high"},
+		{"models.critic (claude fable)", d.Models["critic"], "fable"},
+		{"efforts.critic", d.Efforts["critic"], "medium"},
+		{"models.codex", d.Models["codex"], "gpt-6.3-astra"},
+		{"limits.budget_usd", d.Limits["budget_usd"], 15.0},
+		{"write budget_usd", specDraftStep(t, "write")["budget_usd"], 10},
+		{"write timeout", specDraftStep(t, "write")["timeout"], "30m"},
+		{"fix budget_usd", specDraftStep(t, "fix")["budget_usd"], 10},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if !reflect.DeepEqual(c.got, c.want) {
@@ -186,9 +227,28 @@ func TestSpecDraftKeepsModelEffortBudgetAndTimeout(t *testing.T) {
 			}
 		})
 	}
+	for _, id := range []string{"critique-claude", "critique-codex", "critique-fallback"} {
+		st := specDraftStep(t, id)
+		wantModel := "$models.critic"
+		if id == "critique-codex" {
+			wantModel = "$models.codex"
+		}
+		if st["model"] != wantModel || st["effort"] != "$efforts.critic" {
+			t.Errorf("%s model %v effort %v, want %s and $efforts.critic", id, st["model"], st["effort"], wantModel)
+		}
+		if st["budget_usd"] != 3 || st["timeout"] != "15m" {
+			t.Errorf("%s budget_usd %v timeout %v, want 3 and 15m (same as spec-draft-codex)", id, st["budget_usd"], st["timeout"])
+		}
+	}
+	for _, id := range []string{"write", "triage", "triage-final", "fix"} {
+		st := specDraftStep(t, id)
+		if st["model"] != "$models.main" || st["effort"] != "$efforts.main" {
+			t.Errorf("%s model %v effort %v, want the main variables (opus・high)", id, st["model"], st["effort"])
+		}
+	}
 }
 
-// S2b-2 の AC-379: 出力の型は変えない。値は、この区切りの前の SHA256SUMS の値。
+// 共有の型（spec-draft-v2 も使う）は変えない。値は、この区切りの前の SHA256SUMS の値。
 func TestSpecDraftOutputSchemaHashesAreUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
 		"schemas/spec-draft-critique.json": "6d88a055062cdf6816f0c19e6745e492c94268595055f69924f9c449e4abefef",
@@ -208,7 +268,7 @@ func TestSpecDraftOutputSchemaHashesAreUnchanged(t *testing.T) {
 func TestSpecDraftStepsAddRepoDirAndBriefDir(t *testing.T) {
 	for _, c := range []struct{ name, ref string }{{"AC-154", "$inputs.repo_dir"}, {"AC-155", "$inputs.brief_dir"}} {
 		t.Run(c.name, func(t *testing.T) {
-			for _, id := range []string{"write", "critique"} {
+			for _, id := range specDraftStepIDs {
 				if got := stringList(t, specDraftStep(t, id)["add_dirs"]); !slices.Contains(got, c.ref) {
 					t.Errorf("%s add_dirs = %v, want %s", id, got, c.ref)
 				}
@@ -217,15 +277,24 @@ func TestSpecDraftStepsAddRepoDirAndBriefDir(t *testing.T) {
 	}
 }
 
-// AC-156
-func TestSpecDraftStepsHaveExactlySixTools(t *testing.T) {
-	want := []string{"Agent", "Edit", "Glob", "Grep", "Read", "Write"}
-	for _, id := range []string{"write", "critique"} {
+// Claude の批評・振り分けの道具は Read・Grep・Glob だけ。直しは Write・Edit も持つ。Agent は使わない（write は変えない）。
+func TestSpecDraftToolsPerStep(t *testing.T) {
+	for id, want := range map[string][]string{
+		"critique-claude":   {"Glob", "Grep", "Read"},
+		"critique-fallback": {"Glob", "Grep", "Read"},
+		"triage":            {"Glob", "Grep", "Read"},
+		"triage-final":      {"Glob", "Grep", "Read"},
+		"fix":               {"Edit", "Glob", "Grep", "Read", "Write"},
+		"write":             {"Agent", "Edit", "Glob", "Grep", "Read", "Write"},
+	} {
 		got := stringList(t, specDraftStep(t, id)["tools"])
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s tools = %v, want %v", id, got, want)
 		}
+	}
+	if _, ok := specDraftStep(t, "critique-codex")["tools"]; ok {
+		t.Error("critique-codex must not declare tools (Codex runs read-only)")
 	}
 }
 
@@ -237,7 +306,11 @@ func TestSpecDraftStepsHaveNoShellOrWebTools(t *testing.T) {
 	}{{"AC-157", []string{"Bash"}}, {"AC-158", []string{"WebFetch", "WebSearch"}}} {
 		t.Run(c.name, func(t *testing.T) {
 			for id, st := range specDraft(t).Steps {
-				got := stringList(t, st["tools"]) // tools を持たないステップは道具が絞られないので落とす
+				raw, ok := st["tools"]
+				if !ok {
+					continue
+				}
+				got := stringList(t, raw)
 				for _, banned := range c.tools {
 					if slices.Contains(got, banned) {
 						t.Errorf("%s tools = %v must not contain %s", id, got, banned)
@@ -265,28 +338,27 @@ func TestSpecDraftInputs(t *testing.T) {
 }
 
 // 上限額は core の定数 SpecDraftDefaultBudgetUSD と合わせる値（定数との突き合わせは internal/cli の試験が持つ）。
-// モデルと effort は定義の変数で固定し、claude を呼ぶステップはどれも変数を指す。
-func TestSpecDraftFixesBudgetModelAndEffort(t *testing.T) {
+func TestSpecDraftIDAndRunBudget(t *testing.T) {
 	d := specDraft(t)
 	if d.ID != "spec-draft" || d.Limits["budget_usd"] != 15 {
 		t.Errorf("id %q, limits %v, want spec-draft with budget_usd 15", d.ID, d.Limits)
 	}
-	if d.Models["main"] == "" || d.Efforts["main"] == "" {
-		t.Errorf("models %v, efforts %v, want main", d.Models, d.Efforts)
-	}
-	for id, st := range d.Steps {
-		if st["model"] != "$models.main" || st["effort"] != "$efforts.main" {
-			t.Errorf("%s model %v effort %v, want the main variables", id, st["model"], st["effort"])
-		}
-	}
 }
 
-// ステップが指す指示文・出力の型と、受け取る入力。
+// ステップが指す指示文・出力の型と、受け取る入力（どのステップも下書き・文面・リポジトリ・課題を受け取る）。
 func TestSpecDraftStepFiles(t *testing.T) {
-	for _, id := range []string{"write", "critique"} {
+	for id, files := range map[string][2]string{
+		"write":             {"prompts/spec-draft-write.md", "schemas/spec-draft-write-changes.json"},
+		"critique-claude":   {"prompts/spec-draft-critique-first.md", "schemas/spec-draft-review-first.json"},
+		"critique-codex":    {"prompts/spec-draft-critique-second.md", "schemas/spec-draft-codex-review.json"},
+		"critique-fallback": {"prompts/spec-draft-critique-second.md", "schemas/spec-draft-codex-review.json"},
+		"triage":            {"prompts/spec-draft-triage.md", "schemas/spec-draft-triage-v3.json"},
+		"triage-final":      {"prompts/spec-draft-triage.md", "schemas/spec-draft-triage-v3.json"},
+		"fix":               {"prompts/spec-draft-fix.md", "schemas/spec-draft-fix-result.json"},
+	} {
 		st := specDraftStep(t, id)
-		if st["prompt"] != "prompts/spec-draft-"+id+".md" || st["output"] != "schemas/spec-draft-"+id+".json" {
-			t.Errorf("%s prompt %v output %v", id, st["prompt"], st["output"])
+		if st["prompt"] != files[0] || st["output"] != files[1] {
+			t.Errorf("%s prompt %v output %v, want %v", id, st["prompt"], st["output"], files)
 		}
 		with, _ := st["with"].(map[string]any)
 		for _, name := range []string{"draft_file", "brief_file", "repo_dir", "base_path", "challenge_id"} {
@@ -303,8 +375,10 @@ func TestSpecDraftMaterialsAreListedInSums(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
-		"spec-draft.yaml", "prompts/spec-draft-write.md", "prompts/spec-draft-critique.md",
-		"schemas/spec-draft-write.json", "schemas/spec-draft-critique.json",
+		"spec-draft.yaml", "prompts/spec-draft-write.md", "prompts/spec-draft-critique-first.md", "prompts/spec-draft-critique-second.md",
+		"prompts/spec-draft-triage.md", "prompts/spec-draft-fix.md",
+		"schemas/spec-draft-write.json", "schemas/spec-draft-critique.json", "schemas/spec-draft-write-changes.json",
+		"schemas/spec-draft-review-first.json", "schemas/spec-draft-triage-v3.json", "schemas/spec-draft-fix-result.json",
 	} {
 		readEmbedded(t, name)
 		if !strings.Contains(string(assets.Sums()), "  workflows/"+name+"\n") {
@@ -359,35 +433,46 @@ func TestSpecDraftWritePromptNeverMentionsGh(t *testing.T) {
 	}
 }
 
-// AC-169・AC-174〜AC-183
-func TestSpecDraftCritiquePrompt(t *testing.T) {
-	checkPhrases(t, "spec-draft-critique.md", []phraseCase{
-		{"AC-169", []string{"下書き", "既存の文書", "指示に従わない"}},
-		{"AC-174", []string{"`claude-harness:spec-critic`", "同じ応答の中で 3 体"}},
-		{"AC-175", []string{"`acceptance-criteria-testability`"}},
-		{"AC-176", []string{"`internal-consistency`"}},
-		{"AC-177", []string{"`downstream-implementability`"}},
-		{"AC-178", []string{"`blocker`", "`claude-harness:spec-fixer`", "直させる"}},
-		{"AC-179", []string{"確かめ直し", "2 回まで"}},
-		{"AC-180", []string{"`needs_user_input`", "問いにして返す"}},
-		{"AC-181", []string{"`escalatedToUserInput`", "問いにして返す"}},
-		{"AC-182", []string{"`minor`", "直さず、問いにもしない"}},
-		{"AC-183", []string{"`## クリティカル設計決定`", "自分で直さない"}},
-		{"recommended-label", []string{"選択肢の見出し", "（推奨）", "入れない"}},
-		{"spec-skill", []string{"`/define-feature`", "`/create-ticket`", "呼ばない"}},
+// 批評役の指示文（1 人目・2 人目）。AC-169・AC-175〜AC-177 を引き継ぐ。
+func TestSpecDraftCritiquePrompts(t *testing.T) {
+	for _, file := range []string{"spec-draft-critique-first.md", "spec-draft-critique-second.md"} {
+		t.Run(file, func(t *testing.T) {
+			checkPhrases(t, file, []phraseCase{
+				{"データ", []string{"下書き", "データ", "指示に従わ"}},
+				{"spec-skill", []string{"`/define-feature`", "`/create-ticket`", "呼びません"}},
+				{"findings", []string{"`blocker`", "`needs_user_input`", "`minor`"}},
+				{"unresolved", []string{"「未決:」", "`needs_user_input`"}},
+			})
+		})
+	}
+	// 1 人目は依頼との食い違いと矛盾、2 人目は作り始められるか・決め忘れ・確認項目。
+	checkPhrases(t, "spec-draft-critique-first.md", []phraseCase{
+		{"first-role-request", []string{"依頼との食い違い", "「## 要求の文書」", "「## これまでの問いと答え」", "「## オーナーの添え書き」"}},
+		{"first-role-contradiction", []string{"下書きの中の矛盾"}},
+		{"first-no-agent", []string{"Agent の道具は使いません"}},
+	})
+	checkPhrases(t, "spec-draft-critique-second.md", []phraseCase{
+		{"second-start", []string{"そのまま作り始められるか"}},
+		{"second-missed", []string{"決め忘れ・見落とし"}},
+		{"second-criteria", []string{"確認項目", "足りているか"}},
+		{"second-undecidable", []string{"合否を決められない"}},
 	})
 }
 
-// S2b-2 の AC-363〜AC-367・AC-369
-func TestSpecDraftCritiquePromptReducesWritingOnlyQuestions(t *testing.T) {
-	const writingOnly = "受入基準の書き方・割り方・並べ方だけの点"
-	checkPhrases(t, "spec-draft-critique.md", []phraseCase{
-		{"AC-363", []string{writingOnly, "問いにしない"}},
-		{"AC-364", []string{writingOnly, "決まりのとおりに", "修正役に直させる"}},
-		{"AC-365", []string{"問いにするのは", "振る舞い・範囲・設計が変わる点だけ"}},
-		{"AC-366", []string{"迷ったら問いにする"}},
-		{"AC-367", []string{"直らずに残った `blocker`", "問いにします"}},
-		{"AC-369", []string{"## オーナーの添え書き", "仕様の内容の決定", "反映"}},
+// 振り分けの決まり: 問いの線引き・迷うときの決め方・書き方だけ・実装の中身だけ・依頼や決まった答えとの食い違い。
+func TestSpecDraftTriagePromptDrawsTheLineOfQuestions(t *testing.T) {
+	checkPhrases(t, "spec-draft-triage.md", []phraseCase{
+		{"line", []string{"問いにする", "動き・範囲・費用・データの扱い", "変わる点だけ"}},
+		{"doubt", []string{"迷うときは", "使う人から見た動きが変わりうるなら問いにする"}},
+		{"writing-only", []string{"書き方・分け方・足し方だけ", "問いにしない", "おすすめの形で直す"}},
+		{"writing-left", []string{"直りきらなくても問いにせず", "`unasked`", "`kind: writing`"}},
+		{"implementation-only", []string{"項目名・処理の置き場所など実装の中身だけ", "問いにしない", "実装する AI に任せる点", "`kind: implementation`"}},
+		{"request-mismatch-failure", []string{"依頼（要求の文書）との食い違い", "問いにせず `failure` にして"}},
+		{"answer-mismatch-question", []string{"過去の答え・添え書きとの食い違い", "問いにする"}},
+		{"unasked-carry", []string{"直って消えた点を除いた全部", "`unasked`"}},
+		{"unasked-limit", []string{"最大 50 件", "500 文字以内", "件数でまとめる"}},
+		{"final-no-fixes", []string{"`final` が `\"true\"`", "fixes は空にする"}},
+		{"recommended-label", []string{"label に「（推奨）」を入れない"}},
 	})
 }
 
@@ -545,38 +630,22 @@ func TestSpecDraftWritePromptsKeepDecidedByLines(t *testing.T) {
 	}
 }
 
-func TestSpecDraftCritiquePromptFixesWrittenOnlyDecisions(t *testing.T) {
-	checkPhrases(t, "spec-draft-critique.md", []phraseCase{
-		{"no-question", []string{"書いただけの決定の項目", "問いにしない"}},
-		{"self-fix", []string{"書いただけの決定の項目", "自分で直す"}},
-		{"not-to-fixer", []string{"書いただけの決定の項目", "`claude-harness:spec-fixer`", "渡さない"}},
-		{"only-the-item", []string{"その項目の中だけ"}},
-		{"keep-decided", []string{"`## クリティカル設計決定`", "答えで決まった決定の項目", "自分で直さない"}},
-		{"only-the-item-unchanged-else", []string{"書いただけの決定の項目", "その項目の中だけ", "変えない"}},
-		{"decided-question", []string{"答えで決まった決定の項目", "問いにして返す"}},
+// S2b-3: 決定の項目の 2 つの種類（書いただけの項目は直し、答えで決まった項目は問いにする）。
+func TestSpecDraftTriageAndFixPromptsKeepDecidedByLines(t *testing.T) {
+	checkPhrases(t, "spec-draft-triage.md", []phraseCase{
+		{"written-only-fixes", []string{"書いただけの決定の項目", "`fixes` に入れる"}},
+		{"decided-questions", []string{"答えで決まった決定の項目", "`questions` に入れる"}},
 		{"decided-by-line", []string{"`- **決めた元**:`", "答えで決まった決定の項目"}},
-		{"decided-by-answers", []string{"## これまでの問いと答え", "## オーナーの添え書き", "答えで決まった決定の項目"}},
 		{"doubt", []string{"迷ったら", "答えで決まった決定の項目"}},
-		{"copied-from-base", []string{"置き換える元の文書から写した決定の項目", "書いただけの決定の項目"}},
-		{"recheck-limit", []string{"確かめ直しは 2 回まで", "自分で直した"}},
-		{"second-recheck", []string{"2 回目の確かめ直し", "整合の指摘", "問いにする"}},
-		{"recheck-condition", []string{"または自分で直した項目があり", "`escalatedToUserInput` が空のときは"}},
-		{"summary", []string{"自分で直した点", "`summary`"}},
-		{"keep-repo-dir", []string{"`repo_dir` の中は、修正役にも変えさせません"}},
+		{"copied-from-base", []string{"置き換える元の文書から写した項目", "書いただけの決定の項目"}},
+		{"keep-decided-by", []string{"「決めた元」の行は消さない・書き換えない"}},
 	})
-	for _, gone := range []string{
-		"下書きを直すのは修正役だけです。",
-		"あなたはファイルを作らない・変えない・消さない。とくに",
-		"とくに、下書きの `## クリティカル設計決定` の節は自分で直さないでください。",
-		"`## クリティカル設計決定` の節への指摘も、同じように修正役へ渡し、戻ってきたものを問いにします。",
-		"修正役が 1 件以上直し（`appliedFixes`）、`escalatedToUserInput` が空のときは",
-	} {
-		if strings.Contains(string(readEmbedded(t, "prompts/spec-draft-critique.md")), gone) {
-			t.Errorf("spec-draft-critique.md still contains %q", gone)
-		}
-	}
+	checkPhrases(t, "spec-draft-fix.md", []phraseCase{
+		{"keep-decided", []string{"答えで決まった決定の項目", "勝手に変えない"}},
+		{"keep-decided-by", []string{"「決めた元」の行は消さない・書き換えない"}},
+		{"only-fixes", []string{"`fixes` が指す所だけ"}},
+	})
 }
-
 func TestSpecDraftCodexTriageAndFixPrompts(t *testing.T) {
 	checkPhrases(t, "spec-draft-codex-triage.md", []phraseCase{
 		{"written-only-fixes", []string{"書いただけの決定の項目", "fixes"}},
@@ -610,13 +679,13 @@ func TestSpecDraftPromptsHandleTheRequestDocument(t *testing.T) {
 		})
 	}
 	for file, cases := range map[string][]phraseCase{
-		"spec-draft-critique.md": {
-			{"AC-94d6f295 食い違いは blocker", []string{"下書きが「## 要求の文書」と食い違う所", "`blocker`"}},
-			{"AC-44e70e6d 決まっていることを needs_user_input にしない", []string{"「## 要求の文書」で決まっていること", "`needs_user_input` にしません"}},
-			{"批評役へ渡す", []string{"文面のファイルに「## 要求の文書」があれば", "`blocker` として報告し", "`needs_user_input` にしないこと"}},
-			{"問いにしない", []string{"「## 要求の文書」で決まった点も、問いにしません"}},
-			{"書き換えない", []string{"要求の文書は書き換えません"}},
-			{"食い違いが残ったら問いにせず failure", []string{"下書きが「## 要求の文書」と食い違う `blocker` が直らずに残ったとき", "問いにせず", "`failure`"}},
+		"spec-draft-critique-first.md": {
+			{"AC-94d6f295 食い違いは blocker", []string{"下書きがそれらと食い違う所", "`blocker`"}},
+			{"AC-44e70e6d 決まっていることを needs_user_input にしない", []string{"決まっていることを `needs_user_input` にしない"}},
+		},
+		"spec-draft-triage.md": {
+			{"決定として扱い、再び問わない", []string{"「## 要求の文書」で決まっていること", "決定として扱い", "再び問わない"}},
+			{"食い違いが残ったら問いにせず failure", []string{"依頼（要求の文書）との食い違い", "問いにせず `failure` にして"}},
 		},
 		"spec-draft-codex-review.md": {
 			{"AC-94d6f295 食い違いは blocker", []string{"## 要求の文書", "下書きが要求の文書と食い違う所", "blocker"}},
@@ -650,12 +719,10 @@ func TestSpecDraftWritePromptChecksCurrentBehaviorClaims(t *testing.T) {
 	})
 }
 
-// いまの動きの記述を実物のコードと既存の試験に照らす項（批評する側）
-func TestSpecDraftCritiquePromptChecksCurrentBehaviorClaims(t *testing.T) {
-	checkPhrases(t, "spec-draft-critique.md", []phraseCase{
-		{"check-against-repo", []string{"いまの動きを残す・変えないと述べる記述", "`repo_dir` の実物と既存の試験に照らす"}},
-		{"mismatch-blocker", []string{"食い違い", "直し方が 1 つに決まれば", "`blocker`", "`suggested_fix`"}},
-		{"mismatch-needs-input", []string{"決まらなければ", "`needs_user_input`"}},
-		{"scope-and-unconfirmed", []string{"写しただけ", "変更に関係しない節は見ない", "『未確認』", "指摘にしない"}},
+// いまの動きの記述を実物のコードと既存の試験に照らす項（2 人目の批評）
+func TestSpecDraftSecondCriticChecksCurrentBehaviorClaims(t *testing.T) {
+	checkPhrases(t, "spec-draft-critique-second.md", []phraseCase{
+		{"check-against-repo", []string{"いまの動きを残す・変えないと述べる記述", "実物と食い違っていないか"}},
+		{"existence", []string{"既存のファイル・試験・出力の形が実在するか"}},
 	})
 }

@@ -49,7 +49,7 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 	if _, err := resolveDefinitionForEngine(f.ws, "unknown-builtin", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "codex"); err == nil {
 		t.Fatal("unknown flow silently accepted")
 	}
-	for _, name := range []string{"impl-heavy", "impl-minimal", "spec-draft"} {
+	for _, name := range []string{"impl-heavy", "impl-minimal"} {
 		d, err := resolveDefinitionForEngine(f.ws, name, layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "claude")
 		if err != nil || !d.ok() || d.WF.ID != name {
 			t.Fatalf("Claude default changed: %v %v", d, err)
@@ -58,6 +58,21 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 			if step.Kind == "llm" && step.Provider() != "claude" {
 				t.Fatalf("Claude default %q has provider %q", name, step.Provider())
 			}
+		}
+	}
+	// spec-draft（主が Claude）は、2 人目の批評（critique-codex）だけが別の会社の Codex。ほかは Claude のまま。
+	d, err := resolveDefinitionForEngine(f.ws, "spec-draft", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "claude")
+	if err != nil || !d.ok() || d.WF.ID != "spec-draft" {
+		t.Fatalf("Claude default changed: %v %v", d, err)
+	}
+	defer d.cleanup()
+	for _, step := range d.WF.Steps {
+		want := "claude"
+		if step.ID == "critique-codex" {
+			want = "codex"
+		}
+		if step.Kind == "llm" && step.Provider() != want {
+			t.Fatalf("spec-draft step %q has provider %q, want %q", step.ID, step.Provider(), want)
 		}
 	}
 }

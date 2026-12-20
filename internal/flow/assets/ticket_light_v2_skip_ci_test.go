@@ -22,7 +22,6 @@ func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing
 	for name, want := range map[string]string{
 		"spec-draft-codex.yaml":    "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
 		"spec-draft-v2.yaml":       "f02dc5657bf6e9d45ef749b44356022d15d7eab1c53d6aa0047f9505389b1030",
-		"spec-draft.yaml":          "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
 		"prompts/ticket-commit.md": "17f6f6b04503d1af6e98de45845e865acd6f63875b9d7ef3182fbc670fcae68e",
 		"prompts/sync-resolve.md":  "860bdffb6bddd6fb4ce398830d38ed5c91e0da65986991df207cbb07839b603a",
 	} {

@@ -179,9 +179,6 @@ func TestSpecDraftV2SharesTheOldOutputSchemas(t *testing.T) {
 // AC-7cef85e1: 旧版と Codex 版の定義を固定する。指示文は #2093 の粒度見直し後の値。
 func TestSpecDraftV2LeavesTheOldDefinitionAndPromptsUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
-		"spec-draft.yaml":                 "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
-		"prompts/spec-draft-write.md":     "bebd77d8f6cd84132cbcf0f27ea38cbebaa47093ea63af02e04f1aaa9e1f8fa8",
-		"prompts/spec-draft-critique.md":  "100093e0bcdd42f252d0da69f4c66fb10483176a3c2d5e4494155027049f29e1",
 		"spec-draft-codex.yaml":           "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
 		"prompts/spec-draft-codex-fix.md": "1de7dfeb2b1155d4deeda2ed6f82328cb9e863533e9fa4f03c6ecc0d93aad0ae",
 	} {

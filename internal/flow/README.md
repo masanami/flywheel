@@ -140,6 +140,7 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - **`facts` に配列の欄を載せる**: 写した元の `facts` は、出力の型が文字列の欄だけ。配列の欄も宣言できるようにし、値は `encoding/json` の既定の直列化（空白なし・要素とキーは出力の順）の文字列にして載せる。配列を宣言した欄が `null`・欠けている・配列でないときは値なしにする（前の値も残さない）。オブジェクト・数値・真偽の欄は、定義の読み込みで誤り。契約の JSON の形（名前 → 文字列）と版は変えない。
 - **`llm` のステップのキー `tools`**: 道具の名前の並び（1 件以上）。書いたステップだけ、claude の起動の引数に `--tools <名前をカンマでつないだもの>` を足す。
 - **`flow start --budget-usd <額>`**: 正の数。フロー `spec-draft` のときだけ受け付け（ほかのフローでは使い方の誤り）、渡した額をその実行の `limits.budget_usd` にする。
+- **Codex のステップの読み取り専用**: `engine/codex.go` は、読み取り専用の起動（`codex.ReadOnlyThreadParams`）を、系統が `spec-draft-codex` のフローに加えて `spec-draft` の `engine: codex` のステップ（2 人目の批評 `critique-codex`）にも使う。下書きの版の照合と書き出し（`SpecDraftVersion`・`draftSnapshot`）は `spec-draft-codex` だけで、`spec-draft` の Codex のステップは下書きを読むだけで書き換えない。`spec-draft` は、2 人目が使えないとき（`step_error`・`step_timeout`・`invalid_output`・`failure`）に代わりの批評（`critique-fallback`）へ進み、2 人目の指摘は遷移の `with`（`$edge`）で振り分けへ渡す。
 
 ### ステップの一覧の出力
 
