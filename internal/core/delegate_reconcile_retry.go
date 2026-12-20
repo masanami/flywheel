@@ -33,6 +33,12 @@ type pendingReconcileRetry struct {
 
 // loadPendingReconcileRetry は課題 cid が照合のやり直しの対象なら、その内容を返す（対象でなければ nil）。
 func loadPendingReconcileRetry(ctx context.Context, tx *sql.Tx, cid int64) (*pendingReconcileRetry, error) {
+	return loadPendingReconcileRetryWith(ctx, tx, cid, false)
+}
+
+// loadPendingReconcileRetryWith の countOnly が真なら、数えるだけなので、履歴の run の出力・誤りを読まない
+// （判定が見るのは、最後の委譲の run の結果と終了時刻・J5 の run の ID・保留だけ。返す Run の Output は空になる）。
+func loadPendingReconcileRetryWith(ctx context.Context, tx *sql.Tx, cid int64, countOnly bool) (*pendingReconcileRetry, error) {
 	var n int
 	var runID, mark sql.NullInt64
 	var branch sql.NullString
@@ -44,7 +50,11 @@ func loadPendingReconcileRetry(ctx context.Context, tx *sql.Tx, cid int64) (*pen
 	if err != nil {
 		return nil, err
 	}
-	h, err := loadLaunchHistory(ctx, tx, cid)
+	var reads *historyReads
+	if countOnly {
+		reads = &historyReads{noOutputs: true}
+	}
+	h, err := loadLaunchHistoryWith(ctx, tx, cid, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -107,9 +117,14 @@ func clearReconcileSupervisorMark(ctx context.Context, tx *sql.Tx, challengeID i
 // splitReconcileRetries は委譲の対象の課題の ID を、照合のやり直しの対象とそれ以外に分ける
 // （どちらも ids の順を保つ）。
 func (s *Store) splitReconcileRetries(ctx context.Context, ids []int64) (retries []*pendingReconcileRetry, rest []int64, err error) {
+	return s.splitReconcileRetriesWith(ctx, ids, false)
+}
+
+// splitReconcileRetriesWith の countOnly は loadPendingReconcileRetryWith と同じ（数えだけの呼び出し用）。
+func (s *Store) splitReconcileRetriesWith(ctx context.Context, ids []int64, countOnly bool) (retries []*pendingReconcileRetry, rest []int64, err error) {
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		for _, cid := range ids {
-			p, err := loadPendingReconcileRetry(ctx, tx, cid)
+			p, err := loadPendingReconcileRetryWith(ctx, tx, cid, countOnly)
 			if err != nil {
 				return err
 			}

@@ -71,7 +71,7 @@ type Card struct {
 	Progress *Progress
 }
 
-// CardRuns は、課題のカードの導出に要る run（終了済みを含む）を、ストアから読んだ時点のまま持つ。
+// CardRuns は、課題のカードの導出に要る run（終わっていない run の心拍だけ。終わった run は読まない）を、ストアから読んだ時点のまま持つ。
 // ストアの読み取りと、外部（GitHub）の応答を待つ導出を、別の借りに分けずに済ませるために使う。
 type CardRuns struct {
 	runs  []*runRow
@@ -104,17 +104,22 @@ func (s *Store) loadCardRunsTx(ctx context.Context, tx *sql.Tx, challenge Challe
 	var runs []*runRow
 	var slots []string
 	if id, ok := parseChallengeID(challenge.ID); ok {
-		rows, err := tx.QueryContext(ctx, runSelectColumns+" WHERE challenge_id = ? ORDER BY started_at ASC", id)
+		// カードに要るのは、終わっていない run の心拍だけ。出力・誤りの全文を含む列は読まず、終わった run も読まない。
+		rows, err := tx.QueryContext(ctx, `SELECT heartbeat_at FROM run WHERE challenge_id = ? AND ended_at IS NULL AND (result IS NULL OR result = '') ORDER BY started_at ASC`, id)
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			r, err := scanRunRow(rows)
+			var hb string
+			if err := rows.Scan(&hb); err != nil {
+				return nil, err
+			}
+			hbAt, err := parseTimestamp(hb)
 			if err != nil {
 				return nil, err
 			}
-			runs = append(runs, r)
+			runs = append(runs, &runRow{HeartbeatAt: hbAt})
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
