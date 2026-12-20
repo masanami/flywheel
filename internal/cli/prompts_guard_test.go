@@ -250,6 +250,7 @@ func TestForbiddenTerms_DetectsJ8ClosedValues(t *testing.T) {
 // 設定の変更のコマンド（settings set）の語（settings・set）と、大きさごとの枠のフラグ（--size-budget）の語 budget と、同時に動かす数のフラグ（--max-parallel-runs）の語 runs も外す。
 // 分類した後の優先度を変えるコマンド（priority。flywheel#1726）の語 priority も外す。
 // 仮決めの確認で使うコマンドの語（provisional・confirm・correct）も外す。
+// 分けるかの問いへの回答の選択肢の識別（`answer --option split`）の語 split も外す。
 func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
 	t.Parallel()
 	terms := chatForbiddenTerms()
@@ -301,7 +302,7 @@ func chatForbiddenTerms() []string {
 		return s == "answer" || s == "create" || s == "status" || s == "cycle" || s == "stop" || s == "replan" ||
 			s == "show" || s == "list" || s == "approve" || s == "reject" || s == "pass" ||
 			s == "provisional" || s == "confirm" || s == "correct" ||
-			s == "requirement" || s == "dep" || s == "add" || s == "取り下げ" || s == "settings" || s == "set" || s == "budget" || s == "runs" || s == "priority"
+			s == "requirement" || s == "dep" || s == "add" || s == "取り下げ" || s == "settings" || s == "set" || s == "budget" || s == "runs" || s == "priority" || s == "split"
 	})
 }
 
