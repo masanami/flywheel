@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -337,5 +338,99 @@ func TestReadCancel_DetailWaitingForChecksDoesNotCacheCancellation(t *testing.T)
 	}
 	if !strings.Contains(rec.Body.String(), "waiting_ci") {
 		t.Errorf("「CI の結果待ち」の印が無い: %s", rec.Body.String())
+	}
+}
+
+// 一覧・状況の読み取りが実際の処理の途中（challenge 表の 1 行目）で止まっている間も、会話の API の読み取り
+// （chatGetHandler）と、対話の返事の記録の書き込みは、その終わりを待たずに終わる。確かめた後に止めを解くと、
+// 一覧・状況の要求も終わる。順番はチャネルで作り、時間の上限は失敗のときに止まり続けないためだけに使う。
+func TestReadsInFlightDoNotBlockChatReadOrReplyWrite(t *testing.T) {
+	for _, endpoint := range []string{"challenges", "status"} {
+		t.Run(endpoint, func(t *testing.T) {
+			ws := browseWorkspace(t)
+			fleet := NewFleet([]core.FleetWorkspace{{Name: "w", Path: ws}})
+			t.Cleanup(fleet.Close)
+			ctx := context.Background()
+
+			st, release, le := fleet.Acquire(ctx, "w")
+			if le != nil {
+				t.Fatal(le.Message)
+			}
+			turn, err := st.PostChatMessageWithEngine(ctx, "こんにちは", nil, nil, "claude") // 返事の行（replying）を作っておく
+			release()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			mux := http.NewServeMux()
+			mux.HandleFunc("/api/v1/workspaces/{name}/challenges", challengesHandler(fleet, newCheckCache(defaultCheckTTL), time.Now))
+			mux.HandleFunc("/api/v1/workspaces/{name}/status", statusHandler(fleet, newCheckCache(defaultCheckTTL), newIssueCache(defaultIssueListTTL)))
+			mux.HandleFunc("/api/v1/workspaces/{name}/chat", chatGetHandler(fleet))
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+
+			hook := coretest.NewSlowTable(t, ws, "challenge")
+			slowDone := make(chan int, 1)
+			go func() {
+				res, err := http.Get(srv.URL + "/api/v1/workspaces/w/" + endpoint)
+				if err != nil {
+					slowDone <- -1
+					return
+				}
+				_, _ = io.Copy(io.Discard, res.Body)
+				_ = res.Body.Close()
+				slowDone <- res.StatusCode
+			}()
+			select {
+			case <-hook.Started: // 一覧・状況の読み取りが走っていて、止まっている
+			case <-time.After(30 * time.Second):
+				t.Fatal("the slow read never started")
+			}
+
+			work := make(chan error, 1)
+			go func() {
+				res, err := http.Get(srv.URL + "/api/v1/workspaces/w/chat") // 会話の API
+				if err != nil {
+					work <- err
+					return
+				}
+				_ = res.Body.Close()
+				if res.StatusCode != http.StatusOK {
+					work <- fmt.Errorf("chat GET = %d", res.StatusCode)
+					return
+				}
+				st, release, le := fleet.Acquire(ctx, "w")
+				if le != nil {
+					work <- errors.New(le.Message)
+					return
+				}
+				defer release()
+				work <- st.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, core.ChatStateDone, nil, nil) // 返事の記録の書き込み
+			}()
+			select {
+			case err := <-work:
+				if err != nil {
+					t.Fatalf("chat read / reply write while %s is blocked: %v", endpoint, err)
+				}
+			case <-time.After(30 * time.Second): // 失敗のときに止まり続けないための上限。成功の判定には使わない
+				hook.Release()
+				t.Fatalf("chat read / reply write waited for the in-flight %s read", endpoint)
+			}
+			select {
+			case code := <-slowDone:
+				t.Fatalf("%s finished (%d) before the hook was released", endpoint, code)
+			default:
+			}
+
+			hook.Release()
+			select {
+			case code := <-slowDone:
+				if code != http.StatusOK {
+					t.Errorf("%s after release = %d, want 200", endpoint, code)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatalf("%s did not finish after release", endpoint)
+			}
+		})
 	}
 }

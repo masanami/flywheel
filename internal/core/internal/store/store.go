@@ -230,8 +230,7 @@ func openWithOptions(path string, migrations []Migration, opts openOptions) (*DB
 		return nil, fmt.Errorf("store: open %s: %w", path, classifyErr(err))
 	}
 	// プロセス内の書き込み接続は 1 本に絞る（クリティカル設計決定 2）。
-	// 読み取りも同じ 1 本を共有する（M1 は CLI が 1 コマンド 1 プロセスで
-	// 完結するため、プロセス内の読み書きの直列化は許容できる簡素化）。
+	// 読み取りはこの 1 本を共有せず、別の接続（db.Read）で行う。ここで絞るのは書き込みの 1 本だけ。
 	sqlDB.SetMaxOpenConns(1)
 
 	version, err := readUserVersion(sqlDB)
