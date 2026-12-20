@@ -557,7 +557,13 @@ test("会話の一覧: 名前 60 文字・課題 33 件・一部不明の費用�
   await expect(nameEl).toHaveCSS("text-overflow", "ellipsis");
   await expect(nameEl).toHaveCSS("white-space", "nowrap");
   const wide = await row.evaluate((el) => el.getBoundingClientRect().height);
-  expect(wide).toBeLessThan(lineHeight * 4);
+  // 枠の高さは、行ごとの高さ（ボタンの高さを含む）の和と枠の余白だけ。各行が 1 行に収まる（行の高さが行間の 2 倍未満）ことで 2 行を確かめる。
+  for (const h of await line.evaluateAll((els) =>
+    els.map((e) => e.getBoundingClientRect().height),
+  )) {
+    expect(h).toBeLessThan(lineHeight * 2);
+  }
+  expect(wide).toBeLessThan(lineHeight * 5);
 
   // 欄の最小幅（280px）: 名前は切れて「…」になり、2 行目だけが折り返して、枠から横にはみ出さない。
   await panel.evaluate((el) =>
