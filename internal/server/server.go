@@ -85,6 +85,7 @@ func newServer(ln net.Listener, workspaces []core.FleetWorkspace, cfg eventsConf
 func newServerWithLauncher(ln net.Listener, workspaces []core.FleetWorkspace, cfg eventsConfig, launch CycleStarter) *Server {
 	cfg = cfg.withDefaults()
 	s := &Server{ln: ln, fleet: NewFleet(workspaces), checks: newCheckCache(defaultCheckTTL), done: make(chan struct{}), cfg: cfg, hub: newEventHub(workspaces)}
+	s.checks.publish = s.hub.publish
 	s.chat = newChatRunner(s.fleet)
 	// 前の起動が落ちて残った返事と確認を片付ける（ストアの無いワークスペースは飛ばす）。
 	// 待ち受けを始める前（要求を受ける前）に済ませる。
@@ -157,6 +158,7 @@ func (s *Server) Shutdown() error {
 	}
 	// 対話の欄のプロセスは、ストアを閉じる前にすべて止める。
 	s.chat.stopAll()
+	s.checks.close() // 裏で聞いている GitHub への問い合わせを止めて、終わりを待つ
 	s.hub.wait()
 	s.fleet.Close()
 	return err

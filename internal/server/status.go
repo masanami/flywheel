@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
+	"sort"
 	"sync"
 	"time"
 
@@ -16,14 +18,34 @@ import (
 // defaultCheckTTL は PR ごとのチェックの取得結果（成功・失敗とも）を保持する時間。
 const defaultCheckTTL = 60 * time.Second
 
-// checkCache は PR ごとのチェックの取得結果を、取得した時刻から ttl だけ保持する。
-// 保持するのはこれだけで、waiting_external の候補は要求ごとに core が導き直す。
+// checkIdleFactor は、要求されなくなった PR の項目を捨てるまでの長さ（ttl の倍数）。
+const checkIdleFactor = 10
+
+// errCheckPending は、まだ結果を持たない PR を一覧・状況が読んだときに返す（取得に失敗したときと同じく印を付けない）。
+var errCheckPending = errors.New("PR のチェックの結果をまだ持っていません")
+
+// checkCache は PR ごとのチェックの取得結果を持つ。持つのはこれだけで、waiting_external の候補は要求ごとに
+// core が導き直す。一覧と状況は持っている結果ですぐ返し（60 秒を過ぎた結果も次の返事までは使う）、
+// 持っていない・過ぎた PR は裏で聞く（PR ごとに ttl に 1 回まで、同じ PR への問い合わせは同時に 1 つ）。
+// 結果が初めて得られたとき・前と変わったときだけ、その PR を待っていたワークスペースへ合図を出す。
 type checkCache struct {
 	ttl time.Duration
 	now func() time.Time
+	// publish はワークスペースの名前で変化の合図を出す（Server が hub の publish を入れる。nil なら出さない）。
+	publish func(name string)
+	// onComplete は問い合わせが 1 件終わるたびに（合図の後で）呼ばれる。試験が待ち合わせに使う。
+	onComplete func()
+
+	// newSource は要求ごとの取得の口（既定は gh。組み立てられなければ unavailableCheckSource）。
+	newSource func() core.UpstreamCheckSource
+
+	baseCtx context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
 
 	mu      sync.Mutex
-	entries map[checkKey]checkEntry
+	closed  bool
+	entries map[checkKey]*checkEntry
 }
 
 type checkKey struct {
@@ -32,52 +54,205 @@ type checkKey struct {
 }
 
 type checkEntry struct {
-	at     time.Time
-	checks core.UpstreamPullRequestChecks
-	err    error
+	has      bool // 結果（成功か失敗）を持っている
+	at       time.Time
+	checks   core.UpstreamPullRequestChecks
+	err      error
+	flight   *checkFlight        // 問い合わせの最中なら非 nil
+	waiters  map[string]struct{} // 結果を待っているワークスペース
+	lastUsed time.Time
 }
+
+// checkFlight は 1 つの PR への問い合わせ 1 件。終わると done が閉じる。
+type checkFlight struct{ done chan struct{} }
 
 func newCheckCache(ttl time.Duration) *checkCache {
-	return &checkCache{ttl: ttl, now: time.Now, entries: map[checkKey]checkEntry{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &checkCache{ttl: ttl, now: time.Now, newSource: newGitHubSource, baseCtx: ctx, cancel: cancel, entries: map[checkKey]*checkEntry{}}
 }
 
-// source は src の取得結果をこのキャッシュ越しに返す取得の口。
-func (c *checkCache) source(src core.UpstreamCheckSource) core.UpstreamCheckSource {
-	return cachedChecks{cache: c, src: src}
-}
-
-type cachedChecks struct {
-	cache *checkCache
-	src   core.UpstreamCheckSource
-}
-
-func (cc cachedChecks) GetPullRequestChecks(ctx context.Context, repo string, number int) (core.UpstreamPullRequestChecks, error) {
-	c := cc.cache
-	key := checkKey{repo, number}
+// close は裏の問い合わせを止め、終わりを待つ。以後は問い合わせを始めない。
+func (c *checkCache) close() {
 	c.mu.Lock()
-	if e, ok := c.entries[key]; ok {
-		if c.now().Sub(e.at) < c.ttl {
-			c.mu.Unlock()
-			return e.checks, e.err
-		}
-		delete(c.entries, key)
-	}
+	c.closed = true
 	c.mu.Unlock()
+	c.cancel()
+	c.wg.Wait()
+}
 
-	checks, err := cc.src.GetPullRequestChecks(ctx, repo, number)
-	if ctx.Err() != nil {
-		return checks, err // 要求の取り消しによる失敗は保持しない
-	}
-	c.mu.Lock()
+// entry は key の項目を返す（無ければ作る）。c.mu を持って呼ぶ。
+func (c *checkCache) entry(key checkKey, ws string) *checkEntry {
 	now := c.now()
-	for k, e := range c.entries { // 期限切れの項目を掃除する（再び要求されない PR が残り続けないように）
-		if now.Sub(e.at) >= c.ttl {
+	for k, e := range c.entries { // 使われなくなった項目を捨てる
+		if e.flight == nil && now.Sub(e.lastUsed) >= c.ttl*checkIdleFactor {
 			delete(c.entries, k)
 		}
 	}
-	c.entries[key] = checkEntry{at: now, checks: checks, err: err}
+	e, ok := c.entries[key]
+	if !ok {
+		e = &checkEntry{waiters: map[string]struct{}{}}
+		c.entries[key] = e
+	}
+	e.lastUsed = now
+	e.waiters[ws] = struct{}{}
+	return e
+}
+
+func (e *checkEntry) fresh(now time.Time, ttl time.Duration) bool {
+	return e.has && now.Sub(e.at) < ttl
+}
+
+// usableSource は取得の口を作る。組み立てられなければ nil。
+func (c *checkCache) usableSource() core.UpstreamCheckSource {
+	src := c.newSource()
+	if _, failed := src.(unavailableCheckSource); failed {
+		return nil
+	}
+	return src
+}
+
+// prefetch は候補のすべての PR の取得を、先頭の結果を待たずに始める（一覧・状況用）。
+func (c *checkCache) prefetch(ws string, cands []core.WaitingExternalCandidate) {
+	src := c.background(ws)
+	for _, cand := range cands {
+		for _, pr := range cand.PullRequests() {
+			_, _ = src.GetPullRequestChecks(context.Background(), pr.Repo, pr.Number)
+		}
+	}
+}
+
+// background は ws のための、持っている結果ですぐ返す取得の口を返す（一覧・状況用）。
+func (c *checkCache) background(ws string) core.UpstreamCheckSource {
+	return backgroundChecks{c: c, ws: ws}
+}
+
+// request は ws のための、返事を待つ取得の口を返す（課題の詳細用）。
+func (c *checkCache) request(ws string) core.UpstreamCheckSource {
+	return requestChecks{c: c, ws: ws}
+}
+
+type backgroundChecks struct {
+	c  *checkCache
+	ws string
+}
+
+func (b backgroundChecks) GetPullRequestChecks(_ context.Context, repo string, number int) (core.UpstreamPullRequestChecks, error) {
+	c := b.c
+	key := checkKey{repo, number}
+	src := c.usableSource()
+	if src == nil { // gh を組み立てられないときは、保持した結果も使わず、印を付けずに返す（保持しない）
+		return core.UpstreamPullRequestChecks{}, errCheckPending
+	}
+	c.mu.Lock()
+	e := c.entry(key, b.ws)
+	need := e.flight == nil && !c.closed && (!e.has || !e.fresh(c.now(), c.ttl))
+	if need {
+		f := &checkFlight{done: make(chan struct{})}
+		e.flight = f
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			checks, err := src.GetPullRequestChecks(c.baseCtx, repo, number)
+			c.complete(key, f, checks, err, c.baseCtx.Err() == nil)
+		}()
+	}
+	has, checks, err := e.has, e.checks, e.err
 	c.mu.Unlock()
+	if !has {
+		return core.UpstreamPullRequestChecks{}, errCheckPending
+	}
 	return checks, err
+}
+
+type requestChecks struct {
+	c  *checkCache
+	ws string
+}
+
+func (r requestChecks) GetPullRequestChecks(ctx context.Context, repo string, number int) (core.UpstreamPullRequestChecks, error) {
+	c := r.c
+	key := checkKey{repo, number}
+	for {
+		if c.usableSource() == nil {
+			return core.UpstreamPullRequestChecks{}, errCheckPending
+		}
+		c.mu.Lock()
+		e := c.entry(key, r.ws)
+		if e.fresh(c.now(), c.ttl) {
+			checks, err := e.checks, e.err
+			c.mu.Unlock()
+			return checks, err
+		}
+		if f := e.flight; f != nil { // 同じ PR を聞いている最中なら、その結果を待つ（待つのだけをやめられる）
+			c.mu.Unlock()
+			select {
+			case <-f.done:
+				continue
+			case <-ctx.Done():
+				return core.UpstreamPullRequestChecks{}, ctx.Err()
+			}
+		}
+		src := c.usableSource()
+		if src == nil || c.closed {
+			c.mu.Unlock()
+			return core.UpstreamPullRequestChecks{}, errCheckPending
+		}
+		f := &checkFlight{done: make(chan struct{})}
+		e.flight = f
+		c.mu.Unlock()
+		checks, err := src.GetPullRequestChecks(ctx, repo, number)
+		c.complete(key, f, checks, err, ctx.Err() == nil)
+		return checks, err // 取り消しによる失敗は complete が保持しない
+	}
+}
+
+// complete は問い合わせ f の終わりを記録する。store が偽（取り消された）なら結果を保持しない。
+// 結果が初めて得られた（成功した）か、前と変わったときは、待っていたワークスペースへ合図を出す。
+func (c *checkCache) complete(key checkKey, f *checkFlight, checks core.UpstreamPullRequestChecks, err error, store bool) {
+	var notify []string
+	c.mu.Lock()
+	e := c.entries[key]
+	if e != nil && e.flight == f {
+		e.flight = nil
+		if !store && c.baseCtx.Err() == nil {
+			// 詳細の取り消しで止まった問い合わせに、一覧・状況が合流していたかもしれない。待っていた画面へ合図し、
+			// 読み直しの中で裏の問い合わせを始め直させる。
+			for ws := range e.waiters {
+				notify = append(notify, ws)
+			}
+			e.waiters = map[string]struct{}{}
+		}
+		if store {
+			prevOK := e.has && e.err == nil
+			changed := false
+			if err == nil {
+				changed = !prevOK || !reflect.DeepEqual(e.checks, checks)
+			} else {
+				changed = prevOK
+			}
+			e.has, e.at, e.checks, e.err = true, c.now(), checks, err
+			if err != nil {
+				e.checks = core.UpstreamPullRequestChecks{}
+			}
+			if changed {
+				for ws := range e.waiters {
+					notify = append(notify, ws)
+				}
+				e.waiters = map[string]struct{}{}
+			}
+		}
+	}
+	close(f.done)
+	c.mu.Unlock()
+	if c.publish != nil {
+		sort.Strings(notify)
+		for _, ws := range notify {
+			c.publish(ws)
+		}
+	}
+	if c.onComplete != nil {
+		c.onComplete()
+	}
 }
 
 // newGitHubIssueSource は要求ごとに gh を探して、上流の Issue を読む口を作る。組み立てに失敗したら
@@ -106,15 +281,6 @@ func newGitHubSource() core.UpstreamCheckSource {
 		return unavailableCheckSource{err: err}
 	}
 	return client
-}
-
-// checkSource は要求ごとに gh を探して取得の口を作り、PR ごとの保持を通す。
-func (c *checkCache) checkSource() core.UpstreamCheckSource {
-	src := newGitHubSource()
-	if _, failed := src.(unavailableCheckSource); failed {
-		return src
-	}
-	return c.source(src)
 }
 
 // statusHandler は GET /api/v1/workspaces/{name}/status。本文は
@@ -207,7 +373,8 @@ func statusOverview(ctx context.Context, fleet *Fleet, name string, checks *chec
 			}
 		}
 	}
-	ov.WaitingExternal = core.ResolveWaitingExternal(ctx, cands, checks.checkSource())
+	checks.prefetch(name, cands)
+	ov.WaitingExternal = core.ResolveWaitingExternal(ctx, cands, checks.background(name))
 	// 動いているバイナリのコミット（`flywheel status --json` と同じ値。Issue #593）。読めなければ空のまま
 	// で、view が "unknown" にする。
 	if v, err := core.ReadVersion(); err == nil {
