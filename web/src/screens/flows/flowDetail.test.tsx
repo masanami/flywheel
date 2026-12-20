@@ -418,6 +418,9 @@ it("AC-a4a73f6e・AC-e12d5c76: 小さなタブ「定義 / 実績 / ベンチマ�
   ]);
   expect(screen.getByTestId("flow-graph")).toBeInTheDocument();
   fireEvent.click(sub[1] as HTMLElement);
+  // 詳細の小さな「実績」には、「着手まで」「実装」の切り替えを置かない。
+  expect(screen.queryByTestId("eval-switch")).toBeNull();
+  expect(screen.queryByText("着手まで")).toBeNull();
   expect(screen.queryByTestId("flow-stats-none")).toBeNull();
   expect(screen.queryByTestId("flow-graph")).toBeNull();
   fireEvent.click(sub[2] as HTMLElement);

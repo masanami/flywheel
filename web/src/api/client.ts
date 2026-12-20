@@ -1,6 +1,7 @@
 import { ApiError } from "./error.ts";
 import type {
   ApprovalSummaryResponse,
+  BeforeStartMetricsResponse,
   BenchmarkResultsResponse,
   BenchmarkSetListResponse,
   BenchmarkStatusResponse,
@@ -183,6 +184,11 @@ export interface ReadApi {
     name: string,
     filter?: FlowMetricsFilter,
   ): Promise<FlowMetricsResponse>;
+  // 「着手まで」の前と後の比べ（読み取りだけ）。change は一覧にある変更の日付（YYYY-MM-DD）。省けばいちばん新しい変更。
+  beforeStartMetrics(
+    name: string,
+    change?: string,
+  ): Promise<BeforeStartMetricsResponse>;
   // ベンチマーク（読み取りだけ）。題材の組・進み具合（作った順）・成績。成績の set は default か full、run は実行の識別（題材ごとの結果も返す）、flow は内部の名前（その行だけ）。
   benchmarkSets(name: string): Promise<BenchmarkSetListResponse>;
   benchmarkRuns(name: string): Promise<BenchmarkStatusResponse>;
@@ -436,6 +442,12 @@ const readApi: ReadApi = {
     get<FlowMetricsResponse>(
       `${ws(name)}/flow-metrics${flowMetricsQuery(filter)}`,
     ),
+  beforeStartMetrics: (name, change) =>
+    get<BeforeStartMetricsResponse>(
+      `${ws(name)}/before-start-metrics${
+        change === undefined ? "" : `?change=${encodeURIComponent(change)}`
+      }`,
+    ),
   benchmarkSets: (name) =>
     get<BenchmarkSetListResponse>(`${ws(name)}/benchmark/sets`),
   benchmarkRuns: (name) =>
@@ -600,6 +612,7 @@ export const api: ApiClient = {
   flows: (n) => impl.flows(n),
   flowDetail: (n, f) => impl.flowDetail(n, f),
   flowMetrics: (n, f) => impl.flowMetrics(n, f),
+  beforeStartMetrics: (n, c) => impl.beforeStartMetrics(n, c),
   benchmarkSets: (n) => impl.benchmarkSets(n),
   benchmarkRuns: (n) => impl.benchmarkRuns(n),
   benchmarkResults: (n, q) => impl.benchmarkResults(n, q),
