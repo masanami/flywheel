@@ -2460,3 +2460,243 @@ it("「AI が対応中」の行の番号は、Issue の番号を持つ課題で�
   expect(id).toHaveTextContent("C-4");
   expect(ai).not.toHaveTextContent("#1491");
 });
+
+const specExplanation = {
+  version: 1,
+  source: "prepared",
+  prepared_reason: "用意した文を出しています",
+  title: "取り消しの範囲（ほか1問）",
+  happened: "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+  assessment: "",
+  recommendation: null,
+  options: [
+    { id: "answer", label: "推奨のまま進める", effect: "答えを入れて進めます" },
+  ],
+};
+const specQuestion = (n: number, owner: boolean) => ({
+  title: `題名 ${n}`,
+  question: `全文の問い ${n}`,
+  options: [{ label: `全文の案 ${n}-A` }, { label: `全文の案 ${n}-B` }],
+  recommended: 1,
+  reason: `全文の理由 ${n}`,
+  owner_text_unused_reason: owner ? null : "読む文が無い",
+  owner_text: owner
+    ? {
+        why: `なぜ ${n}`,
+        now: `いま ${n}`,
+        recommended_reason: `おすすめの理由 ${n}`,
+        options: [
+          { name: `案 ${n}-A`, effect: `結果 ${n}-A`, decision_change: null },
+          { name: `案 ${n}-B`, effect: `結果 ${n}-B`, decision_change: null },
+        ],
+      }
+    : null,
+});
+
+it("説明を持つ仕様の下書きの保留は、行を開くだけで問いの中身が読め、同じ行の通常の問いは今の見せ方のまま", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        q("H-1", {
+          question:
+            "仕様の下書きに、決めないと進まない問いが 2 件残りました。下書き: .flywheel/specs/c-1.md",
+          question_title: "取り消しの範囲（ほか1問）",
+          explanation: specExplanation,
+          spec_draft_questions: 2,
+          spec_questions: [specQuestion(1, true), specQuestion(2, false)],
+          options: [
+            {
+              id: "answer",
+              label: "推奨のまま進める",
+              description: "",
+              button: true,
+            },
+          ],
+        }),
+        q("H-2", { spec_draft_questions: null, spec_questions: null }),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  expect(spec).toHaveTextContent(
+    "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-why"),
+  ).toHaveTextContent("なぜ 1");
+  expect(
+    within(items[1] as HTMLElement).getByTestId("spec-hold-full-question"),
+  ).toHaveTextContent("全文の問い 2");
+  // 下書きの場所と保留の番号は、閉じた「詳しい記録」の外に出ない
+  expect(within(spec).queryByTestId("explained-record-body")).toBeNull();
+  expect(spec.textContent).not.toContain(".flywheel/specs/c-1.md");
+  // 詳細へ案内する文と、ほかの保留向けの部品には流れない
+  expect(within(row).queryByTestId("spec-draft-pointer")).toBeNull();
+  expect(within(row).queryByTestId("explained-hold")).toBeNull();
+  // 答えるボタンは保留のいまの選択肢のまま
+  expect(within(spec).getAllByTestId("hold-option-button")).toHaveLength(1);
+  // 同じ行の通常の問いはそのまま
+  expect(within(row).getByText("問い H-2")).toBeVisible();
+});
+
+it.each([1, 2, 10])(
+  "説明を持つ下書きの保留（問い %i 件）の行は、開くだけで全部の問いが番号順に読め、同名の通常の問いがあっても保留の番号は詳しい記録の外に出ない",
+  async (n) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    const heading =
+      n === 1 ? "題名" : "題名（ほか%d問）".replace("%d", String(n - 1));
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [
+          q("H-1", {
+            question: "下書き: .flywheel/specs/c-1.md",
+            question_title: heading,
+            title: heading,
+            task_id: null,
+            explanation: { ...specExplanation, title: heading },
+            spec_draft_questions: n,
+            spec_questions: Array.from({ length: n }, (_, i) =>
+              specQuestion(i + 1, true),
+            ),
+            options: [
+              {
+                id: "answer",
+                label: "推奨のまま進める",
+                description: "",
+                button: true,
+              },
+            ],
+          }),
+          q("H-2", {
+            question_title: heading,
+            title: heading,
+            task_id: null,
+            spec_draft_questions: null,
+            spec_questions: null,
+          }),
+        ],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("回答待ちの課題");
+    const spec = within(row).getByTestId("spec-hold");
+    expect(
+      within(spec)
+        .getAllByTestId("spec-hold-question")
+        .map((e) => e.getAttribute("data-number")),
+    ).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
+    const li = spec.closest("li") as HTMLElement;
+    expect(
+      within(li).getAllByRole("heading", { level: 3 })[0],
+    ).toHaveTextContent(heading);
+    expect(
+      within(li).getAllByRole("heading", { level: 3 })[0]?.textContent,
+    ).not.toContain("H-1");
+    expect(spec.textContent).not.toContain("H-1");
+  },
+);
+
+// 保存された見出しの決まり（docs/features/spec-draft-questions.md 要件 3）の 5 つの場合。画面は保存された見出しをそのまま同じ文で出す。
+const FIXED_SPEC_HEADING = "仕様の下書きに残った問いにどう答えるか";
+const HEADING_CASES: [string, string][] = [
+  ["1 件", "取り消しの範囲"],
+  ["複数件", "取り消しの範囲（ほか2問）"],
+  ["1 件目の題名が無い", FIXED_SPEC_HEADING],
+  ["全体が 60 字ちょうど", `${"あ".repeat(54)}（ほか1問）`],
+  ["1 字超過", FIXED_SPEC_HEADING],
+];
+
+const headingHold = (heading: string, id = "H-1") =>
+  q(id, {
+    question: "下書き: .flywheel/specs/c-1.md",
+    question_title: heading,
+    title: heading,
+    task_id: null,
+    explanation: { ...specExplanation, title: heading },
+    spec_draft_questions: 1,
+    spec_questions: [specQuestion(1, true)],
+    options: [
+      {
+        id: "answer",
+        label: "推奨のまま進める",
+        description: "",
+        button: true,
+      },
+    ],
+  });
+
+it.each(HEADING_CASES)(
+  "下書きの保留が 1 つだけの行（%s）は、閉じた行の見出しに保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [headingHold(heading)],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const rows = await screen.findByTestId("waiting-rows");
+    const head = await waitFor(() => {
+      const found = within(rows)
+        .getAllByRole("listitem")
+        .map((r) => headOf(r))
+        .find((h) => h?.getAttribute("aria-expanded") === "false");
+      expect(found).toBeDefined();
+      return found as HTMLElement;
+    });
+    // 閉じたまま（行を開く前）に、切られずに全部読める
+    expect(head.textContent).toContain(heading);
+  },
+);
+
+it.each(HEADING_CASES)(
+  "同じ行に問いが 2 つ以上あるとき（%s）、開いた中の下書きの保留の見出しに保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [
+          headingHold(heading),
+          q("H-2", {
+            question_title: "別の問い",
+            title: "別の問い",
+            task_id: null,
+            spec_draft_questions: null,
+            spec_questions: null,
+          }),
+        ],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("回答待ちの課題");
+    const spec = within(row).getByTestId("spec-hold");
+    const li = spec.closest("li") as HTMLElement;
+    expect(
+      within(li).getAllByRole("heading", { level: 3 })[0]?.textContent,
+    ).toBe(heading);
+  },
+);

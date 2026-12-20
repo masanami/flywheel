@@ -482,3 +482,68 @@ it.each([
     expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ option, check });
   },
 );
+
+const explainedHold = (id: string): Hold => ({
+  ...specHold(id, ["answer", "proceed", "skip"]),
+  explanation: {
+    version: 1,
+    source: "prepared",
+    prepared_reason: "用意した文を出しています",
+    title: "取り消しの範囲（ほか1問）",
+    happened: "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+    assessment: "",
+    recommendation: null,
+    options: [],
+  },
+});
+
+it("説明を持つ下書きの問いの保留は、課題の詳細でも同じ部品で出て、ほかの保留向けの部品や古い見せ方には流れない", async () => {
+  const { root } = await open(questionDetail({}, [explainedHold("H-1")]));
+  const spec = within(root).getByTestId("spec-hold");
+  // 見出しは保存した値をそのまま出す（問いの一覧の取得に頼らない）
+  expect(within(root).getByTestId("spec-hold-heading")).toHaveTextContent(
+    "取り消しの範囲（ほか1問）",
+  );
+  expect(spec).toHaveTextContent(
+    "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(items).toHaveLength(2);
+  // 読む文が無い問いは全文のまま
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-full-question"),
+  ).toHaveTextContent("取り消しは、実行中の処理にも効かせるか");
+  expect(within(root).queryByTestId("explained-hold")).toBeNull();
+  expect(within(root).queryByTestId("spec-questions")).toBeNull();
+  // 下書きの場所と保留の番号は、はじめは閉じた「詳しい記録」の中だけ
+  expect(spec.textContent).not.toContain(PATH);
+  expect(within(root).queryByTestId("hold-id")).toBeNull();
+  expect(within(spec).queryByTestId("explained-record-body")).toBeNull();
+});
+
+// 保存された見出しの決まり（docs/features/spec-draft-questions.md 要件 3）の 5 つの場合。課題の詳細は保存された見出しをそのまま同じ文で出す。
+const FIXED_SPEC_HEADING = "仕様の下書きに残った問いにどう答えるか";
+it.each([
+  ["1 件", "取り消しの範囲"],
+  ["複数件", "取り消しの範囲（ほか2問）"],
+  ["1 件目の題名が無い", FIXED_SPEC_HEADING],
+  ["全体が 60 字ちょうど", `${"あ".repeat(54)}（ほか1問）`],
+  ["1 字超過", FIXED_SPEC_HEADING],
+])(
+  "下書きの保留の見出し（%s）は、保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const h: Hold = {
+      ...explainedHold("H-1"),
+      explanation: {
+        ...(explainedHold("H-1").explanation as NonNullable<
+          Hold["explanation"]
+        >),
+        title: heading,
+      },
+    };
+    const { root } = await open(questionDetail({}, [h]));
+    expect(within(root).getByTestId("spec-hold-heading").textContent).toBe(
+      heading,
+    );
+  },
+);

@@ -1089,6 +1089,7 @@ export interface Question {
   run_id: string | null;
   scope: string;
   spec_draft_questions: number | null;
+  spec_questions: SpecDraftQuestion[] | null;
   supervisor_findings: string | null;
   supervisor_recommendation: string | null;
   task_id: string | null;

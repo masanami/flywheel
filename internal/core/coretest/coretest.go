@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -672,6 +673,49 @@ func InsertSpecDraftHold(t *testing.T, workspace string, challengeID int, reason
 		return err
 	}); err != nil {
 		t.Fatalf("coretest: InsertSpecDraftHold: %v", err)
+	}
+}
+
+// InsertRunningSpecDraft はテスト専用のフィクスチャとして、分類済の課題 challengeID に、下書きづくりの実行を始めた直後の状態
+// （下書きづくりの記録は実行中・実行 1 回、終わっていない契約の実行〔kind が spec〕、始める前の元のクローンと要求の文書の控え、
+// 下書きのファイル）を作る。終わりの処理が読む前提を置くだけで、終わりの扱い・保留づくりは含まない（呼び出し側が core の口で通す）。
+// connectorID・repo は宣言のもの、externalRunID は契約の run の識別。下書きのファイルは draftBody の中身で置く。課題の状態は変えない。
+func InsertRunningSpecDraft(t *testing.T, workspace string, challengeID int, connectorID, repo, externalRunID, draftBody string) {
+	t.Helper()
+	const at = "2026-11-26T00:00:00.000Z"
+	runID := InsertRun(t, workspace, InsertRunInput{
+		ChallengeID: challengeID, Kind: "contract", ChallengeVersion: 1, SessionID: "s-" + externalRunID, PID: 1, Host: "h",
+		HeartbeatAt: at, StartedAt: at, EndedAt: at, Result: "succeeded", BudgetBucket: "spec",
+	})
+	path := fmt.Sprintf(".flywheel/specs/c-%d.md", challengeID)
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO spec_draft (challenge_id, path, repo, reason, state, attempts, created_at, updated_at)
+			VALUES (?, ?, ?, 'reason', 'running', 1, ?, ?)`, challengeID, path, repo, at, at); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO contract_run (challenge_id, connector_id, external_run_id, start_run_id, state, summary, max_budget_usd, started_at, observed_at, kind)
+			VALUES (?, ?, ?, ?, 'running', 's', 1000000, ?, ?, 'spec')`, challengeID, connectorID, externalRunID, runID, at, at)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: InsertRunningSpecDraft: %v", err)
+	}
+	runDir := filepath.Join(workspace, ".flywheel", "runs", fmt.Sprintf("R-%d", runID))
+	for name, body := range map[string]string{"repo-status-before.txt": "", "request-document-before.txt": "none"} {
+		if err := os.MkdirAll(runDir, 0o755); err != nil {
+			t.Fatalf("coretest: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(runDir, name), []byte(body), 0o644); err != nil {
+			t.Fatalf("coretest: %v", err)
+		}
+	}
+	full := filepath.Join(workspace, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatalf("coretest: %v", err)
+	}
+	if err := os.WriteFile(full, []byte(draftBody), 0o644); err != nil {
+		t.Fatalf("coretest: %v", err)
 	}
 }
 
