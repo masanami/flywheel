@@ -1,0 +1,1395 @@
+## below_threshold_by_one
+{
+  "cards": [
+    {
+      "State": "in_progress",
+      "Modifiers": [
+        "running"
+      ],
+      "NextHumanActions": [],
+      "SlotIDs": [
+        "SL-1"
+      ],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "in_progress",
+      "Modifiers": [
+        "running",
+        "unresponsive"
+      ],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "unknown",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "verifying",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "awaiting_human",
+      "Modifiers": [],
+      "NextHumanActions": [
+        "answer_question"
+      ],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "awaiting_human",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "unclassified",
+      "Modifiers": [],
+      "NextHumanActions": [
+        "triage"
+      ],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "awaiting_human",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "withdrawn",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": null,
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "in_progress",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    }
+  ],
+  "challenges": [
+    {
+      "ID": "C-1",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-2",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-3",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "verifying",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-4",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "awaiting_human",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-5",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "unclassified",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-6",
+      "Title": "imp",
+      "Description": "",
+      "DoneCriteria": "",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "withdrawn",
+      "Version": 1,
+      "Reporter": "t",
+      "CreatedAt": "2026-01-01T00:00:00Z",
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-7",
+      "Title": "imp",
+      "Description": "",
+      "DoneCriteria": "",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "t",
+      "CreatedAt": "2026-01-01T00:00:00Z",
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    }
+  ],
+  "cycle_work": {
+    "Total": 1,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 0,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 1
+    },
+    "IngestCheck": false
+  },
+  "overview": {
+    "FailedIssueClosures": null,
+    "CycleWork": null,
+    "Ingestable": null,
+    "NeedsHumanChallenges": [
+      {
+        "ID": "C-4",
+        "Title": "t",
+        "Description": "d",
+        "DoneCriteria": "d",
+        "Urgency": null,
+        "Priority": null,
+        "Status": "awaiting_human",
+        "Version": 1,
+        "Reporter": "alice",
+        "CreatedAt": "2026-12-10T12:00:00Z",
+        "UpdatedAt": "2026-12-10T12:00:00Z",
+        "SpecPath": null,
+        "SpecBasePath": null,
+        "Headline": null,
+        "Context": null,
+        "Issues": null,
+        "IssuesHoldID": null,
+        "Expected": null,
+        "Actual": null,
+        "NonGoals": null,
+        "Figure": null
+      }
+    ],
+    "SupervisorCheckingChallenges": [],
+    "ProvisionalPending": 0,
+    "OpenHolds": {
+      "C-4": [
+        {
+          "HoldID": "H-1",
+          "TaskTitle": "",
+          "Question": "q",
+          "Options": null,
+          "Check": "8d78eee499feabeb8568233b4019acfd3cb9446cfe862f3642b065f9bdfa8c15",
+          "OptionButtons": []
+        }
+      ]
+    },
+    "SpecDrafts": null,
+    "ParentAgentChallenges": [],
+    "NeedsHumanOperations": [],
+    "ApprovedOperations": [],
+    "Discrepancies": [],
+    "NeedsHumanTriage": [
+      {
+        "ChallengeID": "C-5",
+        "RunID": "R-6",
+        "Reason": "TRIAGE-REASON-MUST-APPEAR"
+      }
+    ],
+    "NeedsHumanSlots": [],
+    "NeedsHumanBudgetExhausted": [],
+    "NeedsHumanHaltedCycles": [],
+    "NeedsHumanStuck": null,
+    "WaitingExternal": [],
+    "BinaryCommit": "",
+    "UnmetDependencies": {},
+    "Waiting": {
+      "Challenges": {
+        "C-4": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Operations": {},
+      "Triage": {
+        "C-5": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Discrepancies": {},
+      "Slots": {},
+      "HaltedCycles": {}
+    },
+    "Sources": {
+      "C-4": "manual"
+    },
+    "Proposals": {},
+    "Impacts": {},
+    "IssueNumbers": {},
+    "Cycle": {
+      "Running": false,
+      "ActiveRuns": 0,
+      "MaxParallelRuns": 0,
+      "LastEndReason": null
+    }
+  },
+  "questions": [
+    {
+      "QuestionTitle": null,
+      "AwaitingHuman": true,
+      "HoldID": "H-1",
+      "Scope": "challenge",
+      "ChallengeID": "C-4",
+      "Title": "t",
+      "Question": "q",
+      "RaisedAt": "2026-12-02T00:00:00Z",
+      "FromStatus": "in_progress",
+      "RunID": null,
+      "TaskID": null,
+      "Options": null,
+      "OptionButtons": [],
+      "Check": "8d78eee499feabeb8568233b4019acfd3cb9446cfe862f3642b065f9bdfa8c15",
+      "SupervisorFindings": "",
+      "SupervisorRecommendation": "",
+      "Explanation": null,
+      "SpecDraftQuestions": null
+    }
+  ],
+  "waiting_candidates": null
+}
+## exactly_threshold
+{
+  "cards": [
+    {
+      "State": "in_progress",
+      "Modifiers": [
+        "running"
+      ],
+      "NextHumanActions": [],
+      "SlotIDs": [
+        "SL-1"
+      ],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "in_progress",
+      "Modifiers": [
+        "running",
+        "unresponsive"
+      ],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "unknown",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "verifying",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "awaiting_human",
+      "Modifiers": [],
+      "NextHumanActions": [
+        "answer_question"
+      ],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "awaiting_human",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "unclassified",
+      "Modifiers": [],
+      "NextHumanActions": [
+        "triage"
+      ],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "awaiting_human",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "withdrawn",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": null,
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "in_progress",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    }
+  ],
+  "challenges": [
+    {
+      "ID": "C-1",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-2",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-3",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "verifying",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-4",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "awaiting_human",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-5",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "unclassified",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-6",
+      "Title": "imp",
+      "Description": "",
+      "DoneCriteria": "",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "withdrawn",
+      "Version": 1,
+      "Reporter": "t",
+      "CreatedAt": "2026-01-01T00:00:00Z",
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-7",
+      "Title": "imp",
+      "Description": "",
+      "DoneCriteria": "",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "t",
+      "CreatedAt": "2026-01-01T00:00:00Z",
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    }
+  ],
+  "cycle_work": {
+    "Total": 2,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 0,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 1,
+      "Cleanup": 1
+    },
+    "IngestCheck": false
+  },
+  "overview": {
+    "FailedIssueClosures": null,
+    "CycleWork": null,
+    "Ingestable": null,
+    "NeedsHumanChallenges": [
+      {
+        "ID": "C-4",
+        "Title": "t",
+        "Description": "d",
+        "DoneCriteria": "d",
+        "Urgency": null,
+        "Priority": null,
+        "Status": "awaiting_human",
+        "Version": 1,
+        "Reporter": "alice",
+        "CreatedAt": "2026-12-10T12:00:00Z",
+        "UpdatedAt": "2026-12-10T12:00:00Z",
+        "SpecPath": null,
+        "SpecBasePath": null,
+        "Headline": null,
+        "Context": null,
+        "Issues": null,
+        "IssuesHoldID": null,
+        "Expected": null,
+        "Actual": null,
+        "NonGoals": null,
+        "Figure": null
+      }
+    ],
+    "SupervisorCheckingChallenges": [],
+    "ProvisionalPending": 0,
+    "OpenHolds": {
+      "C-4": [
+        {
+          "HoldID": "H-1",
+          "TaskTitle": "",
+          "Question": "q",
+          "Options": null,
+          "Check": "8d78eee499feabeb8568233b4019acfd3cb9446cfe862f3642b065f9bdfa8c15",
+          "OptionButtons": []
+        }
+      ]
+    },
+    "SpecDrafts": null,
+    "ParentAgentChallenges": [],
+    "NeedsHumanOperations": [],
+    "ApprovedOperations": [],
+    "Discrepancies": [],
+    "NeedsHumanTriage": [
+      {
+        "ChallengeID": "C-5",
+        "RunID": "R-6",
+        "Reason": "TRIAGE-REASON-MUST-APPEAR"
+      }
+    ],
+    "NeedsHumanSlots": [],
+    "NeedsHumanBudgetExhausted": [],
+    "NeedsHumanHaltedCycles": [],
+    "NeedsHumanStuck": null,
+    "WaitingExternal": [],
+    "BinaryCommit": "",
+    "UnmetDependencies": {},
+    "Waiting": {
+      "Challenges": {
+        "C-4": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Operations": {},
+      "Triage": {
+        "C-5": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Discrepancies": {},
+      "Slots": {},
+      "HaltedCycles": {}
+    },
+    "Sources": {
+      "C-4": "manual"
+    },
+    "Proposals": {},
+    "Impacts": {},
+    "IssueNumbers": {},
+    "Cycle": {
+      "Running": false,
+      "ActiveRuns": 0,
+      "MaxParallelRuns": 0,
+      "LastEndReason": null
+    }
+  },
+  "questions": [
+    {
+      "QuestionTitle": null,
+      "AwaitingHuman": true,
+      "HoldID": "H-1",
+      "Scope": "challenge",
+      "ChallengeID": "C-4",
+      "Title": "t",
+      "Question": "q",
+      "RaisedAt": "2026-12-02T00:00:00Z",
+      "FromStatus": "in_progress",
+      "RunID": null,
+      "TaskID": null,
+      "Options": null,
+      "OptionButtons": [],
+      "Check": "8d78eee499feabeb8568233b4019acfd3cb9446cfe862f3642b065f9bdfa8c15",
+      "SupervisorFindings": "",
+      "SupervisorRecommendation": "",
+      "Explanation": null,
+      "SpecDraftQuestions": null
+    }
+  ],
+  "waiting_candidates": null
+}
+## failure_limit_reached
+{
+  "cards": [
+    {
+      "State": "in_progress",
+      "Modifiers": [
+        "running"
+      ],
+      "NextHumanActions": [],
+      "SlotIDs": [
+        "SL-1"
+      ],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "in_progress",
+      "Modifiers": [
+        "running",
+        "unresponsive"
+      ],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "unknown",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "verifying",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "awaiting_human",
+      "Modifiers": [],
+      "NextHumanActions": [
+        "answer_question"
+      ],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "awaiting_human",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "unclassified",
+      "Modifiers": [],
+      "NextHumanActions": [
+        "triage"
+      ],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "awaiting_human",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "withdrawn",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": null,
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    },
+    {
+      "State": "in_progress",
+      "Modifiers": [],
+      "NextHumanActions": [],
+      "SlotIDs": [],
+      "Headline": null,
+      "Context": null,
+      "Activity": null,
+      "Progress": {
+        "Category": "in_progress",
+        "Planning": false,
+        "AIBlocked": false,
+        "AIHandling": false,
+        "QueuedReason": null,
+        "StopReason": null,
+        "ResumeAt": null,
+        "Step": null,
+        "TasksDone": 0,
+        "TasksTotal": 0,
+        "HasTasks": false
+      }
+    }
+  ],
+  "challenges": [
+    {
+      "ID": "C-1",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-2",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-3",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "verifying",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-4",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "awaiting_human",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-5",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "unclassified",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-6",
+      "Title": "imp",
+      "Description": "",
+      "DoneCriteria": "",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "withdrawn",
+      "Version": 1,
+      "Reporter": "t",
+      "CreatedAt": "2026-01-01T00:00:00Z",
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-7",
+      "Title": "imp",
+      "Description": "",
+      "DoneCriteria": "",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "in_progress",
+      "Version": 1,
+      "Reporter": "t",
+      "CreatedAt": "2026-01-01T00:00:00Z",
+      "UpdatedAt": "2026-01-01T00:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    }
+  ],
+  "cycle_work": {
+    "Total": 1,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 0,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 1
+    },
+    "IngestCheck": false
+  },
+  "overview": {
+    "FailedIssueClosures": null,
+    "CycleWork": null,
+    "Ingestable": null,
+    "NeedsHumanChallenges": [
+      {
+        "ID": "C-4",
+        "Title": "t",
+        "Description": "d",
+        "DoneCriteria": "d",
+        "Urgency": null,
+        "Priority": null,
+        "Status": "awaiting_human",
+        "Version": 1,
+        "Reporter": "alice",
+        "CreatedAt": "2026-12-10T12:00:00Z",
+        "UpdatedAt": "2026-12-10T12:00:00Z",
+        "SpecPath": null,
+        "SpecBasePath": null,
+        "Headline": null,
+        "Context": null,
+        "Issues": null,
+        "IssuesHoldID": null,
+        "Expected": null,
+        "Actual": null,
+        "NonGoals": null,
+        "Figure": null
+      }
+    ],
+    "SupervisorCheckingChallenges": [],
+    "ProvisionalPending": 0,
+    "OpenHolds": {
+      "C-4": [
+        {
+          "HoldID": "H-1",
+          "TaskTitle": "",
+          "Question": "q",
+          "Options": null,
+          "Check": "8d78eee499feabeb8568233b4019acfd3cb9446cfe862f3642b065f9bdfa8c15",
+          "OptionButtons": []
+        }
+      ]
+    },
+    "SpecDrafts": null,
+    "ParentAgentChallenges": [],
+    "NeedsHumanOperations": [],
+    "ApprovedOperations": [],
+    "Discrepancies": [],
+    "NeedsHumanTriage": [
+      {
+        "ChallengeID": "C-5",
+        "RunID": "R-6",
+        "Reason": "TRIAGE-REASON-MUST-APPEAR"
+      }
+    ],
+    "NeedsHumanSlots": [],
+    "NeedsHumanBudgetExhausted": [],
+    "NeedsHumanHaltedCycles": [],
+    "NeedsHumanStuck": null,
+    "WaitingExternal": [],
+    "BinaryCommit": "",
+    "UnmetDependencies": {},
+    "Waiting": {
+      "Challenges": {
+        "C-4": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Operations": {},
+      "Triage": {
+        "C-5": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Discrepancies": {},
+      "Slots": {},
+      "HaltedCycles": {}
+    },
+    "Sources": {
+      "C-4": "manual"
+    },
+    "Proposals": {},
+    "Impacts": {},
+    "IssueNumbers": {},
+    "Cycle": {
+      "Running": false,
+      "ActiveRuns": 0,
+      "MaxParallelRuns": 0,
+      "LastEndReason": null
+    }
+  },
+  "questions": [
+    {
+      "QuestionTitle": null,
+      "AwaitingHuman": true,
+      "HoldID": "H-1",
+      "Scope": "challenge",
+      "ChallengeID": "C-4",
+      "Title": "t",
+      "Question": "q",
+      "RaisedAt": "2026-12-02T00:00:00Z",
+      "FromStatus": "in_progress",
+      "RunID": null,
+      "TaskID": null,
+      "Options": null,
+      "OptionButtons": [],
+      "Check": "8d78eee499feabeb8568233b4019acfd3cb9446cfe862f3642b065f9bdfa8c15",
+      "SupervisorFindings": "",
+      "SupervisorRecommendation": "",
+      "Explanation": null,
+      "SpecDraftQuestions": null
+    }
+  ],
+  "waiting_candidates": null
+}

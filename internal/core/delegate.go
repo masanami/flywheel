@@ -103,12 +103,23 @@ type DelegationInvoker interface {
 	InvokeDelegation(ctx context.Context, in DelegateLaunchInput) (JudgmentLaunchOutput, error)
 }
 
+// historyReads は起動の履歴を読む範囲。数えるだけ（countOnly）なら出力を絞り、そうでなければ nil（全部読む）。
+func (in DelegateInput) historyReads(planVersion int) *historyReads {
+	if !in.countOnly {
+		return nil
+	}
+	return &historyReads{planVersion: int64(planVersion)}
+}
+
 // DelegateInput は Store.RunDelegation の入力。
 type DelegateInput struct {
 	// requeuedSpecDrafts は、この呼び出しの状態の確認で下書きづくりの記録を実行待ちへ戻した課題。次の回かサイクルで始める。
 	requeuedSpecDrafts map[int64]bool
 	// leaveSpecDrafts は、下書きづくりを始めず、下書きの実行も読まない（計画の側の分）。
 	leaveSpecDrafts bool
+	// countOnly が真なら、サイクルを回すと進むものの数え（runnableDelegationParts）だけが呼んでいる。件数に要らない
+	// 実行の出力・誤りの全文を読まない（判定の規則は起動の側と同じ関数）。
+	countOnly bool
 	// liveConn が真なら、委譲の候補を決めるときとタスクを始めるときに、form: flow の委譲先の操作の並びを読み直す（周の段だけが立てる）。
 	liveConn bool
 	// ChallengeID が非 nil なら、その課題 1 件だけを対象にする（ID を指定した個別の
@@ -568,7 +579,8 @@ func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput,
 				dc.NeedsSpecDraft = landsSpecDraft(list, tasks[0])
 			}
 		}
-		history, err = loadLaunchHistory(ctx, tx, cid)
+		// 数えるだけの呼び出し（countOnly）は、起動の形の判定が見ない出力・誤りを読まない。
+		history, err = loadLaunchHistoryWith(ctx, tx, cid, in.historyReads(p.Version))
 		return err
 	})
 	if err = classifyReadWriteErr(err); err != nil {
@@ -622,7 +634,8 @@ func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput,
 	// 人間が flywheel budget で枠を置き直して 1 USD 以上が残っているときは、その額に従う。
 	// 履歴はタスクの単位に絞ってあるので、再開の許可もタスクごとに判定する（status の予算切れと同じ規則）。
 	dc.ImplBudgetMicros = history.effectiveImplBudget(dc.Plan.Version, decision, dc.ImplBudgetMicros)
-	if dc.Resume != nil {
+	// 数えるだけ（countOnly）は、再開元のブランチ・追いかけるブランチが件数に関わらないので、出力を読まない。
+	if !in.countOnly && dc.Resume != nil {
 		err := s.db.Read(ctx, func(tx *sql.Tx) error {
 			b, err := loadRunBranch(ctx, tx, dc.Resume.Target, in.ConnDecl.HumanQuestionKinds, dc.Repo.DefaultBranch)
 			dc.Resume.Branch = b
@@ -631,7 +644,7 @@ func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput,
 		if err = classifyReadWriteErr(err); err != nil {
 			return nil, err
 		}
-	} else if dc.Repo.Slots.Provider == string(slotProviderWorktree) {
+	} else if !in.countOnly && dc.Repo.Slots.Provider == string(slotProviderWorktree) {
 		err := s.db.Read(ctx, func(tx *sql.Tx) error {
 			f, err := loadFollowBranch(ctx, tx, history.Runs, in.ConnDecl.HumanQuestionKinds, dc.Repo.DefaultBranch)
 			dc.Follow = f
