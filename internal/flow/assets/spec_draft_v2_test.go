@@ -176,19 +176,6 @@ func TestSpecDraftV2SharesTheOldOutputSchemas(t *testing.T) {
 	}
 }
 
-// AC-7cef85e1: 旧版と Codex 版の定義を固定する。指示文は #2093 の粒度見直し後の値。
-func TestSpecDraftV2LeavesTheOldDefinitionAndPromptsUnchanged(t *testing.T) {
-	for name, want := range map[string]string{
-		"spec-draft-codex.yaml":           "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
-		"prompts/spec-draft-codex-fix.md": "1de7dfeb2b1155d4deeda2ed6f82328cb9e863533e9fa4f03c6ecc0d93aad0ae",
-	} {
-		sum := sha256.Sum256(readEmbedded(t, name))
-		if got := hex.EncodeToString(sum[:]); got != want {
-			t.Errorf("%s sha256 = %s, want %s", name, got, want)
-		}
-	}
-}
-
 // AC-618757b0: 新しい 2 つの指示文と定義に claude-harness の文字が無い。
 func TestSpecDraftV2MaterialsDoNotMentionClaudeHarness(t *testing.T) {
 	for _, name := range []string{"spec-draft-v2.yaml", "prompts/spec-draft-v2-write.md", "prompts/spec-draft-v2-critique.md", "agents/spec-critic.md", "agents/spec-fixer.md"} {

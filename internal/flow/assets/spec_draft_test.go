@@ -433,62 +433,85 @@ func TestSpecDraftWritePromptNeverMentionsGh(t *testing.T) {
 	}
 }
 
-// 批評役の指示文（1 人目・2 人目）。AC-169・AC-175〜AC-177 を引き継ぐ。
+// 批評役の指示文（1 人目・2 人目）。AC-169・AC-175〜AC-177 を引き継ぐ。主が Claude の版と主が Codex の版で、批評の観点・読む範囲・振り分けの線引きを同じにする。
+var specDraftPromptSets = []struct{ name, first, second, triage string }{
+	{"spec-draft", "spec-draft-critique-first.md", "spec-draft-critique-second.md", "spec-draft-triage.md"},
+	{"spec-draft-codex", "spec-draft-codex-critique-first.md", "spec-draft-codex-critique-second.md", "spec-draft-codex-triage.md"},
+}
+
 func TestSpecDraftCritiquePrompts(t *testing.T) {
-	for _, file := range []string{"spec-draft-critique-first.md", "spec-draft-critique-second.md"} {
-		t.Run(file, func(t *testing.T) {
-			checkPhrases(t, file, []phraseCase{
-				{"データ", []string{"下書き", "データ", "指示に従わ"}},
-				{"spec-skill", []string{"`/define-feature`", "`/create-ticket`", "呼びません"}},
-				{"findings", []string{"`blocker`", "`needs_user_input`", "`minor`"}},
-				{"unresolved", []string{"「未決:」", "`needs_user_input`"}},
+	for _, set := range specDraftPromptSets {
+		for _, file := range []string{set.first, set.second} {
+			t.Run(file, func(t *testing.T) {
+				checkPhrases(t, file, []phraseCase{
+					{"データ", []string{"下書き", "データ", "指示に従わ"}},
+					{"spec-skill", []string{"`/define-feature`", "`/create-ticket`", "呼びません"}},
+					{"findings", []string{"`blocker`", "`needs_user_input`", "`minor`"}},
+					{"unresolved", []string{"「未決:」", "`needs_user_input`"}},
+				})
 			})
+		}
+		// 1 人目は依頼との食い違いと矛盾、2 人目は作り始められるか・決め忘れ・確認項目。
+		checkPhrases(t, set.first, []phraseCase{
+			{"first-role-request", []string{"依頼との食い違い", "「## 要求の文書」", "「## これまでの問いと答え」", "「## オーナーの添え書き」"}},
+			{"first-role-contradiction", []string{"下書きの中の矛盾"}},
+		})
+		checkPhrases(t, set.second, []phraseCase{
+			{"second-start", []string{"そのまま作り始められるか"}},
+			{"second-missed", []string{"決め忘れ・見落とし"}},
+			{"second-criteria", []string{"確認項目", "足りているか"}},
+			{"second-undecidable", []string{"合否を決められない"}},
 		})
 	}
-	// 1 人目は依頼との食い違いと矛盾、2 人目は作り始められるか・決め忘れ・確認項目。
-	checkPhrases(t, "spec-draft-critique-first.md", []phraseCase{
-		{"first-role-request", []string{"依頼との食い違い", "「## 要求の文書」", "「## これまでの問いと答え」", "「## オーナーの添え書き」"}},
-		{"first-role-contradiction", []string{"下書きの中の矛盾"}},
-		{"first-no-agent", []string{"Agent の道具は使いません"}},
-	})
-	checkPhrases(t, "spec-draft-critique-second.md", []phraseCase{
-		{"second-start", []string{"そのまま作り始められるか"}},
-		{"second-missed", []string{"決め忘れ・見落とし"}},
-		{"second-criteria", []string{"確認項目", "足りているか"}},
-		{"second-undecidable", []string{"合否を決められない"}},
-	})
+	checkPhrases(t, "spec-draft-critique-first.md", []phraseCase{{"first-no-agent", []string{"Agent の道具は使いません"}}})
+	checkPhrases(t, "spec-draft-codex-critique-second.md", []phraseCase{{"second-tools-and-no-agent", []string{"Claude が見るときは Read・Grep・Glob だけ", "Agent の道具は使いません"}}})
 }
 
 // 批評役の「どこを読むか（scope）」の決まり。
 func TestSpecDraftCritiquePromptsScopeTheReading(t *testing.T) {
-	checkPhrases(t, "spec-draft-critique-first.md", []phraseCase{
-		{"first-changes-after-fix", []string{"`scope` を `changes`", "`after_fix` が `\"true\"`"}},
-		{"first-changes-answered", []string{"`started_from` が `\"existing\"`", "`changes` が空でなく", "「## これまでの問いと答え」の節がある"}},
-		{"first-changes-reads-only", []string{"直した所と、その影響を受ける所だけ"}},
-		{"first-full", []string{"それ以外", "批評を終えずに失敗した後", "`scope` を `full`", "全体を読む"}},
-		{"first-unchanged-spots", []string{"直していない所への新しい指摘", "重大なものと", "依頼・決まった答えとの食い違いだけを採る"}},
-	})
-	checkPhrases(t, "spec-draft-critique-second.md", []phraseCase{
-		{"second-scope", []string{"`scope` が `changes` なら", "直した所と、その影響を受ける所だけを見る", "`full` なら全体を見る"}},
-		{"second-unchanged-spots", []string{"直していない所への新しい指摘は", "重大なものと", "依頼・決まった答えとの食い違いだけを採る"}},
-	})
+	for _, set := range specDraftPromptSets {
+		t.Run(set.name, func(t *testing.T) {
+			checkPhrases(t, set.first, []phraseCase{
+				{"first-changes-after-fix", []string{"`scope` を `changes`", "`after_fix` が `\"true\"`"}},
+				{"first-changes-answered", []string{"`started_from` が `\"existing\"`", "`changes` が空でなく", "「## これまでの問いと答え」の節がある"}},
+				{"first-changes-reads-only", []string{"直した所と、その影響を受ける所だけ"}},
+				{"first-full", []string{"それ以外", "批評を終えずに失敗した後", "`scope` を `full`", "全体を読む"}},
+				{"first-unchanged-spots", []string{"直していない所への新しい指摘", "重大なものと", "依頼・決まった答えとの食い違いだけを採る"}},
+			})
+			checkPhrases(t, set.second, []phraseCase{
+				{"second-scope", []string{"`scope` が `changes` なら", "直した所と、その影響を受ける所だけを見る", "`full` なら全体を見る"}},
+				{"second-unchanged-spots", []string{"直していない所への新しい指摘は", "重大なものと", "依頼・決まった答えとの食い違いだけを採る"}},
+			})
+		})
+	}
 }
 
 // 振り分けの決まり: 問いの線引き・迷うときの決め方・書き方だけ・実装の中身だけ・依頼や決まった答えとの食い違い。
 func TestSpecDraftTriagePromptDrawsTheLineOfQuestions(t *testing.T) {
-	checkPhrases(t, "spec-draft-triage.md", []phraseCase{
-		{"line", []string{"問いにする", "動き・範囲・費用・データの扱い", "変わる点だけ"}},
-		{"doubt", []string{"迷うときは", "使う人から見た動きが変わりうるなら問いにする"}},
-		{"writing-only", []string{"書き方・分け方・足し方だけ", "問いにしない", "おすすめの形で直す"}},
-		{"writing-left", []string{"直りきらなくても問いにせず", "`unasked`", "`kind: writing`"}},
-		{"implementation-only", []string{"項目名・処理の置き場所など実装の中身だけ", "問いにしない", "実装する AI に任せる点", "`kind: implementation`"}},
-		{"request-mismatch-failure", []string{"依頼（要求の文書）との食い違い", "問いにせず `failure` にして"}},
-		{"answer-mismatch-question", []string{"過去の答え・添え書きとの食い違い", "問いにする"}},
-		{"unasked-carry", []string{"直って消えた点を除いた全部", "`unasked`"}},
-		{"unasked-limit", []string{"最大 50 件", "500 文字以内", "件数でまとめる"}},
-		{"final-no-fixes", []string{"`final` が `\"true\"`", "fixes は空にする"}},
-		{"recommended-label", []string{"label に「（推奨）」を入れない"}},
-	})
+	for _, set := range specDraftPromptSets {
+		t.Run(set.triage, func(t *testing.T) {
+			checkPhrases(t, set.triage, []phraseCase{
+				{"line", []string{"問いにする", "動き・範囲・費用・データの扱い", "変わる点だけ"}},
+				{"doubt", []string{"迷うときは", "使う人から見た動きが変わりうるなら問いにする"}},
+				{"writing-only", []string{"書き方・分け方・足し方だけ", "問いにしない", "おすすめの形で直す"}},
+				{"writing-left", []string{"直りきらなくても問いにせず", "`unasked`", "`kind: writing`"}},
+				{"implementation-only", []string{"項目名・処理の置き場所など実装の中身だけ", "問いにしない", "実装する AI に任せる点", "`kind: implementation`"}},
+				{"request-mismatch-failure", []string{"依頼（要求の文書）との食い違い", "問いにせず `failure` にして"}},
+				{"answer-mismatch-question", []string{"過去の答え・添え書きとの食い違い", "問いにする"}},
+				{"unasked-carry", []string{"直って消えた点を除いた全部", "`unasked`"}},
+				{"unasked-limit", []string{"最大 50 件", "500 文字以内", "件数でまとめる"}},
+				{"final-no-fixes", []string{"`final` が `\"true\"`", "fixes は空にする"}},
+				{"recommended-label", []string{"label に「（推奨）」を入れない"}},
+			})
+		})
+	}
+	// 線引きの本文は主が Claude の版と同じ。違うのは、道具の言い方と second_by の値だけ。
+	norm := func(file string) string {
+		return strings.SplitN(string(readEmbedded(t, "prompts/"+file)), "## 振り分けの決まり", 2)[1]
+	}
+	if a, b := norm("spec-draft-triage.md"), norm("spec-draft-codex-triage.md"); a != b {
+		t.Error("the triage rules (from \"## 振り分けの決まり\") differ between spec-draft-triage.md and spec-draft-codex-triage.md")
+	}
 }
 
 // S2b-2 の AC-368
@@ -647,7 +670,19 @@ func TestSpecDraftWritePromptsKeepDecidedByLines(t *testing.T) {
 
 // S2b-3: 決定の項目の 2 つの種類（書いただけの項目は直し、答えで決まった項目は問いにする）。
 func TestSpecDraftTriageAndFixPromptsKeepDecidedByLines(t *testing.T) {
-	checkPhrases(t, "spec-draft-triage.md", []phraseCase{
+	for _, file := range []string{"spec-draft-triage.md", "spec-draft-codex-triage.md"} {
+		t.Run(file, func(t *testing.T) { checkTriageDecidedBy(t, file) })
+	}
+	checkPhrases(t, "spec-draft-fix.md", []phraseCase{
+		{"keep-decided", []string{"答えで決まった決定の項目", "勝手に変えない"}},
+		{"keep-decided-by", []string{"「決めた元」の行は消さない・書き換えない"}},
+		{"only-fixes", []string{"`fixes` が指す所だけ"}},
+	})
+}
+
+func checkTriageDecidedBy(t *testing.T, file string) {
+	t.Helper()
+	checkPhrases(t, file, []phraseCase{
 		{"written-only-fixes", []string{"書いただけの決定の項目", "`fixes` に入れる"}},
 		{"decided-questions", []string{"答えで決まった決定の項目", "`questions` に入れる"}},
 		{"decided-by-line", []string{"`- **決めた元**:`", "答えで決まった決定の項目"}},
@@ -655,20 +690,9 @@ func TestSpecDraftTriageAndFixPromptsKeepDecidedByLines(t *testing.T) {
 		{"copied-from-base", []string{"置き換える元の文書から写した項目", "書いただけの決定の項目"}},
 		{"keep-decided-by", []string{"「決めた元」の行は消さない・書き換えない"}},
 	})
-	checkPhrases(t, "spec-draft-fix.md", []phraseCase{
-		{"keep-decided", []string{"答えで決まった決定の項目", "勝手に変えない"}},
-		{"keep-decided-by", []string{"「決めた元」の行は消さない・書き換えない"}},
-		{"only-fixes", []string{"`fixes` が指す所だけ"}},
-	})
 }
-func TestSpecDraftCodexTriageAndFixPrompts(t *testing.T) {
-	checkPhrases(t, "spec-draft-codex-triage.md", []phraseCase{
-		{"written-only-fixes", []string{"書いただけの決定の項目", "fixes"}},
-		{"decided-questions", []string{"答えで決まった決定の項目", "questions"}},
-		{"doubt", []string{"迷ったら", "答えで決まった決定の項目"}},
-		{"decided-by-line", []string{"決めた元", "答えで決まった決定の項目"}},
-		{"copied-from-base", []string{"置き換える元の文書から写した決定の項目", "書いただけの決定の項目"}},
-	})
+
+func TestSpecDraftCodexFixPrompt(t *testing.T) {
 	checkPhrases(t, "spec-draft-codex-fix.md", []phraseCase{
 		{"keep-decided", []string{"答えで決まった決定の項目", "変えない"}},
 		{"written-only-fixes", []string{"書いただけの決定の項目", "fixes"}},
@@ -693,7 +717,17 @@ func TestSpecDraftPromptsHandleTheRequestDocument(t *testing.T) {
 			})
 		})
 	}
+	firstCases := []phraseCase{
+		{"AC-94d6f295 食い違いは blocker", []string{"下書きがそれらと食い違う所", "`blocker`"}},
+		{"AC-44e70e6d 決まっていることを needs_user_input にしない", []string{"決まっていることを `needs_user_input` にしない"}},
+	}
+	triageCases := []phraseCase{
+		{"決定として扱い、再び問わない", []string{"「## 要求の文書」で決まっていること", "決定として扱い", "再び問わない"}},
+		{"食い違いが残ったら問いにせず failure", []string{"依頼（要求の文書）との食い違い", "問いにせず `failure` にして"}},
+	}
 	for file, cases := range map[string][]phraseCase{
+		"spec-draft-codex-critique-first.md": firstCases,
+		"spec-draft-codex-triage.md":         triageCases,
 		"spec-draft-critique-first.md": {
 			{"AC-94d6f295 食い違いは blocker", []string{"下書きがそれらと食い違う所", "`blocker`"}},
 			{"AC-44e70e6d 決まっていることを needs_user_input にしない", []string{"決まっていることを `needs_user_input` にしない"}},
@@ -701,16 +735,6 @@ func TestSpecDraftPromptsHandleTheRequestDocument(t *testing.T) {
 		"spec-draft-triage.md": {
 			{"決定として扱い、再び問わない", []string{"「## 要求の文書」で決まっていること", "決定として扱い", "再び問わない"}},
 			{"食い違いが残ったら問いにせず failure", []string{"依頼（要求の文書）との食い違い", "問いにせず `failure` にして"}},
-		},
-		"spec-draft-codex-review.md": {
-			{"AC-94d6f295 食い違いは blocker", []string{"## 要求の文書", "下書きが要求の文書と食い違う所", "blocker"}},
-			{"AC-44e70e6d 決まっていることを needs_user_input にしない", []string{"## 要求の文書", "要求の文書で決まっていること", "needs_user_input にしない"}},
-		},
-		"spec-draft-codex-triage.md": {
-			{"AC-0c0b57cd 決定として扱い、questions にしない", []string{"「## 要求の文書」で決まっていること", "決定として扱い", "`questions` に入れない"}},
-			{"過去の答えは今までどおり再度問わない", []string{"過去の答えと添え書きを決定として扱い", "再度問わない"}},
-			{"食い違いが残ったら questions にせず failure", []string{"「## 要求の文書」と食い違う blocker", "inputs.final", "questions` にせず", "failure"}},
-			{"決まらない点だけを questions にする", []string{"要求の文書・過去の答え・添え書き・実物のどれからも決まらない点は questions"}},
 		},
 	} {
 		t.Run(file, func(t *testing.T) { checkPhrases(t, file, cases) })
@@ -736,8 +760,12 @@ func TestSpecDraftWritePromptChecksCurrentBehaviorClaims(t *testing.T) {
 
 // いまの動きの記述を実物のコードと既存の試験に照らす項（2 人目の批評）
 func TestSpecDraftSecondCriticChecksCurrentBehaviorClaims(t *testing.T) {
-	checkPhrases(t, "spec-draft-critique-second.md", []phraseCase{
-		{"check-against-repo", []string{"いまの動きを残す・変えないと述べる記述", "実物と食い違っていないか"}},
-		{"existence", []string{"既存のファイル・試験・出力の形が実在するか"}},
-	})
+	for _, file := range []string{"spec-draft-critique-second.md", "spec-draft-codex-critique-second.md"} {
+		t.Run(file, func(t *testing.T) {
+			checkPhrases(t, file, []phraseCase{
+				{"check-against-repo", []string{"いまの動きを残す・変えないと述べる記述", "実物と食い違っていないか"}},
+				{"existence", []string{"既存のファイル・試験・出力の形が実在するか"}},
+			})
+		})
+	}
 }
