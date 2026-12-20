@@ -23,7 +23,7 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 		{"ticket-v2", "impl-heavy-codex", 1},
 		{"ticket-codex-claude-review", "ticket-codex-claude-review", 1},
 		{"merge-to-default", "merge-to-default-codex", 0},
-		{"spec-draft", "spec-draft-codex", 0},
+		{"spec-draft", "spec-draft-codex", 1}, // 2 人目の批評（implementability）だけが Claude
 		{"ticket-light-codex-claude-review", "ticket-light-codex-claude-review", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
