@@ -308,6 +308,9 @@ type RunJudgmentInput struct {
 	TaskLess bool
 	// WorkDir が空でなければ、ワークスペースの代わりにこのディレクトリで起動する（J5 だけが使う）。
 	WorkDir string
+	// BeforeInvoke が非 nil なら、判断点を実際に起動する直前（run を記録した後・起動の呼び出しの前）に 1 回呼ぶ。
+	// 起動しない結果で終わる経路（枠超過・予算・起動できない等）では呼ばない。戻り値は無く、呼び出し側は失敗を持ち込まない。
+	BeforeInvoke func(ctx context.Context)
 }
 
 // RunJudgmentResult は Store.RunJudgment の出力。
@@ -605,6 +608,9 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 		// ワークスペースを足し、作業ディレクトリが持ち込む設定（フック・許可の規則）を読まない。
 		launchIn.AddDirs = []string{s.workspace}
 		launchIn.SettingSources = "user"
+	}
+	if in.BeforeInvoke != nil {
+		in.BeforeInvoke(ctx)
 	}
 	output, invokeErr := s.invokeWithHeartbeat(ctx, runIDInt, launchIn, in.Invoker)
 
