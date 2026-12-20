@@ -545,7 +545,7 @@ func TestChatCost_Refusals(t *testing.T) {
 	}
 }
 
-func TestChatSessions_ListedNewestFirstWithTheirValues(t *testing.T) {
+func TestChatSessions_ListedOpenFirstThenByLastOwnerMessageWithTheirValues(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, dir := newWorkspaceStore(t)
@@ -576,7 +576,7 @@ func TestChatSessions_ListedNewestFirstWithTheirValues(t *testing.T) {
 	wantHead := string([]rune("最初の 発言 " + strings.Repeat("長", 200))[:ChatFirstMessageLimit])
 	if got[1].EngineSession != old.EngineSession || got[1].Open || got[1].ClosedAt == nil || got[1].StartedAt.IsZero() ||
 		got[1].FirstMessage != wantHead || math.Abs(got[1].CostUSD-0.25) > 1e-9 || !got[1].TranscriptAvailable ||
-		!reflect.DeepEqual(got[1].Challenges, []ChatSessionChallenge{{ChallengeID: "C-1", Title: "最初の課題"}}) {
+		!reflect.DeepEqual(got[1].Challenges, []ChatSessionChallenge{{ChallengeID: "C-1", Title: "最初の課題", Status: StatusUnclassified}}) {
 		t.Errorf("oldest = %+v", got[1])
 	}
 	none, err := s.ListChatSessions(ctx, nil)

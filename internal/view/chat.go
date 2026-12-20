@@ -89,6 +89,7 @@ type ChatPromptAnswerRequest struct {
 // ChatSessionChallenge は会話に紐づいた課題。
 type ChatSessionChallenge struct {
 	ChallengeID string `json:"challenge_id"`
+	Status      string `json:"status"`
 	Title       string `json:"title"`
 }
 
@@ -101,6 +102,8 @@ type ChatSessionSummary struct {
 	Engine              string                 `json:"engine,omitempty"`
 	FirstMessage        string                 `json:"first_message"`
 	ID                  string                 `json:"id"`
+	LastMessageAt       *string                `json:"last_message_at"`
+	Name                string                 `json:"name"`
 	Open                bool                   `json:"open"`
 	StartedAt           string                 `json:"started_at"`
 	TranscriptAvailable bool                   `json:"transcript_available"`
@@ -299,14 +302,18 @@ func FromChatSessions(sessions []core.ChatSessionSummary) ChatSessionsResponse {
 	for _, s := range sessions {
 		v := ChatSessionSummary{Engine: s.Engine, CostUnknown: s.CostUnknown,
 			Challenges: make([]ChatSessionChallenge, 0, len(s.Challenges)), CostUSD: s.CostUSD, FirstMessage: s.FirstMessage,
-			ID: s.EngineSession, Open: s.Open, StartedAt: FormatTimestamp(s.StartedAt), TranscriptAvailable: s.TranscriptAvailable,
+			ID: s.EngineSession, Name: s.Name, Open: s.Open, StartedAt: FormatTimestamp(s.StartedAt), TranscriptAvailable: s.TranscriptAvailable,
 		}
 		if s.ClosedAt != nil {
 			at := FormatTimestamp(*s.ClosedAt)
 			v.ClosedAt = &at
 		}
+		if s.LastMessageAt != nil {
+			at := FormatTimestamp(*s.LastMessageAt)
+			v.LastMessageAt = &at
+		}
 		for _, c := range s.Challenges {
-			v.Challenges = append(v.Challenges, ChatSessionChallenge{ChallengeID: c.ChallengeID, Title: c.Title})
+			v.Challenges = append(v.Challenges, ChatSessionChallenge{ChallengeID: c.ChallengeID, Status: string(c.Status), Title: c.Title})
 		}
 		out.Sessions = append(out.Sessions, v)
 	}

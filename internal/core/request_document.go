@@ -72,6 +72,9 @@ const provisionalReviewClassSchemaVersion = 82
 // chatMessageKindSchemaVersion は chat_message.kind（圧縮の行の種類）を足したストアのスキーマ版（0083）。
 const chatMessageKindSchemaVersion = 83
 
+// chatSessionNameSchemaVersion は chat_session.name（オーナーが付けた会話の名前。空の文字列が名前の無い会話）を足したストアのスキーマ版（0084）。
+const chatSessionNameSchemaVersion = 84
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 
