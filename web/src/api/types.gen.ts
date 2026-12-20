@@ -1692,7 +1692,13 @@ export interface PhaseNotStarted {
 
 export interface HoldAnswerRequest {
   check: string;
+  items?: HoldAnswerRequestItem[];
   option: string;
+}
+
+export interface HoldAnswerRequestItem {
+  choice: number | null;
+  question: number;
 }
 
 export interface HoldAnswerResponse {

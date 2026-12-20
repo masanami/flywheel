@@ -267,14 +267,14 @@ it("AC-380 #1357: 問いの保留では、spec-answer-guide に「対話の欄�
   })) as HTMLTextAreaElement;
   await waitFor(() =>
     expect(box.value).toMatch(
-      /^「.+」の仕様の下書きの問い（H-1）に、次のとおり答えます。\nQ1: .+/,
+      /^「.+」の仕様の下書きの問い（H-1）に、次のとおり答えます。\nQ1: 選択肢 \d+ .+/,
     ),
   );
   const lines = box.value.split("\n");
   expect(lines).toHaveLength(1 + QUESTIONS.length);
   QUESTIONS.forEach((q, i) =>
     expect(lines[i + 1]).toBe(
-      `Q${i + 1}: ${q.options[q.recommended - 1]?.label}`,
+      `Q${i + 1}: 選択肢 ${q.recommended} ${q.options[q.recommended - 1]?.label}`,
     ),
   );
 });
@@ -547,3 +547,37 @@ it.each([
     );
   },
 );
+
+it("課題の詳細でも、問いごとに選んで 1 回の要求で答えられる（items に全問の番号）", async () => {
+  const h: Hold = { ...explainedHold("H-1"), check: "chk-1" };
+  const url = `${BASE}/challenges/C-1/holds/H-1/answer`;
+  const { root, requests } = await open(questionDetail({}, [h]), {
+    [`POST ${url}`]: { hold: h, cycle: { started: false } },
+  });
+  const spec = within(root).getByTestId("spec-hold");
+  const radios = () =>
+    within(spec).getAllByTestId("spec-hold-choice") as HTMLInputElement[];
+  // おすすめは Q1 が 1 番目・Q2 が 2 番目。Q2 を 1 番目へ選び直す。
+  expect(radios().map((r) => r.checked)).toEqual([
+    true,
+    false,
+    false,
+    true,
+    false,
+  ]);
+  fireEvent.click(radios()[2] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  await act(async () => {
+    fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  });
+  const posts = requests.filter((r) => r.method === "POST" && r.url === url);
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "chk-1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 1 },
+    ],
+  });
+});

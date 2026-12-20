@@ -155,6 +155,18 @@ export function ExplainedHold({
   );
 }
 
+// 下書きの問いへの回答の文が、おすすめと違う答えを含めた回答の見出し（core の specDraftChangedAnswerText の形）で始まるとき、
+// 違う答えにした問いの番号の並び（例: "Q1・Q3"）と、見出しの後ろに続く添え書きを返す。そうでなければ null。
+const CHANGED_ANSWER = /^問いに答えた（推奨と違う答え: ([^）]+)）/;
+export const changedQuestionsOf = (
+  answer: string | null,
+): { which: string; rest: string | null } | null => {
+  const m = answer === null ? null : CHANGED_ANSWER.exec(answer);
+  if (m === null || answer === null) return null;
+  const rest = answer.slice(m[0].length).trim();
+  return { which: m[1] ?? "", rest: rest === "" ? null : rest };
+};
+
 // 「問いと回答」の履歴の 1 件（説明を持つ問い）。同じ欄に、選んだ表示名と添えた文を足す。全文と記録した値は「詳しい記録」。
 export function ExplainedHoldHistory({
   hold,
@@ -175,10 +187,14 @@ export function ExplainedHoldHistory({
     hold.answer_option !== null
       ? explainedOption(ex, hold.answer_option)
       : null;
+  // 下書きの問いへ、おすすめと違う答えを含めて答えたときは、表示名の代わりに、どの問いを違う答えにしたかを出す。
+  const changed = changedQuestionsOf(hold.answer);
   const note =
-    chosen !== null
-      ? answerNote(hold.answer, hold.answer_option, hold.options ?? [])
-      : null;
+    changed !== null
+      ? changed.rest
+      : chosen !== null
+        ? answerNote(hold.answer, hold.answer_option, hold.options ?? [])
+        : null;
   return (
     <div
       className="explained-hold"
@@ -197,7 +213,12 @@ export function ExplainedHoldHistory({
       </ul>
       {hold.answer !== null ? (
         <p data-testid="explained-answer">
-          回答: {chosen !== null ? chosen.label : (hold.answer ?? "")}
+          回答:{" "}
+          {changed !== null
+            ? `おすすめと違う答え（${changed.which}）`
+            : chosen !== null
+              ? chosen.label
+              : (hold.answer ?? "")}
           {note !== null ? `（${note}）` : ""}
         </p>
       ) : null}

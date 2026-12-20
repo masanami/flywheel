@@ -23,6 +23,7 @@ import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { SpecDraftHoldBody } from "../../parts/SpecDraftHoldBody.tsx";
 import { Tag } from "../../parts/Tag.tsx";
 import { hasExplanation } from "../../parts/explanation.ts";
+import { useSpecSelections } from "../../parts/specSelection.ts";
 import {
   type Judged,
   adjustWaitingCount,
@@ -119,6 +120,7 @@ function QuestionBody({
   const listedRef = useRef(listedHolds);
   listedRef.current = listedHolds;
   const unitOf = (holdId: string) => holdUnit(row.key, holdId);
+  const selections = useSpecSelections();
   const state = useHoldAnswer(
     agentName,
     challengeId,
@@ -185,6 +187,7 @@ function QuestionBody({
                       hold={h}
                       questions={h.spec_questions}
                       state={state}
+                      selections={selections}
                       hideTell
                       tell={
                         <SpecAnswerGuide
@@ -192,6 +195,13 @@ function QuestionBody({
                           challengeTitle={row.challengeTitle ?? ""}
                           holdId={h.hold_id}
                           questions={h.spec_questions}
+                          selected={
+                            selections.of(
+                              h.hold_id,
+                              h.check ?? "",
+                              h.spec_questions,
+                            ).choices
+                          }
                         />
                       }
                       draft={holdQuestionDraft(

@@ -98,7 +98,9 @@ export const operationDraft = (
 ): string =>
   `「${nameOrId(challengeTitle, challengeId)}」の操作「${nameOrId(summary, operationId)}」（${operationId}）について答えます。\n承認するか: `;
 
-// 仕様の下書きの問い。推奨の選択肢（recommended は 1 始まり）を初めに書いておく。
+// 仕様の下書きの問い。いま選んでいる答え（selected は問いごとの選択肢の番号。1 始まり。無い・範囲外の問いはおすすめ）を、
+// 「Q<番号> <題名>: 選択肢 <番号> <選択肢の短い名前>」の形で入れる。題名の無い問いは「Q<番号>: …」。
+// 短い名前は読む文の選択肢の名前で、読む文が無い問い（全文で出す問い）は選択肢の見出し。送信はしない。
 export const specDraftQuestionsDraft = (
   challengeTitle: string | null | undefined,
   challengeId: string,
@@ -106,14 +108,25 @@ export const specDraftQuestionsDraft = (
   questions: readonly {
     options: readonly { label: string }[];
     recommended: number;
+    title?: string | null;
+    owner_text?: { options: readonly { name: string }[] } | null;
   }[],
+  selected?: readonly number[],
 ): string =>
   [
     `「${nameOrId(challengeTitle, challengeId)}」の仕様の下書きの問い（${holdId}）に、次のとおり答えます。`,
-    ...questions.map(
-      (q, i) =>
-        `Q${i + 1}: ${oneLine(q.options[q.recommended - 1]?.label ?? "")}`,
-    ),
+    ...questions.map((q, i) => {
+      const n = selected?.[i];
+      const choice =
+        n !== undefined && n >= 1 && n <= q.options.length ? n : q.recommended;
+      const name = oneLine(
+        q.owner_text?.options[choice - 1]?.name ??
+          q.options[choice - 1]?.label ??
+          "",
+      );
+      const title = oneLine(q.title ?? "");
+      return `Q${i + 1}${title === "" ? "" : ` ${title}`}: 選択肢 ${choice} ${name}`.trimEnd();
+    }),
   ].join("\n");
 
 // スロットの片付け。

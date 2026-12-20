@@ -713,8 +713,8 @@ type OpenHold struct {
 func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT h.challenge_id, h.id, h.options, COALESCE(t.title, ''), h.question, h.option_required, h.reason, h.stop_kind,
- h.kind, COALESCE(h.scope,''), COALESCE(h.supervisor_state,'') = ?, h.raised_at
-		 FROM hold h JOIN challenge c ON c.id = h.challenge_id LEFT JOIN task t ON t.id = h.task_id
+ h.kind, COALESCE(h.scope,''), COALESCE(h.supervisor_state,'') = ?, h.raised_at, s.hold_reason, s.questions
+		 FROM hold h JOIN challenge c ON c.id = h.challenge_id LEFT JOIN task t ON t.id = h.task_id LEFT JOIN spec_draft s ON s.hold_id = h.id
 		 WHERE c.status = ? AND h.answer IS NULL AND h.closed_at IS NULL 
 		 ORDER BY h.id ASC`, string(SupervisorStatePending), string(StatusAwaitingHuman))
 	if err != nil {
@@ -730,9 +730,11 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 			optReq           int
 			reason           sql.NullString
 			stopKind         sql.NullString
+			draftReason      sql.NullString
+			draftQs          sql.NullString
 			h                OpenHold
 		)
-		if err := rows.Scan(&cid, &hid, &raw, &h.TaskTitle, &question, &optReq, &reason, &stopKind, &h.kind, &h.scope, &h.pending, &raised); err != nil {
+		if err := rows.Scan(&cid, &hid, &raw, &h.TaskTitle, &question, &optReq, &reason, &stopKind, &h.kind, &h.scope, &h.pending, &raised, &draftReason, &draftQs); err != nil {
 			return nil, err
 		}
 		h.raisedAt, err = parseTimestamp(raised)
@@ -750,7 +752,11 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 				h.Options = opts
 			}
 		}
-		h.Check = holdCheckValue(question, h.Options, optReq == 1)
+		specQs, err := specQuestionsForCheck(draftReason, draftQs)
+		if err != nil {
+			return nil, err
+		}
+		h.Check = holdCheckValueWithQuestions(question, h.Options, optReq == 1, specQs)
 		h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 		key := formatChallengeID(cid)
 		out[key] = append(out[key], h)

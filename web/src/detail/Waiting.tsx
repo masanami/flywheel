@@ -37,6 +37,7 @@ import { SpecDraftHoldBody } from "../parts/SpecDraftHoldBody.tsx";
 import { Tag } from "../parts/Tag.tsx";
 import { hasExplanation } from "../parts/explanation.ts";
 import { useKeptList } from "../parts/keptList.ts";
+import { useSpecSelections } from "../parts/specSelection.ts";
 import { NO_JUDGE_TEXT, WAITING_HEADING } from "../screens/challenge/words.ts";
 import {
   CATEGORY_LABELS,
@@ -205,6 +206,7 @@ export function Waiting({
       hasExplanation(h)
     )
       keptSpecQuestions.current.set(h.hold_id, specDraft.questions);
+  const selections = useSpecSelections();
   const answerState = useHoldAnswer(
     agentName,
     id,
@@ -354,6 +356,7 @@ export function Waiting({
                             keptSpecQuestions.current.get(h.hold_id) ?? []
                           }
                           state={answerState}
+                          selections={selections}
                           tell={
                             <SpecAnswerGuide
                               challengeId={id}
@@ -361,6 +364,14 @@ export function Waiting({
                               holdId={h.hold_id}
                               questions={
                                 keptSpecQuestions.current.get(h.hold_id) ?? []
+                              }
+                              selected={
+                                selections.of(
+                                  h.hold_id,
+                                  h.check ?? "",
+                                  keptSpecQuestions.current.get(h.hold_id) ??
+                                    [],
+                                ).choices
                               }
                             />
                           }

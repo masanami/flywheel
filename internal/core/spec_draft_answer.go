@@ -71,13 +71,32 @@ func (r specDraftReply) entries() []SpecDraftAnswer {
 	return out
 }
 
+const (
+	specDraftChangedAnswerPrefix = "問いに答えた（推奨と違う答え: "
+	specDraftChangedAnswerSuffix = "）"
+)
+
+// SpecDraftChangedQuestions は、保留に記録された回答の文 answer が、推奨と違う答えを含めた下書きの問いへの回答の見出し
+// （specDraftChangedAnswerText の形）で始まるとき、違う答えにした問いの番号の並び（例: "Q1・Q3"）を返す。そうでなければ false。
+func SpecDraftChangedQuestions(answer string) (string, bool) {
+	rest, ok := strings.CutPrefix(answer, specDraftChangedAnswerPrefix)
+	if !ok {
+		return "", false
+	}
+	which, _, ok := strings.Cut(rest, specDraftChangedAnswerSuffix)
+	if !ok || which == "" {
+		return "", false
+	}
+	return which, true
+}
+
 // specDraftChangedAnswerText は、推奨と違う答え（問いの番号 changed。小さい順）をしたときの、回答の文の見出し。
 func specDraftChangedAnswerText(changed []int64) string {
 	numbers := make([]string, len(changed))
 	for i, n := range changed {
 		numbers[i] = fmt.Sprintf("Q%d", n)
 	}
-	return "問いに答えた（推奨と違う答え: " + strings.Join(numbers, "・") + "）"
+	return specDraftChangedAnswerPrefix + strings.Join(numbers, "・") + specDraftChangedAnswerSuffix
 }
 
 // specDraftNote は、次の実行へ渡す添え書き note を答えの一覧の要素にする。空白だけなら nil、長さの上限を超えれば ErrValidation。

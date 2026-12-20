@@ -105,15 +105,25 @@ it("そのほかの下書きは、表の文面のとおり。承認するか・�
     expect(d).not.toContain("flywheel ");
 });
 
-it("仕様の下書きの問いの下書きは、すべての問いの番号と推奨の選択肢（1 始まり）を並べる", () => {
+it("仕様の下書きの問いの下書きは、すべての問いの題名といま選んでいる答え（番号と短い名前）を並べる。題名の無い問いは番号だけ", () => {
   const qs = [
-    { options: [{ label: "A" }, { label: "B" }], recommended: 2 },
     {
-      options: [{ label: "甲" }, { label: "乙" }, { label: "丙" }],
+      title: "取り消しの範囲",
+      options: [{ label: "A" }, { label: "B" }],
+      recommended: 2,
+      owner_text: { options: [{ name: "待ちだけ" }, { name: "全部" }] },
+    },
+    {
+      options: [{ label: "甲\n詳しく" }, { label: "乙" }, { label: "丙" }],
       recommended: 1,
     },
   ];
+  // 選んでいる答えが無ければ、おすすめ
   expect(specDraftQuestionsDraft("題", "C-1", "H-5", qs)).toBe(
-    "「題」の仕様の下書きの問い（H-5）に、次のとおり答えます。\nQ1: B\nQ2: 甲",
+    "「題」の仕様の下書きの問い（H-5）に、次のとおり答えます。\nQ1 取り消しの範囲: 選択肢 2 全部\nQ2: 選択肢 1 甲 詳しく",
+  );
+  // 選んでいる答え
+  expect(specDraftQuestionsDraft("題", "C-1", "H-5", qs, [1, 3])).toBe(
+    "「題」の仕様の下書きの問い（H-5）に、次のとおり答えます。\nQ1 取り消しの範囲: 選択肢 1 待ちだけ\nQ2: 選択肢 3 丙",
   );
 });
