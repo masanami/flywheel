@@ -10,7 +10,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// docs/features/chat-session.md S5「並びと、出さない会話」「課題」。実ストアで確かめる。
+// docs/features/chat-session.md S6「並びと、出さない会話」「課題」。実ストアで確かめる。
 
 func setMessageTime(t *testing.T, dir string, id int64, at string) {
 	t.Helper()

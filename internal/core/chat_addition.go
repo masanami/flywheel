@@ -188,7 +188,7 @@ func (s *Store) StartChatReplyForAddition(ctx context.Context, ref string) (*Cha
 		if a == nil {
 			return ErrNotFound
 		}
-		turn, err = startChatReplyForAddition(ctx, tx, a, formatTimestamp(s.currentTime()))
+		turn, err = startChatReplyForAddition(ctx, tx, a, formatTimestamp(s.currentTime()), false)
 		return err
 	})
 	return turn, err
@@ -219,7 +219,7 @@ func (s *Store) StartNextQueuedChatReply(ctx context.Context) (*ChatTurn, error)
 				return nil // 実行エンジンが先に読む分がある
 			}
 		}
-		turn, err = startChatReplyForAddition(ctx, tx, &pending[0], formatTimestamp(s.currentTime()))
+		turn, err = startChatReplyForAddition(ctx, tx, &pending[0], formatTimestamp(s.currentTime()), true)
 		return err
 	})
 	return turn, err
@@ -391,7 +391,9 @@ func insertAdditionMessage(ctx context.Context, tx *sql.Tx, sessionID int64, a *
 }
 
 // startChatReplyForAddition は追加の指示 a を next の発言の行にし、返事の行を作る。返事が進行中なら ErrChatReplying。
-func startChatReplyForAddition(ctx context.Context, tx *sql.Tx, a *ChatPendingAddition, now string) (*ChatTurn, error) {
+// withFlywheel が真なら、まだ渡していない flywheel の文を、発言の行を作る前に同じ書き込みの中で読んで ChatTurn.FlywheelTexts に
+// 入れる（flywheel が持っていた追加の指示を送るとき。実行エンジンが自分で読んだ追加の指示の返事では、渡していない）。
+func startChatReplyForAddition(ctx context.Context, tx *sql.Tx, a *ChatPendingAddition, now string, withFlywheel bool) (*ChatTurn, error) {
 	sess, err := openChatSession(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -401,6 +403,12 @@ func startChatReplyForAddition(ctx context.Context, tx *sql.Tx, a *ChatPendingAd
 	}
 	if err := requireNoReplyRow(ctx, tx, sess.ID); err != nil {
 		return nil, err
+	}
+	var flywheelTexts []string
+	if withFlywheel {
+		if flywheelTexts, err = unsentFlywheelTexts(ctx, tx, sess.ID, sess.EngineStarted); err != nil {
+			return nil, err
+		}
 	}
 	ownerID, err := moveChatAddition(ctx, tx, a, ChatDeliveryNext, now)
 	if err != nil {
@@ -424,6 +432,6 @@ func startChatReplyForAddition(ctx context.Context, tx *sql.Tx, a *ChatPendingAd
 	}
 	return &ChatTurn{
 		Engine: sess.Engine, OwnerMessageID: ownerID, ReplyMessageID: replyID, SessionID: sess.ID,
-		EngineSession: sess.EngineSession, Resume: sess.EngineStarted, Settings: sess.Settings, Viewing: viewing, Text: a.Body,
+		EngineSession: sess.EngineSession, Resume: sess.EngineStarted, Settings: sess.Settings, Viewing: viewing, Text: a.Body, FlywheelTexts: flywheelTexts,
 	}, nil
 }

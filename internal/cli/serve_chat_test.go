@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -48,6 +49,13 @@ while IFS= read -r line; do
           printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"applied":{"effort":"medium"}}}}\n' "$rid" ;;
         *) printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"unsupported control request"}}\n' "$rid" ;;
       esac ;;
+    *'/compact'*)
+      # 圧縮の文。受けた行を残し、実物の写し（internal/invoker/testdata）の行をそのまま出す。
+      printf '%s\n' "$line" >> "$LOG/compact.lines"
+      case "$line" in
+        *失敗させる*) cat "$LOG/compact_failed.jsonl" ;;
+        *) cat "$LOG/compact_success.jsonl" ;;
+      esac ;;
     *hang-with-child*)
       sleep 300 &
       echo $! > "$LOG/child"
@@ -84,6 +92,15 @@ func startChatServe(t *testing.T) *chatServeEnv {
 	script := strings.Replace(chatFakeEngine, "#!/bin/sh\n", "#!/bin/sh\nLOG='"+e.log+"'\n", 1)
 	if err := os.WriteFile(engine, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"compact_success", "compact_failed"} {
+		b, err := os.ReadFile(filepath.Join("..", "invoker", "testdata", "chat_"+name+".jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(e.log, name+".jsonl"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ln, err := server.Listen(0)
 	if err != nil {
@@ -336,5 +353,61 @@ func TestServeChat_SessionLostClosesTheSession(t *testing.T) {
 	}
 	if e.sessionArg(2) != "--resume" {
 		t.Errorf("2nd start = %q, want --resume", e.sessionArg(2))
+	}
+}
+
+// 写しを出すテスト用の実行エンジンから、実物の invoker・サーバ・ストアまで通す。普通の発言を 1 往復した後に
+// POST …/chat/compact を送ると、GET …/chat に kind が compact の 2 行が返る。完了は state が done で本文が空、失敗は
+// state が failed で本文が失敗の理由。実行エンジンが受けた圧縮の文は「/compact <残してほしいこと>」だけで、圧縮の後の
+// 発言は同じプロセスで続く。
+func TestServeChat_CompactGoesThroughTheEngineAndTheServer(t *testing.T) {
+	e := startChatServe(t)
+	e.send("hello")
+	e.waitState("done", 2)
+
+	compact := func(instructions string, rows int, state, body string) {
+		t.Helper()
+		b, _ := json.Marshal(view.ChatCompactRequest{Instructions: instructions})
+		e.post("/compact", string(b), 200)
+		c := e.waitLast("compaction "+state, func(c view.ChatResponse) bool {
+			return len(c.Messages) == rows && c.Messages[rows-1].State != "replying"
+		})
+		owner, result := c.Messages[rows-2], c.Messages[rows-1]
+		if owner.Kind != "compact" || owner.Role != "owner" {
+			t.Errorf("owner row = %+v", owner)
+		}
+		if result.Kind != "compact" || result.State != state || result.Body != body {
+			t.Errorf("result row = %+v, want state %s body %q", result, state, body)
+		}
+	}
+	compact("決めたことを残して", 4, "done", "")
+	compact("失敗させる", 6, "failed", "Not enough messages to compact.")
+
+	var texts []string
+	for _, line := range strings.Split(e.read("compact.lines"), "\n") {
+		var m struct {
+			Message struct {
+				Content any `json:"content"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("compact line %q: %v", line, err)
+		}
+		text, _ := m.Message.Content.(string)
+		if arr, ok := m.Message.Content.([]any); ok && len(arr) == 1 {
+			if blk, ok := arr[0].(map[string]any); ok {
+				text, _ = blk["text"].(string)
+			}
+		}
+		texts = append(texts, text)
+	}
+	if want := []string{"/compact 決めたことを残して", "/compact 失敗させる"}; !reflect.DeepEqual(texts, want) {
+		t.Errorf("the engine received %q, want %q", texts, want)
+	}
+
+	e.send("圧縮の後の発言")
+	e.waitState("done", 8)
+	if _, err := os.Stat(filepath.Join(e.log, "argv.2")); !os.IsNotExist(err) {
+		t.Error("the utterance after the compaction started another process")
 	}
 }

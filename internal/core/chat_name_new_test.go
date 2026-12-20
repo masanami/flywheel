@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// docs/features/chat-session.md S5「発言の前のいまの会話の名前」。実ストアで確かめる。
+// docs/features/chat-session.md S6「発言の前のいまの会話の名前」。実ストアで確かめる。
 
 func sessionRows(t *testing.T, s *Store) int {
 	t.Helper()

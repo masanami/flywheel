@@ -1137,12 +1137,19 @@ export interface ApprovalPlan {
   budget_usd: number | null;
   has_source_binding: boolean;
   issue_repo?: string | null;
+  request_differences: ApprovalRequestDifference[] | null;
+  request_summary: string | null;
   source_issue_scope: string | null;
   summary: string | null;
   tasks: ApprovalPlanTask[];
   topics: PlanTopic[];
   uses_integration: boolean | null;
   version: number;
+}
+
+export interface ApprovalRequestDifference {
+  kind: string;
+  text: string;
 }
 
 export interface ApprovalPlanTask {
@@ -1485,6 +1492,7 @@ export interface ChatMessage {
   created_at: string;
   delivery: string;
   id: number;
+  kind: string;
   prompts: ChatPrompt[];
   role: string;
   state: string;
@@ -1593,6 +1601,14 @@ export interface ChatWaitingItem {
 
 export interface ChatPostResponse {
   addition_id?: number | null;
+  id: number;
+}
+
+export interface ChatCompactRequest {
+  instructions: string;
+}
+
+export interface ChatCompactResponse {
   id: number;
 }
 

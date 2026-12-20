@@ -146,10 +146,12 @@ type ChatMessage struct {
 	CreatedAt string         `json:"created_at"`
 	Delivery  string         `json:"delivery"`
 	ID        int64          `json:"id"`
-	Prompts   []ChatPrompt   `json:"prompts"`
-	Role      string         `json:"role"`
-	State     string         `json:"state"`
-	Viewing   *ChatViewing   `json:"viewing"`
+	// Kind は発言の種類。普通の発言と返事は空、圧縮（/compact）の 2 行は compact。
+	Kind    string       `json:"kind"`
+	Prompts []ChatPrompt `json:"prompts"`
+	Role    string       `json:"role"`
+	State   string       `json:"state"`
+	Viewing *ChatViewing `json:"viewing"`
 }
 
 // ChatResponse は `GET …/chat` の成功の形。会話が無ければ session_id・started_at は null で、messages は空。
@@ -188,6 +190,16 @@ type ChatPostRequest struct {
 type ChatPostResponse struct {
 	AdditionID *int64 `json:"addition_id,omitempty"`
 	ID         int64  `json:"id"`
+}
+
+// ChatCompactRequest は `POST …/chat/compact` の入力。instructions は残してほしいこと（任意。前後の空白は除く）。
+type ChatCompactRequest struct {
+	Instructions string `json:"instructions"`
+}
+
+// ChatCompactResponse は `POST …/chat/compact` の成功の形。id は圧縮の結果の行の ID（進みは `GET …/chat` で読む）。
+type ChatCompactResponse struct {
+	ID int64 `json:"id"`
 }
 
 // ChatAddition は、返事が進行中の間に送って、まだ読まれていない追加の指示 1 つ。state は queued（flywheel が
@@ -235,7 +247,7 @@ func FromChat(c *core.Chat, limits []core.ChatRateLimit) ChatResponse {
 func FromChatMessage(m core.ChatMessage) ChatMessage {
 	vm := ChatMessage{
 		Activity: make([]ChatActivity, 0, len(m.Activity)), Body: m.Body, CostUSD: m.CostUSD,
-		CreatedAt: FormatTimestamp(m.CreatedAt), Delivery: string(m.Delivery), ID: m.ID, Prompts: fromChatPrompts(m.Prompts), Role: string(m.Role), State: string(m.State),
+		CreatedAt: FormatTimestamp(m.CreatedAt), Delivery: string(m.Delivery), ID: m.ID, Kind: string(m.Kind), Prompts: fromChatPrompts(m.Prompts), Role: string(m.Role), State: string(m.State),
 	}
 	for _, a := range m.Activity {
 		vm.Activity = append(vm.Activity, ChatActivity{ID: a.ID, State: string(a.State), Target: a.Target, Tool: a.Tool})

@@ -123,6 +123,8 @@ type ChatMessage struct {
 	Viewing   *ChatViewing
 	// Delivery はオーナーの発言がどう読まれたか（返事を始めた発言は空。chat_addition.go）。返事の行では常に空。
 	Delivery ChatDelivery
+	// Kind は発言の種類（普通の発言と返事は空。圧縮〔/compact〕の 2 行は ChatKindCompact。chat_compact.go）。
+	Kind ChatMessageKind
 	// Activity は道具の一覧（使い始めた順）。Prompts は返事に結び付いた確認（記録した順）。どちらも無ければ空のスライス。
 	Activity  []ChatActivity
 	Prompts   []ChatPrompt
@@ -220,7 +222,7 @@ func readChat(ctx context.Context, tx *sql.Tx) (*Chat, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at, delivery
+	rows, err := tx.QueryContext(ctx, `SELECT id, session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at, delivery, kind
 		FROM chat_message WHERE session_id = ? ORDER BY id`, sess.ID)
 	if err != nil {
 		return nil, err
@@ -234,12 +236,12 @@ func readChat(ctx context.Context, tx *sql.Tx) (*Chat, error) {
 			micros                int64
 			vc, vt, vtitle, ended sql.NullString
 			activity, created     string
-			delivery              string
+			delivery, kind        string
 		)
-		if err := rows.Scan(&m.ID, &m.SessionID, &role, &m.Body, &state, &micros, &vc, &vt, &vtitle, &activity, &created, &ended, &delivery); err != nil {
+		if err := rows.Scan(&m.ID, &m.SessionID, &role, &m.Body, &state, &micros, &vc, &vt, &vtitle, &activity, &created, &ended, &delivery, &kind); err != nil {
 			return nil, err
 		}
-		m.Role, m.State, m.Delivery = ChatRole(role), ChatMessageState(state), ChatDelivery(delivery)
+		m.Role, m.State, m.Delivery, m.Kind = ChatRole(role), ChatMessageState(state), ChatDelivery(delivery), ChatMessageKind(kind)
 		m.CostUSD = microsToUSD(micros)
 		total += micros
 		if vc.Valid || vt.Valid || vtitle.Valid {
@@ -594,6 +596,12 @@ func recordChatUsage(ctx context.Context, tx *sql.Tx, sessionID int64, usage *Ch
 // error に締める。答えを待っていた確認は、終わり方によらず expired にする（終わった返事の確認には答えられない）。
 // 終わり方が session_lost のときは会話も閉じる。すべて同じトランザクションで行う。
 func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, state ChatMessageState, totalUSD *float64, usage *ChatUsage) error {
+	return s.finishChatReply(ctx, messageID, state, totalUSD, usage, nil)
+}
+
+// finishChatReply は FinishChatReplyWithUsage の本体。body が nil でなければ、終えるのと同じ書き込みで返事の行の本文にする
+// （圧縮の結果の行の失敗の理由。FinishChatCompact）。
+func (s *Store) finishChatReply(ctx context.Context, messageID int64, state ChatMessageState, totalUSD *float64, usage *ChatUsage, body *string) error {
 	if totalUSD != nil && !validChatCost(*totalUSD) {
 		return ErrValidation
 	}
@@ -624,8 +632,8 @@ func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, s
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE chat_message SET state = ?, cost_usd = ?, ended_at = ? WHERE id = ?`,
-			string(state), micros, now, messageID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE chat_message SET state = ?, cost_usd = ?, ended_at = ?, body = COALESCE(?, body) WHERE id = ?`,
+			string(state), micros, now, body, messageID); err != nil {
 			return err
 		}
 		if state == ChatStateStopped || state == ChatStateFailed {
@@ -742,13 +750,15 @@ func requireReplying(ctx context.Context, tx *sql.Tx, messageID int64) error {
 	return nil
 }
 
-// unsentFlywheelTexts は、会話の最後のオーナーの発言より後の flywheel の文を、記録した順（id の順）に返す
+// unsentFlywheelTexts は、会話の最後の「渡した発言」より後の flywheel の文を、記録した順（id の順）に返す
 // （まだ実行エンジンへ渡していない分。渡したかを持つ列は無く、発言の並びで決める）。無ければ nil。
+// 渡した発言は、オーナーの発言のうち、圧縮の行（kind が compact。文を付けずに渡す）と、送らなかった発言
+// （delivery が dropped）を除いたもの。
 // 実行エンジンがまだ起動していない会話（起動に失敗した後の送り直しを含む）では何も渡っていないので、会話の全部を返す。
 func unsentFlywheelTexts(ctx context.Context, tx *sql.Tx, sessionID int64, engineStarted bool) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT body FROM chat_message
-		WHERE session_id = ? AND role = ? AND id > CASE WHEN ? THEN COALESCE((SELECT MAX(id) FROM chat_message WHERE session_id = ? AND role = ?), 0) ELSE 0 END
-		ORDER BY id`, sessionID, string(ChatRoleFlywheel), engineStarted, sessionID, string(ChatRoleOwner))
+		WHERE session_id = ? AND role = ? AND id > CASE WHEN ? THEN COALESCE((SELECT MAX(id) FROM chat_message WHERE session_id = ? AND role = ? AND kind = '' AND delivery != ?), 0) ELSE 0 END
+		ORDER BY id`, sessionID, string(ChatRoleFlywheel), engineStarted, sessionID, string(ChatRoleOwner), string(ChatDeliveryDropped))
 	if err != nil {
 		return nil, err
 	}

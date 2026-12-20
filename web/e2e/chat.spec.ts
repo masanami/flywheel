@@ -61,11 +61,80 @@ test("#1562: 入力欄の先頭の「/」でコマンドの候補が出て、/cl
   await box.fill("/");
   const candidates = panel.getByRole("list", { name: "コマンドの候補" });
   await expect(candidates).toContainText("会話を消して新しく始める");
+  await expect(candidates).toContainText("会話を要約して続ける");
   await candidates.getByRole("button", { name: /\/clear/ }).click();
   await expect(box).toHaveValue("/clear");
   await panel.getByRole("button", { name: "送る" }).click();
   await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
   await expect(box).toHaveValue("");
+});
+
+test("AC-7faff60a・AC-9a45eb68・AC-620be91b: /compact を送ると、要約の結果の文が出て、前のやり取りが残り、入力欄が空になる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await send(page, "前の会話");
+  await expect(panel.getByTestId("chat-message-orchestrator")).toBeVisible();
+  const box = panel.getByRole("textbox", { name: "オーケストレーターへの文" });
+  await box.fill("/co");
+  await panel
+    .getByRole("list", { name: "コマンドの候補" })
+    .getByRole("button", { name: /\/compact/ })
+    .click();
+  await expect(box).toHaveValue("/compact");
+  await box.fill("/compact 決めたことは必ず残して");
+  await panel.getByRole("button", { name: "送る" }).click();
+  await expect(box).toHaveValue("");
+  await expect(panel.getByTestId("chat-compact-state")).toContainText(
+    "会話を要約しました。このまま同じ会話を続けられます。",
+  );
+  const owners = panel.getByTestId("chat-message-owner");
+  await expect(owners).toHaveText([
+    "前の会話",
+    "/compact 決めたことは必ず残して",
+  ]);
+  await expect(panel.getByTestId("chat-message-orchestrator")).toContainText(
+    "確認しました",
+  );
+});
+
+test("AC-f584acd7・AC-12cf534d: 要約が失敗すると、失敗の文と実行エンジンの理由が出る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await send(page, "前の会話");
+  await expect(panel.getByTestId("chat-message-orchestrator")).toBeVisible();
+  await send(page, "/compact 要約の失敗");
+  await expect(panel.getByTestId("chat-compact-state")).toContainText(
+    "会話を要約できませんでした。理由: 実行エンジンが要約を断りました。",
+  );
+});
+
+test("AC-f225b2f3・AC-02edee94: 会話の無い欄で /compact を送ると、要約する会話が無い旨が出て、文が残る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  const sessions = panel.getByTestId("chat-session");
+  await (await menuItem(panel, "会話の一覧")).click();
+  await expect(sessions.first()).toBeVisible();
+  const before = await sessions.count();
+  await send(page, "/compact");
+  await expect(panel.getByTestId("chat-error")).toContainText(
+    "要約する会話がまだありません。",
+  );
+  // 断られた後も、会話の一覧は増えていない（開き直して数える）
+  const close = panel.getByRole("button", { name: "会話の一覧を閉じる" });
+  if (await close.isVisible()) await close.click();
+  await (await menuItem(panel, "会話の一覧", true)).click();
+  await expect(sessions.first()).toBeVisible();
+  await expect(sessions).toHaveCount(before);
+  await expect(
+    panel.getByRole("textbox", { name: "オーケストレーターへの文" }),
+  ).toHaveValue("/compact");
+  await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
 });
 
 test("許可の確認で「許可する」を押すと、確認への答えの口へ decision: allow が送られる", async ({

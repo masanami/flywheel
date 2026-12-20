@@ -67,3 +67,33 @@ export const CHAT_TRANSCRIPT_KIND_TEXTS: Record<string, string> = {
   tool_use: "道具の使用",
   tool_result: "道具の結果",
 };
+
+// 圧縮（/compact。S5）。結果の行の状態ごとの文。失敗の文の理由は呼び出し側が差し込む。
+export const CHAT_COMPACT_REPLYING_TEXT = "会話を要約しています…";
+export const CHAT_COMPACT_DONE_TEXT =
+  "会話を要約しました。このまま同じ会話を続けられます。コンテキストの割合は、次の返事の後に新しくなります。";
+export const CHAT_COMPACT_STOPPED_TEXT =
+  "要約を止めました。会話はそのまま続けられます。";
+export const CHAT_COMPACT_NO_REASON_TEXT = "理由は分かりませんでした。";
+export const chatCompactFailedText = (reason: string): string =>
+  `会話を要約できませんでした。理由: ${reason === "" ? CHAT_COMPACT_NO_REASON_TEXT : reason} 会話はそのまま続けられます。`;
+export const CHAT_COMPACT_NOTHING_TEXT = "要約する会話がまだありません。";
+export const CHAT_COMPACT_UNSUPPORTED_TEXT =
+  "Codex の会話では /compact を使えません。";
+
+// 結果の行（kind が compact の返事の側）の状態から、欄に出す文を決める。
+export function chatCompactResultText(state: string, body: string): string {
+  switch (state) {
+    case "replying":
+      return CHAT_COMPACT_REPLYING_TEXT;
+    case "done":
+      return CHAT_COMPACT_DONE_TEXT;
+    case "stopped":
+      return CHAT_COMPACT_STOPPED_TEXT;
+    case "session_lost":
+      return CHAT_STATE_TEXTS.session_lost as string;
+    default:
+      // failed・rate_limited・limit。理由は結果の行の本文。
+      return chatCompactFailedText(body.trim());
+  }
+}

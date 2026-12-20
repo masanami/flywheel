@@ -18,6 +18,8 @@ import type { MockContext } from "./context.ts";
 export const MOCK_PERMISSION_WORD = "許可の確認";
 export const MOCK_QUESTION_WORD = "選択肢の問い";
 export const MOCK_PERMISSION_COMMAND = `gh issue create --title "通知の再送を直す" --body "${"再送の間隔と回数の上限を決める。".repeat(20)}末尾の印"`;
+export const MOCK_COMPACT_FAIL_WORD = "要約の失敗";
+export const MOCK_COMPACT_FAIL_REASON = "実行エンジンが要約を断りました。";
 export const MOCK_QUESTION_TEXT = "仕様はどこまで含めますか？";
 
 const REPLY_COST = 0.12;
@@ -49,6 +51,7 @@ const message = (
   cost_usd: 0,
   created_at: at,
   delivery: "",
+  kind: "",
   id,
   prompts: [],
   role: "orchestrator",
@@ -327,6 +330,38 @@ export function chatMock(ctx: MockContext) {
           cost_usd: prompt ? 0 : REPLY_COST,
           prompts: prompt ? [prompt] : [],
           state: prompt ? "replying" : "done",
+        }),
+      );
+      return { id };
+    },
+    async chatCompact(name, req) {
+      await ctx.wait();
+      const s = openOf(name);
+      if (s && (isReplying(s) || s.additions?.length))
+        throw conflict("返事が進行中です");
+      // 要約するのは、会話の始まりの行（flywheel の文だけではない発言）がある会話だけ。
+      if (!s || !s.messages.some((m) => m.role === "owner"))
+        throw new ApiError(
+          "chat_nothing_to_compact",
+          "要約する会話がまだありません",
+          409,
+        );
+      const now = new Date().toISOString();
+      const instructions = req.instructions.trim();
+      const failed = instructions.includes(MOCK_COMPACT_FAIL_WORD);
+      s.messages.push(
+        message(++nextId, now, {
+          role: "owner",
+          kind: "compact",
+          body: instructions === "" ? "/compact" : `/compact ${instructions}`,
+        }),
+      );
+      const id = ++nextId;
+      s.messages.push(
+        message(id, now, {
+          kind: "compact",
+          state: failed ? "failed" : "done",
+          body: failed ? MOCK_COMPACT_FAIL_REASON : "",
         }),
       );
       return { id };

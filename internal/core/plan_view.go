@@ -84,13 +84,17 @@ type PlanView struct {
 
 	Summary *string
 	// Brief は計画の承認の本文（書かれていない・使えない・過去の形の計画では nil）。
-	Brief           *PlanBrief
-	Expected        []StageExpected
-	NonGoals        []string
-	Topics          []PlanTopicView
-	Tasks           []PlanTaskView
-	BudgetUSD       *float64 // 実装の枠とレビュー対応の枠の合計（タスクが枠を持つ計画ではタスクの枠の合計）
-	UsesIntegration *bool
+	Brief *PlanBrief
+	// RequestSummary・RequestDifferences は依頼の要約と依頼と違う点（書かれていない・使えない・過去の形の計画では nil。
+	// 違う点が無いと書かれた計画は、nil でない空の一覧）。
+	RequestSummary     *string
+	RequestDifferences []RequestDifference
+	Expected           []StageExpected
+	NonGoals           []string
+	Topics             []PlanTopicView
+	Tasks              []PlanTaskView
+	BudgetUSD          *float64 // 実装の枠とレビュー対応の枠の合計（タスクが枠を持つ計画ではタスクの枠の合計）
+	UsesIntegration    *bool
 	// SourceIssueScope は計画が書いた取り込み元の範囲（"whole"・"partial"。書かなかった・null の計画は nil）。
 	SourceIssueScope *string
 	// BudgetLimitUSD・BudgetLimitReason は、計画が書いた上限（実装の枠とレビュー対応の枠を足した 1 つの額）と理由。承認を待っている版の値で、
@@ -208,6 +212,8 @@ func loadPlanViewVersion(ctx context.Context, tx *sql.Tx, cid, version int64, ag
 
 	pv.Summary = raw.Summary
 	pv.Brief = parsePlanBrief(raw.ApprovalBrief)
+	pv.RequestSummary = parseRequestSummary(raw.RequestSummary)
+	pv.RequestDifferences = parseRequestDifferences(raw.RequestDifferences)
 	pv.Expected = raw.Expected
 	pv.NonGoals = raw.NonGoals
 	pv.UsesIntegration = raw.UsesIntegration

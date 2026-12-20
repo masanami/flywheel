@@ -7,25 +7,27 @@ import (
 	"testing"
 )
 
-// 会話に名前の列（版 83）を足す移行。いまの行（開いている会話と閉じた会話）の値は変わらず、名前は空の文字列になる。
-func TestMigrations_0083_ChatSessionName_ExistingRowsKeepValuesAndGetEmptyName(t *testing.T) {
-	const prev, at = 82, "2026-12-01T00:00:00.000Z"
+// chat_message に種類の列 kind を足す移行（版 83。docs/features/chat-session.md の S5）。
+const migrationChatMessageKind = 83
+
+// 版 82 のスキーマで作った発言の行は、移行しても書き換わらず、種類は空になる。移行の後は compact を入れられ、ほかの値は入れられない。
+func TestMigrations_0083_ChatMessageKind_ExistingRowsStayAndKindIsRestricted(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
-	copyStoreAtVersion(t, path, prev)
-	old, err := Open(path, migrationsUpTo(t, prev))
+	copyStoreAtVersion(t, path, migrationChatMessageKind-1)
+	old, err := Open(path, migrationsUpTo(t, migrationChatMessageKind-1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := tableColumnInfo(t, old, "chat_session")["name"]; ok {
-		t.Fatal("name exists before the migration")
+	if _, ok := tableColumnInfo(t, old, "chat_message")["kind"]; ok {
+		t.Fatal("kind exists before the migration")
 	}
 	if err := old.Write(ctx, func(tx *sql.Tx) error {
-		for _, q := range []string{
-			`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at, engine, model) VALUES ('closed-1', 1, '` + at + `', '` + at + `', 'codex', 'm1')`,
-			`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at) VALUES ('open-1', 0, '` + at + `', NULL)`,
-		} {
-			if _, err := tx.Exec(q); err != nil {
+		if _, err := tx.Exec(`INSERT INTO chat_session (engine_session, engine_started, started_at) VALUES ('s', 1, '2026-12-01T00:00:00.000Z')`); err != nil {
+			return err
+		}
+		for i, role := range []string{"owner", "orchestrator"} {
+			if _, err := tx.Exec(`INSERT INTO chat_message (session_id, role, body, state, created_at) VALUES (1, ?, ?, 'done', '2026-12-01T00:00:00.000Z')`, role, []string{"発言", "返事"}[i]); err != nil {
 				return err
 			}
 		}
@@ -36,49 +38,35 @@ func TestMigrations_0083_ChatSessionName_ExistingRowsKeepValuesAndGetEmptyName(t
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := Open(path, migrationsUpTo(t, 83))
+
+	db, err := Open(path, migrationsUpTo(t, migrationChatMessageKind))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if got := userVersion(t, db); got != 83 {
-		t.Errorf("user_version = %d, want 83", got)
+	if got := userVersion(t, db); got != migrationChatMessageKind {
+		t.Errorf("user_version = %d, want %d", got, migrationChatMessageKind)
 	}
-	if notNull, ok := tableColumnInfo(t, db, "chat_session")["name"]; !ok || !notNull {
-		t.Errorf("chat_session.name: exists=%v notNull=%v, want a NOT NULL column", ok, notNull)
+	if notNull, ok := tableColumnInfo(t, db, "chat_message")["kind"]; !ok || !notNull {
+		t.Errorf("kind: present=%v notnull=%v, want a NOT NULL column", ok, notNull)
 	}
-	type row struct {
-		engineStarted       bool
-		closed              sql.NullString
-		engine, model, name string
-		startedAt           string
-	}
-	got := map[string]row{}
+	var bodies, kinds string
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT engine_session, engine_started, closed_at, engine, model, name, started_at FROM chat_session`)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var id string
-			var r row
-			if err := rows.Scan(&id, &r.engineStarted, &r.closed, &r.engine, &r.model, &r.name, &r.startedAt); err != nil {
-				return err
-			}
-			got[id] = r
-		}
-		return rows.Err()
+		return tx.QueryRow(`SELECT group_concat(body, ','), group_concat(kind, ',') FROM (SELECT body, kind FROM chat_message ORDER BY id)`).Scan(&bodies, &kinds)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if r := got["closed-1"]; !r.engineStarted || !r.closed.Valid || r.closed.String != at || r.engine != "codex" || r.model != "m1" || r.name != "" || r.startedAt != at {
-		t.Errorf("closed row = %+v, want its values unchanged and an empty name", r)
+	if bodies != "発言,返事" || kinds != "," {
+		t.Errorf("rows after the migration = bodies %q kinds %q, want the same bodies and empty kinds", bodies, kinds)
 	}
-	if r := got["open-1"]; r.engineStarted || r.closed.Valid || r.engine != "claude" || r.name != "" || r.startedAt != at {
-		t.Errorf("open row = %+v, want its values unchanged and an empty name", r)
-	}
-	if len(got) != 2 {
-		t.Errorf("rows = %d, want 2", len(got))
+	err = db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO chat_message (session_id, role, body, state, created_at, kind) VALUES (1, 'owner', '/compact', 'done', '2026-12-01T00:00:00.000Z', 'compact')`); err != nil {
+			t.Errorf("kind compact is refused: %v", err)
+		}
+		_, err := tx.Exec(`INSERT INTO chat_message (session_id, role, body, state, created_at, kind) VALUES (1, 'owner', 'x', 'done', '2026-12-01T00:00:00.000Z', 'other')`)
+		return err
+	})
+	if err == nil {
+		t.Error("kind other is accepted, want the CHECK to refuse it")
 	}
 }

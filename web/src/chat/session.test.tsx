@@ -33,6 +33,7 @@ const msg = (o: Partial<ChatMessage> & { id: number }): ChatMessage => ({
   cost_usd: 0,
   created_at: "2026-11-25T00:00:00.000Z",
   delivery: "",
+  kind: "",
   prompts: [],
   role: "orchestrator",
   state: "done",
@@ -1868,7 +1869,7 @@ it("途中経過を受けながら読んだ並びと、初めから読み込ん�
   expect(order()).toEqual(streamed);
 });
 
-// ---- 会話の名前（S5） ----
+// ---- 会話の名前（S6） ----
 
 const nameInput = () =>
   within(rows()[0] as HTMLElement).getByRole("textbox", { name: "会話の名前" });
@@ -2110,7 +2111,7 @@ it("名前は書いた文字のまま出る（Markdown・HTML として解釈し
   expect(r.querySelector(".chat-session-challenges")).toBeNull();
 });
 
-// ---- 発言の前のいまの会話に名前を付ける（S5） ----
+// ---- 発言の前のいまの会話に名前を付ける（S6） ----
 
 const placeholder = () => panel().getByTestId("chat-session-placeholder");
 const placeholderInput = () =>

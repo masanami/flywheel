@@ -11,7 +11,7 @@ import (
 	"github.com/masanami/flywheel/internal/view"
 )
 
-// docs/features/chat-session.md S5「名前」。名前を変える口 POST …/chat/sessions/{id}/name。
+// docs/features/chat-session.md S6「名前」。名前を変える口 POST …/chat/sessions/{id}/name。
 
 func nameBody(name string) string {
 	b, _ := json.Marshal(map[string]string{"name": name})

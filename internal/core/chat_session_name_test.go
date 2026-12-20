@@ -12,7 +12,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/internal/store"
 )
 
-// docs/features/chat-session.md S5「名前」「書き出し・読み込み・移行」。実ストアで確かめる。
+// docs/features/chat-session.md S6「名前」「書き出し・読み込み・移行」。実ストアで確かめる。
 
 func sessionName(t *testing.T, s *Store, id string) string {
 	t.Helper()
@@ -163,7 +163,7 @@ func TestChatSessionName_ExportImportRoundTrip(t *testing.T) {
 	}
 }
 
-// 直前の版（82）と、いま読み込める最古の版（65）の書き出しは、この変更の後も読め、名前は空になる。
+// 直前の版（83）・その前の版（82）と、いま読み込める最古の版（65）の書き出しは、この変更の後も読め、名前は空になる。
 // 名前の列が無い版の書き出しは行に name を持たず、版を上げる移行でも同じ（名前は空）。
 func TestChatSessionName_LegacyExportsStillImportWithEmptyName(t *testing.T) {
 	ctx := context.Background()
@@ -171,7 +171,7 @@ func TestChatSessionName_LegacyExportsStillImportWithEmptyName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []int{requestDocumentSchemaVersion - 1, provisionalReviewClassSchemaVersion} {
+	for _, v := range []int{requestDocumentSchemaVersion - 1, provisionalReviewClassSchemaVersion, chatMessageKindSchemaVersion} {
 		t.Run(strconv.Itoa(v), func(t *testing.T) {
 			ws := t.TempDir()
 			coretest.CreateStoreAtSchema(t, ws, v)
@@ -244,7 +244,7 @@ func TestChatSessionName_LegacyExportsStillImportWithEmptyName(t *testing.T) {
 	}
 }
 
-// 名前の列の欠けは、版 83 の書き出しでは補わず断る（補うのは古い版の書き出しだけ）。
+// 名前の列の欠けは、版 84 の書き出しでは補わず断る（補うのは古い版の書き出しだけ）。
 func TestChatSessionName_ImportRejectsAMissingNameInCurrentVersion(t *testing.T) {
 	src, _ := newWorkspaceStore(t)
 	mustPost(t, src, "最初", nil)

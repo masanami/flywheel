@@ -26,6 +26,9 @@ const (
 type conversationLine struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
+	// CompactResult・CompactError は、圧縮の結果を知らせる状態の行（system / status）が持つ。
+	CompactResult string `json:"compact_result"`
+	CompactError  string `json:"compact_error"`
 	// ParentToolUseID は、サブエージェントの中の行で非 null になる。
 	ParentToolUseID *string `json:"parent_tool_use_id"`
 	// UUID・IsReplay は、標準入力から受けた発言を読んだときに返す行（--replay-user-messages）が持つ。
@@ -98,6 +101,8 @@ type conversationStream struct {
 	// tools は渡した道具の使い始めのうち、結果をまだ渡していないもの。
 	tools map[string]bool
 	usage *core.ChatUsage
+	// compact は、頼んだ圧縮の終わりの行までに読んだ、完了と失敗の見分けの材料。圧縮を頼んでいない間は使わない。
+	compact compactProgress
 }
 
 // read は管が終わるまで 1 行ずつ読む。JSON でない行は読み飛ばす。
@@ -121,6 +126,9 @@ func (s *conversationStream) read(br *bufio.Reader) {
 }
 
 func (s *conversationStream) handle(l conversationLine, raw string) {
+	if s.c.compacting.Load() && s.handleDuringCompact(l, raw) {
+		return
+	}
 	switch l.Type {
 	case "system":
 		if l.Subtype == "compact_boundary" {
@@ -181,6 +189,116 @@ func (s *conversationStream) handle(l conversationLine, raw string) {
 		}
 		s.replyEnded(end)
 	}
+}
+
+// compactProgress は、圧縮を頼んでから終わりの行までに読んだもの。
+type compactProgress struct {
+	// boundary は圧縮の完了のしるし（system / compact_boundary）が届いたか。
+	boundary bool
+	// result・errorText は状態の行の compact_result と compact_error（無ければ空）。
+	result    string
+	errorText string
+	// stdout は <local-command-stdout> の中の文（札を外したもの）。
+	stdout string
+}
+
+// compactReasonLimit は圧縮の失敗の理由の長さの上限（コードポイント）。
+const compactReasonLimit = 1000
+
+// handleDuringCompact は、圧縮を頼んだ後の行を読む。要約の文・コマンドの出力・道具の行は、返事の本文や道具の一覧
+// として渡さないので、読んだ行を true で消費する。確認の要求・取り下げ・制御の応答は、ふだんの読み方に任せる
+// （false）。圧縮の終わりの行（type: result）は圧縮の終わりとして渡す。
+func (s *conversationStream) handleDuringCompact(l conversationLine, raw string) bool {
+	switch l.Type {
+	case "system":
+		switch l.Subtype {
+		case "compact_boundary":
+			s.compact.boundary = true
+		case "status":
+			if l.CompactResult != "" {
+				s.compact.result, s.compact.errorText = l.CompactResult, l.CompactError
+			}
+		case "init":
+			return false // 会話の始まりの行は、ふだんどおり読む。
+		}
+		return true
+	case "assistant":
+		return true // 圧縮の失敗の文（実行エンジンが差し込む文）も、返事の本文や道具の一覧にしない。
+	case "user":
+		if l.ParentToolUseID != nil {
+			return true
+		}
+		if text := localCommandStdout(l.Message.Content); text != "" {
+			s.compact.stdout = text
+		}
+		return true
+	case "result":
+		s.compactEnded(l, raw)
+		return true
+	}
+	return false
+}
+
+// compactEnded は圧縮の終わりの行から終わり方を決めて渡す。完了は、完了のしるしが届き、状態の行が失敗を知らせて
+// おらず、終わりの行が誤りでない成功のときだけ。終わりの行が成功の形でも、しるしが無ければ失敗にする。利用上限と
+// 会話が無いことは、返事と同じ見分け方（classify）で決める。
+func (s *conversationStream) compactEnded(l conversationLine, raw string) {
+	reason := firstNonEmpty(s.compact.errorText, l.Result, strings.Join(l.Errors, "\n"), s.compact.stdout)
+	end := s.classify(l, raw)
+	switch end.State {
+	case core.ChatStateSessionLost:
+	case core.ChatStateDone:
+		if s.compact.boundary && (s.compact.result == "" || s.compact.result == "success") {
+			end.ErrorSummary = ""
+		} else if core.IsRateLimited(s.compact.errorText) {
+			end.State, end.ErrorSummary = core.ChatStateRateLimited, cutRunes(reason, compactReasonLimit)
+		} else {
+			end.State, end.ErrorSummary = core.ChatStateFailed, cutRunes(reason, compactReasonLimit)
+		}
+	default:
+		end.ErrorSummary = cutRunes(reason, compactReasonLimit)
+	}
+	if end.State != core.ChatStateDone && s.c.hasAdditions() {
+		_ = s.c.kill() // 返事の終わりと同じ。読んでいない追加の指示から、意図しない次の返事を始めさせない。
+	}
+	s.usage = nil
+	s.compact = compactProgress{}
+	s.replyEnded(end)
+}
+
+// localCommandStdout は、利用者の行の中身が <local-command-stdout>…</local-command-stdout> だけなら、札を外した
+// 中の文を返す。そうでなければ空。
+func localCommandStdout(content json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) != nil {
+		return ""
+	}
+	inner, ok := strings.CutPrefix(strings.TrimSpace(text), localCommandStdoutOpen)
+	if !ok {
+		return ""
+	}
+	inner, ok = strings.CutSuffix(inner, localCommandStdoutClose)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(inner)
+}
+
+const (
+	localCommandStdoutOpen  = "<local-command-stdout>"
+	localCommandStdoutClose = "</local-command-stdout>"
+)
+
+// cutRunes は s を n 文字（コードポイント）までにする。
+func cutRunes(s string, n int) string {
+	i := 0
+	for j := range s {
+		if i == n {
+			return s[:j]
+		}
+		i++
+	}
+	return s
 }
 
 // replayed は、標準入力から受けた発言を読んだ行を扱う。Steer で渡した追加の指示なら、進行中の返事の途中で
@@ -410,6 +528,7 @@ func (s *conversationStream) sessionLost(text string) bool {
 func (s *conversationStream) replyEnded(end core.ChatReplyEnd) {
 	s.ended = true
 	s.c.awaiting.Store(false)
+	s.c.compacting.Store(false)
 	// プロセスは返事をまたいで動くので、終わった返事の標準エラーを、後の返事の判定に使わない。
 	s.stderr.Reset()
 	if s.ev.ReplyEnded != nil {
@@ -425,8 +544,13 @@ func (s *conversationStream) exit(waitErr error, stderr string) {
 		case s.sessionLost(stderr):
 			s.replyEnded(core.ChatReplyEnd{State: core.ChatStateSessionLost, ErrorSummary: sessionLostMarker})
 		case core.IsRateLimited(stderr):
-			s.replyEnded(core.ChatReplyEnd{State: core.ChatStateRateLimited, ErrorSummary: stderr})
+			s.replyEnded(core.ChatReplyEnd{State: core.ChatStateRateLimited, ErrorSummary: s.exitSummary(stderr)})
 		}
+	}
+	if s.c.compacting.Load() && (!s.ended || s.c.awaiting.Load()) {
+		// 圧縮の終わりの行が届かないままプロセスが終わった。失敗として渡す（理由は、その終わり方）。
+		s.compact = compactProgress{}
+		s.replyEnded(core.ChatReplyEnd{State: core.ChatStateFailed, ErrorSummary: cutRunes(compactExitReason(waitErr, stderr), compactReasonLimit)})
 	}
 	var exit core.ChatExit
 	if waitErr != nil {
@@ -435,6 +559,39 @@ func (s *conversationStream) exit(waitErr error, stderr string) {
 	if s.ev.Exited != nil {
 		s.ev.Exited(exit)
 	}
+}
+
+// exitSummary は、プロセスの終わりで返事の終わりを渡すときの理由。圧縮の間は 1,000 文字までに切る。
+func (s *conversationStream) exitSummary(text string) string {
+	if s.c.compacting.Load() {
+		return cutRunes(text, compactReasonLimit)
+	}
+	return text
+}
+
+// compactExitReason は、圧縮の途中でプロセスが終わったときの理由の文。
+func compactExitReason(waitErr error, stderr string) string {
+	const base = "実行エンジンが途中で終わりました"
+	switch detail := firstNonEmpty(stderr, errString(waitErr)); detail {
+	case "":
+		return base
+	default:
+		return base + "（" + detail + "）"
+	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// compactLine は圧縮を頼む行。文は /compact か /compact <残してほしいこと> だけ（chatCompactText）。
+func compactLine(keep string) ([]byte, error) {
+	return jsonLine(map[string]any{"type": "user", "message": map[string]any{
+		"role": "user", "content": chatCompactText(keep),
+	}})
 }
 
 // jsonLine は v を標準入力へ送る 1 行にする。

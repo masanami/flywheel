@@ -12,7 +12,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// docs/features/chat-session.md S5「発言の前のいまの会話の名前」。POST …/chat/name。
+// docs/features/chat-session.md S6「発言の前のいまの会話の名前」。POST …/chat/name。
 
 const newNamePath = chatBase + "/name"
 

@@ -8,6 +8,7 @@ const msg = (o: Partial<ChatMessage>): ChatMessage => ({
   cost_usd: 0,
   created_at: "2026-11-25T00:00:00.000Z",
   delivery: "",
+  kind: "",
   id: 2,
   prompts: [],
   role: "orchestrator",

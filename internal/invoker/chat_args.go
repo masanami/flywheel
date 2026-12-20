@@ -105,3 +105,16 @@ func chatSessionFlag(resume bool) string {
 	}
 	return "--session-id"
 }
+
+// chatCompactCommand は圧縮を頼む文の先頭。実行エンジンがコマンドとして動かすため、文の先頭に置く。
+const chatCompactCommand = "/compact"
+
+// chatCompactText は圧縮を頼む文を組み立てる: /compact か /compact <残してほしいこと>。残してほしいことの前後の空白は
+// 除く。何が書かれていても、先頭は /compact のままで、ほかのコマンドにならない。
+func chatCompactText(keep string) string {
+	keep = strings.TrimSpace(keep)
+	if keep == "" {
+		return chatCompactCommand
+	}
+	return chatCompactCommand + " " + keep
+}
