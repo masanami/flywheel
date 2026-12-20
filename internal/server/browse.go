@@ -94,8 +94,16 @@ func loadCardCandidates(ctx context.Context, st *core.Store, ov *core.Overview) 
 	return &cardRead{ov: ov, cands: cands}, nil
 }
 
-func (c *cardRead) resolve(ctx context.Context, checks *checkCache) *core.Overview {
-	c.ov.WaitingExternal = core.ResolveWaitingExternal(ctx, c.cands, checks.checkSource())
+// resolve は一覧用: 持っている結果ですぐ返し、GitHub へは裏で聞く。
+func (c *cardRead) resolve(ctx context.Context, name string, checks *checkCache) *core.Overview {
+	checks.prefetch(name, c.cands)
+	c.ov.WaitingExternal = core.ResolveWaitingExternal(ctx, c.cands, checks.background(name))
+	return c.ov
+}
+
+// resolveAwait は課題の詳細用: 60 秒以内の結果か、裏の問い合わせの結果を使い、無ければ要求の中で聞く。
+func (c *cardRead) resolveAwait(ctx context.Context, name string, checks *checkCache) *core.Overview {
+	c.ov.WaitingExternal = core.ResolveWaitingExternal(ctx, c.cands, checks.request(name))
 	return c.ov
 }
 
@@ -159,7 +167,7 @@ func challengesHandler(fleet *Fleet, checks *checkCache, now func() time.Time) h
 			writeLookupOrCoreError(w, err)
 			return
 		}
-		ov := read.resolve(ctx, checks)
+		ov := read.resolve(ctx, r.PathValue("name"), checks)
 		t := now()
 		out := view.ListCardResponse{Challenges: make([]view.ChallengeCard, 0, len(cs))}
 		for i, c := range cs {
@@ -221,7 +229,7 @@ func challengeHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig) http.H
 			writeLookupOrCoreError(w, err)
 			return
 		}
-		ov := read.resolve(ctx, checks)
+		ov := read.resolveAwait(ctx, r.PathValue("name"), checks)
 		runs.ApplyTaskActivities(d.Tasks, at)
 		writeJSON(w, http.StatusOK, view.FromChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), *tree))
 	}

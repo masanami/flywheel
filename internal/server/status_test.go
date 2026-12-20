@@ -235,12 +235,31 @@ func waitingExternalCount(t *testing.T, body string) int {
 	return len(doc.WaitingExternal.Challenges)
 }
 
+// checksCompletions は、裏の問い合わせが 1 件終わるたびに 1 つ届くチャネルを返す（待ち合わせ用）。
+func checksCompletions(s *Server) <-chan struct{} {
+	ch := make(chan struct{}, 64)
+	s.checks.onComplete = func() { ch <- struct{}{} }
+	return ch
+}
+
+func awaitCompletion(t *testing.T, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(30 * time.Second):
+		t.Fatal("裏の問い合わせが終わらない")
+	}
+}
+
 // AC-38: 本文は同じストアでの flywheel status --json の標準出力と JSON として等しい。
 func TestStatusAPI_EqualsCLIStatusJSON(t *testing.T) {
 	ws := verifyingWorkspace(t)
 	dir, _ := writeFakeGH(t, ghRoutesPending())
 	withGHOnPATH(t, dir)
-	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	s, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	done := checksCompletions(s)
+	statusRequest(t, port, "w") // 裏の問い合わせを始めさせ、終わりを待つ
+	awaitCompletion(t, done)
 
 	code, body := statusRequestIngestable(t, port, "w")
 	if code != http.StatusOK {
@@ -417,6 +436,9 @@ func TestStatusAPI_CachesChecksWithinTTL(t *testing.T) {
 	withGHOnPATH(t, dir)
 	s, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
 	s.checks.now = func() time.Time { return time.Unix(1000, 0) }
+	done := checksCompletions(s)
+	statusRequest(t, port, "w")
+	awaitCompletion(t, done)
 
 	for i := 0; i < 3; i++ {
 		if code, body := statusRequest(t, port, "w"); code != http.StatusOK || waitingExternalCount(t, body) != 1 {
@@ -440,6 +462,11 @@ func TestStatusAPI_TwoWorkspacesAlternatingFetchOncePerWorkspace(t *testing.T) {
 	withGHOnPATH(t, dir)
 	s, port := startFleetServer(t, core.FleetWorkspace{Name: "a", Path: a}, core.FleetWorkspace{Name: "b", Path: b})
 	s.checks.now = func() time.Time { return time.Unix(1000, 0) }
+	done := checksCompletions(s)
+	for _, name := range []string{"a", "b"} {
+		statusRequest(t, port, name)
+		awaitCompletion(t, done)
+	}
 
 	for i := 0; i < 2; i++ {
 		for _, name := range []string{"a", "b"} {
@@ -464,14 +491,21 @@ func TestStatusAPI_RefetchesAfterTTL(t *testing.T) {
 	s.checks.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
 
+	done := checksCompletions(s)
+
 	statusRequest(t, port, "w")
+	awaitCompletion(t, done)
 	advance(defaultCheckTTL - time.Second)
 	statusRequest(t, port, "w")
 	if got := calls(); got != ghCallsPerFetch {
 		t.Fatalf("gh calls = %d before expiry, want %d", got, ghCallsPerFetch)
 	}
 	advance(2 * time.Second) // 取得から ttl を超えた
-	statusRequest(t, port, "w")
+	// 過ぎた結果も次の返事までは使う（印が出たまま）。取り直しは裏で始まる。
+	if _, body := statusRequest(t, port, "w"); waitingExternalCount(t, body) != 1 {
+		t.Errorf("expired result must still be served: %s", body)
+	}
+	awaitCompletion(t, done)
 	if got := calls(); got != 2*ghCallsPerFetch {
 		t.Errorf("gh calls = %d after expiry, want %d", got, 2*ghCallsPerFetch)
 	}
@@ -489,6 +523,9 @@ func TestStatusAPI_FailedFetchIsCachedToo(t *testing.T) {
 	withGHOnPATH(t, dir)
 	s, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
 	s.checks.now = func() time.Time { return time.Unix(1000, 0) }
+	done := checksCompletions(s)
+	statusRequest(t, port, "w")
+	awaitCompletion(t, done)
 
 	for i := 0; i < 3; i++ {
 		code, body := statusRequest(t, port, "w")
@@ -508,10 +545,13 @@ func TestStatusAPI_ShortTTLExpiresInRealTime(t *testing.T) {
 	withGHOnPATH(t, dir)
 	s, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
 	s.checks.ttl = 20 * time.Millisecond
+	done := checksCompletions(s)
 
 	statusRequest(t, port, "w")
+	awaitCompletion(t, done)
 	time.Sleep(60 * time.Millisecond)
 	statusRequest(t, port, "w")
+	awaitCompletion(t, done)
 	if got := calls(); got != 2*ghCallsPerFetch {
 		t.Errorf("gh calls = %d, want %d", got, 2*ghCallsPerFetch)
 	}
@@ -524,6 +564,9 @@ func TestStatusAPI_CandidatesAreRederivedPerRequest(t *testing.T) {
 	withGHOnPATH(t, dir)
 	s, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
 	s.checks.now = func() time.Time { return time.Unix(1000, 0) }
+	done := checksCompletions(s)
+	statusRequest(t, port, "w")
+	awaitCompletion(t, done)
 
 	if _, body := statusRequest(t, port, "w"); waitingExternalCount(t, body) != 1 {
 		t.Fatalf("first request: %s", body)
@@ -727,7 +770,10 @@ func TestStatusAPI_AC287_IngestableTrueReadsUpstreamAndEqualsCLI(t *testing.T) {
 	routes["repos/o/r/issues?state=open&per_page=100&page=1"] = `[{"number":7,"title":"取り込める","body":"","user":{"login":"me"},"assignees":[],"labels":[],"state":"open","html_url":"https://github.com/o/r/issues/7","repository_url":"https://api.github.com/repos/o/r","comments":0,"updated_at":"2026-01-01T00:00:00Z"}]`
 	dir, _ := writeFakeGH(t, routes)
 	withGHOnPATH(t, dir)
-	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	s, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	done := checksCompletions(s)
+	statusRequest(t, port, "w")
+	awaitCompletion(t, done)
 
 	code, body := statusRequestIngestable(t, port, "w")
 	if code != http.StatusOK {
