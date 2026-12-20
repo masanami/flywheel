@@ -1663,3 +1663,21 @@ details.detail-section > summary {
   cursor: pointer;
   font-weight: 600;
 }
+
+/* 仕様の下書きに残った問い（parts/SpecDraftHoldBody.tsx）。番号は見出しに含めるので、リストの印は出さない。狭い画面で横にはみ出さない。 */
+.spec-hold-questions {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+.spec-hold-questions > li {
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.spec-hold .hold-option-mark {
+  margin-left: 0.25rem;
+}
+.spec-hold .hold-option-note {
+  display: block;
+  overflow-wrap: anywhere;
+}

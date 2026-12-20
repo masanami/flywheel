@@ -482,3 +482,41 @@ it.each([
     expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ option, check });
   },
 );
+
+const explainedHold = (id: string): Hold => ({
+  ...specHold(id, ["answer", "proceed", "skip"]),
+  explanation: {
+    version: 1,
+    source: "prepared",
+    prepared_reason: "用意した文を出しています",
+    title: "取り消しの範囲（ほか1問）",
+    happened: "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+    assessment: "",
+    recommendation: null,
+    options: [],
+  },
+});
+
+it("説明を持つ下書きの問いの保留は、課題の詳細でも同じ部品で出て、ほかの保留向けの部品や古い見せ方には流れない", async () => {
+  const { root } = await open(questionDetail({}, [explainedHold("H-1")]));
+  const spec = within(root).getByTestId("spec-hold");
+  // 見出しは保存した値をそのまま出す（問いの一覧の取得に頼らない）
+  expect(within(root).getByTestId("spec-hold-heading")).toHaveTextContent(
+    "取り消しの範囲（ほか1問）",
+  );
+  expect(spec).toHaveTextContent(
+    "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(items).toHaveLength(2);
+  // 読む文が無い問いは全文のまま
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-full-question"),
+  ).toHaveTextContent("取り消しは、実行中の処理にも効かせるか");
+  expect(within(root).queryByTestId("explained-hold")).toBeNull();
+  expect(within(root).queryByTestId("spec-questions")).toBeNull();
+  // 下書きの場所と保留の番号は、はじめは閉じた「詳しい記録」の中だけ
+  expect(spec.textContent).not.toContain(PATH);
+  expect(within(root).queryByTestId("hold-id")).toBeNull();
+  expect(within(spec).queryByTestId("explained-record-body")).toBeNull();
+});

@@ -58,19 +58,12 @@ export function SpecDraftHold({
         </div>
       )}
       {asksQuestion && (
-        <div data-testid="spec-answer-guide">
-          <p>{SPEC_ANSWER_GUIDE_TEXT}</p>
-          <ChatTellButton
-            draft={specDraftQuestionsDraft(
-              challengeTitle,
-              challengeId,
-              holdId,
-              draft.questions,
-            )}
-            subject="仕様の下書きの問い"
-            testId="spec-draft-tell"
-          />
-        </div>
+        <SpecAnswerGuide
+          challengeId={challengeId}
+          challengeTitle={challengeTitle}
+          holdId={holdId}
+          questions={draft.questions}
+        />
       )}
     </>
   );
@@ -96,5 +89,34 @@ function SpecQuestion({
       recommendedMark="（推奨）"
       reason={spec.reason}
     />
+  );
+}
+
+// 推奨と違う答えにしたいときの案内と、「対話の欄で伝える」の口。
+export function SpecAnswerGuide({
+  challengeId,
+  challengeTitle,
+  holdId,
+  questions,
+}: {
+  challengeId: string;
+  challengeTitle: string;
+  holdId: string;
+  questions: SpecDraftQuestion[];
+}) {
+  return (
+    <div data-testid="spec-answer-guide">
+      <p>{SPEC_ANSWER_GUIDE_TEXT}</p>
+      <ChatTellButton
+        draft={specDraftQuestionsDraft(
+          challengeTitle,
+          challengeId,
+          holdId,
+          questions,
+        )}
+        subject="仕様の下書きの問い"
+        testId="spec-draft-tell"
+      />
+    </div>
   );
 }

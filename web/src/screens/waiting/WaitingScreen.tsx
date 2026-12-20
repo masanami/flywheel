@@ -7,6 +7,7 @@ import {
   taskHoldQuestionDraft,
 } from "../../chat/drafts.ts";
 
+import { SpecAnswerGuide } from "../../detail/SpecDraftHold.tsx";
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { AnswerBlock } from "../../parts/ExplainedHold.tsx";
@@ -19,6 +20,7 @@ import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { ImpactTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
+import { SpecDraftHoldBody } from "../../parts/SpecDraftHoldBody.tsx";
 import { Tag } from "../../parts/Tag.tsx";
 import { hasExplanation } from "../../parts/explanation.ts";
 import {
@@ -164,7 +166,11 @@ function QuestionBody({
               return (
                 <li key={h.hold_id} data-hold={h.hold_id}>
                   {questions.length > 1 ? (
-                    <h3>{expandedTitle(q, questions)}</h3>
+                    <h3>
+                      {Array.isArray(h.spec_questions) && hasExplanation(h)
+                        ? q.title
+                        : expandedTitle(q, questions)}
+                    </h3>
                   ) : null}
                   {time ? (
                     <span
@@ -174,47 +180,73 @@ function QuestionBody({
                       {time}
                     </span>
                   ) : null}
-                  {hasExplanation(h) &&
-                  typeof h.spec_draft_questions !== "number" ? null : (
-                    <p className="waiting-question-body">{h.question}</p>
-                  )}
-                  {typeof h.spec_draft_questions === "number" ? (
-                    <>
-                      <SupervisorNote
-                        findings={h.supervisor_findings}
-                        recommendation={h.supervisor_recommendation}
-                      />
-                      <p
-                        className="waiting-spec-draft"
-                        data-testid="spec-draft-pointer"
-                      >
-                        {specDraftPointerText(h.spec_draft_questions)}
-                      </p>
-                    </>
-                  ) : (
-                    <AnswerBlock
+                  {Array.isArray(h.spec_questions) && hasExplanation(h) ? (
+                    <SpecDraftHoldBody
                       hold={h}
+                      questions={h.spec_questions}
                       state={state}
-                      draft={
-                        h.task_id
-                          ? taskHoldQuestionDraft(
-                              row.challengeTitle,
-                              challengeId,
-                              null,
-                              h.task_id,
-                              h.hold_id,
-                              h.question_title,
-                              h.question,
-                            )
-                          : holdQuestionDraft(
-                              row.challengeTitle,
-                              challengeId,
-                              h.hold_id,
-                              h.question_title,
-                              h.question,
-                            )
+                      hideTell
+                      tell={
+                        <SpecAnswerGuide
+                          challengeId={challengeId}
+                          challengeTitle={row.challengeTitle ?? ""}
+                          holdId={h.hold_id}
+                          questions={h.spec_questions}
+                        />
                       }
+                      draft={holdQuestionDraft(
+                        row.challengeTitle,
+                        challengeId,
+                        h.hold_id,
+                        h.question_title,
+                        h.question,
+                      )}
                     />
+                  ) : (
+                    <>
+                      {hasExplanation(h) &&
+                      typeof h.spec_draft_questions !== "number" ? null : (
+                        <p className="waiting-question-body">{h.question}</p>
+                      )}
+                      {typeof h.spec_draft_questions === "number" ? (
+                        <>
+                          <SupervisorNote
+                            findings={h.supervisor_findings}
+                            recommendation={h.supervisor_recommendation}
+                          />
+                          <p
+                            className="waiting-spec-draft"
+                            data-testid="spec-draft-pointer"
+                          >
+                            {specDraftPointerText(h.spec_draft_questions)}
+                          </p>
+                        </>
+                      ) : (
+                        <AnswerBlock
+                          hold={h}
+                          state={state}
+                          draft={
+                            h.task_id
+                              ? taskHoldQuestionDraft(
+                                  row.challengeTitle,
+                                  challengeId,
+                                  null,
+                                  h.task_id,
+                                  h.hold_id,
+                                  h.question_title,
+                                  h.question,
+                                )
+                              : holdQuestionDraft(
+                                  row.challengeTitle,
+                                  challengeId,
+                                  h.hold_id,
+                                  h.question_title,
+                                  h.question,
+                                )
+                          }
+                        />
+                      )}
+                    </>
                   )}
                   {h.task_id ? (
                     <a href={q.href}>タスク {h.task_id} の詳細</a>

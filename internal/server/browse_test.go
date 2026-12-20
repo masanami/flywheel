@@ -308,7 +308,7 @@ func TestBrowseAPI_Questions(t *testing.T) {
 	var order []string
 	for _, q := range qs {
 		qm := q.(map[string]any)
-		assertKeys(t, "question", qm, "awaiting_human", "question_title", "workspace", "challenge_id", "title", "question", "raised_at", "from_status", "run_id", "task_id", "hold_id", "scope", "check", "options", "supervisor_findings", "supervisor_recommendation", "spec_draft_questions")
+		assertKeys(t, "question", qm, "awaiting_human", "question_title", "workspace", "challenge_id", "title", "question", "raised_at", "from_status", "run_id", "task_id", "hold_id", "scope", "check", "options", "supervisor_findings", "supervisor_recommendation", "spec_draft_questions", "spec_questions")
 		order = append(order, qm["question"].(string))
 	}
 	if want := []string{"oldest", "qa1", "qa2", "qb2"}; !reflect.DeepEqual(order, want) {
@@ -1042,6 +1042,24 @@ func TestNeedsHumanDependencyCycleMatchesStatus(t *testing.T) {
 			if d["challenge_id"] != ids[i] || !reflect.DeepEqual(d["challenge_ids"], ids) || !reflect.DeepEqual(d["kinds"], kinds) || (d["cycle_only"] == true) != (i != 0) {
 				t.Errorf("%s: discrepancy = %+v", path, d)
 			}
+		}
+	}
+}
+
+// 読む口は、説明を持つ下書きの問いの保留にだけ問いの一覧（全文・題名・読む文つき）を入れ、説明の無い保留は null にする。
+func TestBrowseAPI_QuestionsCarrySpecQuestionsOnlyForExplainedDraftHolds(t *testing.T) {
+	t.Parallel()
+	dir := browseWorkspace(t)
+	coretest.InsertHold(t, dir, 1, "通常の問い", "in_progress", "2026-10-05T00:00:00.000Z", nil)
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: dir})
+	code, body := apiGet(t, port, "/api/v1/questions")
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	for _, q := range decodeMap(t, body)["questions"].([]any) {
+		m := q.(map[string]any)
+		if v, ok := m["spec_questions"]; !ok || v != nil {
+			t.Errorf("spec_questions = %v (present %v), want null", v, ok)
 		}
 	}
 }

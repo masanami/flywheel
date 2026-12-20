@@ -262,8 +262,14 @@ func raiseSpecDraftHold(ctx context.Context, tc *transitionCtx, h specDraftHold)
 			title = "下書きづくりをやり直すか"
 		}
 	}
-	holdID, err := insertHoldWithOptions(ctx, tc, h.question(d.Path, attempts), HoldKindHuman, StatusClassified, nil,
-		HoldOptionsInput{FallbackTitle: title, Options: options, Required: true})
+	input := HoldOptionsInput{FallbackTitle: title, Options: options, Required: true}
+	if h.Reason == SpecDraftHoldQuestion {
+		// 上限に達していない問いの保留だけ、見出しと説明を、保留を作る同じ書き込みで残す（これが新しい見せ方の印）。
+		// 上限に達した保留と失敗の保留には、この段では説明を残さない。
+		input.QuestionTitle = specDraftHoldHeading(h.Questions)
+		input.prepared = h.preparedExplanation()
+	}
+	holdID, err := insertHoldWithOptions(ctx, tc, h.question(d.Path, attempts), HoldKindHuman, StatusClassified, nil, input)
 	if err != nil {
 		return err
 	}
@@ -275,4 +281,33 @@ func raiseSpecDraftHold(ctx context.Context, tc *transitionCtx, h specDraftHold)
 		return tc.rec.record("challenge", tc.id, ActivityActionRequestDocumentChanged, c.Before, c.After)
 	}
 	return nil
+}
+
+// specDraftHoldHeading は、残った問いから行の見出しを作る。問いが 1 件ならその題名、2 件以上なら「<1 件目の題名>（ほか N-1 問）」。
+// 1 件目の題名が無いときは nil（代わりの固定の題名になる）。60 字を超える見出しは、保存の入口の検査（NormalizeQuestionTitle）が
+// 退け、同じく固定の題名になる。作るのは保留を作るときの 1 回だけ。
+func specDraftHoldHeading(qs []SpecDraftQuestion) any {
+	if len(qs) == 0 || qs[0].Title == "" {
+		return nil
+	}
+	if len(qs) == 1 {
+		return qs[0].Title
+	}
+	return fmt.Sprintf("%s（ほか%d問）", qs[0].Title, len(qs)-1)
+}
+
+// specDraftOptionEffects は、問いの保留の選択肢ごとの「選ぶとどうなるか」（保存する説明の文。選択肢の見出しと識別は変えない）。
+var specDraftOptionEffects = map[string]string{
+	specDraftOptionAnswer:  "問いに、おすすめのとおり答えます。答えを入れて仕様の下書きを書き直し、計画へ進みます",
+	specDraftOptionProceed: "問いには答えず、いまの下書きのまま計画へ進みます。問いは決まらないまま残ります",
+	specDraftOptionSkip:    "仕様の文書を使わずに、計画を作ります",
+}
+
+// preparedExplanation は、問いの保留に保存する説明の材料（何が起きたかと、選択肢ごとの選ぶとどうなるか）。
+func (h specDraftHold) preparedExplanation() *preparedExplanationInput {
+	happened := fmt.Sprintf("仕様の下書きに、あなたに決めてほしい点が %d 件残りました。", len(h.Questions))
+	if h.SupervisorAnswered > 0 {
+		happened += fmt.Sprintf("ほかの %d 件は AI が決めました。課題の詳細の「AI が決めたこと」で読めます。", h.SupervisorAnswered)
+	}
+	return &preparedExplanationInput{SpecDraft: &specDraftExplanationInput{Happened: happened, Effects: specDraftOptionEffects}}
 }

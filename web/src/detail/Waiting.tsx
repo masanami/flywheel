@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   ChallengeImpact,
   Hold,
@@ -33,6 +33,7 @@ import {
 import { ImpactTag } from "../parts/ListMarks.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
+import { SpecDraftHoldBody } from "../parts/SpecDraftHoldBody.tsx";
 import { Tag } from "../parts/Tag.tsx";
 import { hasExplanation } from "../parts/explanation.ts";
 import { useKeptList } from "../parts/keptList.ts";
@@ -47,7 +48,7 @@ import {
 import { hrefOf } from "../shell/route.ts";
 import { WAITING_LABELS, waitingKindsOfActions } from "../shell/waiting.ts";
 import { SliceSplitHold } from "./SliceSplitHold.tsx";
-import { SpecDraftHold } from "./SpecDraftHold.tsx";
+import { SpecAnswerGuide, SpecDraftHold } from "./SpecDraftHold.tsx";
 import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
 
 // 計画の承認・提案の採用の箱の中身。「決めてほしいこと N 件」とボタンだけを出す（計画の中身は下の節で読める）。
@@ -193,6 +194,17 @@ export function Waiting({
       source: entry.source,
     });
   const specDraft = show.challenge.spec_draft;
+  // 下書きの問いの保留の問い。答えた直後の読み直しで記録が保留を指さなくなっても、残している保留は同じ見せ方を保つ。
+  const keptSpecQuestions = useRef(
+    new Map<string, NonNullable<typeof specDraft>["questions"]>(),
+  );
+  for (const h of show.holds)
+    if (
+      specDraft !== null &&
+      specDraft.hold_id === h.hold_id &&
+      hasExplanation(h)
+    )
+      keptSpecQuestions.current.set(h.hold_id, specDraft.questions);
   const answerState = useHoldAnswer(
     agentName,
     id,
@@ -323,7 +335,46 @@ export function Waiting({
                     ) : (
                       <p data-testid="hold-scope">課題全体を止めています</p>
                     )}
-                    {specDraft !== null && specDraft.hold_id === h.hold_id ? (
+                    {hasExplanation(h) &&
+                    keptSpecQuestions.current.has(h.hold_id) ? (
+                      <>
+                        {canOpenSpec(show.challenge) ? (
+                          <SpecDocument
+                            key={specDocumentKey(agentName, show.challenge)}
+                            agentName={agentName}
+                            challengeId={id}
+                          />
+                        ) : null}
+                        <h3 data-testid="spec-hold-heading">
+                          {h.explanation?.title}
+                        </h3>
+                        <SpecDraftHoldBody
+                          hold={h}
+                          questions={
+                            keptSpecQuestions.current.get(h.hold_id) ?? []
+                          }
+                          state={answerState}
+                          tell={
+                            <SpecAnswerGuide
+                              challengeId={id}
+                              challengeTitle={challengeTitle}
+                              holdId={h.hold_id}
+                              questions={
+                                keptSpecQuestions.current.get(h.hold_id) ?? []
+                              }
+                            />
+                          }
+                          draft={holdQuestionDraft(
+                            challengeTitle,
+                            id,
+                            h.hold_id,
+                            titleOf(h.hold_id),
+                            h.question,
+                          )}
+                        />
+                      </>
+                    ) : specDraft !== null &&
+                      specDraft.hold_id === h.hold_id ? (
                       <SpecDraftHold
                         draft={specDraft}
                         challengeId={id}
@@ -343,38 +394,42 @@ export function Waiting({
                     {show.slice_split?.hold_id === h.hold_id ? (
                       <SliceSplitHold split={show.slice_split} />
                     ) : null}
-                    <AnswerBlock
-                      hold={h}
-                      state={answerState}
-                      showNote={false}
-                      draft={
-                        h.task_id !== null
-                          ? taskHoldQuestionDraft(
-                              challengeTitle,
-                              id,
-                              show.tasks.find((t) => t.id === h.task_id)
-                                ?.title ??
-                                show.tree.tasks.find((t) => t.id === h.task_id)
-                                  ?.title,
-                              h.task_id,
-                              h.hold_id,
-                              titleOf(h.hold_id),
-                              h.question,
-                            )
-                          : holdQuestionDraft(
-                              challengeTitle,
-                              id,
-                              h.hold_id,
-                              titleOf(h.hold_id),
-                              h.question,
-                            )
-                      }
-                      hideTell={
-                        specDraft !== null &&
-                        specDraft.hold_id === h.hold_id &&
-                        specDraft.hold_reason === HOLD_REASON_QUESTION
-                      }
-                    />
+                    {hasExplanation(h) &&
+                    keptSpecQuestions.current.has(h.hold_id) ? null : (
+                      <AnswerBlock
+                        hold={h}
+                        state={answerState}
+                        showNote={false}
+                        draft={
+                          h.task_id !== null
+                            ? taskHoldQuestionDraft(
+                                challengeTitle,
+                                id,
+                                show.tasks.find((t) => t.id === h.task_id)
+                                  ?.title ??
+                                  show.tree.tasks.find(
+                                    (t) => t.id === h.task_id,
+                                  )?.title,
+                                h.task_id,
+                                h.hold_id,
+                                titleOf(h.hold_id),
+                                h.question,
+                              )
+                            : holdQuestionDraft(
+                                challengeTitle,
+                                id,
+                                h.hold_id,
+                                titleOf(h.hold_id),
+                                h.question,
+                              )
+                        }
+                        hideTell={
+                          specDraft !== null &&
+                          specDraft.hold_id === h.hold_id &&
+                          specDraft.hold_reason === HOLD_REASON_QUESTION
+                        }
+                      />
+                    )}
                   </div>
                 ))
               : null}

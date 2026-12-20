@@ -81,14 +81,9 @@ func fromSpecDraft(d *core.SpecDraft) *SpecDraft {
 	if d == nil {
 		return nil
 	}
-	questions := make([]SpecDraftQuestion, 0, len(d.Questions))
-	for _, q := range d.Questions {
-		options := make([]SpecDraftOption, 0, len(q.Options))
-		for _, o := range q.Options {
-			options = append(options, SpecDraftOption{Label: o.Label})
-		}
-		questions = append(questions, SpecDraftQuestion{Options: options, Question: q.Question, Reason: q.Reason, Recommended: q.Recommended,
-			Title: nonEmptyPtr(q.Title), OwnerText: fromSpecOwnerText(q.OwnerText), OwnerTextUnusedReason: nonEmptyPtr(q.OwnerTextUnusedReason)})
+	questions := fromSpecDraftQuestions(d.Questions)
+	if questions == nil {
+		questions = []SpecDraftQuestion{}
 	}
 	var holdReason *string
 	if d.HoldReason != nil {
@@ -132,4 +127,21 @@ func fromSpecOwnerText(t *core.SpecOwnerText) *SpecOwnerText {
 		options = append(options, SpecOwnerTextOption{DecisionChange: o.DecisionChange, Effect: o.Effect, Name: o.Name})
 	}
 	return &SpecOwnerText{Now: t.Now, Options: options, RecommendedReason: t.RecommendedReason, Why: t.Why}
+}
+
+// fromSpecDraftQuestions は問いの一覧を変換する（nil なら nil。空でない一覧も空の一覧もそのまま）。
+func fromSpecDraftQuestions(qs []core.SpecDraftQuestion) []SpecDraftQuestion {
+	if qs == nil {
+		return nil
+	}
+	questions := make([]SpecDraftQuestion, 0, len(qs))
+	for _, q := range qs {
+		options := make([]SpecDraftOption, 0, len(q.Options))
+		for _, o := range q.Options {
+			options = append(options, SpecDraftOption{Label: o.Label})
+		}
+		questions = append(questions, SpecDraftQuestion{Options: options, Question: q.Question, Reason: q.Reason, Recommended: q.Recommended,
+			Title: nonEmptyPtr(q.Title), OwnerText: fromSpecOwnerText(q.OwnerText), OwnerTextUnusedReason: nonEmptyPtr(q.OwnerTextUnusedReason)})
+	}
+	return questions
 }
