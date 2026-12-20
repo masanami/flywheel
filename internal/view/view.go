@@ -889,6 +889,8 @@ type ShowResponse struct {
 	SupervisorActions []SupervisorAction `json:"supervisor_actions"`
 	// SupervisorHandsTaken は打った手の件数（手 → 結果が executed の対処の記録の数。failed は入れない。無ければ {}）。
 	SupervisorHandsTaken map[string]int `json:"supervisor_hands_taken"`
+	// Survey は完了の承認のアンケートの答え（無ければ null）。
+	Survey *CompletionSurvey `json:"survey"`
 	// Tasks は課題のタスク（ID の昇順。無ければ []）。
 	Tasks []Task `json:"tasks"`
 }
@@ -918,6 +920,7 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		Stages:               FromStages(d.StageFields, d.IssuesAnswer),
 		SupervisorActions:    FromSupervisorActions(d.SupervisorActions),
 		SupervisorHandsTaken: FromSupervisorHandsTaken(d.SupervisorHandsTaken),
+		Survey:               FromCompletionSurvey(d.Survey),
 		Tasks:                FromTasks(d.Tasks),
 	}
 }

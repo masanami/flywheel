@@ -186,6 +186,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/approve", approveHandler(fleet, checks, cfg, launch, newGitHubSource))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/reject", rejectHandler(fleet, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/pass", passHandler(fleet))
+	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/survey", surveyHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat", chatGetHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/waiting", chatWaitingHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/messages", chatMessagesHandler(chat))

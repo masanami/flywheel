@@ -180,6 +180,7 @@ function showBody(o: Over = {}) {
       source_children: [],
       supervisor_actions: [],
       supervisor_hands_taken: {},
+      survey: null,
       stages: STAGES,
       tasks,
       tree: {

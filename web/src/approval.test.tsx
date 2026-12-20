@@ -155,6 +155,7 @@ function setup(
     source_children: [],
     supervisor_actions: [],
     supervisor_hands_taken: {},
+    survey: null,
     stages: {
       actual: null,
       expected: null,
