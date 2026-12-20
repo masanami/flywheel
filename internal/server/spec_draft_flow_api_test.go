@@ -1,36 +1,124 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/masanami/flywheel/internal/core"
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
 
+	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// フローが書き出す形の spec_questions から、下書きづくりの終わりの処理・保留・API の応答（GET /api/v1/questions）までを、
-// 同じ実ストアで通す（docs/features/spec-draft-questions.md の完了条件 6）。
+// フローが書き出す形の spec_questions（facts の値。JSON の配列の文字列）から、下書きづくりの終わりの処理（状態の確認 PollContractRuns が
+// 読んだ facts の読み取り・検査・保留づくり）と API の応答（GET /api/v1/questions）までを、同じ実ストアで通す
+// （docs/features/spec-draft-questions.md の完了条件 6）。保留・見出し・説明・読む文・使わなかった理由は、手で入れず製品のコードが作った値を確かめる。
+// 手で置くのは、終わりの処理が読む前提（下書きづくりを始めた直後の記録。coretest.InsertRunningSpecDraft）と、契約・元のクローンの偽だけ。
 // 1 件目はフローの試験が書き出した値（internal/core/spec_draft_owner_text_test.go の flowFactsQuestions と同じ形）、
 // 2 件目は読む文の選択肢の数が全文と合わない問い（読む文だけが使われない）。
-// recordedQuestions は、同じ質問を記録（spec_draft.questions）の形で書いたもの。
-const recordedQuestions = `[` +
+const flowFactsQuestions = `[` +
 	`{"options":[{"label":"A"},{"label":"B"}],"owner_text":{"now":"いまは待ちの処理だけ止められる","options":[{"decision_change":"いまは待ちだけ止める決まりを、実行中も止める決まりに変える","effect":"実行中の処理もすぐ止まる","name":"実行中も止める"},{"decision_change":null,"effect":"待ちの処理だけ止まる","name":"待ちだけ止める"}],"recommended_reason":"すぐ止めたいという要望のため","why":"取り消しの効く範囲が決まっていない"},"question":"どうするか","reason":"理由","recommended":1,"title":"取り消しの効く範囲"},` +
-	`{"options":[{"label":"C"},{"label":"D"}],"question":"記録はどう残すか","reason":"全文の理由","recommended":2,"title":"記録の残し方","owner_text_unused_reason":"選択肢の件数が全文と違う"}` +
+	`{"options":[{"label":"C"},{"label":"D"}],"owner_text":{"now":"いまは全部残す","options":[{"decision_change":null,"effect":"全部残る","name":"全部残す"}],"recommended_reason":"後で調べられるため","why":"記録の残し方が決まっていない"},"question":"記録はどう残すか","reason":"全文の理由","recommended":2,"title":"記録の残し方"}` +
 	`]`
+
+const flowConnectorsJSON = `{
+  "version": 1,
+  "connectors": [{"id": "tool", "form": "flow", "permission_mode": "auto", "operations": [{"id": "impl", "flow": "ticket"}]}],
+  "repos": [{"name": "flow-wt", "remote": "o/wt", "default_branch": "main", "connector": "tool", "slots": {"provider": "worktree", "base": "w1", "count": 1}}]
+}`
+
+// flowStatusClient は状態の確認が、フローの出力の形の facts を返す契約の偽。
+type flowStatusClient struct{ facts string }
+
+func (c flowStatusClient) Status(context.Context, core.ContractLaunchInput) (core.ContractLaunchOutput, error) {
+	return core.ContractLaunchOutput{Result: core.RunResultSucceeded, RawOutput: []byte(`{}`), Status: &core.ContractStatus{
+		ContractVersion: 1, RunID: "ext-1", State: core.ContractStateSucceeded, Summary: "done", Facts: map[string]string{"spec_questions": c.facts}}}, nil
+}
+func (flowStatusClient) Start(context.Context, core.ContractLaunchInput) (core.ContractLaunchOutput, error) {
+	return core.ContractLaunchOutput{}, errors.New("unexpected start")
+}
+func (flowStatusClient) Resume(context.Context, core.ContractLaunchInput) (core.ContractLaunchOutput, error) {
+	return core.ContractLaunchOutput{}, errors.New("unexpected resume")
+}
+func (flowStatusClient) Cancel(context.Context, core.ContractLaunchInput) (core.ContractLaunchOutput, error) {
+	return core.ContractLaunchOutput{}, errors.New("unexpected cancel")
+}
+func (flowStatusClient) CheckFlow(context.Context, core.ContractLaunchInput) (core.FlowCheckOutput, error) {
+	return core.FlowCheckOutput{}, errors.New("unexpected check")
+}
+
+// cleanGit は元のクローンに変わっているパスが無い、元のクローンの偽。
+type cleanGit struct{}
+
+func (cleanGit) Inspect(context.Context, core.SlotTree) (core.SlotTreeState, error) {
+	return core.SlotTreeState{}, errors.New("unexpected inspect")
+}
+func (cleanGit) EnsureWorktree(context.Context, core.WorktreeRequest) (bool, error) {
+	return false, errors.New("unexpected ensure")
+}
+func (cleanGit) SwitchTree(context.Context, core.SlotTree, core.SlotSwitch) error {
+	return errors.New("unexpected switch")
+}
+func (cleanGit) ChangedPaths(context.Context, core.SlotTree) ([]string, error) { return nil, nil }
+
+// finishSpecDraftWithFlowFacts は、分類済の課題 1 件に下書きづくりを始めた直後の記録を置き、フローの facts を返す契約の偽で
+// 状態の確認を 1 回回して、終わりの処理（問いの保留づくり）を製品のコードで通す。
+func finishSpecDraftWithFlowFacts(t *testing.T, facts string) string {
+	t.Helper()
+	ws := initWorkspace(t)
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "connectors.json"), []byte(flowConnectorsJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := core.OpenWorkspace(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	ch, err := st.CreateChallenge(ctx, core.ChannelCLI, core.CreateInput{Title: "t", Description: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ClassifyChallenge(ctx, core.ChannelCLI, ch.ID, core.ClassifyInput{Priority: "P1"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	coretest.InsertRunningSpecDraft(t, ws, 1, "tool", "flow-wt", "ext-1", "# 下書き\n\n## 受入基準\n- [ ] 下書きの基準\n")
+
+	st, err = core.OpenWorkspace(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	st.SetFlowExecutable("/flywheel-test-never-run") // 契約の偽が受けるので、実際には起動しない
+	agent, err := core.LoadAgentDeclaration(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := core.LoadConnectorsDeclaration(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cycle, err := st.BeginCycle(ctx, core.BeginCycleInput{Trigger: "run", BudgetUSD: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PollContractRuns(ctx, core.ContractPollInput{AgentDecl: agent, ConnDecl: conn, Client: flowStatusClient{facts: facts}, Git: cleanGit{}, CycleID: cycle.ID}); err != nil {
+		t.Fatal(err)
+	}
+	return ws
+}
 
 func TestQuestionsAPI_FlowShapedSpecQuestionsReachTheResponse(t *testing.T) {
 	t.Parallel()
-	ws := browseWorkspace(t)
-	coretest.InsertSpecDraftHold(t, ws, 1, "spec_question", recordedQuestions, `[{"id":"answer","label":"推奨のまま進める"},{"id":"proceed","label":"いまの下書きで計画へ進む"},{"id":"skip","label":"仕様の文書なしで計画する"}]`)
-	const wantTitleSaved = "取り消しの効く範囲（ほか1問）"
-	coretest.Exec(t, ws, `UPDATE hold SET question_title = ?, explanation = ?`, wantTitleSaved,
-		`{"version":1,"source":"prepared","prepared_reason":"用意した文を出しています","title":"`+wantTitleSaved+`","happened":"仕様の下書きに、あなたに決めてほしい点が 2 件残りました。","assessment":"","recommendation":null,"options":[{"id":"answer","label":"推奨のまま進める","effect":"e1"},{"id":"proceed","label":"いまの下書きで計画へ進む","effect":"e2"},{"id":"skip","label":"仕様の文書なしで計画する","effect":"e3"}]}`)
+	ws := finishSpecDraftWithFlowFacts(t, flowFactsQuestions)
 
 	ln, err := Listen(0)
 	if err != nil {

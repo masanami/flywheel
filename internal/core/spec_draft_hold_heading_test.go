@@ -2,10 +2,11 @@ package core
 
 import (
 	"context"
-	"database/sql"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
 // 下書きの問いの保留に、行の見出しと説明（hold.explanation）を、保留を作る同じ書き込みで残すことを実ストアで確かめる
@@ -124,20 +125,41 @@ func TestHoldSpecDraft_LimitAndFailedHoldsKeepNoExplanation(t *testing.T) {
 	})
 }
 
-// 説明の無い前からある保留は、問いの一覧を持たない（説明の列は NULL のまま書き換わらない）。
+// 説明の無い前からある下書きの保留は、問いの一覧を持たず、読むだけでは hold と spec_draft の行が書き換わらない。
+// 上限の保留・失敗の保留・下書き以外の保留を並べて、読む前後の行の全体（coretest.DumpTables）が同じことを確かめる。
 func TestListUnansweredHolds_OldSpecDraftHoldHasNoQuestionList(t *testing.T) {
 	t.Parallel()
-	f, id, runID := shDrafting(t, SpecDraftStateRunning, 1)
-	shRaise(t, f, runID, id, specDraftHold{Reason: SpecDraftHoldQuestion, Questions: shTitled("題")})
-	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE hold SET explanation = NULL`)
-		return err
-	}); err != nil {
-		t.Fatal(err)
+	s := newStoreForTest(t)
+	ws := s.Workspace()
+	for _, title := range []string{"前からある下書き", "上限", "失敗", "下書き以外"} {
+		coretest.InsertChallenge(t, ws, title)
 	}
-	hs, err := f.s.ListUnansweredHolds(context.Background())
-	if err != nil || len(hs) != 1 || hs[0].Explanation != nil || hs[0].SpecDraftQuestionList != nil || hs[0].SpecDraftQuestions == nil || *hs[0].SpecDraftQuestions != 1 {
-		t.Errorf("holds = %+v err = %v", hs, err)
+	const opts = `[{"id":"answer","label":"推奨のまま進める"},{"id":"proceed","label":"いまの下書きで計画へ進む"},{"id":"skip","label":"仕様の文書なしで計画する"}]`
+	const oneQuestion = `[{"question":"問い","options":[{"label":"案 A"},{"label":"案 B"}],"recommended":1,"reason":"理由","title":"題"}]`
+	coretest.InsertSpecDraftHold(t, ws, 1, string(SpecDraftHoldQuestion), oneQuestion, opts)
+	coretest.InsertSpecDraftHold(t, ws, 2, string(SpecDraftHoldAttemptLimit), oneQuestion, opts)
+	coretest.InsertSpecDraftHold(t, ws, 3, string(SpecDraftHoldFailed), "", opts)
+	coretest.InsertHold(t, ws, 4, "下書きと関係の無い保留", "classified", "2026-11-26T00:00:00.000Z", nil)
+
+	before := coretest.DumpTables(t, ws, "hold", "spec_draft")
+	hs, err := s.ListUnansweredHolds(context.Background())
+	if err != nil || len(hs) != 4 {
+		t.Fatalf("holds = %+v err = %v", hs, err)
+	}
+	if after := coretest.DumpTables(t, ws, "hold", "spec_draft"); after != before {
+		t.Errorf("reading holds rewrote the records:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+	for _, h := range hs {
+		if h.Explanation != nil || h.SpecDraftQuestionList != nil {
+			t.Errorf("hold of challenge %v has an explanation or a question list: %+v", h.ChallengeID, h)
+		}
+	}
+	byChallenge := map[string]UnansweredHold{}
+	for _, h := range hs {
+		byChallenge[h.ChallengeID] = h
+	}
+	if h := byChallenge[formatChallengeID(1)]; h.SpecDraftQuestions == nil || *h.SpecDraftQuestions != 1 {
+		t.Errorf("old spec draft hold = %+v, want a count of 1 question", h)
 	}
 }
 
