@@ -421,13 +421,13 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
     plan.getByRole("button", { name: /承認/ }).first(),
   ).toBeVisible();
   await expect(plan.getByRole("button", { name: "採用" })).toHaveCount(0);
+  // 依頼の要約が書かれていない計画は、要約の所に何も出ず、違う点の囲みから始まる（仕様 1.6）
   await expect(plan.locator(":scope > *").first()).toHaveAttribute(
     "data-testid",
-    "plan-panel-start-line",
+    "plan-panel-differences",
   );
-  await expect(plan.getByTestId("plan-panel-start-line")).toContainText(
-    "承認すると、",
-  );
+  await expect(plan.getByTestId("plan-panel-scale-line")).toContainText("上限");
+  await expect(plan.getByTestId("plan-panel-start-line")).toHaveCount(0);
   await expect(plan.getByTestId("plan-panel-brief")).toHaveCount(0);
   await expect(plan).not.toContainText("費用の上限");
   // 提案の行: 同じ操作を「採用」で出す

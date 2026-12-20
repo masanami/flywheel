@@ -581,6 +581,20 @@ export const PLAN_ANSWER_REPLAN_NOTE =
 export const NO_OPEN_QUESTIONS_TEXT = "答えが要る問いはありません。";
 export const OPEN_QUESTIONS_HEADING = "決めてほしいこと";
 
+// 計画の承認の行の「依頼どおりか、違う点があるか」の囲み（仕様 1.7）。
+export const REQUEST_AS_ASKED_TEXT = "依頼どおりの計画です";
+export const REQUEST_UNCHECKED_TEXT =
+  "依頼との違いは確かめられていません。詳細ページを見てください。";
+export const requestDifferencesHeading = (n: number): string =>
+  `依頼と違う点が ${n} 件あります`;
+// 違う点の札（core の閉集合のコード → 言葉）。
+export const REQUEST_DIFFERENCE_KIND_LABELS: Record<string, string> = {
+  missing: "入らない",
+  added: "増えた",
+  ai_decided: "AI が決めた",
+  hard_to_undo: "戻しにくい",
+};
+
 // タスクにフローを出す行の見出しと、理由の見出し・行頭。
 export const TASK_FLOW_LABEL = "フロー";
 export const TASK_FLOW_REASON_HEADING = "フローを選んだ理由";
