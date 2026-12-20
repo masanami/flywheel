@@ -48,17 +48,20 @@ func TestInstructionRecord_LegacyExportsStillImport(t *testing.T) {
 			check := func(t *testing.T, s *Store) {
 				t.Helper()
 				var title string
-				var records int
+				var records, surveys int
 				if err := s.db.Read(ctx, func(tx *sql.Tx) error {
 					if err := tx.QueryRow(`SELECT title FROM challenge`).Scan(&title); err != nil {
 						return err
 					}
-					return tx.QueryRow(`SELECT COUNT(*) FROM instruction_record`).Scan(&records)
+					if err := tx.QueryRow(`SELECT COUNT(*) FROM instruction_record`).Scan(&records); err != nil {
+						return err
+					}
+					return tx.QueryRow(`SELECT COUNT(*) FROM completion_survey`).Scan(&surveys)
 				}); err != nil {
 					t.Fatal(err)
 				}
-				if title != "keep me" || records != 0 {
-					t.Errorf("title = %q, instruction_record rows = %d", title, records)
+				if title != "keep me" || records != 0 || surveys != 0 {
+					t.Errorf("title = %q, instruction_record rows = %d, completion_survey rows = %d", title, records, surveys)
 				}
 				if got := changeLines(t, s); len(got) != 0 {
 					t.Errorf("changes = %v, want none", got)
