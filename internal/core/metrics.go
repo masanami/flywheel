@@ -146,6 +146,7 @@ func (s *Store) Metrics(ctx context.Context, opt MetricsOptions) (*MetricsResult
 
 // metricsFill は期間 [lo, hi)（空は制限なし）の指標を res に数える（J8 の入力から同じ読み取りの中で呼ぶ）。
 func metricsFill(ctx context.Context, tx *sql.Tx, lo, hi string, res *MetricsResult) error {
+	j8HeavyRead("metrics")
 	targets, err := metricsTargets(ctx, tx, lo, hi)
 	if err != nil {
 		return err

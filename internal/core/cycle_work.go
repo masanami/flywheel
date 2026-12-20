@@ -252,11 +252,12 @@ func (s *Store) CountCycleWorkInWorkspace(ctx context.Context, agent *AgentDecla
 // countImprove は改修提案の段が判断点を呼ぶ条件（ImproveJ8 の自動の呼び出しと同じ）を満たせば 1、満たさなければ 0。
 func (s *Store) countImprove(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (int, error) {
 	threshold := improveThreshold(agent)
-	jc, err := loadJ8ContextTx(ctx, tx, threshold)
+	// 要るのは発生の件数と失敗の上限だけ。指標の集計と過去の改修課題の前後の比較（J8 の入力の残り）は作らない。
+	cands, err := loadJ8TriggeringTx(ctx, tx, threshold)
 	if err != nil {
 		return 0, err
 	}
-	if jc.Triggering < threshold {
+	if len(cands) < threshold {
 		return 0, nil
 	}
 	hit, err := loadJ8LimitHit(ctx, tx, judgmentFailureLimit(agent))
