@@ -634,9 +634,8 @@ func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput,
 	// 人間が flywheel budget で枠を置き直して 1 USD 以上が残っているときは、その額に従う。
 	// 履歴はタスクの単位に絞ってあるので、再開の許可もタスクごとに判定する（status の予算切れと同じ規則）。
 	dc.ImplBudgetMicros = history.effectiveImplBudget(dc.Plan.Version, decision, dc.ImplBudgetMicros)
-	if in.countOnly {
-		// 数えるだけ: 再開元のブランチ・追いかけるブランチは件数に関わらないので、出力を読まない。
-	} else if dc.Resume != nil {
+	// 数えるだけ（countOnly）は、再開元のブランチ・追いかけるブランチが件数に関わらないので、出力を読まない。
+	if !in.countOnly && dc.Resume != nil {
 		err := s.db.Read(ctx, func(tx *sql.Tx) error {
 			b, err := loadRunBranch(ctx, tx, dc.Resume.Target, in.ConnDecl.HumanQuestionKinds, dc.Repo.DefaultBranch)
 			dc.Resume.Branch = b
@@ -645,7 +644,7 @@ func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput,
 		if err = classifyReadWriteErr(err); err != nil {
 			return nil, err
 		}
-	} else if dc.Repo.Slots.Provider == string(slotProviderWorktree) {
+	} else if !in.countOnly && dc.Repo.Slots.Provider == string(slotProviderWorktree) {
 		err := s.db.Read(ctx, func(tx *sql.Tx) error {
 			f, err := loadFollowBranch(ctx, tx, history.Runs, in.ConnDecl.HumanQuestionKinds, dc.Repo.DefaultBranch)
 			dc.Follow = f
