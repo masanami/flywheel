@@ -33,6 +33,9 @@ const (
 
 type releaseFixMove struct {
 	outcome fixMoveOutcome
+	// origin は見分けの起点（通した中身 fix_verified_ref があればそれ、無ければ承認した中身）。outcome が fixMoveProceed のときだけ入る。
+	// いまの中身が起点と違えば、起点から取り込みだけで動いた中身（その起点のチェックを、取り込んだ後の先頭の根拠にできる）。
+	origin string
 }
 
 // fixRejectedDetail は、確かめが通らなかった中身で head_changed にした試行の記録の詳細。
@@ -46,18 +49,18 @@ func (s *Store) classifyFixMove(ctx context.Context, opts ReleaseExecOptions, ru
 		return releaseFixMove{outcome: fixMoveRejected}
 	}
 	if head == approvedHead {
-		return releaseFixMove{outcome: fixMoveProceed}
+		return releaseFixMove{outcome: fixMoveProceed, origin: head}
 	}
 	origin := approvedHead
 	if v := run.row.FixVerifiedRef; v != "" {
 		origin = v
 	}
 	if head == origin {
-		return releaseFixMove{outcome: fixMoveProceed}
+		return releaseFixMove{outcome: fixMoveProceed, origin: origin}
 	}
 	switch classifyContentMove(ClassifyHeadChange(ctx, opts.Compare, repo, base, origin, head)) {
 	case contentMoveMergeInOnly:
-		return releaseFixMove{outcome: fixMoveProceed}
+		return releaseFixMove{outcome: fixMoveProceed, origin: origin}
 	case contentMoveConflictFix:
 		return releaseFixMove{outcome: fixMoveConflictFix}
 	}

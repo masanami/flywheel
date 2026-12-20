@@ -624,7 +624,11 @@ func (c *prCtx) land() result {
 		return *bad
 	}
 	var head, merge string
+	// pendingNote は、入れる前に未完了だったチェックの名前の注記（無ければ空）。未完了は入れることを止めない（待つかは、「入れてよい」を返す core が
+	// 決め終えている）ので、その後のどの結果の詳細にも残す。
+	var pendingNote string
 	finish := func(outcome, detail string) result {
+		detail += pendingNote
 		out := landOutput{Outcome: outcome, Detail: detail, HeadSHA: head, MergeCommit: merge}
 		res := c.done(out)
 		if head != "" || merge != "" {
@@ -673,9 +677,14 @@ func (c *prCtx) land() result {
 	if view.IsDraft {
 		return finish("blocked", fmt.Sprintf("PR #%d は下書きなので入れない。", pr))
 	}
-	if why, res := c.checksNotPassing(pr, base); res != nil {
+	why, pending, res := c.checksNotPassing(pr, base)
+	if res != nil {
 		return *res
-	} else if why != "" {
+	}
+	if len(pending) > 0 && why == "" { // 止める理由があるときは、理由に未完了の名前も書いてある
+		pendingNote = fmt.Sprintf("（入れる前に未完了だったチェック: %s）", strings.Join(pending, "、"))
+	}
+	if why != "" {
 		return finish("blocked", why)
 	}
 
@@ -847,39 +856,47 @@ type prCheck struct {
 	Bucket string `json:"bucket"`
 }
 
-// checksNotPassing は、チェックが通っていない（失敗・取り消し・未完了、または読めない）理由を返す（通っていれば空）。
+// checksNotPassing は、チェックが通っていない（失敗・取り消し、または読めない）理由を返す（止める理由が無ければ空）。
+// 未完了のチェックだけでは止めない。待つかどうかは「入れてよい」を返す側（core）が決め終えているので、未完了だったチェックの名前を 2 つ目の値で返し、
+// 呼び出し元が結果の詳細に残す。失敗や取り消しと未完了が混ざるときは止め、理由に両方の名前を書く。
 // チェックが 0 件の PR は通す。宛先の CI の運用の宣言が after-merge なら見ない。成否は終了コードでなく、標準出力が JSON の配列か
 // で決める（gh は未完了・失敗のチェックがあると 0 でない終了コードを返し、0 件のときは標準出力を空にして標準エラーに
 // "no checks reported" を出す。plugin/scripts/lib/common.sh の fetch_pr_checks と同じ読み方）。
-func (c *prCtx) checksNotPassing(pr int, base string) (string, *result) {
+func (c *prCtx) checksNotPassing(pr int, base string) (why string, pending []string, res *result) {
 	if c.afterMergeCI(base) {
-		return "", nil
+		return "", nil, nil
 	}
 	argv, r := c.gh("pr", "checks", fmt.Sprint(pr), "--json", "name,state,bucket")
 	if cancelled(r) {
 		res := result{cancelled: true}
-		return "", &res
+		return "", nil, &res
 	}
 	var list []prCheck
 	out := strings.TrimSpace(string(r.stdout))
 	switch {
 	case r.startErr == nil && r.how == exited && out != "" && json.Unmarshal([]byte(out), &list) == nil && strings.HasPrefix(out, "["):
 	case r.startErr == nil && r.how == exited && out == "" && strings.Contains(strings.ToLower(r.stderr), "no checks reported"):
-		return "", nil
+		return "", nil, nil
 	default:
-		return fmt.Sprintf("PR #%d のチェックを読めない: %s", pr, firstLine(r.describe(argv))), nil
+		return fmt.Sprintf("PR #%d のチェックを読めない: %s", pr, firstLine(r.describe(argv))), nil, nil
 	}
 	var bad []string
 	for _, ch := range list {
 		switch ch.Bucket {
-		case "fail", "cancel", "pending":
+		case "fail", "cancel":
 			bad = append(bad, fmt.Sprintf("%s（%s）", ch.Name, ch.Bucket))
+		case "pending":
+			pending = append(pending, ch.Name)
 		}
 	}
 	if len(bad) > 0 {
-		return fmt.Sprintf("PR #%d のチェックが通っていない（失敗か未完了）: %s", pr, strings.Join(bad, "、")), nil
+		why = fmt.Sprintf("PR #%d のチェックが通っていない（失敗か取り消し）: %s", pr, strings.Join(bad, "、"))
+		if len(pending) > 0 {
+			why += fmt.Sprintf("。未完了のチェック: %s", strings.Join(pending, "、"))
+		}
+		return why, pending, nil
 	}
-	return "", nil
+	return "", pending, nil
 }
 
 // afterMergeCI は、宛先の CI の運用の宣言（.claude-harness/ci.json）が after-merge か。読めなければ（読み手の失敗を含む）

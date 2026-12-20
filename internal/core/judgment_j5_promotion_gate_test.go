@@ -4,6 +4,7 @@ package core
 // 実ストア・偽の判断の呼び出し・偽の契約のコマンドで固定する。
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -291,5 +292,52 @@ func TestChallengeCheck_PromotionGateKeepsWaitingWhileTheRequestRuns(t *testing.
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM hold`); n != 0 {
 		t.Errorf("holds = %d, want 0", n)
+	}
+}
+
+// ci-wait-once-before-main（S1）: 昇格前の検査が済んだ後、上げるフローは main へ入れる前の Linux の CI を待つ（実行は running）。落ちたときは、
+// 「直す・回し直す・やめる」を選ぶ待ち（requested の種類は answer。レビュー待ちではない）で止まる。どちらの間も、課題の単位の確かめは、
+// 検査の後に続く Linux の CI の待ちを「記録が届かない」と取り違えず、保留を立てず、上げる依頼を取り消さない。
+func TestChallengeCheck_PromotionGateDoesNotMistakeTheLinuxCIWaitForARecordThatWontArrive(t *testing.T) {
+	t.Parallel()
+	linuxCIStep := ContractStep{Seq: 3, Step: "linux-ci", Kind: "command", Attempt: 1, State: "running", StartedAt: "2026-12-01T00:02:00Z", ModelsUsed: []string{}}
+	// 検査の記録は古い先頭 A のもの、PR の head は B（検査の後の push で動いた）。待つ間に何度読み直しても、保留にしない。
+	f := newPromoFixture(t, true, promoPass(promoHeadA), promoHeadB)
+	f.assertWaits(t)
+
+	running := contractOut(ContractStateRunning, nil, func(st *ContractStatus) {
+		promoStatus(true, promoPass(promoHeadA))(st)
+		st.Steps = append(st.Steps, linuxCIStep)
+		st.Artifacts = upArtsOK
+	})
+	failedWait := contractOut(ContractStateWaiting, nil, func(st *ContractStatus) {
+		promoStatus(true, promoPass(promoHeadA))(st)
+		linuxCIStep.State = "finished"
+		st.Steps = append(st.Steps, linuxCIStep)
+		st.Artifacts = upArtsOK
+		st.RequestedAction = &ContractRequestedAction{Kind: "answer", Decider: "any", Text: "Linux の CI が落ちた", Options: []string{"fix", "rerun", "abort"}}
+	})
+	for i, out := range []ContractLaunchOutput{running, running, failedWait, failedWait, running} {
+		f.readWith(t, out)
+		calls := len(f.j5.j5Inputs)
+		// 上げる依頼が動いている間は、確かめは始まらない（ErrRunInProgress。呼び出し側は次の回りへ回す）。始められるときも、待つ側に立つ。
+		if _, err := f.j5.verify(t, &f.id); err != nil && !errors.Is(err, ErrRunInProgress) {
+			t.Fatalf("read %d: VerifyAutoJ5: %v", i, err)
+		}
+		if len(f.j5.j5Inputs) != calls {
+			t.Fatalf("read %d: J5 was invoked while the Linux CI wait is in progress: %s", i, f.lastInput(t))
+		}
+		if n := f.count(t, `SELECT COUNT(*) FROM hold`); n != 0 {
+			t.Fatalf("read %d: holds = %d, want 0 (the Linux CI wait is not a record that won't arrive)", i, n)
+		}
+		if n := f.count(t, `SELECT COUNT(*) FROM operation WHERE state = ? AND closed_reason = ?`, string(OperationStateClosed), string(ClosedReasonSuperseded)); n != 0 {
+			t.Fatalf("read %d: closed release operations = %d, want 0", i, n)
+		}
+	}
+	if got := f.statusOf(t, f.id); got != StatusVerifying {
+		t.Errorf("status = %s, want verifying", got)
+	}
+	if f.reflectEnded(t) {
+		t.Error("the reflect request was ended while it waits for the Linux CI")
 	}
 }

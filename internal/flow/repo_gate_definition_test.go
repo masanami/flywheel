@@ -119,9 +119,9 @@ func TestTicketV2CIStepRunsPRCIWaitAndKeepsItsTransitions(t *testing.T) {
 		t.Fatalf("ci: kind %q run %q output %q outcome_field %q", step.Kind, step.Run, step.Output, step.OutcomeField)
 	}
 	assertTransitions(t, step, map[string]string{
-		"green":      "goto:linux-ci",
-		"none":       "goto:linux-ci",
-		"skipped":    "goto:linux-ci",
+		"green":      "goto:ci-head",
+		"none":       "goto:ci-head",
+		"skipped":    "goto:ci-head",
 		"red":        "goto:fix limit=rework exhausted=(fail:ci_red)",
 		"red_no_log": "gate:ci-pending",
 		"timeout":    "retry:1 exhausted=(gate:ci-pending)",
@@ -293,7 +293,7 @@ func TestTicketV2QualityGateOutputReachesTheContractWithoutThePlugin(t *testing.
 		t.Fatalf("state %s (%s), want waiting at review", w.State, w.Summary)
 	}
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "quality:pass→publish", "ci:green→linux-ci")
+	mustContainAll(t, strings.Join(l.all, " "), "quality:pass→publish", "ci:green→ci-head")
 	g := w.QualityGate
 	if g == nil || g.Result != "pass" || g.CommitSHA == "" || g.Base != "main" {
 		t.Fatalf("quality_gate = %+v", g)

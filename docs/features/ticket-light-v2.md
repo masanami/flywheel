@@ -6,7 +6,11 @@
 
 `ticket-light` の定義・プロンプト・出力の型は変えない。`ticket-light-v2` を使うには、委譲先の宣言の操作の `flow` に並べる。
 
-この版では、PR の宛先の宣言 `.claude-harness/pr-check.json` に項目 `skip_ci_on_push` を足し、真のとき、flywheel が作業ブランチへ push するコミットのメッセージに `[skip ci]` を付けて、プロダクトのリポジトリの GitHub Actions が PR への push で走らないようにする（masanami/flywheel#2010。オーナーの決定 2026-12-14）。宣言が無い・偽なら、いまと同じ。
+この版では、PR の宛先の宣言 `.claude-harness/pr-check.json` に項目 `skip_ci_on_push` を足し、真のとき、flywheel が作業ブランチへ push するコミットのメッセージに `[skip ci]` を付けて、プロダクトのリポジトリの GitHub Actions が PR への push で走らないようにする（masanami/flywheel#2010。オーナーの決定 2026-12-14）。宣言が無い・偽なら、いまと同じ。ここまでは実装済み（スライス S1）。
+
+今回の区切り（スライス S2。課題 tom-C-223）では、同じ宣言を、標準の実装の Codex 版 `impl-codex` でも効かせる。動きは、Claude 版の標準の実装 `impl` と同じにする。
+
+名前について: フローの名前の整理（masanami/flywheel#1867）で、`ticket-light-v2` は `impl`（標準の実装）に変わった。この文書の `ticket-light-v2` は、いまの `impl` を指す。`impl-codex` は、主の AI が Codex のワークスペースで `impl` を選んだときに動く版で、`impl` と同じ並びを Codex で動かす（レビューのステップ `codex-review` の代わりに、Claude の別系統のレビュー `peer-review` を持つ）。
 
 ## 背景・目的
 
@@ -19,11 +23,35 @@ flywheel を会社でも使う。会社の GitHub Actions の利用枠は、よ�
 - `.claude-harness/pr-check.json` の `{"where": "local"}` にすると、flywheel は CI を起動せず（Linux で壊れうる変更のときの `linux-ci` を除く）、機械の検査を手元の品質ゲートで回す。
 - `.claude-harness/ci.json` の `{"trigger": "after-merge"}` にすると、flywheel は PR の CI を待たない。
 
-ただし、プロダクトのリポジトリのワークフローが「PR への push で走る」設定だと、flywheel が push するたびに GitHub の側で CI が走り、利用枠を使う。flywheel が起動しなくても止められない。GitHub は、push の先頭のコミットのメッセージに `[skip ci]` を含む push と、それによる PR の更新では、`push`・`pull_request` のきっかけのワークフローを走らせない（GitHub の文書による。flywheel の実物では未確認。本物の GitHub での確かめは、下の「確かめ方」の節のとおり、会社へ展開した最初の課題でオーナーが見る）。
+ただし、プロダクトのリポジトリのワークフローが「PR への push で走る」設定だと、flywheel が push するたびに GitHub の側で CI が走り、利用枠を使う。flywheel が起動しなくても止められない。GitHub は、push の先頭のコミットのメッセージに `[skip ci]` を含む push と、それによる PR の更新では、`push`・`pull_request` のきっかけのワークフローを走らせない（GitHub の文書による。flywheel の実物では未確認。本物の GitHub での確かめは、下の「検証方法」の節のとおり、会社へ展開した最初の課題でオーナーが見る）。
+
+### Codex 版の標準の実装に残っている穴（S2）
+
+`skip_ci_on_push` は、標準の実装の Claude 版（`impl`）と、重い実装の両方の版（`impl-heavy`・`impl-heavy-codex`）で効く。標準の実装の Codex 版（`impl-codex`）だけは効かない。会社では Codex を主に使う予定なので、このままだと、宣言を真にしても push のたびに CI が動き、利用枠を使う。
+
+いまの `impl-codex` の定義で確かめたこと:
+
+- `check-where` のステップは既に在り、`where` の値で手元の品質ゲートを回すかを選んでいる。`check-where` の出力には、印を付けるかの値（`skip_ci`）も既に入っている。
+- 印を付けるステップ `skip-ci-mark` が無く、`check-where` の次は `sync` である。
+- 取り込みの段（`sync`・`sync-resolved`・`land-sync`・`land-sync-resolved`）と入れる段（`land`）に、`skip_ci` を渡していない。
+- 宣言を読むスクリプト・印を付けるスクリプト・取り込みと入れる段の action は、どのフローからも使える形で実装済みである。
 
 ### 順番
 
 フローの名前の整理（masanami/flywheel#1867）の後、会社へ展開する前に入れる。#1867 で `ticket-light-v2` の名前が変わったときは、この仕様は名前を変えた後のフローに当てる（宣言のファイルの名前・項目の名前は、名前の整理とは関係なく変えない）。
+
+S2 の実装は、masanami/flywheel#2194 が main に入ってから始める（オーナーの決定。#2194 も同じフローを変えるため）。S2 が main に入ったら、元の Issue の masanami/flywheel#2010 を閉じる。
+
+この文書を書いた時点で、#2194 の変更は対象のリポジトリの中に見当たらず、その中身は確かめていない。S2 の仕様は、#2194 の前の `impl-codex` を読んで書いた。実装を始める前に、#2194 が main に入ったことを確かめ、変更後の `impl-codex` で次の点を見直す。
+
+| 見直す点 | 食い違いうる理由 | 関係する受入基準 |
+|---|---|---|
+| `commit` から `publish` までのステップの並び | 印は `commit` の後・品質ゲートの前に付ける。#2194 がこの間の並びを変えると、`skip-ci-mark` を置く所が変わりうる | コミットのステップのコミットに印を付ける基準・品質ゲートの先頭と push する先頭が同じ基準 |
+| 取り込みの段と入れる段の数と名前 | #2194 が段を足す・分けると、`skip_ci` を渡す所が増えうる | 取り込みのマージのコミットに印を付ける基準・squash に印を含めない基準 |
+| レビュー対応（`respond`）の push の仕方 | #2194 がレビュー対応の push を flywheel の側へ移すと、「レビュー対応のステップが自分で push する」という前提が変わる | レビュー対応のコミットを書き換えない基準 |
+| `impl` と `impl-codex` の違い | #2194 が片方だけを変えると、「`impl` と同じ」の中身が変わる | `flywheel flow check` の基準のほかは、すべて `impl` の振る舞いにそろえた基準 |
+
+食い違いが見つかったら、黙って読み替えず、仕様への指摘として PR の説明に書く。
 
 ## 決定（オーナー 2026-12-13）
 
@@ -53,13 +81,25 @@ flywheel を会社でも使う。会社の GitHub Actions の利用枠は、よ�
 - 機械の検査は、手元の品質ゲートで回す（`where: local` と組にする前提）。
 - main の保護で「必須のチェック」があるリポジトリでは、チェックが付かずに入れられなくなる。そうしたリポジトリでは宣言を付けない（文書に書く）。
 
+### 標準の実装の Codex 版にも効かせる（オーナー。課題 tom-C-223 の要求の文書）
+
+- `impl-codex` でも、`skip_ci_on_push` を効かせる。動きは、Claude 版の標準の実装 `impl` と同じにする。
+- 設定が無いとき、または無効のときは、いまの動きを変えない。
+- 「Codex 版の標準の実装には効かない」と書いてある文書を直す。
+- main に入れるときのコミットで CI を止めること・最小の実装（`impl-minimal`）への対応・利用者がすでに複製したフローの書き換えは、やらない。
+- masanami/flywheel#2194 が main に入ってから始める。
+
 ## 並び
 
 通常の道（宣言が「CI で回す」のとき）:
 
-`resolve → (integration) → branch → workspace → implement → codex-review → self-review → commit → check-where → skip-ci-mark → sync → check-route → publish → ci → linux-ci → review → land → cleanup`
+`resolve → (integration) → branch → workspace → implement → codex-review → self-review → commit → check-where → skip-ci-mark → sync → check-route → publish → ci-decide → ci → ci-head → linux-ci → review → land → cleanup`
 
-AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`commit`）、重い機械の検査は 1 回（`linux-ci` が PR の先頭で起動する CI）。`skip-ci-mark` は AI を呼ばないステップで、宣言の `skip_ci_on_push` が偽のときは何も変えない。
+`ci-decide`（CI を待つかを決めるステップ。仕様は `docs/features/ci-wait-once-before-main.md`）は、PR を出した（`publish` の `opened`・`updated`）直後と、取り込んだ先頭を push した（`land-push` の `pushed`）直後に通る。行き先は 2 つだけ: 待つ作業は `ci`、待たない作業はレビュー待ち。スクリプトの時間切れ・誤り・型に合わない出力は `ci`（待つ側）へ進む。`ci-head` は `linux-ci` に渡す今の先頭（作業ツリーの HEAD）を読むだけのステップで、`publish` の先頭は取り込みの push の後で古くなるため、どの道から来ても同じ先頭で `linux-ci` を回すために挟む。
+
+AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`commit`）、重い機械の検査は 1 回（`linux-ci` が PR の先頭で起動する CI）。上の並びは、宛先が main の作業と、作業ごとに待つ宣言を持つ製品の作業の道。課題の統合先（`uses_integration` が真の実行の宛先 `integration/…`）へ入れる作業は、作業ごとに待つ宣言（`pr-check.json` の `where: ci`・`ci.json` の `after-merge` でない `trigger`）が無ければ、`ci-decide` からレビュー待ちへ直接進み、`ci`・`linux-ci` を通らない（CI を起動も待ちもしない。main に入れる前に、上げるフローが累積の差分で Linux の CI を回して確かめる）。待たなかった理由は、`ci-decide` の出力の `detail` に残る（「main の前にまとめて確かめる」）。人が `base` の入力か Issue の `Base:` の行で選んだ、main でも統合先でもないブランチ宛ては、宣言によらず `ci`・`linux-ci` を通る。宣言を読めないときは待つ。前に `linux-ci` を確かめた先頭から、衝突の無い取り込みだけで動いた先頭も待たない（`scripts/merge-only-check.sh` が git の事実で見分け、前の記録が無い・結果が `failed`・`unverified`・`failed_no_log`・`skipped_no_ci`・手の変更が混ざるときは待つ）。`skip-ci-mark` は AI を呼ばないステップで、宣言の `skip_ci_on_push` が偽のときは何も変えない。
+
+標準の実装の Codex 版（`impl-codex`）も同じ並びで、`codex-review` が `peer-review`（Claude の別系統のレビュー）に替わる。S2 で `skip-ci-mark` を `check-where` と `sync` の間に足し、`commit` から後の並びを `impl` と同じにする。
 
 1. 作る（`implement`。実装と、関係する領域の試験）
 2. Codex のレビュー（`codex-review`。flywheel が Codex を直接起動する。1 回の実行につき 1 回だけ）
@@ -81,7 +121,7 @@ AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`co
 | 手元の品質ゲートが落ちた | 待ち（`quality-failed`）で止まる（いままでどおり。答える者が、回し直すか直しへ回すかを選ぶ） |
 | 決まった形で返さなかった（`commit`・`self-review-fix`・`fix`・`implement-fix`） | 同じステップを 1 回だけやり直す（実装の会話の続きで、もう一度返させる）。それでも駄目なら失敗（重い実装の両方の版 `impl-heavy`・`impl-heavy-codex` も、`self-review-fix`・`fix`・`commit` に同じ形を持つ。`implement-fix` は無い） |
 | 実装の途中で設計・要件の逸脱を見つけた | 待ち（`implement-deviation`）→ 人の指示で続きを実装（`implement-fix`）→ `codex-review`（レビューを通らずに PR へは進まない） |
-| レビュー待ちで差し戻された（`respond`） | `respond → quality → publish → ci → linux-ci → review`（いままでどおり。通常の道では通らない） |
+| レビュー待ちで差し戻された（`respond`） | `respond → quality → publish → ci-decide → (ci → ci-head → linux-ci →) review`（通常の道では通らない。統合先へ入れる作業では、`ci-decide` がレビュー待ちへ直接戻す） |
 | 入れる操作が「宛先より遅れている」を返した | `land-sync` で取り込む。衝突なしなら宣言で振り分け（`check-route`）、衝突を解いたら手元の品質ゲート（`land-sync-resolved → quality`） |
 
 ## 重い機械の検査をどこで回すか（プロダクトの宣言）
@@ -112,18 +152,30 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 - 宣言が `ci` でも、起動できる CI が宛先に無い（`skipped_no_ci`）・`linux-ci.json` で外してある（`disabled`）ときは、機械の検査が 1 回も回らないままレビュー待ちへ進む。記録（`linux_ci`）には「確かめていない」と残り、完了の検証は「判断できない」にする。CI を持たないプロダクトは `ci` を宣言しない。
 - flywheel 自身は `{"where": "local"}` を宣言する。統合ブランチ宛てでは手元の `make gate-pr` で差分を検査する。通常の PR チェックは `after-merge` で待たず、Linux 固有の問題が起きうる変更だけ `linux-ci` で確認する。宣言は PR の宛先から読む。PR への push で CI が走らないため `skip_ci_on_push` は指定しない。
 - この版より前の flywheel は、`skip_ci_on_push` を知らない項目として読み、宣言全体を形でないものとして `local` にする（`where: ci` を書いていても `local` になる）。宣言を足すのは、この版の flywheel を使う所だけにする。
+- 宣言の形・読み方・読めないときの倒し方は、S2 でも変えない。`impl-codex` は、`impl` と同じスクリプトで同じ宣言を読む。
+
+### 宣言を読むフロー
+
+| フロー | `where` | `skip_ci_on_push` |
+|---|---|---|
+| 標準の実装の Claude 版（`impl`。旧名 `ticket-light-v2`） | 読む | 読む（S1） |
+| 標準の実装の Codex 版（`impl-codex`） | 読む | 読む（S2。S2 の前は読まなかった） |
+| 重い実装の両方の版（`impl-heavy`・`impl-heavy-codex`） | 読む | 読む（`docs/features/ticket-v2.md` の S6） |
+| 最小の実装（`impl-minimal`） | 読まない | 読まない |
 
 ## PR の push で CI を走らせない（`skip_ci_on_push`）
 
 宣言が真のとき、flywheel が作業ブランチへ push しうる先頭のコミットに、`[skip ci]` の印を付ける。GitHub は push の先頭のコミットのメッセージを見るので、印は「push のときに先頭になりうるコミット」に、作ったときに付ける。品質ゲート（`quality`）が結果を記録した先頭と、push する先頭を同じに保つため、印は品質ゲートより前に付け、push の直前には付けない。
 
+この節の決まりは、標準の実装の両方の版（`impl`・`impl-codex`）に同じに当てる。
+
 ### 印を付ける所
 
 | コミット | 作る者 | 印の付け方 |
 |---|---|---|
-| コミットのステップ（`commit`）のコミット（直しのステップ `self-review-fix`・`fix` の直しも、`commit` を通ってコミットされる） | Claude（`prompts/ticket-commit.md`） | 次の `skip-ci-mark` が、機械で付ける（指示文は変えない。`ticket-commit.md` はほかのフローと共用） |
+| コミットのステップ（`commit`）のコミット（直しのステップ `self-review-fix`・`fix` の直しも、`commit` を通ってコミットされる） | Claude（`impl-codex` では Codex。指示文はどちらも `prompts/ticket-commit.md`） | 次の `skip-ci-mark` が、機械で付ける（指示文は変えない。`ticket-commit.md` はほかのフローと共用） |
 | 宛先の取り込みのマージのコミット（`sync`・`sync-resolved`・`land-sync`・`land-sync-resolved` の action `sync` が作る） | flywheel（`internal/flow/engine` の取り込み） | `with` の `skip_ci` が真なら、マージのコミットのメッセージの本文に `[skip ci]` の行を足す（題名 `Merge remote-tracking branch 'origin/<base>'` は変えない） |
-| 衝突を解いたマージのコミット（`sync-resolve`・`land-sync-resolve`） | Claude（`prompts/sync-resolve.md`。`git commit --no-edit` でマージを終える） | 取り込みが衝突したときに git が残すマージのメッセージに、上の印が入っているので、そのまま引き継ぐ（指示文は変えない） |
+| 衝突を解いたマージのコミット（`sync-resolve`・`land-sync-resolve`） | Claude（`impl-codex` では Codex。指示文はどちらも `prompts/sync-resolve.md`。`git commit --no-edit` でマージを終える） | 取り込みが衝突したときに git が残すマージのメッセージに、上の印が入っているので、そのまま引き継ぐ（指示文は変えない） |
 
 - `skip-ci-mark`（`scripts/skip-ci-mark.sh`。AI を呼ばない `command` のステップ）は、`check-where` の後・`sync` の前に置く。`commit` の後はどの道（通常・`self-review-fix` の後・`fix` の後）でも `check-where → skip-ci-mark → sync` を通る。宣言が偽なら何もしない。真なら、作業ツリーの先頭（`HEAD`）が次のすべてに当たるときだけ、メッセージだけを書き換えて（中身のツリーは変えない）本文の最後に `[skip ci]` の行を足す。
   - メッセージにまだ `[skip ci]` が無い。
@@ -136,6 +188,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 
 - `land` が入れる squash のコミットのメッセージ（題名と本文の両方）に、`[skip ci]` を含めない。宛先（main など）への push の CI は、会社の運用に任せる。
 - GitHub の squash の既定の本文は、リポジトリの設定によっては PR のコミットのメッセージを並べるので、何もしなければ印が本文に写りうる（GitHub の文書による。未確認）。宣言が真のとき、`land` は squash の本文を明示して渡し、その本文に `[skip ci]` を含めない（本文の中身は実装で決める）。題名はいまと同じ「PR の題名 (#番号)」。
+- `impl-codex` では、印を付けることと、`land` へ `skip_ci` を渡すことを、必ず一緒に入れる。印だけを先に入れると、上のとおり印が squash に写り、宛先の CI まで止まりうる。
 
 ### `where` との組み合わせ
 
@@ -145,23 +198,59 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 
 ### flywheel が起動する CI は、この宣言では止めない
 
-- `[skip ci]` が止めるのは、PR への push と PR の更新をきっかけに走るワークフローだけ。flywheel が手動で起動する CI（`linux-ci`。取り込みの後の `land-ci`・`sync-ci`）は、この宣言では止めない。止めたいプロダクトは、いまある宣言 `.claude-harness/linux-ci.json` の `{"enabled": false}` を使う（`linux-ci`・`land-ci`・`sync-ci` は `disabled` を返して起動しない）。GitHub Actions をまったく使わずに回すときの組は、`pr-check.json` の `{"where": "local", "skip_ci_on_push": true}`・`ci.json` の `{"trigger": "after-merge"}`・`linux-ci.json` の `{"enabled": false}` の 3 つ。
+- `[skip ci]` が止めるのは、PR への push と PR の更新をきっかけに走るワークフローだけ。flywheel が手動で起動する CI（`linux-ci`。複製したフローが持つ取り込みの後の `land-ci`・`sync-ci` を含む）は、この宣言では止めない。止めたいプロダクトは、いまある宣言 `.claude-harness/linux-ci.json` の `{"enabled": false}` を使う（`linux-ci`・`land-ci`・`sync-ci` は `disabled` を返して起動しない）。GitHub Actions をまったく使わずに回すときの組は、`pr-check.json` の `{"where": "local", "skip_ci_on_push": true}`・`ci.json` の `{"trigger": "after-merge"}`・`linux-ci.json` の `{"enabled": false}` の 3 つ。
 
 ### 入れる操作が、チェックの付かない先頭で待ち続けないこと（masanami/flywheel#1995 との関係）
 
 - 印を付けた先頭には、PR の push で走るチェックが付かない。`land` のチェックの確かめ（`checksNotPassing`）は、チェックが 0 件の PR を通すので、チェックが無いことでは止まらない（いまの決まり。この仕様では変えない）。
 - `ci` のステップは、チェックが 0 件のまま約 2 分続けば `none` で進む（いまの決まり）。待ち続けない。
-- 取り込みの後に `land-ci`・`sync-ci` が CI を起動した先頭は、その run のチェックが終わるまで `land` が `blocked` を返してレビュー待ちへ戻る（#1995 の決まりのまま）。この run は `[skip ci]` では止まらないので、終われば入れられる。
+- 組み込みの定義は、取り込みの後に `land-ci`・`sync-ci` で CI を起動しない（取り込んだ先頭は `ci-decide` を通る。待つ作業は `ci`・`linux-ci` で Linux の CI を確かめ直し、衝突の無い取り込みだけなら待たない）。スクリプト `land-ci.sh` は、複製したフローのために残してある。複製したフローで `land-ci`・`sync-ci` が起動した先頭は、その run のチェックが終わっていなくても、`land` は未完了だけを理由に `blocked` を返さない（待つかは「入れてよい」を返す core が決める。衝突の無い取り込みだけなら、取り込む前の中身のチェックを根拠に待たずに入れる。[ci-wait-once-before-main.md](ci-wait-once-before-main.md)）。失敗・取り消しがあれば `blocked` を返してレビュー待ちへ戻る。この run は `[skip ci]` では止まらない。
 
 ### 必須のチェックがあるリポジトリでは宣言しない
 
 - 宛先（main・統合ブランチ）の保護で「必須のチェック」を置いているリポジトリでは、印を付けた先頭にチェックが付かず、GitHub が入れる操作を拒む（`land` は `blocked` でレビュー待ちへ戻り、そのままでは入らない）。そうしたリポジトリでは `skip_ci_on_push` を宣言しない。flywheel は保護の設定を読まない（`check-where` は git だけを使う）ので、宣言した者がこれを守る。
 - このことを、この文書と `docs/features/flow-customization.md` の宣言の説明に書く。
+- S2 の後は、主の AI が Codex のワークスペースにも同じ注意が当てはまる。S2 の前は、宣言を真にしていても `impl-codex` の push には印が付かなかったので、必須のチェックがあるリポジトリで誤って宣言していても表に出ていない。
 
 ### 印を付けない push
 
-- レビュー対応（`respond`）は、プラグインのスキル（`/pr-review-respond`）が自分でコミットして push するので、印は付かない。レビュー対応は通常の道では通らない。レビュー対応の中身を flywheel へ移すとき（masanami/flywheel#1962）に、印を付けるかを決める。
+- レビュー対応（`respond`）が push するコミットには、印は付かない。標準の実装の両方の版で同じ扱いにする。
+  - `impl` では、プラグインのスキル（`/pr-review-respond`）が自分でコミットして push するので、flywheel の側から付けられない。レビュー対応の中身を flywheel へ移すとき（masanami/flywheel#1962）に、印を付けるかを決める。
+  - `impl-codex` では、プラグインのスキルを呼ばず、flywheel が持つ指示文（`prompts/codex-ticket-respond.md`）で Codex がコミットして push する。指示文を変えれば付けさせることはできるが、S2 では付けない。要求は Claude 版と同じ動きにすることで、Claude 版は付けていないため。
+  - このため、宣言が真でも、レビュー対応が push したときは、その push で CI が 1 回走りうる。レビュー対応は通常の道では通らない。
 - 人が作業ブランチへ push したコミットには、flywheel は印を付けない。
+
+### 標準の実装の Codex 版への当て方（S2）
+
+`impl-codex` の定義を、次のとおり直す。ステップの形は `impl` の同じ名前のステップに合わせる。
+
+- `check-where` の行き先を `sync` から `skip-ci-mark` へ変え、`skip-ci-mark`（`run: skip-ci-mark`）を足して `sync` へつなぐ。`skip-ci-mark` へは、`check-where` が返した `skip_ci` を渡す。
+- 取り込みの段（`sync`・`sync-resolved`・`land-sync`・`land-sync-resolved`）と入れる段（`land`）に、`check-where` が返した `skip_ci` を渡す。どの段へ入る道も `check-where` を通っている。
+- レビュー対応（`respond`）・手元の品質ゲート（`quality`）・CI まわり（`ci`・`linux-ci`・`land-ci`・`sync-ci`）のステップと、モデル・effort・予算・時間の上限は変えない。
+- 指示文（`prompts/ticket-commit.md`・`prompts/sync-resolve.md`・`prompts/codex-ticket-respond.md`）・スクリプト・出力の型・エンジンは変えない。
+
+宣言が無い・偽のとき、`skip-ci-mark` のステップは実行の記録に現れるが、コミットを変えない。push する中身・コミットのメッセージ・入れる操作の引数は、S2 の前と同じになる（`impl` と同じ扱い）。
+
+効き始める時期:
+
+- S2 を含む版の flywheel で新しく始めた実行から効く。始めてある実行は、始めたときに写した定義のまま動く。
+- 宣言を既に真にしているリポジトリでは、版を上げると、設定を変えなくても `impl-codex` の push に印が付き始める。
+- 利用者が `impl-codex` を複製したフローは、書き換えない。複製では、これまでどおり印は付かない。複製に取り込みたい利用者は、複製し直すか、上と同じ直しを自分で入れる。派生元より新しい標準が出たことは、いまの知らせ（`flywheel flow check` など）で分かる。
+
+### 直す文書（S2）
+
+「`impl-codex` には効かない（まだ読まない）」と書いてある次の文書を、S2 の後の振る舞いに直す。
+
+| 文書 | 直す所 |
+|---|---|
+| この文書 | この下書きで直している |
+| `docs/features/flow-customization.md` | `skip_ci_on_push` の説明の「標準の実装の Codex 版（`impl-codex`）などはまだ読まない（後回し）」。すぐ上の `where` の説明が、`impl-codex` を「この宣言を読まない」フローに挙げている所も直す（いまの `impl-codex` は `where` を既に読んでいるので、実物と合っていない） |
+| `internal/flow/README.md` | `skip_ci_on_push` の説明の「標準の実装の Codex 版（`impl-codex`）はまだ読まない」 |
+| `docs/features/ticket-v2.md` | 「S6 でやること」と「やらないこと」で、`impl-codex` がまだ読まない・後の区切りとして受け持つと書いている 2 か所に、この文書の S2 で読むようにしたことを添える。S6 の時点の記述と受入基準の文は変えない |
+
+読まないフローとして書き残すのは、最小の実装（`impl-minimal`）だけになる。試験の注記にある「S2 として後回し」も、試験を直すときに一緒に直す。
+
+直した後は、上の表の文書に、`impl-codex` には `skip_ci_on_push` が効かないと読める、いまの振る舞いとしての記述が無い状態にする（人が PR で確かめる）。
 
 ## `ticket-light` との違い
 
@@ -179,7 +268,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 | マージ前の確かめとその後ろ（`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`） | 持つ | 持たない |
 | PR の push で CI を走らせない宣言（`pr-check.json` の `skip_ci_on_push`） | 読まない | 読む。真なら、push しうるコミットに `[skip ci]` を付ける（`skip-ci-mark`・取り込みのマージのコミット）。squash には付けない |
 
-レビュー待ちの `land` から先（`land`・`land-push`・`land-ci`）・Claude のステップのモデルと effort・予算は `ticket-light` と同じ（`land`・取り込みの action へ `skip_ci` を渡すことを除く）。レビューの指摘の直しは 1 回（レビューへ戻らないので、回数の上限 `limits.self_review` は持たない）。Codex のレビューのステップのモデルは `gpt-6.2-sol`、effort は `medium`。
+レビュー待ちの `land` から先（`land`・`land-push`）・Claude のステップのモデルと effort・予算は `ticket-light` と同じ（`land`・取り込みの action へ `skip_ci` を渡すことを除く）。レビューの指摘の直しは 1 回（レビューへ戻らないので、回数の上限 `limits.self_review` は持たない）。Codex のレビューのステップのモデルは `gpt-6.2-sol`、effort は `medium`。
 
 ## プラグインに頼らない
 
@@ -210,7 +299,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 - 宛先へ入れるステップは `land` の 1 つだけ。入れる先頭は、レビュー待ちの `land` の答えに添えられた承認の先頭（`$gate.approved_ref`。core が完了の検証と承認を通した先頭）だけから受ける。ステップの出力（`merge-review` の `reviewed_head` など）から先頭を受けて入れるステップは無い（規則 7 の例外を使わない）。
 - `land` は、PR の先頭が承認の先頭と違えば入れずにレビュー待ちへ戻り、宛先の最新を含まなければ入れずに取り込んで push してレビュー待ちへ戻る（`ticket-light` と同じ）。
 - どの `llm` のステップにも `gh pr merge` の拒否が渡る（`allow_pr_merge` を書かない）。
-- 印を付けるステップ（`skip-ci-mark`）が書き換えるのは、まだ push していない先頭のコミットのメッセージだけ。中身（ツリー）・ほかのコミット・push 済みのコミットは変えない。強制の push はしない（push はいままでどおり `publish`・`land-push` が強制せずに行う）。
+- 印を付けるステップ（`skip-ci-mark`）が書き換えるのは、まだ push していない先頭のコミットのメッセージだけ。中身（ツリー）・ほかのコミット・push 済みのコミットは変えない。強制の push はしない（push はいままでどおり `publish`・`land-push` が強制せずに行う）。`impl-codex` でも同じ。
 
 ## 絞った形で、定義だけではできなかったこと（本体・実行の仕組みの側）
 
@@ -219,40 +308,76 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 - **実装のステップ（`implement`）の、決まった形で返さなかったときのやり直し**: 定義の `retry` は同じステップを同じ入力で起動し直す。会話を引き継ぐのは `session: continue:<ステップ>` のステップだけなので、会話を新しく始める `implement`・`self-review` に書くと、最初からやり直してしまう。同じ会話でもう一度返させるには、実行の仕組みの側の変更が要る（masanami/flywheel#1917）。
 - **設計の逸脱の待ち（`design-deviation`）を止めない形にすること**: 逸脱は、作業の途中で止まった状態で返る（人の指示が無いと続きを決められない）。知らせて進む形にするには、指示文と結果の意味の見直しが要るので、そのまま残した。
 
-## 確かめ方
-
-- 試験は、偽の `gh` と偽の `claude`・`codex`、実際の `git`（bare の `origin`）で、印がコミットのメッセージに入ること（`skip-ci-mark` が付けた先頭・取り込みのマージのコミット・`land` が `gh pr merge` へ渡す引数）までを確かめる。本物の GitHub は呼ばない。
-- GitHub の挙動（`[skip ci]` を含む push では PR のワークフローが走らないこと、squash の後の宛先への push では走ること）は、この区切りの出荷条件にしない。本物での確かめは、会社へ展開した最初の課題で、オーナーが見る（PR への push で走るワークフローを持つリポジトリで、flywheel が push した後に Actions の実行が増えないことと、main へ入った後の push では実行が走ることを見る）。
-
 ## 受入基準
 
-- [ ] 宛先の `pr-check.json` が `{"where": "local", "skip_ci_on_push": true}` のとき、`check-where` は `where` を `local`、印を付けるかを真として返す。
-- [ ] 宛先の `pr-check.json` が `{"where": "ci", "skip_ci_on_push": true}` のとき、`check-where` は `where` を `ci`、印を付けるかを真として返す（`where: local` との組でなくても止めない）。
-- [ ] 宛先の `pr-check.json` が無い・`skip_ci_on_push` が無い・`skip_ci_on_push` が `false` のとき、`check-where` は印を付けるかを偽として返し、`where` はいまと同じ値を返す。
-- [ ] 宛先の `pr-check.json` の `skip_ci_on_push` が真偽値でない（例: `"true"`・`1`）、または `where`・`skip_ci_on_push` のほかの項目があるとき、`check-where` は `where` を `local`、印を付けるかを偽として返す。
-- [ ] 印を付けるかが真で、作業ツリーの先頭が push していない・親が 1 つ・メッセージに `[skip ci]` が無いコミットのとき、`skip-ci-mark` の後の先頭のメッセージは `[skip ci]` を含み、題名と中身のツリーは前と同じである。
-- [ ] 印を付けるかが偽のとき、`skip-ci-mark` は先頭のコミットを変えない。
-- [ ] 印を付けるかが真でも、先頭がすでに origin の作業ブランチに在るとき、`skip-ci-mark` は先頭のコミットを変えず、付けなかった理由を出力に残して次のステップへ進む。
-- [ ] 印を付けるかが真でも、先頭がマージのコミットのとき、`skip-ci-mark` は先頭のコミットを変えずに次のステップへ進む。
-- [ ] 取り込みの action（`sync`）に `skip_ci` の真を渡して衝突なしで取り込んだとき、できたマージのコミットのメッセージは、題名がいまと同じで、`[skip ci]` を含む。
-- [ ] 取り込みの action に `skip_ci` の真を渡して衝突し、衝突を解いて `git commit --no-edit` でマージを終えたとき、そのマージのコミットのメッセージは `[skip ci]` を含む。
-- [ ] 取り込みの action に `skip_ci` を渡さない・偽を渡したとき、マージのコミットのメッセージはいまと同じで、`[skip ci]` を含まない。
-- [ ] `land` に `skip_ci` の真を渡して入れるとき、`gh pr merge` へ渡す題名と本文のどちらにも `[skip ci]` が無い。
-- [ ] `land` に `skip_ci` の真を渡して入れるとき、`gh pr merge` へ本文が明示して渡される。
-- [ ] `land` に `skip_ci` を渡さない・偽を渡したとき、`gh pr merge` へ渡す引数はいまと同じである。
-- [ ] 宣言が真で通常の道を通った実行で、`publish` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
-- [ ] 宣言が真で `where` が `local` の実行で、手元の品質ゲートが記録した先頭と `publish` が push する先頭は同じである。
-- [ ] 宣言が真で、直しのステップ（`self-review-fix`・`fix`）の後に `commit` を通った実行でも、`publish` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
-- [ ] 宣言が真で `land-sync` が衝突なしで取り込み、中身が変わった（`synced`）とき、`publish` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
-- [ ] 宣言が真で `land-sync` が取り込んで何も変わらなかった（`current`）とき、`land-push` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
-- [ ] `ticket-light-v2` の定義が定義の検査を通る。
-- [ ] `ticket-light` ほかのフローの定義は変わらない。
-- [ ] `prompts/ticket-commit.md`・`prompts/sync-resolve.md` は変わらない。
-- [ ] 宣言が真で、PR の先頭にチェックが 1 つも付かないとき、`land` はチェックが無いことを理由に `blocked` を返さない。
+この節は今回の区切り S2 の受入基準。個別の条件と観測点は「検証方法」に書く。「変更の前」は、S2 の変更を入れる直前（masanami/flywheel#2194 が main に入った後）を指す。
+
+- [ ] `impl-codex` で、宛先の宣言の `skip_ci_on_push` が真のとき、コミットのステップが作ったコミットを先頭にして `publish` が push すると（最初の push と、直しのステップの後の push のどちらでも）、そのコミットのメッセージに `[skip ci]` がある
+- [ ] `impl-codex` で、宛先の宣言の `skip_ci_on_push` が真のとき、宛先の取り込みで作ったマージのコミットを先頭にして push すると（PR を出す前と、レビュー待ちの後のどちらでも、衝突の有無に関わらず）、そのコミットのメッセージに `[skip ci]` がある
+- [ ] `impl-codex` で、宛先の宣言の `skip_ci_on_push` が真のとき、宛先へ入れる squash の題名と本文に `[skip ci]` が無い
+- [ ] `impl-codex` で、宛先の宣言の `skip_ci_on_push` が偽のとき、または宣言が無い・読めないとき、push するコミットのメッセージと、宛先へ入れる squash に渡す引数は、変更の前と同じである
+- [ ] `impl-codex` で、宛先の宣言が `skip_ci_on_push` は真・`where` は `local` のとき、手元の品質ゲートが記録した先頭と `publish` が push する先頭は同じである
+- [ ] `impl-codex` で、宛先の宣言の `skip_ci_on_push` が真でも、レビュー対応（`respond`）のステップが push したコミットに、flywheel は `[skip ci]` を付けない
+- [ ] `impl-codex` の組み込みの定義と、それを何も変えずに写した定義が `flywheel flow check` を通る
+- [ ] `impl-codex` 以外の組み込みのフローの定義（`internal/flow/assets/files/workflows/` の `impl-codex.yaml` 以外のすべてのファイル）の中身は、変更の前と同じである
+
+## 検証方法
+
+- 試験は、偽の `gh` と偽の `claude`・`codex`、実際の `git`（bare の `origin`）で、印がコミットのメッセージに入ること（`skip-ci-mark` が付けた先頭・取り込みのマージのコミット・`land` が `gh pr merge` へ渡す引数）までを確かめる。本物の GitHub は呼ばない。
+- GitHub の挙動（`[skip ci]` を含む push では PR のワークフローが走らないこと、squash の後の宛先への push では走ること）は、この区切りの出荷条件にしない。本物での確かめは、会社へ展開した最初の課題で、オーナーが見る（PR への push で走るワークフローを持つリポジトリで、flywheel が push した後に Actions の実行が増えないことと、main へ入った後の push では実行が走ることを見る）。S2 でも同じ扱いにし、会社で Codex を主の AI にして流した最初の課題で見る。
+
+S2 の条件と観測点（どれも、主の AI が Codex のワークスペースで `impl` を始め、`impl-codex` が動く形で確かめる）:
+
+| 対象 | 条件 | 見るもの |
+|---|---|---|
+| コミットのステップのコミットの印 | 宣言が `{"where": "local", "skip_ci_on_push": true}` と `{"where": "ci", "skip_ci_on_push": true}`。レビューが指摘なし・指摘あり（`self-review-fix` を通る）・CI が落ちて `fix` を通る。宛先は進んでいない | `origin` の作業ブランチの先頭のメッセージが、コミットのステップが書いた題名と本文のまま、末尾に `[skip ci]` の行を持つ。`fix` の後の 2 回目の push では、1 回目に push した先頭が書き換わらずに親として残る。実行の記録で、どの道も `commit` → `check-where` → `skip-ci-mark` → `sync` と進む |
+| 取り込みのマージのコミットの印 | 宣言が真。PR を出す前に宛先が衝突しない形で進む・衝突する形で進む。レビュー待ちの後に、同じ 2 通りで進む | `origin` の作業ブランチの先頭が、取り込む前の先頭と宛先の先頭を親に持つマージのコミットで、本文に `[skip ci]` がある。衝突しないときの題名は `Merge remote-tracking branch 'origin/<base>'` のまま |
+| レビュー待ちの後の取り込みで何も変わらないとき | 宣言が真。`land` が遅れを見た後、取り込みが `current` を返す | `origin` の作業ブランチの先頭が変わらず、付いていた印も残る |
+| squash の題名と本文 | 宣言が真で、レビュー待ちへ `land` を渡す。PR の題名に `[skip ci]` がある場合も見る | 偽の `gh` が受けた `gh pr merge` の引数に本文が明示され、題名にも本文にも `[skip ci]` が無い |
+| 宣言が無い・偽・読めない | 宣言のファイルなし・鍵なし・`false`・真偽値でない値・知らない項目・JSON として壊れている | `origin` の作業ブランチの先頭のメッセージが、コミットのステップが書いたまま。宛先が進んだときは、取り込みのマージのコミットのメッセージが変更の前と同じ。`gh pr merge` の引数が変更の前と同じ |
+| 品質ゲートの記録との一致 | 宣言が真で `where` が `local`。宛先が進んでいない・進んだ | 品質ゲートの記録のコミットの SHA と、`origin` の作業ブランチの先頭の SHA |
+| レビュー対応の push | 宣言が真で、レビュー待ちへ `respond` を渡し、偽の `codex` がコミットして push し `pushed` を返す。宛先は進んでいない | `origin` の作業ブランチの先頭が、`respond` が push したコミットの SHA のまま（`quality` → `publish` を通っても変わらない） |
+| 定義の検査 | 組み込みの `impl-codex`・それを写した定義 | `flywheel flow check` の終了コード |
+| 変えない定義 | 変更の前後を比べる | `impl-codex.yaml` のほかの組み込みの定義に差分が無い |
+| 文書 | 「直す文書（S2）」の表の文書を読む | 文字列を読むだけの試験は書かず、人が PR で確かめる |
+
+- `impl-codex` に `skip-ci-mark` が無いこと・`skip_ci` を渡さないことを前提にしている既存の試験は、`impl` と同じに持つことを確かめる形へ改める。いま見つかっているのは次の 3 つ。
+  - `internal/flow/assets/impl_codex_test.go`: `impl` とステップの集合を比べるときに `skip-ci-mark` を除いている。除かずに比べる。
+  - `internal/flow/assets/ticket_light_v2_skip_ci_test.go`: `impl-codex.yaml` に `skip_ci` の語が無いことを求めている。この一覧から外し、`impl` と同じく、渡す段と `commit` の後の並びを確かめる側へ入れる。
+  - `internal/flow/assets/ticket_light_v2_test.go`: `impl` の `land` から `skip_ci` を除いたものが `impl-codex` の `land` と同じことを求めている。除かずに同じことを確かめる。
+- 宣言を読むスクリプト・印を付けるスクリプト・取り込みと入れる段の action の試験は、S1 のものがそのまま通る。
+
+## これまでの区切りの受入基準（S1・実装済み。masanami/flywheel#2010）
+
+今回の区切り（S2）の受入基準ではない。S1 の受入基準を、文のまま残す（S2 の実装でも成り立ち続けること）。「`ticket-light` ほかのフローの定義は変わらない」は S1 の時点の基準で、S2 では `impl-codex` の定義を変える。
+
+- [x] 宛先の `pr-check.json` が `{"where": "local", "skip_ci_on_push": true}` のとき、`check-where` は `where` を `local`、印を付けるかを真として返す。
+- [x] 宛先の `pr-check.json` が `{"where": "ci", "skip_ci_on_push": true}` のとき、`check-where` は `where` を `ci`、印を付けるかを真として返す（`where: local` との組でなくても止めない）。
+- [x] 宛先の `pr-check.json` が無い・`skip_ci_on_push` が無い・`skip_ci_on_push` が `false` のとき、`check-where` は印を付けるかを偽として返し、`where` はいまと同じ値を返す。
+- [x] 宛先の `pr-check.json` の `skip_ci_on_push` が真偽値でない（例: `"true"`・`1`）、または `where`・`skip_ci_on_push` のほかの項目があるとき、`check-where` は `where` を `local`、印を付けるかを偽として返す。
+- [x] 印を付けるかが真で、作業ツリーの先頭が push していない・親が 1 つ・メッセージに `[skip ci]` が無いコミットのとき、`skip-ci-mark` の後の先頭のメッセージは `[skip ci]` を含み、題名と中身のツリーは前と同じである。
+- [x] 印を付けるかが偽のとき、`skip-ci-mark` は先頭のコミットを変えない。
+- [x] 印を付けるかが真でも、先頭がすでに origin の作業ブランチに在るとき、`skip-ci-mark` は先頭のコミットを変えず、付けなかった理由を出力に残して次のステップへ進む。
+- [x] 印を付けるかが真でも、先頭がマージのコミットのとき、`skip-ci-mark` は先頭のコミットを変えずに次のステップへ進む。
+- [x] 取り込みの action（`sync`）に `skip_ci` の真を渡して衝突なしで取り込んだとき、できたマージのコミットのメッセージは、題名がいまと同じで、`[skip ci]` を含む。
+- [x] 取り込みの action に `skip_ci` の真を渡して衝突し、衝突を解いて `git commit --no-edit` でマージを終えたとき、そのマージのコミットのメッセージは `[skip ci]` を含む。
+- [x] 取り込みの action に `skip_ci` を渡さない・偽を渡したとき、マージのコミットのメッセージはいまと同じで、`[skip ci]` を含まない。
+- [x] `land` に `skip_ci` の真を渡して入れるとき、`gh pr merge` へ渡す題名と本文のどちらにも `[skip ci]` が無い。
+- [x] `land` に `skip_ci` の真を渡して入れるとき、`gh pr merge` へ本文が明示して渡される。
+- [x] `land` に `skip_ci` を渡さない・偽を渡したとき、`gh pr merge` へ渡す引数はいまと同じである。
+- [x] 宣言が真で通常の道を通った実行で、`publish` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
+- [x] 宣言が真で `where` が `local` の実行で、手元の品質ゲートが記録した先頭と `publish` が push する先頭は同じである。
+- [x] 宣言が真で、直しのステップ（`self-review-fix`・`fix`）の後に `commit` を通った実行でも、`publish` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
+- [x] 宣言が真で `land-sync` が衝突なしで取り込み、中身が変わった（`synced`）とき、`publish` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
+- [x] 宣言が真で `land-sync` が取り込んで何も変わらなかった（`current`）とき、`land-push` が push する先頭のコミットのメッセージは `[skip ci]` を含む。
+- [x] `ticket-light-v2` の定義が定義の検査を通る。
+- [x] `ticket-light` ほかのフローの定義は変わらない。
+- [x] `prompts/ticket-commit.md`・`prompts/sync-resolve.md` は変わらない。
+- [x] 宣言が真で、PR の先頭にチェックが 1 つも付かないとき、`land` はチェックが無いことを理由に `blocked` を返さない。
 
 ## これまでの区切りの受入基準（実装済み。masanami/flywheel#1932・#1974）
 
-この区切り（masanami/flywheel#2010）の受入基準ではない。元の文書の受入基準を、文のまま残す（この区切りの実装でも成り立ち続けること）。
+今回の区切り（S2）の受入基準でも、S1（masanami/flywheel#2010）の受入基準でもない。元の文書の受入基準を、文のまま残す（S1・S2 の実装でも成り立ち続けること）。
 
 - [x] 新しい定義がシステムのフローとして読め、定義の検査を通る。`ticket-light` の定義・プロンプト・出力の型は変わらない。
 - [x] レビューのステップは、Codex が使えるときは Codex のレビューの指摘を返し、使えないときは Claude のレビュー役の指摘を返す。どちらで見たかが、実行の記録に残る。
@@ -269,16 +394,32 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 
 | スライス | 内容 | 触るファイル数（概算） | 出荷条件 |
 |---|---|---|---|
-| S1 | `ticket-light-v2` が `pr-check.json` の `skip_ci_on_push` を読み、`skip-ci-mark` と取り込みのマージのコミットで `[skip ci]` を付け、`land` の squash には付けない。宣言の説明（この文書・`docs/features/flow-customization.md`・`internal/flow/README.md`）に、組み合わせと「必須のチェックがあるリポジトリでは宣言しない」を書く | 14 前後（`scripts/pr-check-where.sh`・`schemas/pr-check-where.json`・新しい `scripts/skip-ci-mark.sh` と出力の型・`ticket-light-v2.yaml`・`engine/pullrequest_actions.go`・`workflow/builtin.go`・それぞれの試験・文書 3 つ） | 受入基準をすべて満たし、`make gate-pr` が通る |
-| S2 | ほかの実装のフロー（標準のフロー `ticket-v2` など）も同じ宣言を読み、印を付ける | 未決の結論しだい（フロー 1 つにつき定義 1・試験 1 ほど） | 下の「決定: 宣言を読むフローの範囲」で S2 として後回しにした。会社で標準のフローなどを使うことになったときに起こす（S1 の後） |
+| S1 | （実装済み）`ticket-light-v2` が `pr-check.json` の `skip_ci_on_push` を読み、`skip-ci-mark` と取り込みのマージのコミットで `[skip ci]` を付け、`land` の squash には付けない。宣言の説明（この文書・`docs/features/flow-customization.md`・`internal/flow/README.md`）に、組み合わせと「必須のチェックがあるリポジトリでは宣言しない」を書く | 14 前後（`scripts/pr-check-where.sh`・`schemas/pr-check-where.json`・新しい `scripts/skip-ci-mark.sh` と出力の型・`ticket-light-v2.yaml`・`engine/pullrequest_actions.go`・`workflow/builtin.go`・それぞれの試験・文書 3 つ） | 「これまでの区切りの受入基準（S1）」をすべて満たし、`make gate-pr` が通る |
+| S2 | 標準の実装の Codex 版（`impl-codex`）が同じ宣言を読み、`impl` と同じ所に印を付け、`land` の squash には付けない。「`impl-codex` には効かない」と書いてある文書を直す | 10 前後（`impl-codex.yaml`・`SHA256SUMS`・既存の試験 3 つ・`impl-codex` の通しの試験 1 つ・文書 4 つ） | masanami/flywheel#2194 が main に入った後に始める。「受入基準」の節をすべて満たし、「直す文書（S2）」の文書を直し、`make gate-pr` が通る |
 
-実装対象: S1
+実装対象: S2
 
-決定: 宣言を読むフローの範囲は、選択肢 A（`ticket-light-v2`。フローの名前の整理〔masanami/flywheel#1867〕の後の名前を含む）だけ（オーナーの回答 2026-12-14）。重いフロー・標準のフロー（`ticket-v2` など）は S2 として後回しにし、この区切りでは触らない。この決定の時点で `pr-check.json` を読むのは `ticket-light-v2` だけだった（`docs/features/flow-customization.md` の S5 の節）。その後、重い実装の両方の版（`impl-heavy`・`impl-heavy-codex`）も読むようになった（`impl-codex` はまだ読まない）。会社では簡易フローで回すので、この時点ではこれで足りた。触る所が少なく、ほかのフローの決まり（品質ゲートを必ず回す等）を変えない。
-- 選択肢 A（採る）: `ticket-light-v2`（#1867 の後の名前を含む）だけ。
-- 選択肢 B（S2。後回し）: 標準のフロー（`ticket-v2`）など、ほかの実装のフローも読む。会社で標準のフローも使うなら要る。ほかのフローには `check-where` が無いので、印の項目だけを読む段を足すことになり、宣言のうち `where` は読まずに `skip_ci_on_push` だけを読む形になる。
+S2 は 1 つの変更として出す。印を付けることと、`land` に `skip_ci` を渡すことを分けて出さない（理由は「宛先へ入れる squash のコミットには付けない」）。
+
+決定: 宣言を読むフローの範囲は、S1 では選択肢 A（`ticket-light-v2`。フローの名前の整理〔masanami/flywheel#1867〕の後の名前を含む）だけにした（オーナーの回答 2026-12-14）。重いフロー・標準のフロー（`ticket-v2` など）は S2 として後回しにし、S1 では触らなかった。この決定の時点で `pr-check.json` を読むのは `ticket-light-v2` だけだった（`docs/features/flow-customization.md` の S5 の節）。会社では簡易フローで回すので、この時点ではこれで足りた。触る所が少なく、ほかのフローの決まり（品質ゲートを必ず回す等）を変えない。
+
+その後、重い実装の両方の版（`impl-heavy`・`impl-heavy-codex`）は、`docs/features/ticket-v2.md` の S6 で読むようになった。会社では Codex を主に使う予定になったので、残っていた `impl-codex` を、この文書の S2 として読むようにする（課題 tom-C-223 の要求の文書）。最小の実装（`impl-minimal`）は読まないままにする。
+
+- 選択肢 A（S1 で採った）: `ticket-light-v2`（#1867 の後の名前を含む）だけ。
+- 選択肢 B（S1 では後回しにした）: 標準のフロー（`ticket-v2`）など、ほかの実装のフローも読む。重い実装の両方の版は `docs/features/ticket-v2.md` の S6 で実装済み。`impl-codex` は今回の S2 で行う。`impl-codex` には `check-where` が既に在るので、宣言を読む段を新しく足す必要は無い。
 
 ## やらないこと
+
+S2 の範囲外:
+
+- 宛先（main など）へ入れるときのコミットで CI を止めること。Claude 版の標準の実装も止めておらず、宛先の CI まで止めるとマージの後の検査が無くなるため。
+- 最小の実装（`impl-minimal`）で `skip_ci_on_push` を読むこと。オーナーの決定で対象を `impl-codex` に絞ったため。
+- 利用者がすでに複製したフローの書き換え。複製は利用者のもので、flywheel を上げても自動では変えない決まりのため。
+- `impl-codex` のレビュー対応（`respond`）が push するコミットに印を付けること。Claude 版の標準の実装も付けておらず、要求は Claude 版と同じ動きにすることのため。指示文 `prompts/codex-ticket-respond.md` は重い実装の Codex 版（`impl-heavy-codex`）と共用なので、変えるとそちらの動きも変わる。
+- 宣言の形・既定・読めないときの倒し方を変えること。`impl` と同じ宣言をそのまま効かせる区切りのため。
+- masanami/flywheel#2194 の変更の中身。別の課題が受け持つため。
+
+S1 の範囲外（S1 の時点の記述。文のまま残す。`impl-codex` については、その後に変わった。「宣言を読むフロー」の表を参照）:
 
 - `ticket-light` とその派生（Codex 主体の版を含む）の変更。
 - Codex 主体の版・混合の版の `ticket-light-v2`。
@@ -286,11 +427,25 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 - レビュー対応（`respond`）が push するコミットに印を付けること。プラグインのスキルが自分でコミットと push をするので、flywheel の側から付けられない。レビュー対応の中身を flywheel へ移すとき（masanami/flywheel#1962）に決める。
 - 宛先へ入れる squash のコミットに印を付けること。宛先への push の CI は会社の運用に任せる（宛先の CI まで止めると、マージの後の検査が無くなる）。
 - 宛先の保護の「必須のチェック」を読んで、宣言を拒む・知らせること。`check-where` は git だけを使う決まりで、保護の設定を読むには `gh` と権限が要る。文書に「宣言しない」と書くことで代える。
-- flywheel が手動で起動する CI（`linux-ci`・`land-ci`・`sync-ci`）を、この宣言で止めること。止めるのは、いまある `linux-ci.json` の `enabled: false` の役目で、1 つの宣言に 2 つの意味を持たせない。
+- flywheel が手動で起動する CI（`linux-ci`。複製したフローの `land-ci`・`sync-ci`）を、この宣言で止めること。止めるのは、いまある `linux-ci.json` の `enabled: false` の役目で、1 つの宣言に 2 つの意味を持たせない。
 - `[skip ci]` 以外の印（`[ci skip]`・`[no ci]`・`skip-checks: true` など）を選べるようにすること。オーナーの決定は `[skip ci]` で、選べる必要が文面に無い。
 - 人が作業ブランチへ push したコミットに印を付けること。flywheel が作ったコミットではない。
 
 ## クリティカル設計決定
+
+### 標準の実装の Codex 版への当て方（外部連携: GitHub Actions）
+
+- **採用案**: `impl-codex` の定義だけを直し、`impl` と同じステップ（`skip-ci-mark`）を同じ所に置き、取り込みの段と `land` に同じ値（`check-where` の `skip_ci`）を渡す。宣言・スクリプト・エンジン・指示文は変えず、`impl` と共用する。
+- **理由**: 要求は Claude 版と同じ動きにすること。印を付ける仕組みはエンジンとスクリプトの側に在り、重い実装の Codex 版（`impl-heavy-codex`）が同じ形で既に使っている。仕組みを共用すれば、2 つの版の動きが後で離れにくい。
+- **代替案**: (a) Codex のコミットの指示文に印を付けさせる。付け忘れを機械で防げず、共用の指示文を変えることになるので採らない。(b) Codex 版だけの別の宣言の項目を作る。主の AI を替えるたびに宣言を書き換えることになり、要求にも無いので採らない。
+- **影響範囲**: `impl-codex.yaml` と資材の照合の値（`SHA256SUMS`）・試験・文書。宣言を既に真にしているリポジトリでは、版を上げた後に始めた `impl-codex` の実行から印が付く。始めてある実行と、利用者が複製したフローは変わらない。
+
+### Codex 版のレビュー対応の push に付けない（外部連携: GitHub Actions）
+
+- **採用案**: `impl-codex` のレビュー対応（`respond`）が push するコミットには、宣言が真でも印を付けない。
+- **理由**: 要求は Claude 版と同じ動きにすることで、Claude 版（と、重い実装の両方の版）は付けていない。push 済みのコミットは書き換えない決まりなので、後から機械で付けることもできない。
+- **代替案**: 指示文 `prompts/codex-ticket-respond.md` に、宣言が真なら印を付けてコミットするよう書く。レビュー対応の push でも利用枠を使わなくなるが、標準の実装の 2 つの版で動きが違ってしまい、指示文を共用している `impl-heavy-codex` の動きも変わるので、S2 では採らない。
+- **影響範囲**: 差し戻しのあった課題では、レビュー対応の push のたびに、プロダクトのリポジトリの CI が走りうる。この限界を、この文書の「印を付けない push」に書く。
 
 ### 宣言の形と、読めないときの倒し方（外部の設定の読み取り）
 
@@ -322,4 +477,4 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 
 ### 機密データ・DB スキーマ
 
-該当なし。ストア（SQLite）のスキーマ・秘密情報の扱いは変えない。印は公開のコミットのメッセージに入る固定の文字列で、機密を含まない。
+該当なし。ストア（SQLite）のスキーマ・秘密情報の扱いは変えない。印は公開のコミットのメッセージに入る固定の文字列で、機密を含まない。S2 でも同じ。

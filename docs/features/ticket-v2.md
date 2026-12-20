@@ -64,8 +64,10 @@
     → e2e（analyze が要ると判断したときだけ）
     → self-review ⇄ self-review-fix
     → commit → sync → quality（品質ゲートの全体）
-    → publish（PR）→ ci → linux-ci → review（レビュー待ち）→ respond / land / merge / human-merge → cleanup
+    → publish（PR）→ ci-decide →（待つ作業だけ）ci → ci-head → linux-ci → review（レビュー待ち）→ respond / land / merge / human-merge → cleanup
   ```
+
+> **CI を待つかの決め方（`docs/features/ci-wait-once-before-main.md`。S1）**: 組み込みの実装のフロー 4 つ（`impl`・`impl-codex`・`impl-heavy`・`impl-heavy-codex`）は、`publish` の直後に決めるステップ `ci-decide` を通る。待つ作業は `ci → ci-head → linux-ci → review`、待たない作業は `review` へ直接進む。課題の統合先へ入れる作業は、作業ごとに待つ宣言（`pr-check.json` の `where: ci`・`ci.json` の `after-merge` でない `trigger`）が無ければ待たない。宛先が main の作業と、人が選んだほかのブランチ宛ての作業は、これまでどおり待つ。以下の並びは、待つ道の並び。取り込みの後の `land-ci`・`sync-ci` は組み込みの定義から外れた（スクリプト `land-ci.sh` は複製したフローのために残る）。
 
   この並びは S1 の時点のもの。S6 で、`commit` から `publish` までの間が変わる（「標準の実装とそろえる点（S6）」の「S6 の後の並び」）。
 
@@ -112,14 +114,14 @@ resolve → (integration) → analyze → workspace
   → commit → check-where（宣言を読む）→ skip-ci-mark（印を付ける）→ sync
       衝突なし   → check-route  local: quality → publish ／ ci: publish
       衝突あり   → sync-resolve → sync-resolved → quality → publish
-  → ci → linux-ci → sync-ci → review（レビュー待ち）→ respond / land / merge / human-merge → cleanup
+  → ci-decide →（待つ作業だけ）ci → ci-head → linux-ci → review（レビュー待ち。待たない作業は ci-decide から review へ直接進む）→ respond / land / merge / human-merge → cleanup
 
 レビュー待ちの後に land が「宛先より遅れている」（behind）を返したとき:
   land-sync
       何も変わらない（current） → land-push → …（いまのまま）→ review
       衝突なし（synced）        → check-route  local: quality → publish ／ ci: publish
       衝突あり（conflict）      → land-sync-resolve → land-sync-resolved → quality → publish
-  → ci → linux-ci → sync-ci → review
+  → ci-decide →（待つ作業だけ）ci → ci-head → linux-ci → review（待たない作業は review へ直接進む）
 merge が behind を返したときも同じ形（merge-sync・merge-sync-resolve・merge-sync-resolved。current は merge-push）
 ```
 
@@ -138,14 +140,14 @@ merge が behind を返したときも同じ形（merge-sync・merge-sync-resolv
 **レビュー待ちの後の取り込みも検査に通す**
 
 - いまの重い実装は、レビュー待ちの後に宛先が先へ進んでいると、取り込みのコミットを検査に通さずに push してレビュー待ちへ戻る（`land-sync` の `synced` は `land-push`、`merge-sync` の `synced` は `merge-push`。`internal/flow/README.md` は、この穴が `ticket-v2` に残ると書いている）。S6 でこの穴をふさぎ、標準の実装と同じ検査の道に通す。
-- **衝突なしで取り込んで中身が変わったとき**（`land-sync`・`merge-sync` の `synced`）: `check-route` へ進み、検査の場所の宣言に従う。`local` なら `quality` を通してから `publish` が push し、`ci` なら手元の検査を飛ばして `publish` が push し、`ci`・`linux-ci` で PR の先頭の CI を確かめる。
+- **衝突なしで取り込んで中身が変わったとき**（`land-sync`・`merge-sync` の `synced`）: `check-route` へ進み、検査の場所の宣言に従う。`local` なら `quality` を通してから `publish` が push し、`ci` なら手元の検査を飛ばして `publish` が push する。push の後は `ci-decide` を通り、待つ作業だけ `ci`・`ci-head`・`linux-ci` で PR の先頭の CI を確かめる。衝突の無い取り込みだけで動いた先頭は、前に確かめた先頭から中身が変わっていないので待ち直さない（機能要件 3-1）。
 - **衝突を解いたとき**（`land-sync-resolve`・`merge-sync-resolve` の `resolved`）: 取り込みを確かめる新しいステップ `land-sync-resolved`・`merge-sync-resolved` を通り、宣言に関わらず `quality` を回してから `publish` が push する。
 - **何も変わらなかったとき**（`current`）: いまのまま、検査を回さずに `land-push`・`merge-push` を通ってレビュー待ちへ戻る。
 - 検査が通るまで、取り込みのコミットを PR のブランチへ push しない。検査が落ちたときの待ち（`quality-failed`・`quality-stalled`）と回数の上限は、最初の PR を出す前と同じものを使い、新しい上限は足さない。待ちで `fix` を選ぶと、重い実装の並びのとおり、E2E（要るとき）とレビューを通り直してから `commit` へ進む。
 - 取り込みの後は、どの道でも宛先へは入れずにレビュー待ちへ戻る（いまのまま）。`merge` の道も、もう一度 `ready` を受けて `merge-review` からやり直す。
 - 使う宣言の値は、その実行で最後に `check-where` を通ったときに読んだもの。取り込みの時点では読み直さない（標準と同じ）。
-- 中身が変わった取り込みの後のレビュー待ちには、`land-push`・`merge-push` が付けていた取り込みの説明（`detail`）が付かない（標準と同じ。レビュー待ちが `sync-ci` から開くため）。
-- `land`・`ready` の後に runner が落ちたら実行を失敗（`interrupted_after_land`）で終える区間が、取り込みの後の `quality`・`publish`・`ci`・`linux-ci`・`sync-ci` まで延びる（標準の `land` と同じ帰結。待ちに入ったところで区間は終わる）。
+- 中身が変わった取り込みの後のレビュー待ちには、`land-push`・`merge-push` が付けていた取り込みの説明（`detail`）が付かない（標準と同じ。レビュー待ちが `linux-ci` から開くため。S1 より前は `sync-ci` から開いていた）。
+- `land`・`ready` の後に runner が落ちたら実行を失敗（`interrupted_after_land`）で終える区間が、取り込みの後の `quality`・`publish`・`ci-decide`・`ci`・`ci-head`・`linux-ci` まで延びる（S1 より前は `sync-ci` まで）（標準の `land` と同じ帰結。待ちに入ったところで区間は終わる）。
 - 「レビュー待ちから後のステップは、最小の実装（`impl-minimal`）と重い実装で同じ」という決まり（`internal/flow/README.md` と、両者の遷移を比べる試験）を改める。S6 の後は、`land-sync`・`land-sync-resolve`・`merge-sync`・`merge-sync-resolve` の遷移と、確かめのステップ `land-sync-resolved`・`merge-sync-resolved` の有無、取り込みと入れる段へ渡す `skip_ci` を除いて同じ、とする。最小の実装の側は変えない。
 
 **push で CI を動かさない印**
@@ -390,7 +392,7 @@ merge が behind を返したときも同じ形（merge-sync・merge-sync-resolv
 | `[skip ci]` の印 | `skip_ci_on_push` が真・偽・鍵なし・宣言のファイルなし・JSON として壊れている。宛先が進んでいない（`sync` の `current`）・進んでいて衝突しない（`synced`）・衝突を解いた。レビュー待ちの後の `land-sync`・`merge-sync` の `synced` と、その衝突を解いた後も同じ | `publish` が push した先頭のコミットのメッセージ。`synced` と衝突を解いたときは、取り込みのマージのコミットのメッセージ。重い実装が `skip_ci` を持たないことを固定している既存の試験は、持つことを確かめる形へ改める |
 | squash の題名と本文 | `skip_ci_on_push` が真で、レビュー待ちに `land` を渡す。統合ブランチ宛ての PR で `ready` を渡し、`merge-review` が `approve` を返す | 偽の `gh` が受けた `gh pr merge` の引数の題名と本文 |
 | 検査の場所 | `where` が `ci`・`local`・知らない値・宣言なし。`sync` が `current`・`synced`・`conflict` | 実行の記録のステップの並び。`ci` で衝突なしなら `check-route` の次が `publish`。`local` などと、衝突を解いたときは `quality` の次が `publish` |
-| レビュー待ちの後の取り込み（衝突なし） | 宛先が衝突しない形で進んだ後に、レビュー待ちへ `land` を渡す。統合ブランチ宛ての PR で `ready` を渡し、`merge-review` が `approve` を返す。`where` は `ci`・`local`・宣言なし。`local` では品質ゲートが通る・落ちる | 実行の記録で、`land-sync`・`merge-sync` の `synced` の次が `check-route` で、`local` などは `quality` → `publish`、`ci` は `publish` → `ci` → `linux-ci` → `sync-ci` → `review`。品質ゲートが落ちて `quality-failed` で止まっている間、`origin` の PR のブランチは取り込む前の先頭のまま。`land-push`・`merge-push` を通らない。`gh pr merge` は呼ばれない。`synced` の次が `land-push` であることを求めている既存の試験（`internal/flow/ticket_v2_paths_test.go`）は、新しい道へ改める |
+| レビュー待ちの後の取り込み（衝突なし） | 宛先が衝突しない形で進んだ後に、レビュー待ちへ `land` を渡す。統合ブランチ宛ての PR で `ready` を渡し、`merge-review` が `approve` を返す。`where` は `ci`・`local`・宣言なし。`local` では品質ゲートが通る・落ちる | 実行の記録で、`land-sync`・`merge-sync` の `synced` の次が `check-route` で、`local` などは `quality` → `publish`、`ci` は `publish` → `ci-decide` →（待つ作業だけ `ci` → `ci-head` → `linux-ci`）→ `review`（衝突の無い取り込みだけなら `ci-decide` から `review` へ直接進む）。`sync-ci` は通らない。品質ゲートが落ちて `quality-failed` で止まっている間、`origin` の PR のブランチは取り込む前の先頭のまま。`land-push`・`merge-push` を通らない。`gh pr merge` は呼ばれない。`synced` の次が `land-push` であることを求めている既存の試験（`internal/flow/ticket_v2_paths_test.go`）は、新しい道へ改める |
 | レビュー待ちの後の取り込み（衝突を解いた） | 宛先が衝突する形で進んだ後に、上と同じ 2 つの入り方。`where` は `ci`・`local`。品質ゲートが通る・落ちる | 実行の記録で、`land-sync-resolve` の次が `land-sync-resolved`（`merge` の道は `merge-sync-resolve` の次が `merge-sync-resolved`）、その `synced` の次が `quality`。落ちている間、`origin` の PR のブランチは取り込む前の先頭のまま |
 | レビュー待ちの後の取り込み（変わらない） | 取り込みのステップが `current` を返す | 定義の遷移が、いまの `land-push`・`merge-push` のまま |
 | PR の CI が走らないとき | `where` が `ci` で、`ci` の結果が `none`・`skipped`・`green`。変更は Linux で壊れうる変更の規則に当たらないもの。`where` が `local` でも同じ 3 つ | `linux-ci` が受けた `always` と、CI を起動したか。起動するのは、`where` が `ci` で `none`・`skipped` のときだけ |
@@ -524,7 +526,7 @@ merge が behind を返したときも同じ形（merge-sync・merge-sync-resolv
 S6 でやること（上の項目は S1）:
 
 - 両方の版の定義（`impl-heavy.yaml`・`impl-heavy-codex.yaml`）と、レビューの指示文（`prompts/ticket-v2-self-review.md`・`prompts/impl-heavy-codex-review.md`）を、「標準の実装とそろえる点（S6）」と「レビューを強める点（S6）」のとおりに直す。資材の照合の値（`internal/flow/assets/SHA256SUMS`）を更新する。
-- 検査の場所の宣言・`skip_ci_on_push`・`keep_open_issue`・形の崩れのやり直しを「標準の実装だけが読む・持つ」と書いている文書（`internal/flow/README.md`・`docs/features/flow-customization.md`・`docs/features/ticket-light-v2.md`）を、重い実装の両方の版も読む・持つと直す。標準の Codex 版 `impl-codex` が `skip_ci_on_push` をまだ読まないことは、そのまま書いておく。
+- 検査の場所の宣言・`skip_ci_on_push`・`keep_open_issue`・形の崩れのやり直しを「標準の実装だけが読む・持つ」と書いている文書（`internal/flow/README.md`・`docs/features/flow-customization.md`・`docs/features/ticket-light-v2.md`）を、重い実装の両方の版も読む・持つと直す。標準の Codex 版 `impl-codex` が `skip_ci_on_push` をまだ読まないことは、そのまま書いておく。（後の追記: `impl-codex` は、標準の実装の仕様 `docs/features/ticket-light-v2.md` の S2 で `skip_ci_on_push` を読むようにした。）
 - 「`ticket-minimal`（いまの `impl-minimal`）の入力は `ticket-v2` と同じ」という決まりを、「`keep_open_issue` を除いて同じ」に直す（文書と、入力を比べる試験）。
 - 「レビュー待ちから後のステップは、最小の実装と重い実装で同じ」という決まりを、「レビュー待ちの後の取り込みも検査に通す」に書いた違いを除いて同じ、に直す（`internal/flow/README.md` と、遷移を比べる試験）。
 - 取り込みの後の検査が重い実装に無いと書いている文書（`internal/flow/README.md` の「仕様への指摘（取り込みの後の品質ゲートで、決めた規則から外れる点）」）と、`merge` の後の取り込みの道を `merge-sync` → `merge-push` → `review` と書いている文書（`docs/features/ticket-v2-respond-merge-review.md`）を、新しい道へ直す。
@@ -596,7 +598,7 @@ S6 の範囲外:
 - 設計・E2E・レビューなど、標準の実装がやり直さないステップへ、形の崩れのやり直しを広げること。要求は標準がやり直すステップに限っており、会話を新しく始めるステップはやり直すと最初からになるため。
 - 要求に挙がっていない標準との違い（`self-review-fix` の 90 分の上限・`linux-ci` が落ちたときの自動の回し直し・取り込みの衝突を解くステップの軽いモデル）をそろえること。決めた範囲を広げないため。
 - レビュー対応（`respond`）が push するコミットに `[skip ci]` の印を付けること。標準の実装も付けておらず、要求は標準と同じにすることのため。
-- 標準の Codex 版 `impl-codex` に `skip_ci_on_push` を読ませること。今回の対象は重い実装の 2 つの版で、`impl-codex` は標準の実装の仕様（`docs/features/ticket-light-v2.md`）が後の区切りとして受け持っているため。
+- 標準の Codex 版 `impl-codex` に `skip_ci_on_push` を読ませること。今回の対象は重い実装の 2 つの版で、`impl-codex` は標準の実装の仕様（`docs/features/ticket-light-v2.md`）が後の区切りとして受け持っているため。（後の追記: その S2 で、`impl-codex` も `skip_ci_on_push` を読むようにした。この節の記述は S6 の時点のまま残す。）
 - 標準の実装 `impl` と最小の実装 `impl-minimal` の定義の変更。今回は重い実装の側だけをそろえるため。`impl-minimal` にも、レビュー待ちの後の取り込みのコミットが検査を通らない同じ穴があるが、S6 では残る。
 - レビューの指示文のとおりに本物の AI が動くこと（再レビューの Codex・疑う範囲・軽い指摘の理由）を、試験で確かめること。受入基準は指示文が求めていることまでにする決定のため。
 - Codex 版の `peer-review` が返す指摘を重さで間引くこと。疑う範囲を絞るだけで、軽い指摘も PR に残すため。
