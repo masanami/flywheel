@@ -424,6 +424,38 @@ describe("判断の直後", () => {
     },
   );
 
+  it.each([
+    ["横断の待ち", URL.needs, needsBody, "fleet", "fleetApplied"],
+    [
+      "問いの一覧",
+      URL.questions,
+      questionsBody,
+      "questions",
+      "questionsApplied",
+    ],
+  ] as const)(
+    "%s: 合図が続いて予約があっても、判断の後に始めた読み取りが成功すれば番号が進む（3 周続けても毎周）",
+    async (_n, url, body, key, applied) => {
+      const t = setup([url]);
+      const g = t.gates[url] as Gate;
+      const { result } = renderHook(() => useLive());
+      await open();
+      await flush();
+      g.manual = true;
+      const mark = result.current.loads(); // 判断を受け付けた
+      let prev = result.current[applied];
+      for (let k = 1; k <= 3; k++) {
+        if (k === 1) await signal(); // 判断の後に始めた読み取り（止める）
+        await signal(); // 走っている間の合図で予約ができる
+        expect(g.inFlight).toBe(1);
+        await g.release(body(k)); // 予約の読み取りはまだ返さない
+        expect(result.current[applied]).toBeGreaterThan(prev);
+        if (k === 1) expect(result.current[applied]).toBeGreaterThan(mark[key]);
+        prev = result.current[applied];
+      }
+    },
+  );
+
   it("読み直しを頼んで待つ呼び出しは、頼んだ後に始めた読み取りが終わったときに終わる", async () => {
     const t = setup([URL.questions]);
     const g = t.gates[URL.questions] as Gate;

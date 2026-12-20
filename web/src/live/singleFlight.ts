@@ -13,11 +13,6 @@ export class SingleFlight<A> {
     this.merge = merge;
   }
 
-  // 走っている間に予約が入っているか（run の中から見る）。
-  get hasPending(): boolean {
-    return this.pending !== null;
-  }
-
   // きっかけを渡す。返す Promise は、このきっかけの後に始めた読み取りが終わったときに解ける。
   request(arg: A): Promise<void> {
     if (!this.running) return this.start(arg, []);

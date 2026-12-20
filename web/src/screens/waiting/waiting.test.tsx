@@ -2309,7 +2309,10 @@ it.each([
         const kept = screen
           .getByTestId("waiting-rows")
           .querySelector(".waiting-row") as HTMLElement;
-        expect(kept.textContent).toContain(b.question_title);
+        // 回答の後に始めた読み取りが成功済みなら、判断した行の印は外れている。
+        // その後の失敗では、最後に読めた一覧の問いは使わず、答えた問いも出さない。
+        if (!(first === "回答後" && oldOK))
+          expect(kept.textContent).toContain(b.question_title);
         expect(kept.textContent).not.toContain(a.question_title);
         return;
       }
@@ -2327,7 +2330,13 @@ it.each([
       finish(
         oldOK
           ? Response.json({
-              questions: first === "全体（H-1のみ）" ? [a] : [a, b],
+              // 回答の後に始めた読み取りは、答えた問い（a）を含まない回答後の中身を返す。
+              questions:
+                first === "全体（H-1のみ）"
+                  ? [a]
+                  : first === "回答後"
+                    ? [b]
+                    : [a, b],
               unreadable_workspaces: [],
             })
           : new Response("{}", { status: 500 }),

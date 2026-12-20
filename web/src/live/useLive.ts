@@ -241,9 +241,8 @@ function createEngine(setState: SetState) {
         needsHuman,
         lastUpdated: new Date(),
         fleetError: null,
-        // 続けて読む予約があるうちは、この結果で「判断の後の読み直しが済んだ」とはしない。
-        // 予約の読み取りが失敗しても、判断した行が戻らない・答えていない問いが残る行が消えないようにする。
-        fleetApplied: e.needs.hasPending ? s.fleetApplied : token,
+        // 判断の前に始めた読み取りは番号が控えた番号以下なので、予約の有無によらず番号を進めてよい。
+        fleetApplied: token,
       }));
     } catch (err) {
       apply((s) => ({ ...s, fleetError: String(err) }));
@@ -258,10 +257,7 @@ function createEngine(setState: SetState) {
       ...s,
       questions,
       lastQuestions: questions ?? s.lastQuestions,
-      questionsApplied:
-        questions === null || e.questions.hasPending
-          ? s.questionsApplied
-          : token,
+      questionsApplied: questions === null ? s.questionsApplied : token,
     }));
   }, mergeFleet);
 
