@@ -495,6 +495,22 @@ export function chatMock(ctx: MockContext) {
       s.name = trimmed;
       return {};
     },
+    async chatNewSessionName(name, sessionName) {
+      await ctx.wait();
+      const trimmed = sessionName.trim();
+      if (
+        /[\r\n\u0085\u2028\u2029]/.test(trimmed) ||
+        [...trimmed].length > 60
+      ) {
+        throw new ApiError("validation_failed", "名前の形が違います", 400);
+      }
+      if (trimmed === "") return {};
+      if (openOf(name)) throw conflict("開いている会話があります");
+      const s = createSession(name, new Date().toISOString());
+      s.name = trimmed;
+      s.transcript_available = false;
+      return {};
+    },
     async chatTranscript(name, sessionId) {
       await ctx.wait();
       const s = sessionOf(name, sessionId);

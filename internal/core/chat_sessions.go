@@ -54,6 +54,40 @@ func (s *Store) SetChatSessionName(ctx context.Context, engineSession, name stri
 	})
 }
 
+// NameNewChatSession は、まだ記録が無いいまの会話（開いている会話が無い状態）に名前を付ける。開いている会話が無ければ、
+// engine（claude か codex）の会話の記録を作って名前を付ける（engine_started は偽。発言の行は作らず、実行エンジンは起動しない。
+// 形は RecordChatFlywheelMessage が会話を作るときと同じ）。有無の確かめと作成は 1 つの書き込みの中で行う。
+// 前後の空白を除いて空なら、何も作らずに成功する。開いている会話がすでにあれば ErrConflict で断り、何も変えない。
+// 名前の検査は NormalizeChatSessionName（誤りは ErrValidation。engine が不正でも ErrValidation）。
+func (s *Store) NameNewChatSession(ctx context.Context, name, engine string) error {
+	name, err := NormalizeChatSessionName(name)
+	if err != nil {
+		return err
+	}
+	if engine != "claude" && engine != "codex" {
+		return ErrValidation
+	}
+	if name == "" {
+		return nil
+	}
+	return s.chatWrite(ctx, func(tx *sql.Tx) error {
+		sess, err := openChatSession(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if sess != nil {
+			return ErrConflict
+		}
+		id, err := newLowercaseUUIDv4()
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO chat_session (engine_session, engine_started, started_at, engine, name) VALUES (?, 0, ?, ?, ?)`,
+			id, formatTimestamp(s.currentTime()), engine, name)
+		return err
+	})
+}
+
 // ChatSessionChallenge は会話に紐づいた課題。
 type ChatSessionChallenge struct {
 	ChallengeID string

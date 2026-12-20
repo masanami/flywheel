@@ -131,6 +131,12 @@ describe("画面のボタンの口", () => {
       { name: "名前" },
     ],
     [
+      "発言の前のいまの会話に名前を付ける",
+      () => api.chatNewSessionName("w", "名前"),
+      "/chat/name",
+      { name: "名前" },
+    ],
+    [
       "目標を足す",
       () => api.goalAdd("w", { statement: "目標", due_date: "" }),
       "/goals/add",
