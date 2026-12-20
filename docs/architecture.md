@@ -528,6 +528,8 @@ SV の仮決めを認める・直す口（`POST …/provisional-decisions/confir
 
 画面のクローズ再試行も承認の代わりではなく、既に認められた対象の手続きを再開するだけである。既存の Host・Origin・CSRF の検査を通し、core が対象と必要な反映の完了を改めて確認する。承認・反映の範囲や反映先を変更する口にはしない。詳しくは [S3b の機能仕様](features/request-to-plan-s3.md)。
 
+取り込んだ Issue を、計画が一部だけのときに「分ける」で直す書き込み（元の本文の写しのコメントと本文の置き換え）は、対話の欄の AI がオーナーに案を確かめて `gh` で行う。flywheel の仕組み（core・adapter）は行わない。`gh issue comment`・`gh issue edit` は許可の一覧に足さず、書き込みのたびにオーナーが確認できるようにする。手順は `internal/invoker/prompts/chat.md`、詳しくは [仕様](features/partial-source-issue-scope.md)。
+
 ### Claude から実行できないことの担保
 
 - CLI の承認は、**端末（TTY）が接続されていなければ拒否**し、接続されていれば対象の要約を表示して確認の入力を求める。Claude Code の Bash 実行には端末が接続されないため、Claude は確認に答えられない。補助として、環境変数 `CLAUDECODE` が設定されていれば拒否する（2026-09-21 オーナー決定。回避できるため根拠にはしない。人間が Claude Code の `!` から承認することもできなくなる）。
