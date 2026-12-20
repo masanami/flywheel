@@ -557,7 +557,7 @@ S3a でやらないこと。
 ## やらないこと（S3b）
 
 - 元の Issue の sub issue として区切りの Issue を作ること、タスクごとの Issue を作ること、ラベルの付与。
-- 取り込んだ Issue、取り下げた課題の Issue、すべて取り下げとなった要求の元の Issue、S3a の間に解決した要求を自動で閉じること。
+- 取り下げた課題の Issue、すべて取り下げとなった要求の元の Issue、S3a の間に解決した要求を自動で閉じること。取り込んだ Issue は S3b の記録では扱わず、別の記録（`source_issue_close`）で閉じる（[partial-source-issue-scope.md](partial-source-issue-scope.md)）。
 - クローズのために完了済み課題を保留・進行中に戻すこと。
 - 外側のフローを YAML 化すること、PR 操作の実装主体を変更すること、新たなプロジェクト別の反映先・Issue クローズ条件の設定、フロー評価・ベンチマーク。
 

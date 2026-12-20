@@ -246,32 +246,48 @@ func TestSourceIssueClose_FailuresStopAndCanBeRetried(t *testing.T) {
 }
 
 // AC-6b40a6d8: 記録は書き出して空のストアへ読み込んでも変わらず、書き出し直しもバイト単位で同じ。
+// 閉じる前（pending・失敗 0 回）・コメント済みで失敗中・3 回失敗して止まった後の 3 状態で、印・閉じる状態・失敗の回数・理由が変わらない。
 func TestSourceIssueClose_ExportImportRoundTrip(t *testing.T) {
 	ctx := context.Background()
-	src, _ := newWorkspaceStore(t)
-	fixedActor(t, "alice")
-	c := sourceCloseChallenge(t, src, "o/r#40")
-	sicApprove(t, src, c.ID, false)
-	sicExec(t, src, `UPDATE source_issue_close SET close_state='commented',close_failures=2,close_error='e'`)
-	data := mustExport(t, src)
-	dst, _ := newWorkspaceStore(t)
-	if _, err := dst.Import(ctx, data); err != nil {
-		t.Fatalf("import: %v", err)
+	cases := []struct {
+		name, state string
+		failures    int
+		errText     string
+	}{
+		{"pending", "pending", 0, ""},
+		{"commented", "commented", 2, "close blocked once"},
+		{"stopped", "pending", 3, "完了コメントに失敗: comment blocked"},
 	}
-	var m1, m2 string
-	var st string
-	var fl int
-	readForTest(t, src, func(tx *sql.Tx) error {
-		return tx.QueryRow(`SELECT marker FROM source_issue_close`).Scan(&m1)
-	})
-	readForTest(t, dst, func(tx *sql.Tx) error {
-		return tx.QueryRow(`SELECT marker, close_state, close_failures FROM source_issue_close`).Scan(&m2, &st, &fl)
-	})
-	if m1 != m2 || st != "commented" || fl != 2 {
-		t.Fatalf("after import marker %q→%q state=%s failures=%d", m1, m2, st, fl)
-	}
-	if again := mustExport(t, dst); string(again) != string(data) {
-		t.Error("export of the imported store differs")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src, _ := newWorkspaceStore(t)
+			fixedActor(t, "alice")
+			c := sourceCloseChallenge(t, src, "o/r#40")
+			sicApprove(t, src, c.ID, false)
+			sicExec(t, src, `UPDATE source_issue_close SET close_state=?,close_failures=?,close_error=?`, tc.state, tc.failures, tc.errText)
+			data := mustExport(t, src)
+			dst, _ := newWorkspaceStore(t)
+			if _, err := dst.Import(ctx, data); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+			type rec struct {
+				marker, state, errText string
+				failures               int
+			}
+			read := func(s *Store) (r rec) {
+				readForTest(t, s, func(tx *sql.Tx) error {
+					return tx.QueryRow(`SELECT marker, close_state, close_failures, close_error FROM source_issue_close`).Scan(&r.marker, &r.state, &r.failures, &r.errText)
+				})
+				return
+			}
+			got, want := read(dst), read(src)
+			if got != want || got.marker == "" || got.state != tc.state || got.failures != tc.failures || got.errText != tc.errText {
+				t.Fatalf("after import %+v, source %+v, want state=%s failures=%d error=%q", got, want, tc.state, tc.failures, tc.errText)
+			}
+			if again := mustExport(t, dst); string(again) != string(data) {
+				t.Error("export of the imported store differs")
+			}
+		})
 	}
 }
 
@@ -493,8 +509,80 @@ func TestSourceIssueClose_FailureDoesNotStopOtherChallengesInTheSameCycle(t *tes
 	if _, st, f, e := sicRecord(t, s, com.ID); st != "pending" || f != 1 || !strings.Contains(e, "comment blocked") {
 		t.Errorf("comment failure: %s %d %q", st, f, e)
 	}
+	if _, st, f, e := sicRecord(t, s, unc.ID); st != "commenting" || f != 1 || !strings.Contains(e, "完了コメントに失敗") {
+		t.Errorf("uncertain comment: %s %d %q, want commenting with one failure", st, f, e)
+	}
 	if _, st, _, _ := sicRecord(t, s, ok.ID); st != "done" {
 		t.Errorf("other challenge state = %s, want done", st)
+	}
+}
+
+func countKey(keys []string, k string) (n int) {
+	for _, x := range keys {
+		if x == k {
+			n++
+		}
+	}
+	return
+}
+
+// AC-e60b3557: コメントの結果が分からない課題は commenting のまま、サイクルを重ねても二重にコメントせず、失敗を数えて 3 回で自動の再試行を止める。
+func TestSourceIssueClose_UncertainCommentStaysCommentingAndStopsAfterThreeFailures(t *testing.T) {
+	ctx := context.Background()
+	s := newStoreForTest(t)
+	fixedActor(t, "alice")
+	c := sourceCloseChallenge(t, s, "o/r#63")
+	sicApprove(t, s, c.ID, false)
+	w := newMultiIssueWriter("o/r#63")
+	w.uncertainCommentOn["o/r#63"] = true
+	for i := 0; i < 5; i++ {
+		if err := s.processIssueClosures(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+		// コメントは実際には届いていなかった（結果が分からないまま）ものとして扱う。
+		w.comments["o/r#63"] = nil
+		if _, st, f, _ := sicRecord(t, s, c.ID); st != "commenting" || f != min(i+1, 3) {
+			t.Fatalf("cycle %d: state=%s failures=%d", i+1, st, f)
+		}
+	}
+	if n := countKey(w.commentKeys, "o/r#63"); n != 1 || len(w.closeKeys) != 0 {
+		t.Fatalf("comments=%d closes=%v, want one comment and no close", n, w.closeKeys)
+	}
+}
+
+// AC-e60b3557: 読み取りの失敗・コメントの失敗も、サイクルを重ねると 3 回で自動の再試行が止まる（直っても自動では閉じない）。
+func TestSourceIssueClose_ReadAndCommentFailuresStopAfterThreeCycles(t *testing.T) {
+	ctx := context.Background()
+	s := newStoreForTest(t)
+	fixedActor(t, "alice")
+	read := sourceCloseChallenge(t, s, "o/r#65")
+	com := sourceCloseChallenge(t, s, "o/r#66")
+	sicApprove(t, s, read.ID, false)
+	sicApprove(t, s, com.ID, false)
+	w := newMultiIssueWriter("o/r#65", "o/r#66")
+	w.threadErr["o/r#65"] = errors.New("read blocked")
+	w.comErr["o/r#66"] = errors.New("comment blocked")
+	for i := 0; i < 5; i++ {
+		if err := s.processIssueClosures(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := countKey(w.commentKeys, "o/r#66"); n != 3 {
+		t.Fatalf("comment attempts = %d, want 3", n)
+	}
+	for _, c := range []*Challenge{read, com} {
+		if _, st, f, e := sicRecord(t, s, c.ID); st != "pending" || f != 3 || e == "" {
+			t.Errorf("%s: %s %d %q, want pending with 3 failures", c.ID, st, f, e)
+		}
+	}
+	// 原因が直っても、自動の再試行は止まったまま。
+	delete(w.threadErr, "o/r#65")
+	delete(w.comErr, "o/r#66")
+	if err := s.processIssueClosures(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.closeKeys) != 0 || countKey(w.commentKeys, "o/r#66") != 3 {
+		t.Fatalf("closes=%v comments=%v, want no automatic retry", w.closeKeys, w.commentKeys)
 	}
 }
 
