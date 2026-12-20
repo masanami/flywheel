@@ -125,6 +125,12 @@ describe("画面のボタンの口", () => {
       undefined,
     ],
     [
+      "会話の名前を変える",
+      () => api.chatSessionName("w", "s/1", "名前"),
+      "/chat/sessions/s%2F1/name",
+      { name: "名前" },
+    ],
+    [
       "目標を足す",
       () => api.goalAdd("w", { statement: "目標", due_date: "" }),
       "/goals/add",

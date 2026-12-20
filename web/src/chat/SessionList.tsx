@@ -12,6 +12,8 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { formatUsd } from "../usd.ts";
 import { errorText } from "./errorText.ts";
 import {
+  CHAT_NAME_LIMIT,
+  CHAT_NAME_LIMIT_TEXT,
   CHAT_NEW_SESSION_NAME_TEXT,
   CHAT_RESUME_UNAVAILABLE_TEXT,
   CHAT_SESSION_CURRENT_TEXT,
@@ -39,6 +41,41 @@ export function SessionList({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // 名前を書いている会話の識別 → 書きかけの文。キーがあれば入力欄を出す。
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [nameErrors, setNameErrors] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [saving, setSaving] = useState<string | null>(null);
+
+  const without = <T,>(m: Readonly<Record<string, T>>, id: string) => {
+    const { [id]: _drop, ...rest } = m;
+    return rest;
+  };
+  const startEdit = (id: string, current: string) =>
+    setDrafts((prev) => ({ ...prev, [id]: current }));
+  const setDraft = (id: string, text: string) =>
+    setDrafts((prev) => ({ ...prev, [id]: text }));
+  const cancelEdit = (id: string) => {
+    setDrafts((prev) => without(prev, id));
+    setNameErrors((prev) => without(prev, id));
+  };
+  const saveName = async (id: string) => {
+    const text = drafts[id];
+    if (text === undefined || nameLength(text) > CHAT_NAME_LIMIT) return;
+    setSaving(id);
+    setNameErrors((prev) => without(prev, id));
+    try {
+      await api.chatSessionName(agentName, id, text);
+      // 保存の応答を待つ間に書き足した文は残す（送った文と同じときだけ書きかけを消す）。
+      setDrafts((prev) => (prev[id] === text ? without(prev, id) : prev));
+      reload();
+    } catch (e) {
+      setNameErrors((prev) => ({ ...prev, [id]: errorText(e) }));
+    } finally {
+      setSaving(null);
+    }
+  };
 
   const toggle = (id: string) =>
     setExpanded((prev) => {
@@ -97,7 +134,14 @@ export function SessionList({
               session={s}
               disabled={busy || resumeDisabled}
               expanded={expanded.has(s.id)}
+              draft={drafts[s.id] ?? null}
+              nameError={nameErrors[s.id] ?? null}
+              nameBusy={saving !== null}
               onToggle={() => toggle(s.id)}
+              onStartEdit={() => startEdit(s.id, s.name)}
+              onDraft={(text) => setDraft(s.id, text)}
+              onSaveName={() => void saveName(s.id)}
+              onCancelEdit={() => cancelEdit(s.id)}
               onResume={() => void resume(s.id)}
             />
           ))}
@@ -112,18 +156,39 @@ function SessionRow({
   session: s,
   disabled,
   expanded,
+  draft,
+  nameError,
+  nameBusy,
   onToggle,
   onResume,
+  onStartEdit,
+  onDraft,
+  onSaveName,
+  onCancelEdit,
 }: {
   agentName: string;
   session: ChatSessionSummary;
   disabled: boolean;
   expanded: boolean;
+  draft: string | null;
+  nameError: string | null;
+  nameBusy: boolean;
   onToggle: () => void;
   onResume: () => void;
+  onStartEdit: () => void;
+  onDraft: (text: string) => void;
+  onSaveName: () => void;
+  onCancelEdit: () => void;
 }) {
+  // 1 行目: 名前・最初の発言の先頭・「新しい会話(まだ発言なし)」の順に、あるものを出す（文字として出す）。
   const name =
-    s.first_message === "" ? CHAT_NEW_SESSION_NAME_TEXT : s.first_message;
+    s.name !== ""
+      ? s.name
+      : s.first_message !== ""
+        ? s.first_message
+        : CHAT_NEW_SESSION_NAME_TEXT;
+  const editing = draft !== null;
+  const tooLong = draft !== null && nameLength(draft) > CHAT_NAME_LIMIT;
   const challengesId = `chat-session-challenges-${s.id}`;
   return (
     <li
@@ -131,10 +196,47 @@ function SessionRow({
       data-testid="chat-session"
     >
       <div className="chat-session-line">
-        <span className="chat-session-name" title={name}>
-          {name}
-        </span>
-        {s.open ? (
+        {editing ? (
+          <input
+            type="text"
+            className="chat-session-name-input"
+            aria-label="会話の名前"
+            aria-invalid={tooLong}
+            value={draft}
+            // biome-ignore lint/a11y/noAutofocus: 「名前を変える」を押した直後に、そのまま書き始められるようにする
+            autoFocus
+            onChange={(e) => onDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // IME の変換を確定する Enter（isComposing・keyCode 229）では保存しない。
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (!tooLong && !nameBusy) onSaveName();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                onCancelEdit();
+              }
+            }}
+          />
+        ) : (
+          <span className="chat-session-name" title={name}>
+            {name}
+          </span>
+        )}
+        {editing ? (
+          <>
+            <button
+              type="button"
+              disabled={tooLong || nameBusy}
+              onClick={onSaveName}
+            >
+              保存
+            </button>
+            <button type="button" disabled={nameBusy} onClick={onCancelEdit}>
+              やめる
+            </button>
+          </>
+        ) : s.open ? (
           <span className="chat-session-mark">{CHAT_SESSION_CURRENT_TEXT}</span>
         ) : s.transcript_available ? (
           <button type="button" disabled={disabled} onClick={onResume}>
@@ -173,6 +275,11 @@ function SessionRow({
           {s.cost_unknown ? "・一部不明" : ""}
         </span>
         <span className="chat-session-actions">
+          {editing ? null : (
+            <button type="button" onClick={onStartEdit}>
+              名前を変える
+            </button>
+          )}{" "}
           {s.transcript_available ? (
             <a
               href={hrefOf({
@@ -188,6 +295,12 @@ function SessionRow({
           )}
         </span>
       </div>
+      {tooLong ? (
+        <p className="hint" role="alert" data-testid="chat-session-name-limit">
+          {CHAT_NAME_LIMIT_TEXT}
+        </p>
+      ) : null}
+      {nameError !== null ? <ErrorText error={nameError} /> : null}
       {s.challenges.length > 0 && expanded ? (
         <ul className="chat-session-challenges" id={challengesId}>
           {s.challenges.map((c) => (
@@ -212,4 +325,9 @@ function SessionRow({
       ) : null}
     </li>
   );
+}
+
+// 名前の長さ。サーバと同じく、前後の空白を除いた Unicode のコードポイントの数で数える。
+function nameLength(text: string): number {
+  return Array.from(text.trim()).length;
 }

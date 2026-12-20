@@ -103,6 +103,7 @@ type ChatSessionSummary struct {
 	FirstMessage        string                 `json:"first_message"`
 	ID                  string                 `json:"id"`
 	LastMessageAt       *string                `json:"last_message_at"`
+	Name                string                 `json:"name"`
 	Open                bool                   `json:"open"`
 	StartedAt           string                 `json:"started_at"`
 	TranscriptAvailable bool                   `json:"transcript_available"`
@@ -289,7 +290,7 @@ func FromChatSessions(sessions []core.ChatSessionSummary) ChatSessionsResponse {
 	for _, s := range sessions {
 		v := ChatSessionSummary{Engine: s.Engine, CostUnknown: s.CostUnknown,
 			Challenges: make([]ChatSessionChallenge, 0, len(s.Challenges)), CostUSD: s.CostUSD, FirstMessage: s.FirstMessage,
-			ID: s.EngineSession, Open: s.Open, StartedAt: FormatTimestamp(s.StartedAt), TranscriptAvailable: s.TranscriptAvailable,
+			ID: s.EngineSession, Name: s.Name, Open: s.Open, StartedAt: FormatTimestamp(s.StartedAt), TranscriptAvailable: s.TranscriptAvailable,
 		}
 		if s.ClosedAt != nil {
 			at := FormatTimestamp(*s.ClosedAt)

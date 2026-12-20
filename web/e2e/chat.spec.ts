@@ -530,6 +530,7 @@ test("会話の一覧: 名前 60 文字・課題 33 件・一部不明の費用�
             cost_usd: 12.34,
             first_message: longName,
             id: "long-session",
+            name: longName,
             last_message_at: "2026-12-18T09:12:00.000Z",
             open: false,
             started_at: "2026-12-18T08:00:00.000Z",
