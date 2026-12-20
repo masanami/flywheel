@@ -162,7 +162,49 @@ func (h *launchHistory) forTask(taskID string) *launchHistory {
 	return out
 }
 
+// historyReads は loadLaunchHistoryWith の、実行の出力・誤りの全文を読む範囲。nil なら全部読む（委譲の起動の側）。
+// 状況・一覧・needs-human・数えの側は、出力を読まずに済む形を選ぶ（読む必要がある分だけを下で足す）。
+type historyReads struct {
+	// planVersion は、起動の形の判定が J5 の出力を読む計画の版。J5 の run は、この版で結果が succeeded のものだけ出力を読む
+	// （decideRework が検査を通った出力だけを見るため）。回答の元になる run も、結果が succeeded のものだけ出力を読む（j4AnswerPlan が同じ）。
+	// 委譲の run の出力・誤りは、判定が見ないので読まない。
+	planVersion int64
+	// noOutputs が真なら、J5・回答の元の run も出力を読まない（履歴の run の結果・時刻・ID だけを見る呼び出し用）。
+	noOutputs bool
+}
+
+// lightRunSelectColumns は runSelectColumns の output・error を NULL に置き換えたもの（列を選ばない）。
+var lightRunSelectColumns = strings.Replace(runSelectColumns, "output, error,", "NULL, NULL,", 1)
+
+// loadRunByIDLight は loadRunByID の、output・error の列を選ばない版（Output・Error は空になる）。無ければ (nil, nil)。
+func loadRunByIDLight(ctx context.Context, tx *sql.Tx, id int64) (*runRow, error) {
+	r, err := scanRunRow(tx.QueryRowContext(ctx, lightRunSelectColumns+" WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// loadRunForHistory は reads に従って run を読む。出力を要る run（want が真）だけ、列を選んで読み直す。
+func loadRunForHistory(ctx context.Context, tx *sql.Tx, id int64, reads *historyReads, want func(*runRow) bool) (*runRow, error) {
+	if reads == nil {
+		return loadRunByID(ctx, tx, id)
+	}
+	r, err := loadRunByIDLight(ctx, tx, id)
+	if err != nil || r == nil || reads.noOutputs || want == nil || !want(r) {
+		return r, err
+	}
+	return loadRunByID(ctx, tx, id)
+}
+
 func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*launchHistory, error) {
+	return loadLaunchHistoryWith(ctx, tx, challengeID, nil)
+}
+
+func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, reads *historyReads) (*launchHistory, error) {
 	h := &launchHistory{}
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND kind = 'delegate' ORDER BY id ASC`, challengeID)
 	if err != nil {
@@ -183,7 +225,7 @@ func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*lau
 	}
 	_ = rows.Close()
 	for _, id := range ids {
-		r, err := loadRunByID(ctx, tx, id)
+		r, err := loadRunForHistory(ctx, tx, id, reads, nil) // 委譲の run の出力・誤りは、起動の形の判定が見ない
 		if err != nil {
 			return nil, err
 		}
@@ -211,7 +253,13 @@ func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*lau
 	}
 	_ = jrows.Close()
 	for _, id := range jids {
-		r, err := loadRunByID(ctx, tx, id)
+		var wantJ5 func(*runRow) bool
+		if reads != nil {
+			wantJ5 = func(r *runRow) bool {
+				return r.Result == RunResultSucceeded && r.PlanVersion != nil && *r.PlanVersion == reads.planVersion
+			}
+		}
+		r, err := loadRunForHistory(ctx, tx, id, reads, wantJ5)
 		if err != nil {
 			return nil, err
 		}
@@ -232,7 +280,7 @@ func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*lau
 	j4ids = append(j4ids, svids...)
 	sort.Slice(j4ids, func(i, k int) bool { return j4ids[i] < j4ids[k] })
 	for _, id := range j4ids {
-		r, err := loadRunByID(ctx, tx, id)
+		r, err := loadRunForHistory(ctx, tx, id, reads, func(r *runRow) bool { return r.Result == RunResultSucceeded })
 		if err != nil {
 			return nil, err
 		}

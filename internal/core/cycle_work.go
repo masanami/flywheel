@@ -294,9 +294,9 @@ type delegationParts struct {
 
 // runnableDelegationParts は countRunnableDelegations の数え方（判定は委譲の段と同じ関数で行う）を、内訳つきで返す。
 func (s *Store) runnableDelegationParts(ctx context.Context, agent *AgentDeclaration, conn *ConnectorsDeclaration, targets []int64) (delegationParts, error) {
-	in := DelegateInput{AgentDecl: agent, ConnDecl: conn}
+	in := DelegateInput{AgentDecl: agent, ConnDecl: conn, countOnly: true}
 	var p delegationParts
-	retries, rest, err := s.splitReconcileRetries(ctx, targets)
+	retries, rest, err := s.splitReconcileRetriesWith(ctx, targets, true)
 	if err != nil {
 		return p, err
 	}
