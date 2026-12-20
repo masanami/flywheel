@@ -1,5 +1,7 @@
 package view
 
+import "github.com/masanami/flywheel/internal/core"
+
 // このファイルは、画面のボタンで受ける操作（回答・取り込み・サイクルを止める）と、起きたことの知らせの
 // JSON の形を持つ。API（internal/server）が返す・受ける形で、`flywheel` のコマンドの --json とは共有しない。
 
@@ -48,6 +50,40 @@ type PassResponse struct {
 	Approval  Approval        `json:"approval"`
 	Challenge Challenge       `json:"challenge"`
 	Notice    OperationNotice `json:"notice"`
+}
+
+// SurveyRequest は `POST …/challenges/{id}/survey`（完了の承認のアンケートの答え）の本文。answer は good・fair・poor、
+// reason は too_much・not_enough・wrong_direction・hard_to_use か null（省略は null と同じ。good のときは null だけ）。
+// 送られた組で答えを置き換える（「普通」と「悪い」の間で理由を残すときは、画面が選んでいる理由を一緒に送る）。
+type SurveyRequest struct {
+	Answer string  `json:"answer"`
+	Reason *string `json:"reason"`
+}
+
+// SurveyResponse は答えを保存したときの本文（保存されている答え）。
+type SurveyResponse struct {
+	Survey CompletionSurvey `json:"survey"`
+}
+
+// CompletionSurvey は完了の承認のアンケートの答え。reason は選んでいなければ null。
+type CompletionSurvey struct {
+	Answer     string  `json:"answer"`
+	AnsweredAt string  `json:"answered_at"`
+	Reason     *string `json:"reason"`
+	UpdatedAt  string  `json:"updated_at"`
+}
+
+// FromCompletionSurvey は core.CompletionSurvey を変換する（答えが無ければ nil＝null）。
+func FromCompletionSurvey(s *core.CompletionSurvey) *CompletionSurvey {
+	if s == nil {
+		return nil
+	}
+	out := &CompletionSurvey{Answer: string(s.Answer), AnsweredAt: FormatTimestamp(s.AnsweredAt), UpdatedAt: FormatTimestamp(s.UpdatedAt)}
+	if s.Reason != nil {
+		r := string(*s.Reason)
+		out.Reason = &r
+	}
+	return out
 }
 
 // OperationNotice は、画面の判断の操作（承認・却下と差し戻し・見送り・回答）を受け付けたときの応答に付ける知らせ

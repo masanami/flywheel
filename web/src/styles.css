@@ -1699,3 +1699,26 @@ details.detail-section > summary {
   cursor: pointer;
   font-weight: 600;
 }
+
+/* 完了の承認のアンケート（parts/CompletionSurvey.tsx）。選んだ印は選択の状態（ラジオ）と太字で示し、良い・悪いの色は付けない。 */
+.survey {
+  margin: var(--space-2-5) 0;
+}
+.survey-question {
+  margin: 0 0 var(--space-1-5);
+}
+.survey-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+  margin: var(--space-1) 0;
+}
+.survey-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+}
+.survey-choice:has(input:checked) {
+  font-weight: 700;
+}

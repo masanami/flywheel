@@ -259,6 +259,7 @@ export interface ShowResponse {
   stages: Stages;
   supervisor_actions: SupervisorAction[];
   supervisor_hands_taken: Record<string, number>;
+  survey: CompletionSurvey | null;
   tasks: Task[];
 }
 
@@ -739,6 +740,13 @@ export interface SupervisorQuestion {
   question: string;
 }
 
+export interface CompletionSurvey {
+  answer: string;
+  answered_at: string;
+  reason: string | null;
+  updated_at: string;
+}
+
 export interface Task {
   activity: TaskActivity | null;
   added: TaskAdded | null;
@@ -977,6 +985,7 @@ export interface ShowCardResponse {
   stages: Stages;
   supervisor_actions: SupervisorAction[];
   supervisor_hands_taken: Record<string, number>;
+  survey: CompletionSurvey | null;
   tasks: Task[];
   tree: TreeChallenge;
   waiting: Waiting;
@@ -1722,6 +1731,15 @@ export interface PassResponse {
   approval: Approval;
   challenge: Challenge;
   notice: OperationNotice;
+}
+
+export interface SurveyRequest {
+  answer: string;
+  reason: string | null;
+}
+
+export interface SurveyResponse {
+  survey: CompletionSurvey;
 }
 
 export interface IngestAcceptedResponse {

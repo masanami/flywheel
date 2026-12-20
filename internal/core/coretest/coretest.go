@@ -1248,6 +1248,7 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO chat_rate_limit (engine, kind, used_percent, resets_at, measured_at) VALUES ('codex', 'weekly_all', 62, NULL, ?)`, []any{at}},
 			{`INSERT INTO instruction_record (target, kind, path, content_sha256, recorded_at) VALUES ('planner', 'flywheel', NULL, '` + strings.Repeat("a", 64) + `', ?)`, []any{at}},
 			{`INSERT INTO instruction_record (target, kind, path, content_sha256, recorded_at) VALUES ('chat', 'user_document', 'CLAUDE.md', NULL, ?)`, []any{at}},
+			{`INSERT INTO completion_survey (challenge_id, answer, reason, answered_at, updated_at) VALUES (1, 'fair', 'too_much', ?, ?)`, []any{at, at}},
 			{`UPDATE chat_message SET charged_challenge_id = 1 WHERE id = 2`, nil},
 			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at, position_body_chars, position_activity_count)
 			  VALUES (2, 'req-1', 'question', 'AskUserQuestion', '', '[{"question":"どちら \"q\"","options":[{"label":"A","description":"d"}],"multi_select":false}]', 'answered', '{"answers":{"どちら \"q\"":"A"}}', ?, ?, 2, 1)`, []any{at, at}},

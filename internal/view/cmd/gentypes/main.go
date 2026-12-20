@@ -64,6 +64,8 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.RejectResponse{}),
 	reflect.TypeOf(view.PassRequest{}),
 	reflect.TypeOf(view.PassResponse{}),
+	reflect.TypeOf(view.SurveyRequest{}),
+	reflect.TypeOf(view.SurveyResponse{}),
 	reflect.TypeOf(view.OperationNotice{}),
 	reflect.TypeOf(view.IngestAcceptedResponse{}),
 	reflect.TypeOf(view.CycleStopRequest{}),

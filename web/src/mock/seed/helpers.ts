@@ -5,6 +5,7 @@ import type {
   Card,
   Challenge,
   CompletionBrief,
+  CompletionSurvey,
   CycleStatus,
   CycleWork,
   DirectCompletion,
@@ -86,6 +87,8 @@ export interface MockChallenge {
   // 要求の記録と区切りを分ける記録（無ければ課題の詳細の requirement・slice_split は null）
   requirement?: Requirement;
   sliceSplit?: SliceSplit;
+  // 完了の承認のアンケートの答え（無ければ課題の詳細の survey は null）
+  survey?: CompletionSurvey;
 }
 
 export interface MockWorkspace {
@@ -141,6 +144,7 @@ export function mk(
     specBody,
     requirement,
     sliceSplit,
+    survey,
     ...rest
   } = p;
   return {
@@ -179,6 +183,7 @@ export function mk(
     specBody,
     requirement,
     sliceSplit,
+    survey,
   };
 }
 

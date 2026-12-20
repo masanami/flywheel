@@ -70,8 +70,11 @@ const holdExplanationSchemaVersion = 81
 const provisionalReviewClassSchemaVersion = 82
 
 // instructionRecordSchemaVersion は表 instruction_record（計画・対話の AI への指示の変更の記録）を足したストアのスキーマ版（0083）。
-// importTx が前の版の書き出しを受ける「最新の版」の定数。
 const instructionRecordSchemaVersion = 83
+
+// completionSurveySchemaVersion は表 completion_survey（完了の承認のアンケートの答え）を足したストアのスキーマ版（0084）。
+// importTx が前の版の書き出しを受ける「最新の版」の定数。
+const completionSurveySchemaVersion = 84
 
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string

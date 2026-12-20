@@ -59,6 +59,8 @@ import type {
   SettingsUpdateResponse,
   ShowCardResponse,
   StatusResponse,
+  SurveyRequest,
+  SurveyResponse,
   TreeResponse,
   WorkspaceChanged,
   WorkspaceList,
@@ -261,6 +263,13 @@ export interface ApprovalApi {
     version: number,
     reason: string,
   ): Promise<PassResponse>;
+  // 完了の承認のアンケートの答え。送った組（答えと理由。理由なしは null）で置き換える。完了確認待ちと完了のほかの状態では拒まれる。
+  saveSurvey(
+    name: string,
+    id: string,
+    answer: string,
+    reason: string | null,
+  ): Promise<SurveyResponse>;
 }
 
 // 「サイクルを回す」のボタンが呼ぶサイクルの起動。成功は {"started": true}。
@@ -464,6 +473,11 @@ const approvalApi: ApprovalApi = {
       `${ws(name)}/challenges/${encodeURIComponent(id)}/pass`,
       { version, reason } satisfies PassRequest,
     ),
+  saveSurvey: (name, id, answer, reason) =>
+    post<SurveyResponse>(
+      `${ws(name)}/challenges/${encodeURIComponent(id)}/survey`,
+      { answer, reason } satisfies SurveyRequest,
+    ),
 };
 
 const cycleApi: CycleApi = {
@@ -593,6 +607,7 @@ export const api: ApiClient = {
   approve: (n, id, v, h, hold, p) => impl.approve(n, id, v, h, hold, p),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),
   pass: (n, id, v, r) => impl.pass(n, id, v, r),
+  saveSurvey: (n, id, a, r) => impl.saveSurvey(n, id, a, r),
   startCycle: (n) => impl.startCycle(n),
   setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
   chat: (n) => impl.chat(n),
