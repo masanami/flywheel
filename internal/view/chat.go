@@ -89,6 +89,7 @@ type ChatPromptAnswerRequest struct {
 // ChatSessionChallenge は会話に紐づいた課題。
 type ChatSessionChallenge struct {
 	ChallengeID string `json:"challenge_id"`
+	Status      string `json:"status"`
 	Title       string `json:"title"`
 }
 
@@ -101,6 +102,7 @@ type ChatSessionSummary struct {
 	Engine              string                 `json:"engine,omitempty"`
 	FirstMessage        string                 `json:"first_message"`
 	ID                  string                 `json:"id"`
+	LastMessageAt       *string                `json:"last_message_at"`
 	Open                bool                   `json:"open"`
 	StartedAt           string                 `json:"started_at"`
 	TranscriptAvailable bool                   `json:"transcript_available"`
@@ -293,8 +295,12 @@ func FromChatSessions(sessions []core.ChatSessionSummary) ChatSessionsResponse {
 			at := FormatTimestamp(*s.ClosedAt)
 			v.ClosedAt = &at
 		}
+		if s.LastMessageAt != nil {
+			at := FormatTimestamp(*s.LastMessageAt)
+			v.LastMessageAt = &at
+		}
 		for _, c := range s.Challenges {
-			v.Challenges = append(v.Challenges, ChatSessionChallenge{ChallengeID: c.ChallengeID, Title: c.Title})
+			v.Challenges = append(v.Challenges, ChatSessionChallenge{ChallengeID: c.ChallengeID, Status: string(c.Status), Title: c.Title})
 		}
 		out.Sessions = append(out.Sessions, v)
 	}

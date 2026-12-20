@@ -389,7 +389,7 @@ test("#1290: 会話の一覧から閉じた会話を続けると、前のプロ�
   expect(alive(otherPid)).toBe(true);
 
   await openSessionList(page);
-  // 新しい順。開いている会話には「続ける」が無い。
+  // 開いている会話が先頭（枠の色が違う）。開いている会話には「続ける」が無い。
   await expect(sessionRows(page).nth(0)).toContainText("別の相談");
   await expect(
     sessionRows(page).nth(0).getByRole("button", { name: "続ける" }),

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"sync"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -123,13 +122,13 @@ func chatTranscriptHandler(c *chatRunner) http.HandlerFunc {
 		release = sync.OnceFunc(release)
 		defer release()
 		workDir := st.Workspace()
-		sessions, err := st.ListChatSessions(r.Context(), nil)
+		exists, err := st.ChatSessionExists(r.Context(), engineSession)
 		if err != nil {
 			writeCoreError(w, err)
 			return
 		}
 		release() // ファイルを読む間は、ストアを借りない
-		if !slices.ContainsFunc(sessions, func(s core.ChatSessionSummary) bool { return s.EngineSession == engineSession }) {
+		if !exists {
 			writeError(w, http.StatusNotFound, CodeNotFound, "その会話は無い")
 			return
 		}

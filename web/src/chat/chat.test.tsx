@@ -118,6 +118,7 @@ beforeEach(() => {
           cost_usd: 0,
           first_message: "閉じた会話",
           id: "s-closed",
+          last_message_at: "2026-11-24T09:30:00.000Z",
           open: false,
           started_at: "2026-11-24T09:00:00.000Z",
           transcript_available: true,
