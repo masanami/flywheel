@@ -141,10 +141,10 @@ func specSecondCritiqueOf(flow string, steps []specStepRow) *SpecSecondCritique 
 	for _, r := range c.Reasons {
 		phrases = append(phrases, cs.primaryCompany+" が"+specReplaceReasonPhrase(r))
 	}
-	switch {
-	case c.Replaced == 0:
+	switch c.Replaced {
+	case 0:
 		c.Text = fmt.Sprintf("2 人目の批評は別の会社の AI（%s）が行った", cs.primaryCompany)
-	case c.Replaced == c.Rounds:
+	case c.Rounds:
 		c.Text = fmt.Sprintf("2 人目の批評は %s で行った（%sため）", cs.fallbackCompany, strings.Join(phrases, "・"))
 	default:
 		c.Text = fmt.Sprintf("2 人目の批評は、%s で行った回があった（%sため。%d 回中 %d 回）", cs.fallbackCompany, strings.Join(phrases, "・"), c.Rounds, c.Replaced)
