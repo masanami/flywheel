@@ -12,7 +12,8 @@ import (
 )
 
 // runEmbeddedSpecDraft は定義 spec-draft を始め、state で終わった実行の契約の出力を返す。
-// answers は起動の順（write → critique）の、claude の型付きの出力。
+// answers は起動の順の、claude の型付きの出力。Codex は使えない環境なので、2 人目は代わりの批評（Claude）に代わる。
+// 順は write → 1 人目の批評 → 代わりの批評 → 振り分け。
 func runEmbeddedSpecDraft(t *testing.T, state string, answers ...any) contractDoc {
 	t.Helper()
 	f := &specFixture{fixture: newFixture(t, "5.3.0")}
@@ -24,6 +25,8 @@ func runEmbeddedSpecDraft(t *testing.T, state string, answers ...any) contractDo
 		}
 	}
 	f.setToolEnv("GIT_CEILING_DIRECTORIES", f.root)
+	// 本物の codex を起動しない: 起動できない偽（2 人目は代わりの批評に代わる）。
+	f.installCodex("#!/bin/sh\nexit 7\n")
 	for i, a := range answers {
 		f.respond(i+1, claudeStructured(a, 1))
 	}
@@ -40,11 +43,19 @@ func runEmbeddedSpecDraft(t *testing.T, state string, answers ...any) contractDo
 }
 
 func specWriteAnswer(outcome, summary string) map[string]any {
-	return map[string]any{"outcome": outcome, "summary": summary}
+	return map[string]any{"outcome": outcome, "summary": summary, "started_from": "new", "changes": []any{}, "unasked": []any{}, "questions": []any{}}
 }
 
-func specCritiqueAnswer(outcome, summary string, questions ...any) map[string]any {
-	return map[string]any{"outcome": outcome, "summary": summary, "questions": append([]any{}, questions...)}
+func specFirstAnswer(outcome, summary string) map[string]any {
+	return map[string]any{"outcome": outcome, "summary": summary, "findings": []any{}, "scope": "full", "changes": []any{}, "prior_unasked": []any{}, "prior_questions": []any{}}
+}
+
+func specSecondAnswer(summary string) map[string]any {
+	return map[string]any{"outcome": "ok", "summary": summary, "findings": []any{}}
+}
+
+func specTriageAnswer(summary string, questions ...any) map[string]any {
+	return map[string]any{"outcome": "ok", "summary": summary, "questions": append([]any{}, questions...), "fixes": []any{}, "unasked": []any{}}
 }
 
 func assertStepSummaryFact(t *testing.T, d contractDoc, want string) {
@@ -63,29 +74,32 @@ func TestSpecDraftStepSummaryFactIsWriteSummaryWhenWriteFails(t *testing.T) {
 // S2b-2 の AC-381
 func TestSpecDraftStepSummaryFactIsCritiqueSummaryWhenCritiqueFails(t *testing.T) {
 	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
-	d := runEmbeddedSpecDraft(t, "failed", specWriteAnswer("ok", "X"), specCritiqueAnswer("failure", "Y"))
+	d := runEmbeddedSpecDraft(t, "failed", specWriteAnswer("ok", "X"), specFirstAnswer("failure", "Y"))
 	assertStepSummaryFact(t, d, "Y")
 }
 
-// S2b-2 の AC-382
-func TestSpecDraftStepSummaryFactIsCritiqueSummaryWhenBothSucceed(t *testing.T) {
+// S2b-2 の AC-382: 最後に成功して終わった振り分けのステップの要約になる。
+func TestSpecDraftStepSummaryFactIsTriageSummaryWhenAllSucceed(t *testing.T) {
 	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
-	d := runEmbeddedSpecDraft(t, "succeeded", specWriteAnswer("ok", "X"), specCritiqueAnswer("ok", "Y"))
+	d := runEmbeddedSpecDraft(t, "succeeded", specWriteAnswer("ok", "X"), specFirstAnswer("ok", "F"), specSecondAnswer("S"), specTriageAnswer("Y"))
 	assertStepSummaryFact(t, d, "Y")
 }
 
-// S2b-2 の AC-383: spec_questions は、問いの配列の JSON の文字列のまま。
+// S2b-2 の AC-383: spec_questions は、問いの配列の JSON の文字列のまま。spec_unasked は空の配列。
 func TestSpecDraftSpecQuestionsFactIsUnchanged(t *testing.T) {
 	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	question := map[string]any{
 		"question": "どうするか", "options": []any{map[string]any{"label": "A"}, map[string]any{"label": "B"}},
 		"recommended": 1, "reason": "理由",
 	}
-	d := runEmbeddedSpecDraft(t, "succeeded", specWriteAnswer("ok", "X"), specCritiqueAnswer("ok", "Y", question))
+	d := runEmbeddedSpecDraft(t, "succeeded", specWriteAnswer("ok", "X"), specFirstAnswer("ok", "F"), specSecondAnswer("S"), specTriageAnswer("Y", question))
 	// キーの順は偽の claude の応答（encoding/json が辞書順に書く）のまま。
 	const want = `[{"options":[{"label":"A"},{"label":"B"}],"question":"どうするか","reason":"理由","recommended":1}]`
 	if got := d.Facts["spec_questions"]; got != want {
 		t.Fatalf("spec_questions = %s, want %s (%s)", got, want, d.Summary)
+	}
+	if got := d.Facts["spec_unasked"]; got != "[]" {
+		t.Fatalf("spec_unasked = %s, want []", got)
 	}
 }
 
