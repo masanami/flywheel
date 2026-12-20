@@ -268,6 +268,35 @@ it.each([
   },
 );
 
+it("(c)(d) 合図が続いて予約がある間でも、判断の後に始めた読み直しが同じ課題の待ちを返したら、その行と件数が出る", async () => {
+  const world: World = {
+    nh: fleet([A, B]),
+    approve: { "C-2": () => okApprove("計画 A") },
+    fleetFails: false,
+    questions: [],
+  };
+  await show(world);
+  // 判断の後に始めた読み直しを止める。
+  const first = gate();
+  world.fleetHold = first;
+  world.fleetHoldOnce = true;
+  await openAndApprove("計画 A");
+  await advance(0);
+  await advance(ACCEPTED_MS);
+  expect(rowsText()).toEqual(["計画 B"]);
+  // 走っている間に合図が続いて予約ができる。予約の読み直しも止めておく。
+  await reread();
+  world.fleetHoldOnce = false;
+  world.fleetHold = gate();
+  await act(async () => {
+    first.release(json(200, fleet([A, B])));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(rowsText()).toEqual(["計画 A", "計画 B"]);
+  expect(heading()).toHaveTextContent("2 件");
+  expect(topCount()).toHaveTextContent("2");
+});
+
 it("受け付けた後に始めた読み直しが成功したら、その内容に従う（同じ課題の待ちが無ければ出ない）", async () => {
   const world: World = {
     nh: fleet([A, B]),
