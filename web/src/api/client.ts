@@ -6,6 +6,8 @@ import type {
   BenchmarkSetListResponse,
   BenchmarkStatusResponse,
   ChallengeSpecResponse,
+  ChatCompactRequest,
+  ChatCompactResponse,
   ChatMessage,
   ChatPostRequest,
   ChatPostResponse,
@@ -302,6 +304,11 @@ export interface ChatApi {
   // 返事が進行中の間に送って、まだ渡していない発言（送信待ち）の取り消し。
   chatCancelAddition(name: string, additionId: number): Promise<unknown>;
   chatNew(name: string): Promise<unknown>;
+  // 会話の要約（/compact）。残してほしいことは instructions（空なら添えない）。
+  chatCompact(
+    name: string,
+    req: ChatCompactRequest,
+  ): Promise<ChatCompactResponse>;
   // 許可の確認と問いへの答え。
   chatAnswer(
     name: string,
@@ -513,6 +520,8 @@ export const chatApi: ChatApi = {
   chatCancelAddition: (name, additionId) =>
     post<unknown>(`${ws(name)}/chat/additions/${additionId}/cancel`),
   chatNew: (name) => post<unknown>(`${ws(name)}/chat/new`),
+  chatCompact: (name, req) =>
+    post<ChatCompactResponse>(`${ws(name)}/chat/compact`, req),
   chatAnswer: (name, promptId, req) =>
     post<unknown>(`${ws(name)}/chat/prompts/${promptId}/answer`, req),
   chatSessions: (name) =>
@@ -630,6 +639,7 @@ export const api: ApiClient = {
   chatStop: (n) => impl.chatStop(n),
   chatCancelAddition: (n, a) => impl.chatCancelAddition(n, a),
   chatNew: (n) => impl.chatNew(n),
+  chatCompact: (n, r) => impl.chatCompact(n, r),
   chatAnswer: (n, p, r) => impl.chatAnswer(n, p, r),
   chatSessions: (n) => impl.chatSessions(n),
   chatResume: (n, s) => impl.chatResume(n, s),

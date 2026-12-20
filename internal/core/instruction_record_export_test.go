@@ -11,7 +11,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/internal/store"
 )
 
-// 版 65〜82 の書き出しは、表 instruction_record が無い書き出しとして、版 83 のストアへ読み込める（記録の無い状態として読む）。
+// 版 65〜83 の書き出しは、表 instruction_record が無い書き出しとして、いまの版のストアへ読み込める（記録の無い状態として読む）。
 // 既存の行は保たれる。版を上げる移行でも、同じく記録は空で既存の行は保たれる。
 func TestInstructionRecord_LegacyExportsStillImport(t *testing.T) {
 	ctx := context.Background()
@@ -90,8 +90,8 @@ func TestInstructionRecord_LegacyExportsStillImport(t *testing.T) {
 	}
 }
 
-// 版 83 の書き出しで表 instruction_record が欠けているときは断る（欠けを補うのは前の版の書き出しだけ）。
-func TestInstructionRecord_ImportRejectsAVersion83ExportWithoutTheTable(t *testing.T) {
+// 版 84 以降の書き出しで表 instruction_record が欠けているときは断る（欠けを補うのは前の版の書き出しだけ）。
+func TestInstructionRecord_ImportRejectsACurrentExportWithoutTheTable(t *testing.T) {
 	src, _ := newWorkspaceStore(t)
 	data := mustExport(t, src)
 	dst, dir := newWorkspaceStore(t)
@@ -99,6 +99,6 @@ func TestInstructionRecord_ImportRejectsAVersion83ExportWithoutTheTable(t *testi
 		delete(d["tables"].(map[string]any), "instruction_record")
 	}))
 	if !strings.Contains(string(data), `"instruction_record"`) {
-		t.Fatal("the export of a version 83 store has no instruction_record")
+		t.Fatal("the export of a current store has no instruction_record")
 	}
 }

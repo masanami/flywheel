@@ -193,6 +193,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/messages", chatMessagesHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/runtime", chatRuntimeHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/stop", chatStopHandler(chat))
+	mux.HandleFunc("/api/v1/workspaces/{name}/chat/compact", chatCompactHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/new", chatNewHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/prompts/{id}/answer", chatAnswerHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/additions/{id}/cancel", chatAdditionCancelHandler(chat))

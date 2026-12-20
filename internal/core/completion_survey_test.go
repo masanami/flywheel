@@ -229,7 +229,7 @@ func TestCompletionSurvey_SurvivesAStatusChange(t *testing.T) {
 	}
 }
 
-// AC-c5e2ca9f: 答えは書き出し・読み込みで元と同じ内容に戻る。AC-c10e92a7: 版 83 までの書き出しは答えの無い状態として読み込める。
+// AC-c5e2ca9f: 答えは書き出し・読み込みで元と同じ内容に戻る。AC-c10e92a7: 版 84 までの書き出しは答えの無い状態として読み込める。
 func TestCompletionSurvey_ExportImportRoundTripAndLegacyExports(t *testing.T) {
 	ctx := context.Background()
 	src := surveyStore(t)
@@ -248,7 +248,7 @@ func TestCompletionSurvey_ExportImportRoundTripAndLegacyExports(t *testing.T) {
 		t.Fatalf("imported = %+v (%v), want %+v", got, err, want)
 	}
 
-	// 表の無い書き出し（版 83 以前）。
+	// 表の無い書き出し（版 84 以前）。
 	legacy := replaceJSON(t, data, func(d map[string]any) {
 		d["schema_version"] = float64(completionSurveySchemaVersion - 1)
 		delete(d["tables"].(map[string]any), "completion_survey")
@@ -260,7 +260,7 @@ func TestCompletionSurvey_ExportImportRoundTripAndLegacyExports(t *testing.T) {
 	if n := surveyCount(t, dst2, `SELECT COUNT(*) FROM completion_survey`); n != 0 {
 		t.Errorf("rows = %d, want 0", n)
 	}
-	// 版 84 の書き出しで表が欠けているときは断る。
+	// 版 85 の書き出しで表が欠けているときは断る。
 	dst3, dir3 := newWorkspaceStore(t)
 	assertImportRejected(t, dst3, dir3, replaceJSON(t, data, func(d map[string]any) {
 		delete(d["tables"].(map[string]any), "completion_survey")

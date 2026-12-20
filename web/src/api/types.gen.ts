@@ -1535,6 +1535,7 @@ export interface ChatMessage {
   created_at: string;
   delivery: string;
   id: number;
+  kind: string;
   prompts: ChatPrompt[];
   role: string;
   state: string;
@@ -1643,6 +1644,14 @@ export interface ChatWaitingItem {
 
 export interface ChatPostResponse {
   addition_id?: number | null;
+  id: number;
+}
+
+export interface ChatCompactRequest {
+  instructions: string;
+}
+
+export interface ChatCompactResponse {
   id: number;
 }
 

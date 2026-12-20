@@ -69,12 +69,15 @@ const holdExplanationSchemaVersion = 81
 // provisionalReviewClassSchemaVersion は provisional_decision.review_class・summary・reason・alternatives（区分と行ごとの表示の値）を足したストアのスキーマ版（0082）。
 const provisionalReviewClassSchemaVersion = 82
 
-// instructionRecordSchemaVersion は表 instruction_record（計画・対話の AI への指示の変更の記録）を足したストアのスキーマ版（0083）。
-const instructionRecordSchemaVersion = 83
+// chatMessageKindSchemaVersion は chat_message.kind（圧縮の行の種類）を足したストアのスキーマ版（0083）。
+const chatMessageKindSchemaVersion = 83
 
-// completionSurveySchemaVersion は表 completion_survey（完了の承認のアンケートの答え）を足したストアのスキーマ版（0084）。
+// instructionRecordSchemaVersion は表 instruction_record（計画・対話の AI への指示の変更の記録）を足したストアのスキーマ版（0084）。
+const instructionRecordSchemaVersion = 84
+
+// completionSurveySchemaVersion は表 completion_survey（完了の承認のアンケートの答え）を足したストアのスキーマ版（0085）。
 // importTx が前の版の書き出しを受ける「最新の版」の定数。
-const completionSurveySchemaVersion = 84
+const completionSurveySchemaVersion = 85
 
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string

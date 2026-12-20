@@ -4,81 +4,69 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// 計画・対話の AI への指示の変更の記録の表 instruction_record を足す移行（版 83）。
-const migrationInstructionRecord = 83
+// chat_message に種類の列 kind を足す移行（版 83。docs/features/chat-session.md の S5）。
+const migrationChatMessageKind = 83
 
-// 版 82 のストアに行を作ってから移行すると、既存の行は保たれ、新しい表は空で、決まった値だけを受ける。
-func TestMigrations_0083_InstructionRecord_KeepsExistingRowsAndCreatesAnEmptyTable(t *testing.T) {
+// 版 82 のスキーマで作った発言の行は、移行しても書き換わらず、種類は空になる。移行の後は compact を入れられ、ほかの値は入れられない。
+func TestMigrations_0083_ChatMessageKind_ExistingRowsStayAndKindIsRestricted(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
-	copyStoreAtVersion(t, path, migrationInstructionRecord-1)
-	old, err := Open(path, migrationsUpTo(t, migrationInstructionRecord-1))
+	copyStoreAtVersion(t, path, migrationChatMessageKind-1)
+	old, err := Open(path, migrationsUpTo(t, migrationChatMessageKind-1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tableColumnInfo(t, old, "instruction_record")) != 0 {
-		t.Fatal("instruction_record exists before the migration")
+	if _, ok := tableColumnInfo(t, old, "chat_message")["kind"]; ok {
+		t.Fatal("kind exists before the migration")
 	}
-	insertChallenge(t, old, "a")
-	insertChallenge(t, old, "b")
+	if err := old.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO chat_session (engine_session, engine_started, started_at) VALUES ('s', 1, '2026-12-01T00:00:00.000Z')`); err != nil {
+			return err
+		}
+		for i, role := range []string{"owner", "orchestrator"} {
+			if _, err := tx.Exec(`INSERT INTO chat_message (session_id, role, body, state, created_at) VALUES (1, ?, ?, 'done', '2026-12-01T00:00:00.000Z')`, role, []string{"発言", "返事"}[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	db, err := Open(path, migrationsUpTo(t, migrationInstructionRecord))
+	db, err := Open(path, migrationsUpTo(t, migrationChatMessageKind))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if got := userVersion(t, db); got != migrationInstructionRecord {
-		t.Errorf("user_version = %d, want %d", got, migrationInstructionRecord)
+	if got := userVersion(t, db); got != migrationChatMessageKind {
+		t.Errorf("user_version = %d, want %d", got, migrationChatMessageKind)
 	}
-	var challenges, records int
+	if notNull, ok := tableColumnInfo(t, db, "chat_message")["kind"]; !ok || !notNull {
+		t.Errorf("kind: present=%v notnull=%v, want a NOT NULL column", ok, notNull)
+	}
+	var bodies, kinds string
 	if err := db.Read(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM challenge`).Scan(&challenges); err != nil {
-			return err
-		}
-		return tx.QueryRow(`SELECT COUNT(*) FROM instruction_record`).Scan(&records)
+		return tx.QueryRow(`SELECT group_concat(body, ','), group_concat(kind, ',') FROM (SELECT body, kind FROM chat_message ORDER BY id)`).Scan(&bodies, &kinds)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if challenges != 2 || records != 0 {
-		t.Fatalf("challenges = %d (want 2), instruction_record rows = %d (want 0)", challenges, records)
+	if bodies != "発言,返事" || kinds != "," {
+		t.Errorf("rows after the migration = bodies %q kinds %q, want the same bodies and empty kinds", bodies, kinds)
 	}
-
-	const at = "2026-12-01T00:00:00.000Z"
-	h := strings.Repeat("a", 64)
-	insert := func(target, kind string, p, sha any) error {
-		return db.Write(ctx, func(tx *sql.Tx) error {
-			_, err := tx.Exec(`INSERT INTO instruction_record (target, kind, path, content_sha256, recorded_at) VALUES (?, ?, ?, ?, ?)`, target, kind, p, sha, at)
-			return err
-		})
-	}
-	for name, err := range map[string]error{
-		"planner flywheel":                insert("planner", "flywheel", nil, h),
-		"chat user document":              insert("chat", "user_document", "CLAUDE.md", h),
-		"user document that is absent":    insert("chat", "user_document", "AGENTS.md", nil),
-		"user document in a subdirectory": insert("planner", "user_document", "positions/harness.md", h),
-	} {
-		if err != nil {
-			t.Errorf("%s was rejected: %v", name, err)
+	err = db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO chat_message (session_id, role, body, state, created_at, kind) VALUES (1, 'owner', '/compact', 'done', '2026-12-01T00:00:00.000Z', 'compact')`); err != nil {
+			t.Errorf("kind compact is refused: %v", err)
 		}
-	}
-	for name, err := range map[string]error{
-		"an unknown target":             insert("spec_draft", "flywheel", nil, h),
-		"an unknown kind":               insert("chat", "other", nil, h),
-		"a flywheel row with a path":    insert("chat", "flywheel", "CLAUDE.md", h),
-		"a flywheel row without a hash": insert("chat", "flywheel", nil, nil),
-		"an absolute path":              insert("chat", "user_document", "/Users/x/CLAUDE.md", h),
-		"an empty path":                 insert("chat", "user_document", "", h),
-		"a hash that is not 64 letters": insert("chat", "user_document", "CLAUDE.md", "abc"),
-	} {
-		if err == nil {
-			t.Errorf("%s was accepted", name)
-		}
+		_, err := tx.Exec(`INSERT INTO chat_message (session_id, role, body, state, created_at, kind) VALUES (1, 'owner', 'x', 'done', '2026-12-01T00:00:00.000Z', 'other')`)
+		return err
+	})
+	if err == nil {
+		t.Error("kind other is accepted, want the CHECK to refuse it")
 	}
 }

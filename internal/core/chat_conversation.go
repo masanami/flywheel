@@ -13,6 +13,10 @@ import (
 // ErrChatEngineNotFound は実行エンジンが見つからず起動できないことを表す。
 var ErrChatEngineNotFound = errors.New("core: the chat engine is not found")
 
+// ErrChatCompactUnsupported は、実行エンジンが会話の圧縮（ChatConversation.Compact）に対応していないことを表す
+// （Codex の会話）。実行エンジンへは何も渡していない。
+var ErrChatCompactUnsupported = errors.New("core: the chat engine does not support compaction")
+
 // ErrChatTranscriptUnavailable は会話の全文のファイルが見つからない・読めないことを表す。
 var ErrChatTranscriptUnavailable = errors.New("core: the chat transcript is unavailable")
 
@@ -123,6 +127,15 @@ type ChatConversation interface {
 	// Steer は返事が進行中の間に追加の指示を渡す。設定（モデル・effort）は変えない。受けられないことが確かなら
 	// errors.Is(err, ErrChatSteerUnavailable)。ほかの誤り（書き込み・通信の失敗・時間切れ）は、渡ったかが分からない。
 	Steer(ctx context.Context, a ChatAddition) (ChatSteerOutcome, error)
+	// Compact は会話の圧縮（オーナーが /compact を送って始める要約）を頼む。keep は残してほしいこと（前後の空白は
+	// 除く。空なら添えない）。実行エンジンへ渡す文は、見出し・いま見ているもの・flywheel の文を付けない
+	// /compact か /compact <keep> の 1 つだけで、モデルと effort の設定は変えない。終わりは、返事と同じく
+	// ChatConversationEvents.ReplyEnded で 1 回だけ渡す（State は done・failed・rate_limited・session_lost。
+	// ErrorSummary は failed と rate_limited の理由で、1,000 文字まで。無ければ空。CostTotalUSD は費用の累計、
+	// Usage は常に nil）。圧縮の間は、要約の文・コマンドの出力・道具の行を Speech・ToolStarted・ToolFinished で渡さない。
+	// 圧縮の最中にプロセスが終わったときも、ReplyEnded（failed）の後に Exited を渡す。呼び出し元は、返事が進行中の間と
+	// 圧縮の間は呼ばない。対応しない実行エンジンは errors.Is(err, ErrChatCompactUnsupported)（何も渡さない）。
+	Compact(ctx context.Context, keep string) error
 	// Answer は確認へ答える。requestID は ChatPromptRequest.RequestID。許可はその 1 回だけを許し、
 	// 以後も許す答えは返さない。送れなければ（プロセスが終わっていた・書き込めなかった）誤り。
 	Answer(ctx context.Context, requestID string, answer ChatPromptAnswer) error
