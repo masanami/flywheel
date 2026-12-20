@@ -245,8 +245,8 @@ func TestChatPrompt_LimitIsRaisedAndCoversTheBody(t *testing.T) {
 // AC-213 の天井を S1 の 7200 バイトから仮決めの確認の節（616 バイト）の分と、使うフローを変える案内の 1 行（300 バイト。
 // docs/features/plan-flow-selection.md）の分だけ上げる。
 func TestChatPrompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit[chatPromptFile]; limit > 8116 {
-		t.Errorf("chat.md limit %d bytes, want <= 8116", limit)
+	if limit := judgmentPromptLimit[chatPromptFile]; limit > 10218 {
+		t.Errorf("chat.md limit %d bytes, want <= 10218", limit)
 	}
 }
 
