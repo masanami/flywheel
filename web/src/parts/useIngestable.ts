@@ -20,9 +20,9 @@ export function useIngestable(agentName: string): {
   const result = useTargetLoad(
     `${agentName}#${req.n}`,
     "",
-    () =>
+    (signal) =>
       api
-        .statusIngestable(agentName, { refresh: req.refresh })
+        .statusIngestable(agentName, { refresh: req.refresh }, signal)
         .then((s) => s.ingestable ?? { error: null, items: [] }),
     false,
   );

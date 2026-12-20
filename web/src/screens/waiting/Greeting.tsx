@@ -29,8 +29,8 @@ function Summary({
   const notices = useNoticesResult(agentName);
   // 保存の値が壊れて日時の範囲を外れていても画面が落ちないように、1970 年より前は 1970 年にする。
   const since = new Date(Math.max(prev.at, 0)).toISOString();
-  const runs = useScreenData(live, agentName, () =>
-    api.runs(agentName, since),
+  const runs = useScreenData(live, agentName, (signal) =>
+    api.runs(agentName, since, signal),
   ).result;
   const known = new Set(prev.keys);
   const added = new Map<string, number>();

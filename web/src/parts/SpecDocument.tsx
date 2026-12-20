@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type { ChallengeSpecResponse } from "../api/types.gen.ts";
 import { SPEC_UNREADABLE_TEXTS, label } from "../labels.ts";
@@ -26,13 +26,19 @@ export function SpecDocument({
   });
   // 開閉のたびに進める。返る前に畳んで開き直したとき、前の呼び出しの応答を捨てる。
   const latest = useRef(0);
+  const ctrl = useRef<AbortController | null>(null);
+  // 畳んだ・部品が外れたら、走っている要求を中止する。
+  useEffect(() => () => ctrl.current?.abort(), []);
 
   const toggle = () => {
     const mine = ++latest.current;
+    ctrl.current?.abort();
     setOpen(!open);
     if (open) return;
     setResult({ state: "loading" });
-    api.challengeSpec(agentName, challengeId).then(
+    const c = new AbortController();
+    ctrl.current = c;
+    api.challengeSpec(agentName, challengeId, c.signal).then(
       (data) => {
         if (latest.current === mine) setResult({ state: "ready", data });
       },
