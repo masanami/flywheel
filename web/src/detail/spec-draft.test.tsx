@@ -267,14 +267,14 @@ it("AC-380 #1357: 問いの保留では、spec-answer-guide に「対話の欄�
   })) as HTMLTextAreaElement;
   await waitFor(() =>
     expect(box.value).toMatch(
-      /^「.+」の仕様の下書きの問い（H-1）に、次のとおり答えます。\nQ1: 選択肢 \d+ .+/,
+      /^「.+」の仕様の下書きの問い（H-1）に、次のとおり答えます。\nQ1: .+/,
     ),
   );
   const lines = box.value.split("\n");
   expect(lines).toHaveLength(1 + QUESTIONS.length);
   QUESTIONS.forEach((q, i) =>
     expect(lines[i + 1]).toBe(
-      `Q${i + 1}: 選択肢 ${q.recommended} ${q.options[q.recommended - 1]?.label}`,
+      `Q${i + 1}: ${q.options[q.recommended - 1]?.label}`,
     ),
   );
 });
