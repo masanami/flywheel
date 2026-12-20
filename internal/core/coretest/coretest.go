@@ -1880,3 +1880,22 @@ func SetHoldExplanation(t *testing.T, workspace string, challengeID int, explana
 		t.Fatalf("coretest: SetHoldExplanation: %v", err)
 	}
 }
+
+// InsertInstructionRecord は instruction_record の行（target は planner か chat、kind は flywheel か user_document）を直接挿入する。
+// 変更の一覧を読む口の試験で、記録の時刻を決めて並べるために使う。path は flywheel の分では空にする。
+func InsertInstructionRecord(t *testing.T, workspace, target, kind, path, sha, recordedAt string) {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	var pathCol any
+	if path != "" {
+		pathCol = path
+	}
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO instruction_record (target, kind, path, content_sha256, recorded_at) VALUES (?, ?, ?, ?, ?)`,
+			target, kind, pathCol, sha, recordedAt)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: InsertInstructionRecord(%s/%s): %v", target, kind, err)
+	}
+}

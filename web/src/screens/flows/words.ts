@@ -290,3 +290,42 @@ export const STEP_TABLE_HEADS = [
   "モデル",
   "effort",
 ] as const;
+
+// 上のタブ「実績」の中の切り替え（「着手まで」「実装」の順。はじめは「実装」）。URL の問い合わせのキーは EVAL_QUERY_KEY（sub・view・tab と重ならない）。
+export const EVAL_QUERY_KEY = "eval";
+export type EvalKind = "before-start" | "implement";
+export const EVAL_KINDS: EvalKind[] = ["before-start", "implement"];
+export const EVAL_LABELS: Record<EvalKind, string> = {
+  "before-start": "着手まで",
+  implement: "実装",
+};
+
+// 「着手まで」の画面。
+export const BEFORE_START_HEADING = "この変更の前と後を比べる";
+export const BEFORE_START_SELECT_LABEL = "比べる変更";
+export const BEFORE_START_NONE_TEXT = "比べられる変更は、まだありません。";
+export const BEFORE_START_FEW_NOTE = "件数が少なめ";
+export const BEFORE_START_SIDES = { before: "前", after: "後" } as const;
+export const BEFORE_START_ANSWERED_LABEL = "答えた課題";
+export const BEFORE_START_NO_RATIO = "—";
+export const BEFORE_START_RATINGS = [
+  ["good", "良い"],
+  ["fair", "普通"],
+  ["poor", "悪い"],
+] as const;
+export const BEFORE_START_REASONS = [
+  ["too_much", "やりすぎ"],
+  ["not_enough", "足りない"],
+  ["wrong_direction", "方向が違う"],
+  ["hard_to_use", "使いにくい"],
+] as const;
+export const BEFORE_START_TARGET_LABELS: Record<string, string> = {
+  spec_draft: "仕様の下書きのやり方",
+  planner: "計画の AI への指示",
+  chat: "対話の AI への指示",
+};
+export const BEFORE_START_KIND_LABELS: Record<string, string> = {
+  flywheel_update: "flywheel の更新",
+  agent_customized: "このエージェントで変えたもの",
+  user_document: "利用者の文書",
+};

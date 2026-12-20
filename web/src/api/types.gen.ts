@@ -1398,6 +1398,40 @@ export interface FlowStep {
   runs: number;
 }
 
+export interface BeforeStartMetricsResponse {
+  after: BeforeStartSide | null;
+  before: BeforeStartSide | null;
+  changes: BeforeStartChange[];
+  selected: BeforeStartChange | null;
+}
+
+export interface BeforeStartSide {
+  answered: number;
+  count: number;
+  fair: number;
+  good: number;
+  poor: number;
+  reasons: BeforeStartReasons;
+}
+
+export interface BeforeStartReasons {
+  hard_to_use: number;
+  not_enough: number;
+  too_much: number;
+  wrong_direction: number;
+}
+
+export interface BeforeStartChange {
+  date: string;
+  items: BeforeStartChangeItem[];
+}
+
+export interface BeforeStartChangeItem {
+  kind: string;
+  path: string | null;
+  target: string;
+}
+
 export interface SettingsResponse {
   autonomy: SettingsAutonomy;
   auto_cycle: SettingsAutoCycle;

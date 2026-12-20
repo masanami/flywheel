@@ -42,6 +42,7 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.ReleaseOnlyStart{}),
 	reflect.TypeOf(view.TreeResponse{}),
 	reflect.TypeOf(view.FlowMetricsResponse{}),
+	reflect.TypeOf(view.BeforeStartMetricsResponse{}),
 	reflect.TypeOf(view.SettingsResponse{}),
 	reflect.TypeOf(view.SettingsUpdateRequest{}),
 	reflect.TypeOf(view.SettingsUpdateResponse{}),
