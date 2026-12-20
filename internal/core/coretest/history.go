@@ -1,0 +1,268 @@
+package coretest
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/masanami/flywheel/internal/core/internal/store"
+)
+
+// fixedRunsPerExhausted は、枠を使い切った進行中の課題が持つ終わった実行の数（FinishedRuns によらず固定）。
+const fixedRunsPerExhausted = 5
+
+// HistoryInput は、終わった実行と済んだ作業ログを大量に持つストアの形。
+// 課題は Challenges 件で、先頭の半分を完了（done）、残りを進行中・検証中・分類済みに分ける。
+// 終わった実行は完了した課題と進行中の課題の両方に配る。
+type HistoryInput struct {
+	Challenges   int // 課題の数（0 なら 300）
+	FinishedRuns int // 終わった実行の数
+	ActivityRows int // 済んだ作業ログの数
+	OutputBytes  int // 実行 1 件の出力の大きさ（0 なら 4096）
+}
+
+// SeedHistory は、HistoryInput の形の記録を直接 SQL でストアへ足す（過去の記録の書き換えはしない。
+// ワークスペースは core.Init 済みであること）。実行の出力は、全文を読む読み取りが重くなるように本物の大きさで入れる。
+// 試験で使う既定の件数は小さくし、6 万件・12 万件は FLYWHEEL_TEST_TIMING=1 の試験だけが指定する。
+func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
+	t.Helper()
+	if in.Challenges <= 0 {
+		in.Challenges = 300
+	}
+	if in.OutputBytes <= 0 {
+		in.OutputBytes = 4096
+	}
+	output := strings.Repeat("x", in.OutputBytes)
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	base := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	ts := func(i int) string { return base.Add(time.Duration(i) * time.Second).Format("2006-01-02T15:04:05.000Z") }
+	err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		statuses := []string{"in_progress", "verifying", "classified", "awaiting_human"}
+		ids := make([]int64, 0, in.Challenges)
+		doneIDs, liveIDs := []int64{}, []int64{}
+		for i := 0; i < in.Challenges; i++ {
+			st := "done"
+			if i >= in.Challenges/2 {
+				st = statuses[i%len(statuses)]
+			}
+			res, err := tx.Exec(`INSERT INTO challenge (title, status, reporter, created_at, updated_at) VALUES (?, ?, 'seed', ?, ?)`,
+				fmt.Sprintf("課題 %d", i), st, ts(i), ts(i))
+			if err != nil {
+				return err
+			}
+			id, _ := res.LastInsertId()
+			ids = append(ids, id)
+			if st == "done" {
+				doneIDs = append(doneIDs, id)
+			} else {
+				liveIDs = append(liveIDs, id)
+			}
+		}
+		// 取り下げた改修課題は件数を固定し（5 件）、作業ログの増加はその課題の取り下げの履歴としても積む。
+		improvementIDs := make([]int64, 0, 5)
+		for i := 0; i < 5; i++ {
+			res, err := tx.Exec(`INSERT INTO challenge (title, status, reporter, created_at, updated_at, origin, improvement_layer, improvement_target)
+				VALUES (?, 'withdrawn', 'seed', ?, ?, 'improvement', 'skill', ?)`, fmt.Sprintf("改修 %d", i), ts(i), ts(i), fmt.Sprintf("target-%d", i))
+			if err != nil {
+				return err
+			}
+			id, _ := res.LastInsertId()
+			improvementIDs = append(improvementIDs, id)
+		}
+		// 進行中・検証中の課題は、承認済みの計画（タスク 1 件）を持つ。半分は枠を使い切る額にして、予算の判定が
+		// 起動の履歴まで読む形にする。
+		liveTask := map[int64]int64{}
+		exhausted := []int64{} // 枠を使い切った進行中の課題。実行は件数を固定し、FinishedRuns の増加では増やさない
+		openLive := []int64{}  // 枠に余裕のある進行中の課題。FinishedRuns を配る
+		inProgressN := 0
+		for _, cid := range liveIDs {
+			var status string
+			if err := tx.QueryRow(`SELECT status FROM challenge WHERE id = ?`, cid).Scan(&status); err != nil {
+				return err
+			}
+			if status == "classified" {
+				continue // 分類済みの課題（計画なし）
+			}
+			// 進行中の課題は 1 件おきに枠を使い切る額にする。それ以外（検証中・対応待ち）は余裕のある額。
+			tight := status == "in_progress" && inProgressN%2 == 0
+			if status == "in_progress" {
+				inProgressN++
+			}
+			spec := `{"uses_integration":false,"tasks":[{"key":"t1","title":"タスク","body":"b","done_criteria":"d","budget_impl_usd":10,"budget_review_usd":5}]}`
+			if tight {
+				exhausted = append(exhausted, cid)
+				spec = `{"uses_integration":false,"tasks":[{"key":"t1","title":"タスク","body":"b","done_criteria":"d","budget_impl_usd":0.001,"budget_review_usd":0.001}]}`
+			} else {
+				openLive = append(openLive, cid)
+			}
+			if _, err := tx.Exec(`INSERT INTO task_plan (challenge_id, version, body, created_at, spec) VALUES (?, 1, 'plan', ?, ?)`, cid, ts(0), spec); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO approval (challenge_id, kind, decision, target_version, plan_version, actor, channel, verification, decided_at)
+				VALUES (?, 'plan', 'approved', (SELECT version FROM challenge WHERE id = ?), 1, 'seed', 'cli', 'tty_confirm', ?)`, cid, cid, ts(0)); err != nil {
+				return err
+			}
+			if err := insertPlanTasks(tx, int(cid), 1, spec); err != nil {
+				return err
+			}
+			var tid int64
+			if err := tx.QueryRow(`SELECT id FROM task WHERE challenge_id = ?`, cid).Scan(&tid); err != nil {
+				return err
+			}
+			liveTask[cid] = tid
+		}
+		stmt, err := tx.Prepare(`INSERT INTO run (cycle_id, challenge_id, kind, judgment, challenge_version, plan_version, task_id, session_id,
+			pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket, cost_usd, cost_source, output, error)
+			VALUES (NULL, ?, ?, ?, 1, ?, ?, ?, 1, 'seed', ?, ?, ?, ?, 1000000, ?, ?, 'reported', ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stmt.Close() }()
+		total := in.FinishedRuns + len(exhausted)*fixedRunsPerExhausted
+		for i := 0; i < total; i++ {
+			// 実行は完了した課題と、枠に余裕のある進行中の課題へ半々に配る。枠を使い切った課題には、先頭で固定の件数だけ置く。
+			var cid int64
+			switch {
+			case i < len(exhausted)*fixedRunsPerExhausted:
+				cid = exhausted[i%len(exhausted)]
+			case i%2 == 0 && len(doneIDs) > 0:
+				cid = doneIDs[(i/2)%len(doneIDs)]
+			default:
+				cid = openLive[(i/2)%len(openLive)]
+			}
+			kind, judgment := "delegate", any(nil)
+			if i%5 == 0 {
+				kind, judgment = "judgment", "J5"
+			}
+			var planVersion, taskID any
+			if tid, ok := liveTask[cid]; ok && kind == "delegate" {
+				planVersion, taskID = 1, tid
+			}
+			bucket := "impl"
+			if i%4 == 1 {
+				bucket = "review"
+			}
+			result, errText := "succeeded", any(nil)
+			if i%7 == 0 {
+				result, errText = "failed", "seed error "+strings.Repeat("e", 200)
+			}
+			if _, err := stmt.Exec(cid, kind, judgment, planVersion, taskID, fmt.Sprintf("seed-%d", i), ts(i), ts(i), ts(i+1), result, bucket, int64(1000+i%50), output, errText); err != nil {
+				return err
+			}
+		}
+		// 枠に余裕のある進行中の課題は、失敗した契約の run を固定の件数だけ持つ（失敗の上限の数えが読む形）。
+		for _, cid := range openLive {
+			for k := 0; k < 2; k++ {
+				if _, err := tx.Exec(`INSERT INTO run (challenge_id, kind, challenge_version, plan_version, task_id, session_id, pid, host, heartbeat_at, started_at, ended_at, result,
+					max_budget_usd, budget_bucket, cost_usd, cost_source)
+					VALUES (?, 'contract', 1, 1, ?, ?, 1, 'seed', ?, ?, ?, 'failed', 1000000, 'impl', 1000, 'reported')`,
+					cid, liveTask[cid], fmt.Sprintf("seed-contract-%d-%d", cid, k), ts(0), ts(0), ts(1)); err != nil {
+					return err
+				}
+			}
+		}
+		// 検証中の課題は PR の成果物を、対応待ちの課題は未回答の保留（原因の実行つき）を持つ。
+		for n, cid := range liveIDs {
+			var runID int64
+			if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM run WHERE challenge_id = ?`, cid).Scan(&runID); err != nil {
+				return err
+			}
+			var status string
+			if err := tx.QueryRow(`SELECT status FROM challenge WHERE id = ?`, cid).Scan(&status); err != nil {
+				return err
+			}
+			switch {
+			case status == "verifying" && runID != 0:
+				if _, err := tx.Exec(`INSERT INTO run_artifact (run_id, kind, ref, state, base, verified_at) VALUES (?, 'pr', ?, 'open', 'main', ?)`,
+					runID, fmt.Sprintf("https://github.com/o/r/pull/%d", n+1), ts(0)); err != nil {
+					return err
+				}
+			case status == "awaiting_human":
+				var rid any
+				if runID != 0 {
+					rid = runID
+				}
+				if _, err := tx.Exec(`INSERT INTO hold (challenge_id, question, from_status, raised_at, run_id) VALUES (?, ?, 'in_progress', ?, ?)`,
+					cid, fmt.Sprintf("問い %d", n), ts(0), rid); err != nil {
+					return err
+				}
+			}
+		}
+		astmt, err := tx.Prepare(`INSERT INTO activity (at, actor, channel, verification, entity, entity_id, action, before, after)
+			VALUES (?, 'seed', 'cli', 'none', 'challenge', ?, ?, NULL, ?)`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = astmt.Close() }()
+		for i := 0; i < in.ActivityRows; i++ {
+			action := "update"
+			if i%11 == 0 {
+				action = "classify"
+			}
+			cid, after := ids[i%len(ids)], any(nil)
+			if i%10 == 0 {
+				cid, action, after = improvementIDs[(i/10)%len(improvementIDs)], "withdraw", `{"last_occurrence_id":0}`
+			}
+			if _, err := astmt.Exec(ts(i), cid, action, after); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("coretest: SeedHistory: %v", err)
+	}
+}
+
+// UseQueryTrace は、以後に開くストアの問い合わせの数と受け取る行の数を数えられるようにし、数え始める。
+// 返した関数で、ここまでの値を読んで数えるのをやめる（試験専用。一度呼ぶとこのプロセスのストアは数える版で開く）。
+func UseQueryTrace(t *testing.T) *store.QueryTrace {
+	t.Helper()
+	store.UseTracedDriver()
+	tr := store.StartTrace()
+	t.Cleanup(store.StopTrace)
+	return tr
+}
+
+// QueryPlans は、各 SQL の EXPLAIN QUERY PLAN の行（detail 列）を返す。
+// プレースホルダ（?）は NULL を束縛する（計画の形を見るだけで、値は読まない）。
+func QueryPlans(t *testing.T, workspace string, sqls []string) map[string][]string {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	out := map[string][]string{}
+	err := db.Read(context.Background(), func(tx *sql.Tx) error {
+		for _, q := range sqls {
+			upper := strings.ToUpper(strings.TrimSpace(q))
+			if !strings.HasPrefix(upper, "SELECT") && !strings.HasPrefix(upper, "WITH") {
+				continue
+			}
+			args := make([]any, strings.Count(q, "?"))
+			rows, err := tx.Query("EXPLAIN QUERY PLAN "+q, args...)
+			if err != nil {
+				return fmt.Errorf("explain %q: %w", q, err)
+			}
+			for rows.Next() {
+				var id, parent, notused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+					_ = rows.Close()
+					return err
+				}
+				out[q] = append(out[q], detail)
+			}
+			if err := rows.Close(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("coretest: QueryPlans: %v", err)
+	}
+	return out
+}

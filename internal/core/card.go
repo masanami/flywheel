@@ -125,10 +125,10 @@ func (s *Store) loadCardRunsTx(ctx context.Context, tx *sql.Tx, challenge Challe
 			return nil, err
 		}
 		// スロットごとの直近の run がこの課題の run であるスロット（同時刻は id の大きい方を新しいとする）。
-		srows, err := tx.QueryContext(ctx, `SELECT DISTINCT r.slot_id FROM run r WHERE r.challenge_id = ? AND r.slot_id IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM run r2 WHERE r2.slot_id = r.slot_id
-				AND (r2.started_at > r.started_at OR (r2.started_at = r.started_at AND r2.id > r.id)))
-			ORDER BY r.slot_id ASC`, id)
+		// スロットから引く（スロットの数は実行の数によらない）。各スロットの最後の 1 件だけを索引（idx_run_slot_started）で読む。
+		srows, err := tx.QueryContext(ctx, `SELECT s.id FROM slot s
+			WHERE (SELECT r.challenge_id FROM run r WHERE r.slot_id = s.id ORDER BY r.started_at DESC, r.id DESC LIMIT 1) = ?
+			ORDER BY s.id ASC`, id)
 		if err != nil {
 			return nil, err
 		}

@@ -175,10 +175,9 @@ func j8KeyOf(layer, target string) string {
 // （抑えが外れる側に倒さず、J8 の入力を作らない）。
 func loadJ8WithdrawCuts(ctx context.Context, tx *sql.Tx) (map[string]int64, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT a.id, c.improvement_layer, c.improvement_target, a.after FROM activity a
-		 JOIN challenge c ON c.id = a.entity_id
-		 WHERE a.entity = 'challenge' AND a.action = ? AND c.origin = ?
-		   AND c.improvement_layer IS NOT NULL AND c.improvement_target IS NOT NULL
+		`SELECT a.id, c.improvement_layer, c.improvement_target, a.after FROM challenge c
+		 JOIN activity a ON a.id = (SELECT MAX(w.id) FROM activity w WHERE w.entity = 'challenge' AND w.entity_id = c.id AND w.action = ?)
+		 WHERE c.origin = ? AND c.improvement_layer IS NOT NULL AND c.improvement_target IS NOT NULL
 		 ORDER BY a.id ASC`,
 		ActivityActionWithdraw, string(ChallengeOriginImprovement))
 	if err != nil {

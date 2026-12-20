@@ -104,8 +104,10 @@ type sendBackRef struct {
 
 // retriedFailureLimitSQL は hold の行について、連続失敗の上限の保留を、スーパーバイザーの retry（結果 executed）が閉じたかを返す SQL の式。
 // stopKind は保留の止まり方。
-const retriedFailureLimitSQL = `COALESCE(stop_kind = ? AND run_id IN (SELECT id FROM run WHERE kind = 'delegate') AND supervisor_action_id IN
-	(SELECT id FROM supervisor_action WHERE hand = 'retry' AND result = 'executed'), 0)`
+//
+// 行ごとに主キーで引く（IN の副問い合わせは、run・supervisor_action の表を端から端まで読むので使わない）。
+const retriedFailureLimitSQL = `COALESCE(stop_kind = ? AND EXISTS (SELECT 1 FROM run WHERE run.id = hold.run_id AND run.kind = 'delegate') AND EXISTS
+	(SELECT 1 FROM supervisor_action sa WHERE sa.id = hold.supervisor_action_id AND sa.hand = 'retry' AND sa.result = 'executed'), 0)`
 
 // launchHistory は課題の委譲の run（id 昇順。全部の計画の版）と保留（id 昇順）。
 type launchHistory struct {
