@@ -403,6 +403,7 @@ func (s *Store) progressFingerprint(ctx context.Context) (string, error) {
 			{"", `SELECT 'h', id, COALESCE(answered_at, '') || '|' || COALESCE(closed_at, ''), challenge_id FROM hold ORDER BY id`},
 			{CycleSidePlan, `SELECT 's', challenge_id, state, 0 FROM slice_split ORDER BY challenge_id`},
 			{CycleSideExec, `SELECT 'ci', challenge_id, create_state || '|' || create_failures || '|' || close_state || '|' || close_failures, 0 FROM challenge_issue ORDER BY challenge_id`},
+			{CycleSideExec, `SELECT 'si', challenge_id, close_state || '|' || close_failures, 0 FROM source_issue_close ORDER BY challenge_id`},
 			{CycleSideExec, `SELECT 'ri', requirement_id, close_state || '|' || close_failures, 0 FROM requirement_issue ORDER BY requirement_id`},
 		}
 		type row struct {
