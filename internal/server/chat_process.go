@@ -280,6 +280,7 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 	a.proc = p
 	a.mu.Unlock()
 	defer close(p.ready)
+	c.recordInstructions(name, inv, turn.Engine)
 	conv, err := inv.StartConversation(context.Background(), core.ChatStartInput{
 		SessionID: turn.EngineSession,
 		Engine:    turn.Engine,
@@ -300,6 +301,34 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 	p.conv = conv
 	return p, nil
 }
+
+// recordInstructions は、会話のプロセスを起動する直前に、対話の AI への指示（flywheel の分と、実行エンジンが読む指示の文書）の
+// 変更を記録する。新しい起動と送り直しの両方が start を通る。動いているプロセスへ発言を送るだけのときは呼ばない。
+// ハッシュの取得や記録に失敗しても起動は止めない（記録できなかった変更は、次の起動で改めて見つかる）。
+// 書き込みの待ち方は、会話の途中の分の書き込みと同じ（ストアが混んでいるときだけ短く数回やり直す）。
+func (c *chatRunner) recordInstructions(name string, inv core.ChatConversationInvoker, engine string) {
+	var sha string
+	if h, ok := inv.(core.ChatInstructionHasher); ok {
+		if v, err := h.ChatInstructionSHA256(); err == nil {
+			sha = v
+		}
+	}
+	// 記録の待ちで起動を長く止めない: 別に書き、一定の時間だけ待つ（間に合わなければ起動を先へ進める。記録は後で終わる）。
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.writeWithRetry(name, func(st *core.Store) error {
+			return st.RecordChatInstructions(context.Background(), engine, sha)
+		})
+	}()
+	select {
+	case <-done:
+	case <-time.After(chatRecordWait):
+	}
+}
+
+// chatRecordWait は、指示の変更の記録を起動の前に待つ上限。
+const chatRecordWait = 2 * time.Second
 
 // stopProcess はプロセスとその子を止め、終わりが記録されるまで待つ。進行中の返事は stopped になる。呼び出し元は
 // a.op を持つ。止められなければ誤りを返し、プロセスは登録したままにする（2 つ目を起動しないため）。
