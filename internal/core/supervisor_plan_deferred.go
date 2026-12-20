@@ -87,7 +87,8 @@ func loadPlanDeferral(spec string) (planDeferral, bool) {
 const planDeferralSectionLabel = "受け持たない受入基準と取り込み元の範囲"
 
 // planDeferralSection は、L の計画の判断点の入力へ足す区画（受け持たない受入基準と、取り込み元の範囲）を組み立てる。
-func planDeferralSection(d planDeferral) JudgmentDataSection {
+// noFile が真なら、承認しても起票しない（planFilesDeferred が偽。取り込み元の対応がある課題の whole の計画）。
+func planDeferralSection(d planDeferral, noFile bool) JudgmentDataSection {
 	var b strings.Builder
 	switch {
 	case d.Scope == nil:
@@ -101,11 +102,22 @@ func planDeferralSection(d planDeferral) JudgmentDataSection {
 		b.WriteString("受け持たない受入基準: 無い（承認しても起票する課題は無い）")
 		return JudgmentDataSection{Label: planDeferralSectionLabel, Content: b.String()}
 	}
-	fmt.Fprintf(&b, "受け持たない受入基準: %d 件。承認すると、これらは課題として起票される。\n", len(d.Deferred))
+	if noFile {
+		fmt.Fprintf(&b, "受け持たない受入基準: %d 件。取り込み元の Issue がある課題の範囲が全部の計画なので、承認しても課題として起票しない（残りの課題はオーナーが分けるときに作ってある）。\n", len(d.Deferred))
+	} else {
+		fmt.Fprintf(&b, "受け持たない受入基準: %d 件。承認すると、これらは課題として起票される。\n", len(d.Deferred))
+	}
 	for _, c := range d.Deferred {
 		fmt.Fprintf(&b, "- %s: %s\n  理由: %s\n", c.ID, c.Text, c.Reason)
 	}
 	return JudgmentDataSection{Label: planDeferralSectionLabel, Content: strings.TrimRight(b.String(), "\n")}
+}
+
+// planFilesDeferred は、承認する計画が受け持たない受入基準を課題として起票するか。取り込み元の対応がある課題の範囲が全部（whole・null・省略）の計画は起票しない
+// （分けるかをオーナーに聞いて残りの課題を作ってあり、起票すると同じ中身の課題が二重にできる）。取り込み元の対応が無い課題と、
+// 一部だけ（partial）の計画（S3 より前から承認待ちだったもの）は今のまま起票する。
+func planFilesDeferred(d planDeferral, hasSource bool) bool {
+	return !hasSource || (d.Scope != nil && *d.Scope == SourceIssueScopePartial)
 }
 
 // planApprovalFilingError は、承認と同じトランザクションの中の残りの起票が誤りで終わったこと。承認・executed の対処の記録・仮決めを書かずに巻き戻す印。
@@ -137,6 +149,13 @@ func (s *Store) fileDeferredCriteria(ctx context.Context, tc *transitionCtx, pla
 		return nil, fmt.Errorf("the plan version %d cannot be filed: %w", planVersion, ErrValidation)
 	}
 	filed := []string{}
+	sb, err := loadSourceBindingByChallengeID(ctx, tc.tx, tc.id)
+	if err != nil {
+		return nil, err
+	}
+	if !planFilesDeferred(d, sb != nil) {
+		return filed, nil
+	}
 	for _, c := range d.Deferred {
 		if s.fileDeferredFault != nil {
 			if err := s.fileDeferredFault(tc.tx, c.ID); err != nil {

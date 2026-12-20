@@ -205,12 +205,12 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   25594,
+		"j2.md":   27243,
 		"j3.md":   8192,
 		"j5.md":   18817,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   20225,
+		"sv.md":   20294,
 		"chat.md": 8116,
 
 		"chat_requirements.md": 4586,
@@ -1117,6 +1117,26 @@ func TestJ2Prompt_SaysTheLightFlowIsTheDefault(t *testing.T) {
 	}
 }
 
+// j2.md は、取り込み元の Issue がある課題の一部だけの計画の書き方（分けるかの問い。docs/features/partial-source-issue-scope.md の S3）を書く。
+func TestJ2Prompt_SaysHowToPlanWhenAskingWhetherToSplit(t *testing.T) {
+	ins, err := Instructions(core.JudgmentJ2)
+	if err != nil {
+		t.Fatalf("Instructions(J2): %v", err)
+	}
+	for _, c := range []struct{ ac, phrase string }{
+		{"AC-6de1a785", "取り込み元の対応がある課題の partial では、question に、この計画で扱う範囲と、残りの区切りの案"},
+		{"AC-6de1a785", "approval_brief や最後のタスクの body に残りを書いて済ませない"},
+		{"AC-23b5c139", "「分ける」なら、直された取り込み元の Issue の本文の範囲を計画にし"},
+		{"AC-23b5c139", "「分けずに全部をこの課題で扱う」なら、取り込み元の Issue の要求の全部を計画にする"},
+		{"AC-3d64aed0", "固定の印 `<!-- flywheel-original-body -->` の付いたコメントは、分ける前の本文の写しなので、計画の範囲として読まない"},
+		{"AC-e337a353", "「作らない」と理由つきで書いてあるものは、扱わなくても whole にしてよい"},
+	} {
+		if !strings.Contains(ins, c.phrase) {
+			t.Errorf("%s: j2.md does not contain %q", c.ac, c.phrase)
+		}
+	}
+}
+
 // j2.md は取り込み元の範囲（source_issue_scope）の基準を書く。partial にする基準・whole にする基準・取り込み元の対応が無い課題では書かないこと・
 // 足す形の呼び出しでは欄を変えないこと。
 func TestJ2Prompt_SaysWhenToSetTheSourceIssueScope(t *testing.T) {
@@ -1126,10 +1146,9 @@ func TestJ2Prompt_SaysWhenToSetTheSourceIssueScope(t *testing.T) {
 	}
 	for _, c := range []struct{ ac, phrase string }{
 		{"AC-5e544e95", "partial にするのは、計画が取り込み元の Issue の要求の一部だけを範囲にするとき"},
-		{"AC-5e544e95", "最初の区切りまでを計画にし、残りを最後のタスクの本文に書いたとき"},
+		{"AC-5e544e95", "最初の区切りまでを計画にしたとき"},
 		{"AC-5e544e95", "deferred_criteria があるとき"},
 		{"AC-5e544e95", "取り込み元の Issue が追跡用で、この計画の外に作業が残るとき"},
-		{"AC-5e544e95", "Issue を閉じるかを人が決めると計画に書くとき"},
 		{"AC-9b806845", "whole にするのは、この計画が終われば取り込み元の Issue の要求がすべて満たされるとき"},
 		{"取り込み元の対応が無い課題では書かない", "取り込み元の対応が無い課題では書かない（省略か null）"},
 		{"受け持たない基準の検査は取り込み元の対応がある課題だけ", "取り込み元の対応がある課題で deferred_criteria が 1 件以上あるのに whole・null・省略にすると不正"},
@@ -1245,10 +1264,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 20225 バイト（S5 の区分の節・C-210 の説明の節・ci-wait-once-before-main S1 の Linux の CI が落ちた待ちの答え方を足した本文 19925 バイトに、余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 20294 バイト（S3 の起票しない場合の説明を足し、S5 の区分の節・C-210 の説明の節・ci-wait-once-before-main S1 の Linux の CI が落ちた待ちの答え方を足した本文 19925 バイトに、余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 20225 {
-		t.Errorf("sv.md limit = %d bytes, want 20225", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 20294 {
+		t.Errorf("sv.md limit = %d bytes, want 20294", got)
 	}
 }
 
