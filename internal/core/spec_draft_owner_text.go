@@ -80,7 +80,7 @@ func specHasFileName(text string) bool {
 
 // specLineFlaw は、1 つの文 raw（前後の空白を除く前の値）の欠け・改行・長さ・混じりものを見て、外れの説明（短い文）を返す。
 // name は欄の呼び名。空も外れ。
-func specLineFlaw(name, raw string, max int) string {
+func specLineFlaw(name, raw string, limit int) string {
 	if !utf8.ValidString(raw) || strings.ContainsAny(raw, "\r\n\u0085\u2028\u2029") {
 		return name + "に改行が含まれる"
 	}
@@ -88,7 +88,7 @@ func specLineFlaw(name, raw string, max int) string {
 	if text == "" {
 		return name + "が空"
 	}
-	if n := utf8.RuneCountInString(text); n > max {
+	if n := utf8.RuneCountInString(text); n > limit {
 		return fmt.Sprintf("%sが長すぎる（%d 字）", name, n)
 	}
 	if flaw := specTextFlaw(text); flaw != "" {
