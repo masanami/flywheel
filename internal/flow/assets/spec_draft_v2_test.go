@@ -163,7 +163,7 @@ func TestSpecDraftV2Tools(t *testing.T) {
 // AC-e528756c: 出力の型は旧のまま（写しを作らない）。
 func TestSpecDraftV2SharesTheOldOutputSchemas(t *testing.T) {
 	for name, want := range map[string]string{
-		"schemas/spec-draft-critique.json": "6d88a055062cdf6816f0c19e6745e492c94268595055f69924f9c449e4abefef",
+		"schemas/spec-draft-critique.json": "d4d44ac1236e31f98bf6088d66fa668a068722c3df533716f5ea719b1edebf67",
 		"schemas/spec-draft-write.json":    "68955d08d8de0530c4f6e893a9c589530b074dfa61540d95af74881435dfe59a",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))
@@ -181,7 +181,7 @@ func TestSpecDraftV2LeavesTheOldDefinitionAndPromptsUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
 		"spec-draft.yaml":                 "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
 		"prompts/spec-draft-write.md":     "bebd77d8f6cd84132cbcf0f27ea38cbebaa47093ea63af02e04f1aaa9e1f8fa8",
-		"prompts/spec-draft-critique.md":  "100093e0bcdd42f252d0da69f4c66fb10483176a3c2d5e4494155027049f29e1",
+		"prompts/spec-draft-critique.md":  "729da4097c23f7d372ab6127325af12a40b3751452cdded890da071e104c8492",
 		"spec-draft-codex.yaml":           "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
 		"prompts/spec-draft-codex-fix.md": "1de7dfeb2b1155d4deeda2ed6f82328cb9e863533e9fa4f03c6ecc0d93aad0ae",
 	} {

@@ -65,12 +65,18 @@ const QUESTIONS: SpecDraft["questions"] = [
     options: [{ label: "選択肢の甲" }, { label: "選択肢の乙" }],
     recommended: 1,
     reason: "推奨の理由の甲",
+    title: null,
+    owner_text: null,
+    owner_text_unused_reason: null,
   },
   {
     question: "残った問いの二つめ",
     options: [{ label: "選択肢の丙" }, { label: "選択肢の丁" }],
     recommended: 2,
     reason: "推奨の理由の乙",
+    title: null,
+    owner_text: null,
+    owner_text_unused_reason: null,
   },
 ];
 
@@ -78,6 +84,9 @@ const answer = (p: Partial<SpecDraftAnswer> = {}): SpecDraftAnswer => ({
   kind: "answer",
   attempt: 1,
   question: "記録はどの表に残すか",
+  title: null,
+  choice_name: null,
+  choice_effect: null,
   answer: "いまの作業ログに残す",
   by: "supervisor",
   basis: [{ path: "docs/architecture.md", locator: "作業ログの節" }],
