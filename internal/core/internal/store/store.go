@@ -55,7 +55,8 @@ var (
 // 生の *sql.DB は公開しない（P2 と同じ理由で、呼び出し側が PRAGMA・トランザクション
 // モードの前提を壊せないようにする）。すべての読み書きは Read / Write を経由する。
 type DB struct {
-	sqlDB          *sql.DB
+	sqlDB          *sql.DB // 書き込みの接続（1 本）。マイグレーションもこちら
+	readDB         *sql.DB // 読み取りの接続（maxReadConns 本まで）。書き込みを拒む
 	path           string
 	initialVersion int
 }
@@ -69,16 +70,22 @@ func (d *DB) Path() string { return d.path }
 // os.Stat は、ストアを開く前後でファイルの状態が変わりうるため使わない）。
 func (d *DB) WasCreated() bool { return d.initialVersion == 0 }
 
-// Stats は基礎の *sql.DB の接続統計を返す（テスト専用。MaxOpenConnections の
-// 検証などに使う）。
+// Stats は書き込みの接続の統計を返す（テスト専用。MaxOpenConnections の検証などに使う）。
 func (d *DB) Stats() sql.DBStats { return d.sqlDB.Stats() }
+
+// ReadStats は読み取りの接続の統計を返す（テスト専用）。
+func (d *DB) ReadStats() sql.DBStats { return d.readDB.Stats() }
 
 // Close はストアへの接続を閉じる。
 func (d *DB) Close() error {
 	if d == nil || d.sqlDB == nil {
 		return nil
 	}
-	return d.sqlDB.Close()
+	var readErr error
+	if d.readDB != nil {
+		readErr = d.readDB.Close()
+	}
+	return errors.Join(d.sqlDB.Close(), readErr)
 }
 
 // Write は fn を 1 つのトランザクションの中で実行する。DSN の _txlock=immediate
@@ -87,11 +94,13 @@ func (d *DB) Close() error {
 // fn がエラーを返せばロールバックし、そうでなければコミットする。SQLITE_BUSY は
 // ErrBusy に写像して返す。
 func (d *DB) Write(ctx context.Context, fn func(*sql.Tx) error) error {
-	return d.execTx(ctx, nil, fn)
+	return d.execTx(ctx, d.sqlDB, nil, fn)
 }
 
-// Read は fn を 1 つの読み取り専用トランザクションの中で実行する。ReadOnly の
-// トランザクションではドライバが _txlock を無視して素の BEGIN（deferred）を
+// Read は fn を 1 つの読み取り専用トランザクションの中で、書き込みとは別の接続（読み取り用。
+// 書き込みを拒む設定）で実行する。書き込みの確定の後に始めた Read には、その値が見える。
+// Write の fn の中から Read を呼ぶと、そのトランザクションの未確定の変更は見えない（古い値を読む）。
+// ReadOnly のトランザクションではドライバが素の BEGIN（deferred）を
 // 発行するため、書き込みロックを要求しない（WAL では、別のプロセスが書き込み
 // トランザクションを保持していても読み取りは塞がれない）。SQLITE_BUSY は
 // ErrBusy に写像して返す。
@@ -100,11 +109,11 @@ func (d *DB) Write(ctx context.Context, fn func(*sql.Tx) error) error {
 // トランザクションからの書き込みは BEGIN IMMEDIATE の規約を迂回し、ロック昇格時に
 // busy_timeout で待たない SQLITE_BUSY_SNAPSHOT になりうる。
 func (d *DB) Read(ctx context.Context, fn func(*sql.Tx) error) error {
-	return d.execTx(ctx, &sql.TxOptions{ReadOnly: true}, fn)
+	return d.execTx(ctx, d.readDB, &sql.TxOptions{ReadOnly: true}, fn)
 }
 
-func (d *DB) execTx(ctx context.Context, txOpts *sql.TxOptions, fn func(*sql.Tx) error) (err error) {
-	tx, err := d.sqlDB.BeginTx(ctx, txOpts)
+func (d *DB) execTx(ctx context.Context, conn *sql.DB, txOpts *sql.TxOptions, fn func(*sql.Tx) error) (err error) {
+	tx, err := conn.BeginTx(ctx, txOpts)
 	if err != nil {
 		return classifyErr(err)
 	}
@@ -122,6 +131,9 @@ func (d *DB) execTx(ctx context.Context, txOpts *sql.TxOptions, fn func(*sql.Tx)
 	}
 	return nil
 }
+
+// maxReadConns は読み取りの接続の上限（クリティカル設計決定: 4 本まで）。
+const maxReadConns = 4
 
 // openMode は Open がファイルの不在をどう扱うかを選ぶ。
 type openMode int
@@ -152,6 +164,8 @@ type openOptions struct {
 	mode              openMode
 	migrate           migratePolicy
 	busyTimeoutMillis int
+	// readOnly は読み取りの接続の DSN にする（query_only で書き込みを拒む。_txlock は付けない）。
+	readOnly bool
 }
 
 // Open は path の SQLite ファイルを開き（無ければ作る）、次を行う:
@@ -262,7 +276,29 @@ func openWithOptions(path string, migrations []Migration, opts openOptions) (*DB
 		return nil, fmt.Errorf("store: verify pragmas on %s: %w", path, err)
 	}
 
-	return &DB{sqlDB: sqlDB, path: path, initialVersion: version}, nil
+	// 読み取りの接続は、マイグレーションと版の判定（上）が済んだ後に開く。
+	readDB, err := sql.Open("sqlite", dsnFor(path, openOptions{
+		mode:              modeExistingOnly,
+		busyTimeoutMillis: opts.busyTimeoutMillis,
+		readOnly:          true,
+	}))
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("store: open read connections of %s: %w", path, classifyErr(err))
+	}
+	readDB.SetMaxOpenConns(maxReadConns)
+	if err := verifyPragmas(readDB, opts.busyTimeoutMillis); err != nil {
+		_ = readDB.Close()
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("store: verify pragmas on read connection of %s: %w", path, err)
+	}
+	if err := verifyWAL(readDB); err != nil {
+		_ = readDB.Close()
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("store: verify journal_mode on read connection of %s: %w", path, err)
+	}
+
+	return &DB{sqlDB: sqlDB, readDB: readDB, path: path, initialVersion: version}, nil
 }
 
 func readUserVersion(db *sql.DB) (int, error) {
@@ -283,6 +319,19 @@ func setJournalModeWAL(db *sql.DB) error {
 	}
 	if !strings.EqualFold(mode, "wal") {
 		return fmt.Errorf("journal_mode = %q after requesting WAL, want wal", mode)
+	}
+	return nil
+}
+
+// verifyWAL は接続の journal_mode が wal であることを読み戻して確認する（読み取りの接続用。
+// 設定はせず、書き込みの接続が済ませた WAL を確かめる）。
+func verifyWAL(db *sql.DB) error {
+	var mode string
+	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
+		return err
+	}
+	if !strings.EqualFold(mode, "wal") {
+		return fmt.Errorf("journal_mode = %q, want wal", mode)
 	}
 	return nil
 }
@@ -333,7 +382,11 @@ func dsnFor(path string, opts openOptions) string {
 	q := url.Values{}
 	q.Set("_busy_timeout", fmt.Sprintf("%d", opts.busyTimeoutMillis))
 	q.Set("_foreign_keys", "1")
-	q.Set("_txlock", "immediate")
+	if opts.readOnly {
+		q.Add("_pragma", "query_only(1)")
+	} else {
+		q.Set("_txlock", "immediate")
+	}
 	if opts.mode == modeExistingOnly {
 		q.Set("mode", "rw")
 	}
