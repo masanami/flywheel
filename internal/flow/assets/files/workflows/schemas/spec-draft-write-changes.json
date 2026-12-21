@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "outcome",
+    "summary",
+    "started_from",
+    "changes",
+    "unasked",
+    "questions"
+  ],
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "failure"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "started_from": {
+      "type": "string",
+      "enum": [
+        "new",
+        "existing"
+      ],
+      "description": "実行の始めに draft_file があったか（existing）、無かったか（new）"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "section",
+          "point"
+        ],
+        "properties": {
+          "section": {
+            "type": "string",
+            "minLength": 1
+          },
+          "point": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "既存の下書きを直したときの、直した所の一覧（節と要点）。新しく書いたときは空"
+    },
+    "unasked": {
+      "type": "array",
+      "maxItems": 0,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "section",
+          "point",
+          "note"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "writing",
+              "implementation",
+              "minor"
+            ]
+          },
+          "section": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "point": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "この段階では打ち切る点を持たない。常に空"
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 0,
+      "items": {
+        "type": "object",
+        "required": [
+          "question",
+          "options",
+          "recommended",
+          "reason"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "required": [
+                "label"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "recommended": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "推奨する選択肢の、options の中の位置（1 から数える。options の件数以下）"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "常に空"
+    }
+  },
+  "additionalProperties": false
+}
