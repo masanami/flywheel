@@ -3,7 +3,8 @@ package core
 // このファイルは、上げるフロー（merge-to-default の 2 本）の入力 owner_note を組み立てる
 // （docs/features/resume-after-promotion-stop.md §3「回答を、直す AI に渡す」）。
 //
-// 入れるのは、この課題が main に入るまでの、上げる途中の問いとオーナーの回答の組。完了の前の保留（理由 reflect_failed）と、完了の後の
+// 入れるのは、この課題が main に入るまでの、上げる途中の問いとオーナーの回答の組。完了の前の保留（理由 reflect_failed と、上げる依頼の待ちを写した
+// 保留〔理由 contract_stopped で、保留を立てた run が上げる依頼のもの〕）と、完了の後の
 // 反映の操作の問い（operation_question）の両方から集め、古い順に全部入れる（前の回答を落とさない）。前に main へ入った分と、上げる途中でない
 // 保留の回答は入れない。
 //
@@ -81,8 +82,13 @@ func collectOwnerNoteItems(ctx context.Context, tx *sql.Tx, cid int64) ([]ownerN
 	}
 	var items []ownerNoteItem
 
-	rows, err := tx.QueryContext(ctx, `SELECT id, question, raised_at, answer, answered_at, answered_by, answered_channel, answered_verification, answer_option
-		FROM hold WHERE challenge_id = ? AND reason = ? AND answer IS NOT NULL ORDER BY id`, cid, string(holdReasonReflectFailed))
+	// 完了の前の保留は 2 種類: 上げる依頼を始められなかった（reflect_failed）と、上げる依頼の待ちを写した保留（contract_stopped で、保留を立てた run が
+	// 上げる依頼のもの）。後者は、待ちへの回答を返すと wait_hold_id が外れるので、残る記録（hold.run_id が指す run の reflect の印）で見分ける。
+	// タスクの実行の contract_stopped の保留は入れない。
+	rows, err := tx.QueryContext(ctx, `SELECT id, question, raised_at, answer, answered_at, answered_by, answered_channel, answered_verification, answer_option, options, reason
+		FROM hold WHERE challenge_id = ? AND answer IS NOT NULL
+		AND (reason = ? OR (reason = ? AND run_id IN (SELECT id FROM run WHERE challenge_id = ? AND reflect = 1))) ORDER BY id`,
+		cid, string(holdReasonReflectFailed), string(holdReasonContractStopped), cid)
 	if err != nil {
 		return nil, err
 	}
@@ -91,14 +97,26 @@ func collectOwnerNoteItems(ctx context.Context, tx *sql.Tx, cid int64) ([]ownerN
 			id                                 int64
 			question, raisedAt, answer         string
 			answeredAt, by, channel, verif, op sql.NullString
+			rawOpts, reason                    sql.NullString
 		)
-		if err := rows.Scan(&id, &question, &raisedAt, &answer, &answeredAt, &by, &channel, &verif, &op); err != nil {
+		if err := rows.Scan(&id, &question, &raisedAt, &answer, &answeredAt, &by, &channel, &verif, &op, &rawOpts, &reason); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		it := ownerNoteItem{ref: fmt.Sprintf("H-%d", id), question: question, answer: answer, option: op.String,
+		it := ownerNoteItem{ref: fmt.Sprintf("H-%d", id), question: question, answer: answer,
 			ownerRoute: holdAnsweredBy(by, channel, verif) == contractAnsweredByOwner, source: answerSourceText(by, channel, verif)}
 		it.option = "保留への回答"
+		if reason.String == string(holdReasonContractStopped) && op.Valid && op.String != "" {
+			// 上げる依頼の待ちへの回答は、選んだ選択肢と添えた文に分ける。「やめる」は入れない（操作の問いと同じ）。
+			if given, err := splitHoldAnswer(answer, op, rawOpts); err == nil {
+				if given.Choice == OperationQuestionAbort {
+					continue
+				}
+				if l, ok := operationQuestionDefaultLabels[given.Choice]; ok {
+					it.option, it.answer = l, given.Note
+				}
+			}
+		}
 
 		if it.raisedAt, err = parseTimestamp(raisedAt); err != nil {
 			_ = rows.Close()

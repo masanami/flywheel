@@ -87,6 +87,15 @@ func endedFailureText(code string, rep *ContractRunReport) string {
 // replyTextNotice は、回答の文が上げるフローの直す AI に渡らない委譲先（form: cli）の問いに足す文。
 const replyTextNotice = "\n\nこの委譲先は form: cli で、宣言の commands.reflect に回答を差し込む口が無いので、回答の文は直す AI に渡りません。"
 
+// cliNoteNotice は、待ちの選択肢に添えた文が直す AI に渡らない委譲先（form: cli）の、検査の失敗の待ちの問いに足す文。
+const cliNoteNotice = "\n\nこの委譲先は form: cli で、回答の文は直す AI に渡りません。"
+
+// connectorIsCLIForm は、宣言 d の接続 id が form: cli か。宣言に見つからない・宣言が無いときは偽（flow として扱う。これまでの扱い）。
+func connectorIsCLIForm(d *ConnectorsDeclaration, id string) bool {
+	c, err := findCLIConnector(d, id)
+	return err == nil && c.Form != ConnectorFormFlow
+}
+
 func draftEndedOperationQuestion(code string, rep *ContractRunReport, connector *Connector) operationQuestionDraft {
 	flowForm := connector != nil && connector.Form == ConnectorFormFlow
 	reason := endedFailureText(code, rep)
@@ -94,10 +103,17 @@ func draftEndedOperationQuestion(code string, rep *ContractRunReport, connector 
 		reason += replyTextNotice
 	}
 	return operationQuestionDraft{reason: reason, options: []OperationQuestionOption{
-		{ID: OperationQuestionRetry, Label: "回答を付けて上げ直す", AcceptsNote: flowForm,
-			Effect: "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は、この問いと一緒に直す AI へ渡る。"},
+		{ID: OperationQuestionRetry, Label: "回答を付けて上げ直す", AcceptsNote: flowForm, Effect: retryEffect(flowForm)},
 		{ID: OperationQuestionAbort, Label: "やめる", Effect: "上げる依頼を取り消し、main へのマージの操作を承認待ちへ戻す。課題は完了のまま。"},
 	}}
+}
+
+// retryEffect は「回答を付けて上げ直す」を選ぶと何が起きるか。form: cli は文が直す AI に渡らないので、渡るとは書かない。
+func retryEffect(flowForm bool) string {
+	if flowForm {
+		return "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は、この問いと一緒に直す AI へ渡る。"
+	}
+	return "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は直す AI には渡らない（この委譲先は form: cli）。"
 }
 
 func isEndedWaitKey(key string) bool { return strings.HasPrefix(key, endedWaitKeyPrefix) }
@@ -214,8 +230,19 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 		if err := s.closeRestartQuestion(ctx, pending.ID, OperationQuestionClosedStartFailed, now()); err != nil {
 			return releaseJudgment{}, err
 		}
+		flowForm := true
+		_ = s.db.Read(ctx, func(tx *sql.Tx) error {
+			var connID string
+			if err := tx.QueryRowContext(ctx, `SELECT connector_id FROM contract_run WHERE id = ?`, pending.ContractRunID).Scan(&connID); err == nil {
+				flowForm = !connectorIsCLIForm(opts.Connectors, connID)
+			}
+			return nil
+		})
+		if !flowForm {
+			reason += cliNoteNotice
+		}
 		draft := operationQuestionDraft{reason: reason, options: []OperationQuestionOption{
-			{ID: OperationQuestionRetry, Label: "回答を付けて上げ直す", Effect: "回答の文を必須にして、承認を保ったまま、新しい上げる依頼をもう一度始める。"},
+			{ID: OperationQuestionRetry, Label: "回答を付けて上げ直す", Effect: "回答の文を必須にして、承認を保ったまま、新しい上げる依頼をもう一度始める。" + map[bool]string{true: "", false: "回答の文は直す AI には渡らない（この委譲先は form: cli）。"}[flowForm]},
 			{ID: OperationQuestionAbort, Label: "やめる", Effect: "main へのマージの操作を承認待ちへ戻す。課題は完了のまま。"},
 		}}
 		if _, err := s.ensureOperationQuestion(ctx, row.ID, pending.ContractRunID, endedWaitKeyPrefix+"start_failed", draft, now()); err != nil {

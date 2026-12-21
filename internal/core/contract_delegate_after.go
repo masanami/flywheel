@@ -538,6 +538,10 @@ func (s *Store) pollOneBody(ctx context.Context, in ContractPollInput, row *cont
 		if gateHold != 0 {
 			return s.resolveOwnerGate(ctx, in, row, connector, binding, planVersion, cycleID, gateHold)
 		}
+		// 完了の前の上げる依頼の待ちが、文つきの「直す」を受け取らないときは、文を捨てて再開せず、依頼を取り消す（回答は保留に残り、上げ直す依頼の owner_note に入る）。
+		if crep, handled, err := s.cancelReflectForFixNote(ctx, in, row, connector, binding, planVersion, cycleID); err != nil || handled {
+			return crep, err
+		}
 		a, ok, err := s.loadContractAnswer(ctx, row, func(answer contractAnswer) error {
 			// 答えを返すと決める（結び付きを外す）前に、resume の引数を埋められることを確かめる（埋められないまま答えを失わない）。
 			// 答えが無い状態の確認（status）では resume の引数を確かめない（取り込み元を要するのが resume だけの宣言でも状態を読める）。

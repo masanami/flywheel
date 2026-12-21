@@ -254,7 +254,10 @@ type operationQuestionDraft struct {
 
 // draftOperationQuestion は検査の失敗の待ち ra を、問いの理由と選択肢にする。理由は、フローの待ちの owner_text の状況（何の検査が落ちたか）と、
 // 待ちの詳細（落ちた出力の末尾）。選択肢の文は owner_text から取り、無ければ既定の文にする。land・承認は選択肢に入れない。
-func draftOperationQuestion(ra *ContractRequestedAction) operationQuestionDraft {
+//
+// flowForm が偽（form: cli の接続）で、待ちが「直す」の添え書きを受けない（note_options に fix が無い）なら、文は直す AI に渡らない
+// （取り消して上げ直しても、宣言に回答を差し込む口が無い）ので、理由にそのことを書く。
+func draftOperationQuestion(ra *ContractRequestedAction, flowForm bool) operationQuestionDraft {
 	var parts []string
 	if ra.OwnerText != nil {
 		if v := strings.TrimSpace(ra.OwnerText.Situation); v != "" {
@@ -288,6 +291,9 @@ func draftOperationQuestion(ra *ContractRequestedAction) operationQuestionDraft 
 	}
 	if d.reason == "" {
 		d.reason = "上げるフローが検査の失敗で止まっています"
+	}
+	if !flowForm && hasOption(ra.Options, OperationQuestionFix) && !hasOption(ra.NoteOptions, OperationQuestionFix) {
+		d.reason += cliNoteNotice + "「直す」に文を添えても受け付けません（文なしで答えてください）。"
 	}
 	return d
 }
@@ -342,7 +348,8 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 		now = s.currentTime
 	}
 	j := releaseJudgment{observedHead: observed, route: run.route()}
-	draft := draftOperationQuestion(ra)
+	flowForm := !connectorIsCLIForm(opts.Connectors, run.row.ConnectorID)
+	draft := draftOperationQuestion(ra, flowForm)
 	key := operationWaitKey(ra)
 	q, err := s.ensureOperationQuestion(ctx, row.ID, run.row.ID, key, draft, now())
 	if err != nil {
@@ -360,7 +367,9 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 		j.detail = "the owner chose to abort the release at the question " + formatOperationID(row.ID)
 		return j, nil
 	case OperationQuestionFix, OperationQuestionRerun:
-		if q.Answer.Text != "" && q.Answer.Option == OperationQuestionFix && !hasOption(ra.NoteOptions, OperationQuestionFix) {
+		// form: cli の接続は、取り消して上げ直しても文が届かないので、この道に入れない（文つきの「直す」は、回答を記録する前に断る。
+		// 断る前に記録された回答は、これまでどおり選択だけを返し、届かなかった文を残す）。
+		if flowForm && strings.TrimSpace(q.Answer.Text) != "" && q.Answer.Option == OperationQuestionFix && !hasOption(ra.NoteOptions, OperationQuestionFix) {
 			// 「直す」が添え書きを受けない（受けると確かめられない）待ちに文が付いている（文を受け取らない「やり直す」の文は、これまでどおり送って、届かなかったことを残す）。
 			// 文を捨てて再開しない。その依頼を取り消し、文を owner_note に入れて、同じ道で上げ直す。
 			if note := s.cancelReleaseRunNote(ctx, opts, run, nil); note != "" {
@@ -513,6 +522,17 @@ func (s *Store) ExecuteOperationAnswer(ctx context.Context, req OperationAnswerR
 		o, ok := findQuestionOption(q, req.Option)
 		if !ok {
 			return fmt.Errorf("%w: %q is not an option of the question of %s", ErrValidation, req.Option, req.OperationID)
+		}
+		if o.ID == OperationQuestionFix && strings.TrimSpace(req.Text) != "" && !o.AcceptsNote {
+			// 文を受けない待ちへの文つきの「直す」。flow の接続は、取り消して文つきで上げ直す。cli の接続は、取り消して上げ直しても文が届かないので、
+			// 何も記録せずに理由を返して断る。
+			var connID string
+			if err := tx.QueryRowContext(ctx, `SELECT connector_id FROM contract_run WHERE id = ?`, q.ContractRunID).Scan(&connID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if connectorIsCLIForm(opts.Connectors, connID) {
+				return fmt.Errorf("%w: the connector of %s is form: cli, so the answer text would not reach the AI that fixes the problem (nothing was recorded); answer %q without text, or answer in a way that needs no text", ErrValidation, req.OperationID, req.Option)
+			}
 		}
 		if o.ID == OperationQuestionRetry && strings.TrimSpace(req.Text) == "" {
 			return fmt.Errorf("%w: %q of %s needs the answer text (--answer): it is passed to the AI that fixes the problem", ErrValidation, req.Option, req.OperationID)
