@@ -460,6 +460,9 @@ func (e *Engine) NoteDelivered(u *runstate.Unit, input string) bool {
 	return passesNote(step.OnFor(input))
 }
 
+// PassesNote は、遷移 t が添え書き（$gate.note）を次のステップへ渡すか（使い切ったときの行き先を含む）。t が nil なら偽。
+func PassesNote(t *workflow.Transition) bool { return passesNote(t) }
+
 func passesNote(t *workflow.Transition) bool {
 	if t == nil {
 		return false

@@ -28,7 +28,7 @@ func failedGateWait(gate string, options ...string) ContractLaunchOutput {
 	}
 	return contractOut(ContractStateWaiting, nil, func(st *ContractStatus) {
 		st.RequestedAction = &ContractRequestedAction{
-			Kind: "answer", Decider: "any", Options: options, RunRecordBasis: true,
+			Kind: "answer", Decider: "any", Options: options, RunRecordBasis: true, NoteOptions: []string{"fix"},
 			Text: fmt.Sprintf("検査が落ちた [gate %s, unit main]\n--- FAIL: TestSomething\nexit status 1", gate),
 			OwnerText: &ContractOwnerText{Situation: situation, Options: map[string]ContractOwnerOption{
 				"fix":   {Label: "試験を直す", Effect: "直してから検査をやり直す"},

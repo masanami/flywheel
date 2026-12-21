@@ -58,6 +58,8 @@ type OperationQuestionOption struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
 	Effect string `json:"effect"`
+	// AcceptsNote は、この選択肢に添えた文が上げるフローの次のステップへ渡ること（待ちの note_options に入っているとき）。
+	AcceptsNote bool `json:"accepts_note,omitempty"`
 }
 
 // OperationQuestionAnswer は操作の問いへの回答の記録。
@@ -267,7 +269,7 @@ func draftOperationQuestion(ra *ContractRequestedAction) operationQuestionDraft 
 		if !hasOption(ra.Options, id) {
 			continue
 		}
-		o := OperationQuestionOption{ID: id, Label: operationQuestionDefaultLabels[id]}
+		o := OperationQuestionOption{ID: id, Label: operationQuestionDefaultLabels[id], AcceptsNote: hasOption(ra.NoteOptions, id)}
 		if ra.OwnerText != nil {
 			if t, ok := ra.OwnerText.Options[id]; ok {
 				if v := strings.TrimSpace(t.Label); v != "" {
@@ -380,6 +382,15 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 		j.detail = "the owner chose to abort the release at the question " + formatOperationID(row.ID)
 		return j, nil
 	case OperationQuestionFix, OperationQuestionRerun:
+		if q.Answer.Text != "" && q.Answer.Option == OperationQuestionFix && !hasOption(ra.NoteOptions, OperationQuestionFix) {
+			// 「直す」が添え書きを受けない（受けると確かめられない）待ちに文が付いている（文を受け取らない「やり直す」の文は、これまでどおり送って、届かなかったことを残す）。文を捨てて再開せず、再開を呼ばずに断る。
+			// 回答を未回答へ戻し、オーナーが文なしで（または別の選択肢で）答え直せるようにする。
+			if err := s.resetOperationQuestionAnswer(ctx, q.ID); err != nil {
+				return releaseJudgment{}, err
+			}
+			j.detail = fmt.Sprintf("did not return the owner's answer: the wait does not pass a note to the next step at %q, so the text would be dropped; the answer was cleared and the question %s waits for a new answer (without the text, or another option)", OperationQuestionFix, formatOperationID(row.ID))
+			return j, nil
+		}
 		rep, why, err := s.releaseContractCommand(ctx, opts, run, "resume",
 			contractFill{Answer: contractAnswer{Choice: q.Answer.Option, Note: q.Answer.Text, AnsweredBy: contractAnsweredByOwner}}, true)
 		if err != nil {
@@ -411,6 +422,16 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 		return j, nil
 	}
 	return releaseJudgment{}, fmt.Errorf("core: operation question %d has an unknown answer %q", q.ID, q.Answer.Option)
+}
+
+// resetOperationQuestionAnswer は、まだ上げる依頼へ送っていない回答を未回答へ戻す（問いは開いたまま）。
+func (s *Store) resetOperationQuestionAnswer(ctx context.Context, qid int64) error {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE operation_question SET answer_option = NULL, answer_text = NULL, answered_at = NULL, answered_by = NULL, answered_channel = NULL,
+			answered_verification = NULL, relay_session = NULL, relay_quote = NULL WHERE id = ? AND closed_at IS NULL AND handed_at IS NULL`, qid)
+		return err
+	})
+	return classifyReadWriteErr(err)
 }
 
 // OperationAnswerPreview は答える前に示す要約の材料。
@@ -521,8 +542,12 @@ func (s *Store) ExecuteOperationAnswer(ctx context.Context, req OperationAnswerR
 		if req.QuestionID != 0 && req.QuestionID != q.ID {
 			return ErrConflict
 		}
-		if _, ok := findQuestionOption(q, req.Option); !ok {
+		o, ok := findQuestionOption(q, req.Option)
+		if !ok {
 			return fmt.Errorf("%w: %q is not an option of the question of %s", ErrValidation, req.Option, req.OperationID)
+		}
+		if req.Text != "" && o.ID == OperationQuestionFix && !o.AcceptsNote {
+			return fmt.Errorf("%w: %q of %s does not pass a text to the release flow, so the text would be dropped; answer without --answer, or choose another option", ErrValidation, req.Option, req.OperationID)
 		}
 		sess, quote := att.relayColumns()
 		res, err := tx.ExecContext(ctx, `UPDATE operation_question SET answer_option = ?, answer_text = ?, answered_at = ?, answered_by = ?, answered_channel = ?,

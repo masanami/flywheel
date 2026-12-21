@@ -97,6 +97,8 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 			// owner_text・prior_answers は任意。形が合わないときは、その欄の全体だけを無いものとして読む（契約の読みの成否・もう一方の欄には影響しない）。
 			OwnerText    json.RawMessage `json:"owner_text"`
 			PriorAnswers json.RawMessage `json:"prior_answers"`
+			// note_options は任意の文字列の並び（選ぶと添え書きが次のステップへ渡る選択肢）。形が合わないときは、欄が無いもの（どれも受けると確かめられない）として読む。
+			NoteOptions json.RawMessage `json:"note_options"`
 		}
 		if err := json.Unmarshal(raw.RequestedAction, &ra); err != nil {
 			return nil, false
@@ -107,7 +109,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 		} // 文字列以外は省略扱い
 		st.RequestedAction = &core.ContractRequestedAction{QuestionTitle: title, Kind: ra.Kind, Decider: ra.Decider, Text: ra.Text, Options: ra.Options,
 			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget, RunRecordBasis: ra.RunRecordBasis, DelegateInputs: ra.DelegateInputs, GateOpenedAt: ra.GateOpenedAt,
-			OwnerText: decodeOwnerText(ra.OwnerText, ra.Options), PriorAnswers: decodePriorAnswers(ra.PriorAnswers)}
+			OwnerText: decodeOwnerText(ra.OwnerText, ra.Options), PriorAnswers: decodePriorAnswers(ra.PriorAnswers), NoteOptions: decodeNoteOptions(ra.NoteOptions)}
 	}
 	for _, a := range raw.Artifacts {
 		art := core.ContractArtifact{Kind: a.Kind, Ref: a.Ref}
@@ -542,6 +544,15 @@ func decodeOwnerText(raw json.RawMessage, options []string) *core.ContractOwnerT
 		if _, ok := out.Options[o]; !ok {
 			return nil
 		}
+	}
+	return out
+}
+
+// decodeNoteOptions は requested_action.note_options を読む。文字列の並び以外は nil（欄が無いものとして扱う）。
+func decodeNoteOptions(raw json.RawMessage) []string {
+	var out []string
+	if len(raw) == 0 || json.Unmarshal(raw, &out) != nil {
+		return nil
 	}
 	return out
 }

@@ -86,6 +86,9 @@ type ContractRequestedAction struct {
 	// PriorAnswers は、契約の requested_action.prior_answers（任意。同じ実行・同じ関門に前に答えた値ごとの回数。1 以上）。
 	// 欄が無い・形が合わないときは nil。
 	PriorAnswers map[string]int
+	// NoteOptions は、契約の requested_action.note_options（任意。options のうち、選ぶと添え書きが次のステップへ渡るもの）。
+	// 欄が無い・形が合わないときは nil（どの選択肢も、添え書きを受けると確かめられない）。
+	NoteOptions []string
 }
 
 // ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と
