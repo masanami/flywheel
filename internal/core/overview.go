@@ -752,7 +752,7 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 				h.Options = opts
 			}
 		}
-		specQs, err := specQuestionsForCheck(draftReason, draftQs)
+		specQs, err := specQuestionsForCheck(draftReason, draftQs, h.Options)
 		if err != nil {
 			return nil, err
 		}

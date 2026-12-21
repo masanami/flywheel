@@ -276,6 +276,12 @@ function SpecAnswerButtons({
     sendingNow || state.staleChecks[hold.hold_id] === check || blocked;
   const differs = hasChangedChoice(questions, choices);
   if (phase.kind === "accepted") return null;
+  // 保存した「選ぶとどうなるか」（上限の後の保留は、書き直さず計画へ進むと書く）。
+  // 保存した文は「<答え方>。<その後に起きること>」の形。答え方はボタンごとに違うので、最初の文を除いた、その後に起きることだけを使う。
+  const stored =
+    hold.explanation?.options.find((o) => o.id === ANSWER_OPTION)?.effect ?? "";
+  const cut = stored.indexOf("。");
+  const effect = cut >= 0 ? stored.slice(cut + 1) : "";
   const label =
     mode === "selected" ? SELECTED_ANSWERS_LABEL : ALL_RECOMMENDED_LABEL;
   return (
@@ -290,7 +296,9 @@ function SpecAnswerButtons({
           >
             {ALL_RECOMMENDED_LABEL}
           </button>
-          <p className="hold-option-note">どの問いもおすすめで答えます。</p>
+          <p className="hold-option-note">
+            どの問いもおすすめで答えます。{effect}
+          </p>
         </li>
         <li className="card" data-option={ANSWER_OPTION}>
           <button
@@ -301,7 +309,9 @@ function SpecAnswerButtons({
           >
             {SELECTED_ANSWERS_LABEL}
           </button>
-          <p className="hold-option-note">問いごとに選んだ答えで答えます。</p>
+          <p className="hold-option-note">
+            問いごとに選んだ答えで答えます。{effect}
+          </p>
         </li>
       </ul>
       {mode !== null ? (

@@ -590,3 +590,136 @@ it("課題の詳細でも、問いごとに選んで 1 回の要求で答えら�
     ],
   });
 });
+
+// 回数の上限の保留（core が保存する実際の文）。選択肢は answer・skip の 2 つ。
+const LIMIT_HAPPENED =
+  "下書きづくりの回数の上限に達しました。次の 2 件に答えると、いまの下書きと答えを合わせて計画へ進みます。下書きは書き直しません。";
+const LIMIT_EFFECT =
+  "問いに、選んだ答え（選ばなければおすすめ）のとおり答えます。下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます";
+const NORMAL_EFFECT =
+  "問いに、おすすめのとおり答えます。答えを入れて仕様の下書きを書き直し、計画へ進みます";
+const limitHold = (happened: string, effect: string): Hold => ({
+  ...specHold("H-1", ["answer", "skip"]),
+  check: "chk-1",
+  explanation: {
+    version: 1,
+    source: "prepared",
+    prepared_reason: "用意した文を出しています",
+    title: "取り消しの範囲（ほか1問）",
+    happened,
+    assessment: "",
+    recommendation: null,
+    options: [
+      { id: "answer", label: "問いに答える", effect },
+      {
+        id: "skip",
+        label: "仕様の文書なしで計画する",
+        effect: "仕様の文書を使わずに、計画を作ります",
+      },
+    ],
+  },
+});
+const ownerQuestion = (n: number): SpecDraft["questions"][number] => ({
+  title: `題名 ${n}`,
+  question: `全文の問い ${n}`,
+  options: [{ label: `全文の案 ${n}-A` }, { label: `全文の案 ${n}-B` }],
+  recommended: 1,
+  reason: `全文の理由 ${n}`,
+  owner_text_unused_reason: null,
+  owner_text: {
+    why: `なぜ ${n}`,
+    now: `いま ${n}`,
+    recommended_reason: `おすすめの理由 ${n}`,
+    options: [
+      { name: `案 ${n}-A`, effect: `結果 ${n}-A`, decision_change: null },
+      { name: `案 ${n}-B`, effect: `結果 ${n}-B`, decision_change: null },
+    ],
+  },
+});
+
+it("回数の上限の保留（answer・skip）は課題の詳細でも、問いの中身が読め、「いまの下書きで計画へ進む」が出ず、選び直した答えが 1 回で送られる", async () => {
+  const h = limitHold(LIMIT_HAPPENED, LIMIT_EFFECT);
+  const url = `${BASE}/challenges/C-1/holds/H-1/answer`;
+  const { root, requests } = await open(
+    questionDetail(
+      {
+        hold_reason: "spec_attempt_limit",
+        attempts: 3,
+        questions: [ownerQuestion(1), ownerQuestion(2)],
+      },
+      [h],
+    ),
+    { [`POST ${url}`]: { hold: h, cycle: { started: false } } },
+  );
+  const spec = within(root).getByTestId("spec-hold");
+  expect(within(spec).getByTestId("spec-hold-happened").textContent).toBe(
+    LIMIT_HAPPENED,
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(items).toHaveLength(2);
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-title"),
+  ).toHaveTextContent("1. 題名 1");
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-why"),
+  ).toHaveTextContent("なぜ 1");
+  expect(
+    within(items[1] as HTMLElement).getByTestId("spec-hold-now"),
+  ).toHaveTextContent("いま 2");
+  expect(within(spec).queryByText("いまの下書きで計画へ進む")).toBeNull();
+  const radios = within(spec).getAllByTestId(
+    "spec-hold-choice",
+  ) as HTMLInputElement[];
+  fireEvent.click(radios[3] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  const send = within(spec).getByTestId("hold-confirm-send");
+  await act(async () => {
+    fireEvent.click(send);
+  });
+  const posts = requests.filter((r) => r.method === "POST" && r.url === url);
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "chk-1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 2 },
+    ],
+  });
+});
+
+it.each([
+  [
+    "上限に達していない保留",
+    NORMAL_EFFECT,
+    "答えを入れて仕様の下書きを書き直し、計画へ進みます",
+    "spec_question",
+  ],
+  [
+    "回数の上限の保留",
+    LIMIT_EFFECT,
+    "下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます",
+    "spec_attempt_limit",
+  ],
+] as const)(
+  "答えるボタンの下の説明は、%s でもそのボタンの答え方とその後だけになる",
+  async (_name, effect, after, reason) => {
+    const { root } = await open(
+      questionDetail(
+        {
+          hold_reason: reason,
+          attempts: reason === "spec_attempt_limit" ? 3 : 1,
+          questions: [ownerQuestion(1), ownerQuestion(2)],
+        },
+        [limitHold("何が起きたか", effect)],
+      ),
+    );
+    const notes = within(root)
+      .getByTestId("spec-answer-buttons")
+      .querySelectorAll(".hold-option-note");
+    expect([...notes].map((n) => n.textContent)).toEqual([
+      `どの問いもおすすめで答えます。${after}`,
+      `問いごとに選んだ答えで答えます。${after}`,
+    ]);
+  },
+);

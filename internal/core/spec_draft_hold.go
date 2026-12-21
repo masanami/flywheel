@@ -29,6 +29,22 @@ var specDraftOptionLabels = map[string]string{
 	specDraftOptionSkip:    "仕様の文書なしで計画する",
 }
 
+// specDraftAttemptLimitAnswerLabel は、回数の上限に達した後の保留の選択肢 answer の見出し。
+const specDraftAttemptLimitAnswerLabel = "問いに答える"
+
+// specDraftHoldTakesAnswers は、理由 reason・選択肢 opts の下書きづくりの保留が、問いごとの答えを受ける（画面で問いを読んで選べる）保留か。
+// 問いの保留はすべて受ける。回数の上限の保留は、選択肢 answer を持つ（この変更の後に作られた）ものだけ。前からある上限の保留
+// （proceed と skip だけ）と失敗の保留は受けない。
+func specDraftHoldTakesAnswers(reason SpecDraftHoldReason, opts []HoldOption) bool {
+	switch reason {
+	case SpecDraftHoldQuestion:
+		return true
+	case SpecDraftHoldAttemptLimit:
+		return slices.ContainsFunc(opts, func(o HoldOption) bool { return o.ID == specDraftOptionAnswer })
+	}
+	return false
+}
+
 // maxSpecStepSummaryRunes は、保留の問いの文に載せる、失敗したステップの要約の文字数の上限。
 const maxSpecStepSummaryRunes = 500
 
@@ -137,18 +153,27 @@ func (h specDraftHold) validate() error {
 func (h specDraftHold) holdOptions(attempts int) []HoldOption {
 	var ids []string
 	switch {
+	case h.Reason == SpecDraftHoldAttemptLimit:
+		// 上限に達した後に作る保留は、問いに答える（下書きは書き直さず計画へ進む）と、仕様の文書なしで計画する。proceed は出さない。
+		ids = []string{specDraftOptionAnswer, specDraftOptionSkip}
 	case h.Reason == SpecDraftHoldQuestion:
 		ids = []string{specDraftOptionAnswer}
 	case h.Reason == SpecDraftHoldFailed && attempts < SpecDraftMaxAttempts:
 		ids = []string{specDraftOptionRetry}
 	}
-	if h.Reason != SpecDraftHoldFailed || h.DraftExists {
+	if h.Reason != SpecDraftHoldFailed && h.Reason != SpecDraftHoldAttemptLimit || h.Reason == SpecDraftHoldFailed && h.DraftExists {
 		ids = append(ids, specDraftOptionProceed)
 	}
-	ids = append(ids, specDraftOptionSkip)
+	if h.Reason != SpecDraftHoldAttemptLimit {
+		ids = append(ids, specDraftOptionSkip)
+	}
 	opts := make([]HoldOption, len(ids))
 	for i, id := range ids {
-		opts[i] = HoldOption{ID: id, Label: specDraftOptionLabels[id]}
+		label := specDraftOptionLabels[id]
+		if h.Reason == SpecDraftHoldAttemptLimit && id == specDraftOptionAnswer {
+			label = specDraftAttemptLimitAnswerLabel
+		}
+		opts[i] = HoldOption{ID: id, Label: label}
 	}
 	return opts
 }
@@ -263,9 +288,9 @@ func raiseSpecDraftHold(ctx context.Context, tc *transitionCtx, h specDraftHold)
 		}
 	}
 	input := HoldOptionsInput{FallbackTitle: title, Options: options, Required: true}
-	if h.Reason == SpecDraftHoldQuestion {
-		// 上限に達していない問いの保留だけ、見出しと説明を、保留を作る同じ書き込みで残す（これが新しい見せ方の印）。
-		// 上限に達した保留と失敗の保留には、この段では説明を残さない。
+	if h.Reason == SpecDraftHoldQuestion || h.Reason == SpecDraftHoldAttemptLimit {
+		// 問いの保留と回数の上限の保留は、見出しと説明を、保留を作る同じ書き込みで残す（これが新しい見せ方の印）。
+		// 失敗の保留には残さない。
 		input.QuestionTitle = specDraftHoldHeading(h.Questions)
 		input.prepared = h.preparedExplanation()
 	}
@@ -305,9 +330,19 @@ var specDraftOptionEffects = map[string]string{
 
 // preparedExplanation は、問いの保留に保存する説明の材料（何が起きたかと、選択肢ごとの選ぶとどうなるか）。
 func (h specDraftHold) preparedExplanation() *preparedExplanationInput {
+	if h.Reason == SpecDraftHoldAttemptLimit {
+		happened := fmt.Sprintf("下書きづくりの回数の上限に達しました。次の %d 件に答えると、いまの下書きと答えを合わせて計画へ進みます。下書きは書き直しません。", len(h.Questions))
+		return &preparedExplanationInput{SpecDraft: &specDraftExplanationInput{Happened: happened, Effects: specDraftLimitOptionEffects}}
+	}
 	happened := fmt.Sprintf("仕様の下書きに、あなたに決めてほしい点が %d 件残りました。", len(h.Questions))
 	if h.SupervisorAnswered > 0 {
 		happened += fmt.Sprintf("ほかの %d 件は AI が決めました。課題の詳細の「AI が決めたこと」で読めます。", h.SupervisorAnswered)
 	}
 	return &preparedExplanationInput{SpecDraft: &specDraftExplanationInput{Happened: happened, Effects: specDraftOptionEffects}}
+}
+
+// specDraftLimitOptionEffects は、回数の上限に達した後の保留の選択肢ごとの「選ぶとどうなるか」。下書きは書き直さない。
+var specDraftLimitOptionEffects = map[string]string{
+	specDraftOptionAnswer: "問いに、選んだ答え（選ばなければおすすめ）のとおり答えます。下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます",
+	specDraftOptionSkip:   "仕様の文書を使わずに、計画を作ります",
 }

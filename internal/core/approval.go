@@ -642,12 +642,12 @@ func (s *Store) PrepareAnswerWithItems(ctx context.Context, id string, hold stri
 		if err != nil {
 			return err
 		}
-		// 選択肢の検査より先に断る（問いの保留でない相手には、どの選択肢でも同じ誤りを返す）。
-		if err := requireSpecQuestionHold(spec, items); err != nil {
-			return err
-		}
 		opts, required, err := loadHoldOptionsOf(ctx, tx, holdID)
 		if err != nil {
+			return err
+		}
+		// 選択肢の検査より先に断る（問いの保留でない相手には、どの選択肢でも同じ誤りを返す）。
+		if err := requireSpecQuestionHold(spec, opts, items); err != nil {
 			return err
 		}
 		composed, err := s.composeHoldAnswer(spec, opts, required, option, answer, items)
@@ -1260,14 +1260,14 @@ func (s *Store) ExecuteAnswer(ctx context.Context, req AnswerRequest, att Attest
 		if err != nil {
 			return "", err
 		}
-		if err := requireSpecQuestionHold(spec, req.Items); err != nil {
-			return "", err
-		}
 		if sliceSplit, err = loadSliceSplitAnswer(ctx, tx, cid, id); err != nil {
 			return "", err
 		}
 		opts, required, err := loadHoldOptionsOf(ctx, tx, id)
 		if err != nil {
+			return "", err
+		}
+		if err := requireSpecQuestionHold(spec, opts, req.Items); err != nil {
 			return "", err
 		}
 		// 書き込みの前に確かめる。確かめ（PrepareAnswerWithItems…）を通らない画面の回答も、ここで断る。
@@ -1331,7 +1331,7 @@ func (s *Store) ExecuteAnswer(ctx context.Context, req AnswerRequest, att Attest
 			return err
 		}
 		if spec != nil {
-			if *chosenOption == specDraftOptionProceed {
+			if specDraftEndsWithBase(spec, *chosenOption) {
 				var err error
 				specReply.BaseSHA256, err = s.ownerSpecDraftBaseVersion(ctx, tc.tx, tc.id, spec, req)
 				if err != nil {

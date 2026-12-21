@@ -129,7 +129,7 @@ func TestHoldCheckValue_OtherHoldsAreUnchanged(t *testing.T) {
 	}
 	// 失敗・回数の上限の保留は、問いを含めない。
 	for _, reason := range []SpecDraftHoldReason{SpecDraftHoldFailed, SpecDraftHoldAttemptLimit} {
-		got, err := specQuestionsForCheck(sql.NullString{String: string(reason), Valid: true}, sql.NullString{String: `[]`, Valid: true})
+		got, err := specQuestionsForCheck(sql.NullString{String: string(reason), Valid: true}, sql.NullString{String: `[]`, Valid: true}, nil)
 		if err != nil || got != nil {
 			t.Errorf("%s: questions for the check = %v, %v; want nil", reason, got, err)
 		}
