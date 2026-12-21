@@ -691,6 +691,9 @@ type OperationFixAnswer struct {
 	// SupervisorActionID は、スーパーバイザーが答えた記録（対処の記録の ID。結果が executed のもの）のとき、その ID。オーナーの回答は 0。
 	// このとき QuestionID・ContractRunID は 0。
 	SupervisorActionID int64
+	// Failure は答えた待ちの、落ちた検査の状況（問いの理由。スーパーバイザーの答えは、答えた待ちの文）。Text は答えに添えた文（無ければ空）。
+	// どちらも外から来た文（検査の出力・人や AI が書いた文）で、そのまま渡さず、出どころを付けた区画に入れる。
+	Failure, Text string
 }
 
 // OperationFixAnswers は反映の操作の、「直す」と答えた記録を古い順に返す（回答を送ったか・問いを閉じたかによらない。上げ直して実行が替わっても、
@@ -709,7 +712,8 @@ func (s *Store) OperationFixAnswers(ctx context.Context, operationID string) ([]
 		}
 		for _, q := range qs {
 			if q.Answer != nil && q.Answer.Option == OperationQuestionFix {
-				out = append(out, OperationFixAnswer{QuestionID: q.ID, OperationID: q.OperationID, ContractRunID: q.ContractRunID, AnsweredAt: q.Answer.AnsweredAt})
+				out = append(out, OperationFixAnswer{QuestionID: q.ID, OperationID: q.OperationID, ContractRunID: q.ContractRunID, AnsweredAt: q.Answer.AnsweredAt,
+					Failure: q.Reason, Text: q.Answer.Text})
 			}
 		}
 		actions, err := querySupervisorActions(ctx, tx, `WHERE operation_id = ? AND hand = ? AND result = ?`, opID, string(HandAnswer), string(ActionExecuted))
@@ -718,7 +722,8 @@ func (s *Store) OperationFixAnswers(ctx context.Context, operationID string) ([]
 		}
 		for _, a := range actions {
 			if len(a.Questions) == 1 && a.Questions[0].Answer == OperationQuestionFix {
-				out = append(out, OperationFixAnswer{OperationID: operationID, AnsweredAt: a.CreatedAt, SupervisorActionID: a.ID})
+				out = append(out, OperationFixAnswer{OperationID: operationID, AnsweredAt: a.CreatedAt, SupervisorActionID: a.ID,
+					Failure: a.Questions[0].Question, Text: a.Note})
 			}
 		}
 		sort.SliceStable(out, func(i, j int) bool { return out[i].AnsweredAt.Before(out[j].AnsweredAt) })

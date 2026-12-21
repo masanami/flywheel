@@ -895,12 +895,19 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 	var fix releaseFixMove
 	if run != nil && run.fixEligible {
 		// 対応する契約の実行があり、コンフリクトの解消の確かめの道に入ってよい（fixEligible）: 見分けの起点は、通した中身（あれば）か承認した中身。コンフリクトの解消ありは、承認を取り消さず確かめを待つ。
-		fix = s.classifyFixMove(ctx, opts, run, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA)
+		var fixRecords []OperationFixAnswer
+		if moved {
+			if fixRecords, err = s.releaseFixRecords(ctx, row.ID); err != nil {
+				return releaseJudgment{}, err
+			}
+		}
+		fix = s.classifyFixMove(ctx, opts, run, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA, len(fixRecords) > 0)
 		switch fix.outcome {
 		case fixMoveRejected:
-			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed, detail: fixRejectedDetail(pr.HeadSHA)}, nil
+			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed,
+				detail: fixRejectedDetail(pr.HeadSHA, s.lastFixRejectedReason(ctx, row.ID, pr.HeadSHA))}, nil
 		case fixMoveContentChanged:
-			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed}, nil
+			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed, detail: fix.detail}, nil
 		case fixMoveConflictFix:
 			// 上げる依頼が検査の失敗の待ちに居る間は、確かめ待ちにせず、待ちへの答えに進む（下の操作の問い）。
 			if answerWait == nil {
@@ -911,6 +918,19 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 		staleFixPending = run.row.FixPendingRef != ""
 		origin = fix.origin
 	} else if moved && !movedByMergeInOnly(ctx, opts.Compare, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA) {
+		// 回答を付けた上げ直しの順番を待っている（古い依頼の記録は閉じた。起動が延期された）間は、前の依頼で直して push 済みのコミットが
+		// あっても承認を取り消さず、上げ直しを始める（始めた後の依頼が、次の段で直しを確かめる）。
+		if run == nil {
+			if pending, _, err := s.pendingRestartQuestion(ctx, row.ID); err != nil {
+				return releaseJudgment{}, err
+			} else if pending != nil {
+				if recs, err := s.releaseFixRecords(ctx, row.ID); err != nil {
+					return releaseJudgment{}, err
+				} else if len(recs) > 0 {
+					return s.startReflectRequest(ctx, row, opts, observed)
+				}
+			}
+		}
 		return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed}, nil
 	}
 	// 上げる依頼が検査の失敗の待ち（fix・rerun を選べる待ち）に居る間は、PR のチェックの失敗・未完了・0 件より前に、待ちへの答えに進む
