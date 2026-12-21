@@ -15,9 +15,14 @@ const reflectionIncomplete = `EXISTS (SELECT 1 FROM operation o WHERE o.challeng
 const challengeCloseWhere = `c.status='done' AND ci.create_state='done' AND ci.close_state NOT IN ('done','skipped') AND ci.close_failures<3 AND sb.external_key=ci.external_key AND NOT ` + reflectionIncomplete
 const requirementCloseWhere = `ri.close_state NOT IN ('done','skipped') AND ri.close_failures<3 AND r.origin='issue' AND EXISTS(SELECT 1 FROM challenge c WHERE c.requirement_id=r.id AND c.status='done') AND NOT EXISTS(SELECT 1 FROM challenge c WHERE c.requirement_id=r.id AND (c.status NOT IN ('done','withdrawn') OR (c.status='done' AND ` + reflectionIncomplete + `)))`
 
+// 取り込んだ Issue の記録（source_issue_close）の対象。完了・必要な反映が済み・いま partial でない課題だけ。
+// 記録の作成時は partial でなくても、後で partial で承認し直した課題は閉じない。
+const sourceCloseWhere = `c.status='done' AND si.close_state NOT IN ('done','skipped') AND si.close_failures<3 AND COALESCE(c.source_issue_scope,'whole')<>'partial' AND NOT ` + reflectionIncomplete
+
 type issueCloseJob struct {
 	id                       int64
 	requirement, retry       bool
+	source                   bool // 取り込んだ Issue の記録（source_issue_close）
 	key, marker, state, body string
 	failures                 int
 }
@@ -26,6 +31,9 @@ func (j issueCloseJob) table() (string, string) {
 	if j.requirement {
 		return "requirement_issue", "requirement_id"
 	}
+	if j.source {
+		return "source_issue_close", "challenge_id"
+	}
 	return "challenge_issue", "challenge_id"
 }
 
@@ -33,6 +41,17 @@ func selectIssueCloseJobs(ctx context.Context, tx *sql.Tx) ([]issueCloseJob, err
 	var jobs []issueCloseJob
 	err := forEachRow(ctx, tx, `SELECT c.id,ci.external_key,ci.marker,ci.close_state,ci.close_failures FROM challenge_issue ci JOIN challenge c ON c.id=ci.challenge_id JOIN source_binding sb ON sb.challenge_id=c.id WHERE `+challengeCloseWhere+` ORDER BY c.id`, nil, func(rows *sql.Rows) error {
 		var j issueCloseJob
+		if err := rows.Scan(&j.id, &j.key, &j.marker, &j.state, &j.failures); err != nil {
+			return err
+		}
+		jobs = append(jobs, j)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = forEachRow(ctx, tx, `SELECT c.id,si.external_key,si.marker,si.close_state,si.close_failures FROM source_issue_close si JOIN challenge c ON c.id=si.challenge_id JOIN source_binding sb ON sb.challenge_id=c.id AND sb.external_key=si.external_key WHERE `+sourceCloseWhere+` ORDER BY c.id`, nil, func(rows *sql.Rows) error {
+		j := issueCloseJob{source: true}
 		if err := rows.Scan(&j.id, &j.key, &j.marker, &j.state, &j.failures); err != nil {
 			return err
 		}
@@ -61,6 +80,22 @@ func registerRequirementIssue(ctx context.Context, tx *sql.Tx, id int64) error {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO requirement_issue(requirement_id,marker) SELECT r.id,? FROM requirement r WHERE r.id=? AND r.origin='issue' AND r.external_key IS NOT NULL AND EXISTS(SELECT 1 FROM challenge c WHERE c.requirement_id=r.id AND c.status='done')`, marker, id)
+	return err
+}
+
+// registerSourceIssueClose は課題 id が完了へ遷移したとき、課題の取り込み元の Issue を閉じるための記録を作る。
+// 作るのは、取り込み元の対応があり、flywheel が作った Issue でなく、計画の範囲が partial でない課題（NULL は whole と同じ）。
+// すでに行があれば何もしない（再び完了しても増やさず、閉じる状態も戻さない）。
+func registerSourceIssueClose(ctx context.Context, tx *sql.Tx, id int64) error {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM source_issue_close WHERE challenge_id=?)`, id).Scan(&exists); err != nil || exists {
+		return err
+	}
+	marker, err := newIssueMarker()
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO source_issue_close(challenge_id,external_key,marker) SELECT c.id,sb.external_key,? FROM challenge c JOIN source_binding sb ON sb.challenge_id=c.id WHERE c.id=? AND sb.external_key IS NOT NULL AND sb.external_key<>'' AND COALESCE(c.source_issue_scope,'whole')<>'partial' AND NOT EXISTS(SELECT 1 FROM challenge_issue ci WHERE ci.challenge_id=c.id AND ci.create_state='done' AND ci.external_key=sb.external_key)`, marker, id)
 	return err
 }
 
@@ -123,7 +158,7 @@ func (s *Store) closeIssueEligible(ctx context.Context, j issueCloseJob) (bool, 
 			return err
 		}
 		for _, x := range jobs {
-			if x.id == j.id && x.requirement == j.requirement && x.key == j.key {
+			if x.id == j.id && x.requirement == j.requirement && x.source == j.source && x.key == j.key {
 				ok = true
 				break
 			}
@@ -253,7 +288,7 @@ func (s *Store) processIssueCloseTarget(ctx context.Context, w IssueWriter, init
 			return err
 		}
 		for _, j := range jobs {
-			if j.id == initial.id && j.requirement == initial.requirement {
+			if j.id == initial.id && j.requirement == initial.requirement && j.source == initial.source {
 				j.body, err = s.closeJobBody(ctx, tx, j)
 				picked = &j
 				return err

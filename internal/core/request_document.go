@@ -75,6 +75,9 @@ const chatMessageKindSchemaVersion = 83
 // chatSessionNameSchemaVersion は chat_session.name（オーナーが付けた会話の名前。空の文字列が名前の無い会話）を足したストアのスキーマ版（0084）。
 const chatSessionNameSchemaVersion = 84
 
+// sourceIssueCloseSchemaVersion は表 source_issue_close（取り込んだ Issue を閉じるための記録）を足したストアのスキーマ版（0085）。
+const sourceIssueCloseSchemaVersion = 85
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

@@ -394,7 +394,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜83 の書き出しは、版 84 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜84 の書き出しは、版 85 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 84 までは表 source_issue_close（取り込んだ Issue を閉じるための記録。移行の前に完了していた課題には作らない）が無い。
 	// 版 83 までは chat_session.name（空の文字列。名前の無い会話）が無い。
 	// 版 82 までは chat_message.kind（空。圧縮の行ではない発言）が無い。
 	// 版 81 までは provisional_decision.review_class（approve_plan だけ record_only、ほかは review）・summary・reason・alternatives（NULL）が無い。
@@ -413,7 +414,7 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == chatSessionNameSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
+	legacy := storeVersion == sourceIssueCloseSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
@@ -430,6 +431,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			return legacy && p.version < provisionalDecisionSchemaVersion
 		case "chat_rate_limit":
 			return legacy && p.version < chatValueTimesSchemaVersion
+		case "source_issue_close":
+			return legacy && p.version < sourceIssueCloseSchemaVersion
 		}
 		return false
 	}

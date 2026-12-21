@@ -361,6 +361,9 @@ const (
 	// holdReasonFlowDefinitionInvalid は、flow の形の委譲先でタスクの委譲を始める前の確かめで、フローの定義が検査を通らなかった保留
 	// （発生は作らない）。次のサイクルで確かめ直し、通れば core が閉じる（T22）。
 	holdReasonFlowDefinitionInvalid holdReason = "flow_definition_invalid"
+	// holdReasonPlanSplit は、取り込み元の Issue がある課題の計画が一部だけ（partial）で、計画を登録せずオーナーに「分けますか」と聞く保留
+	// （発生は作らない。止まり方は渡さず、スーパーバイザーに渡らない）。行に書かないと、画面のボタンの判定（「分ける」を受けない）に届かない。
+	holdReasonPlanSplit holdReason = "plan_split"
 )
 
 // persisted は、保留の行（hold.reason）に値を書く理由か。成果物つきのレビュー待ちを受け取れない理由（統合先を使う課題のものを含む）と、進めようが無い理由だけが書く
@@ -370,7 +373,7 @@ func (r holdReason) persisted() bool {
 	case holdReasonLandUnavailable, holdReasonContentRefInvalid, holdReasonFactsUnmet, holdReasonTasksBlocked,
 		holdReasonIntegrationRefInvalid, holdReasonDelegateEnded, holdReasonMergedUnverified, holdReasonChecksFailed, holdReasonLandRefused, holdReasonChecksNotStarted,
 		holdReasonReflectUnavailable, holdReasonReflectFailed, holdReasonChallengeCheckNotMet,
-		holdReasonTaskAddOverLimit, holdReasonTaskAddQuestion, holdReasonFlowDefinitionInvalid, holdReasonContractStopped:
+		holdReasonTaskAddOverLimit, holdReasonTaskAddQuestion, holdReasonFlowDefinitionInvalid, holdReasonContractStopped, holdReasonPlanSplit:
 		return true
 	}
 	return false
