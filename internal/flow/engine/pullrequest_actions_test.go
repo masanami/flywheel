@@ -443,6 +443,24 @@ func (p *prEnv) view(state, head, base string, merge string, draft bool) string 
 	return fmt.Sprintf(`{"state":%q,"headRefOid":%q,"baseRefName":%q,"mergeCommit":%s,"isDraft":%v}`, state, head, base, mc, draft)
 }
 
+// branchView は実物の gh pr view が返す形（headRefName は文字列・isCrossRepository は真偽値）で、先頭のブランチ名を含む PR を返す。
+func (p *prEnv) branchView(state, head, merge string, cross bool) string {
+	mc := "null"
+	if merge != "" {
+		mc = fmt.Sprintf(`{"oid":%q}`, merge)
+	}
+	return fmt.Sprintf(`{"state":%q,"headRefOid":%q,"baseRefName":"main","mergeCommit":%s,"isDraft":false,"headRefName":%q,"isCrossRepository":%v}`, state, head, mc, p.branch, cross)
+}
+
+// landThen は入れる前の PR を open の 1 回目の読みに、入れた後の PR を merge.then に置いて land を回す。
+func (p *prEnv) landThen(open, head string) (*runstate.State, map[string]any) {
+	p.t.Helper()
+	p.tl.write(p.tl.gh, "pr-view.1", open)
+	p.tl.write(p.tl.gh, "merge.then", p.branchView("MERGED", head, "mc01", false))
+	st, _ := p.land(head)
+	return st, landOut(p.t, st)
+}
+
 func (p *prEnv) openView() string { return p.view("OPEN", p.head, "main", "", false) }
 
 // land は review のゲートまで進め、approved_ref を添えて land を受ける。
@@ -595,8 +613,9 @@ func TestLandFetchOrAncestryFailureIsBlocked(t *testing.T) {
 	p.tl.write(p.tl.gh, "pr-view.json", p.view("OPEN", ghost, "main", "", false))
 	st, _ = p.land(ghost)
 	out = landOut(t, st)
-	if st.Reason != "blocked" || out["outcome"] != "blocked" || p.merges() != 0 {
-		t.Fatalf("an ancestry check that failed: reason %s output %v", st.Reason, out)
+	// 取ったコミット（本物の先頭）が GitHub の返した先頭 ghost と違うので、祖先の判定の前に mismatch で止まる（入れない）。
+	if out["outcome"] != "mismatch" || p.merges() != 0 {
+		t.Fatalf("a head that differs from the fetched commit: reason %s output %v", st.Reason, out)
 	}
 }
 
@@ -877,4 +896,82 @@ func TestSyncFirstEntryWithAnUnpushedLocalCommitStaysHeadMoved(t *testing.T) {
 	if st.Status != runstate.StatusFailed || st.Reason != "head_moved" {
 		t.Fatalf("status %s reason %s, want head_moved", st.Status, st.Reason)
 	}
+}
+
+// 7（先頭の取得）: PR のブランチから先頭を取り、GitHub が返す先頭と照合する。
+func TestLandFetchesHeadFromBranch(t *testing.T) {
+	t.Run("a: refs/pull is missing, the branch is there", func(t *testing.T) {
+		p := newPREnv(t)
+		rgit(t, p.origin, "update-ref", "-d", "refs/pull/7/head")
+		st, out := p.landThen(p.branchView("OPEN", p.head, "", false), p.head)
+		if out["outcome"] != "landed" || p.merges() != 1 {
+			t.Fatalf("reason %s output %v merges %d", st.Reason, out, p.merges())
+		}
+		calls := p.gitCalls()
+		if !strings.Contains(calls, "fetch origin refs/heads/"+p.branch+"\n") || strings.Contains(calls, "refs/pull/7/head") || strings.Contains(calls, "--force") {
+			t.Fatalf("git calls:\n%s", calls)
+		}
+	})
+	t.Run("b: the branch is gone, refs/pull is there", func(t *testing.T) {
+		p := newPREnv(t)
+		rgit(t, p.origin, "update-ref", "-d", "refs/heads/"+p.branch)
+		_, out := p.landThen(p.branchView("OPEN", p.head, "", false), p.head)
+		if out["outcome"] != "landed" || p.merges() != 1 || !strings.Contains(p.gitCalls(), "fetch origin refs/pull/7/head") {
+			t.Fatalf("output %v merges %d calls:\n%s", out, p.merges(), p.gitCalls())
+		}
+	})
+	t.Run("c: a fork PR never fetches the same-named branch", func(t *testing.T) {
+		p := newPREnv(t)
+		p.pushFromOutside("other.txt") // origin の feature/x は別の中身になる。PR の先頭は refs/pull/7/head のまま
+		_, out := p.landThen(p.branchView("OPEN", p.head, "", true), p.head)
+		calls := p.gitCalls()
+		if out["outcome"] != "landed" || p.merges() != 1 || strings.Contains(calls, "refs/heads/"+p.branch) || !strings.Contains(calls, "fetch origin refs/pull/7/head") {
+			t.Fatalf("output %v merges %d calls:\n%s", out, p.merges(), calls)
+		}
+	})
+	t.Run("d: the branch moved on, GitHub still reports the old head", func(t *testing.T) {
+		p := newPREnv(t)
+		moved := p.pushFromOutside("outside.txt")
+		p.tl.write(p.tl.gh, "pr-view.json", p.branchView("OPEN", p.head, "", false))
+		st, _ := p.land(p.head)
+		out := landOut(t, st)
+		detail := fmt.Sprint(out["detail"])
+		if out["outcome"] != "mismatch" || p.merges() != 0 || !strings.Contains(detail, moved) || !strings.Contains(detail, p.head) || strings.Contains(p.gitCalls(), "refs/pull/7/head") {
+			t.Fatalf("output %v merges %d calls:\n%s", out, p.merges(), p.gitCalls())
+		}
+	})
+	t.Run("e: neither the branch nor refs/pull exists", func(t *testing.T) {
+		p := newPREnv(t)
+		rgit(t, p.origin, "update-ref", "-d", "refs/heads/"+p.branch)
+		rgit(t, p.origin, "update-ref", "-d", "refs/pull/7/head")
+		p.tl.write(p.tl.gh, "pr-view.json", p.branchView("OPEN", p.head, "", false))
+		st, _ := p.land(p.head)
+		out := landOut(t, st)
+		detail := fmt.Sprint(out["detail"])
+		if out["outcome"] != "blocked" || p.merges() != 0 || !strings.Contains(detail, "refs/heads/"+p.branch) || !strings.Contains(detail, "refs/pull/7/head") {
+			t.Fatalf("output %v merges %d", out, p.merges())
+		}
+	})
+	t.Run("f: a head missing locally is fetched from the branch before the ancestry check", func(t *testing.T) {
+		p := newPREnv(t)
+		rgit(t, p.origin, "update-ref", "-d", "refs/pull/7/head")
+		moved := p.pushFromOutside("outside.txt")
+		if _, err := exec.Command("git", "-C", p.repo, "cat-file", "-e", moved+"^{commit}").CombinedOutput(); err == nil {
+			t.Fatal("the head must be missing locally")
+		}
+		_, out := p.landThen(p.branchView("OPEN", moved, "", false), moved)
+		if out["outcome"] != "landed" || p.merges() != 1 {
+			t.Fatalf("output %v merges %d", out, p.merges())
+		}
+		// 宛先が進んでいて、ブランチの先頭がそれを含まないなら behind。
+		p = newPREnv(t)
+		rgit(t, p.origin, "update-ref", "-d", "refs/pull/7/head")
+		moved = p.pushFromOutside("outside.txt")
+		p.advanceBase("newer.txt", "x\n")
+		p.tl.write(p.tl.gh, "pr-view.json", p.branchView("OPEN", moved, "", false))
+		st, _ := p.land(moved)
+		if out := landOut(t, st); out["outcome"] != "behind" || p.merges() != 0 {
+			t.Fatalf("output %v merges %d", out, p.merges())
+		}
+	})
 }
