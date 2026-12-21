@@ -77,3 +77,19 @@ type OperationAnswerResponse struct {
 	DeliveryError string            `json:"delivery_error,omitempty"`
 	Question      OperationQuestion `json:"question"`
 }
+
+// OperationAnswerUIRequest は `POST …/operations/{id}/answer`（画面からの操作の問いへの回答）の本文。option は選んだ選択肢の識別
+// （問いが返した options の id）、text は添える文（「回答を付けて上げ直す」では必須。「直す」では省略できる）、
+// question_id は画面が読んだ問いの番号（いまの未回答の問いと違えば断る。二重送信と別の問いへの誤送信を防ぐ）。
+type OperationAnswerUIRequest struct {
+	Option     string `json:"option"`
+	QuestionID int64  `json:"question_id"`
+	Text       string `json:"text,omitempty"`
+}
+
+// OperationAnswerUIResponse は画面からの回答が記録されたときの本文。question は回答を記録した後の問い、release は、記録の後に
+// 上げる依頼へ送る反映の段（`op exec --challenge`）を起動したかの結果（回答は起動に失敗しても残り、次の反映の段が送る）。
+type OperationAnswerUIResponse struct {
+	Question OperationQuestion `json:"question"`
+	Release  ReleaseOnlyStart  `json:"release"`
+}

@@ -82,9 +82,11 @@ type ShowCardResponse struct {
 	Holds             []Hold                `json:"holds"`
 	IssueLifecycle    *core.IssueLifecycle  `json:"issue_lifecycle,omitempty"`
 	ObservationGroups []RunObservationGroup `json:"observation_groups"`
-	Operations        []Operation           `json:"operations"`
-	Pairs             []StagePair           `json:"pairs"`
-	Plans             []PlanDetail          `json:"plans"`
+	// OperationQuestions は課題の反映の操作に付いた問いと回答の履歴（ShowResponse と同じ値。無ければキーごと出さない）。
+	OperationQuestions []OperationQuestion `json:"operation_questions,omitempty"`
+	Operations         []Operation         `json:"operations"`
+	Pairs              []StagePair         `json:"pairs"`
+	Plans              []PlanDetail        `json:"plans"`
 	// RequestDocument・Requirement・SliceSplit は ShowResponse と同じ値。
 	RequestDocument *RequestDocument `json:"request_document"`
 	Requirement     *Requirement     `json:"requirement"`
@@ -176,7 +178,7 @@ func FromChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, tree core
 	return ShowCardResponse{
 		IssueLifecycle: s.IssueLifecycle,
 		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Goals: s.Goals, Holds: FromHoldsForScreen(d.Holds), ObservationGroups: s.ObservationGroups,
-		Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans, RequestDocument: s.RequestDocument, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
+		Operations: s.Operations, OperationQuestions: s.OperationQuestions, Pairs: s.Pairs, Plans: s.Plans, RequestDocument: s.RequestDocument, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken,
 		Tasks:   s.Tasks,
 		Tree:    FromTreeChallenge(tree),

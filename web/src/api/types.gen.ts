@@ -1042,6 +1042,7 @@ export interface ShowCardResponse {
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
   observation_groups: RunObservationGroup[];
+  operation_questions?: OperationQuestion[];
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
@@ -1789,6 +1790,17 @@ export interface OperationNotice {
   next: string;
   needs_start: string;
   warnings: string[];
+}
+
+export interface OperationAnswerUIRequest {
+  option: string;
+  question_id: number;
+  text?: string;
+}
+
+export interface OperationAnswerUIResponse {
+  question: OperationQuestion;
+  release: ReleaseOnlyStart;
 }
 
 export interface IngestRequest {
