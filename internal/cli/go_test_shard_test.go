@@ -1,0 +1,276 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+const fakeGo = `#!/bin/sh
+dir="$FAKE_DIR"
+case "$1" in
+list) cat "$dir/pkgs"; exit 0 ;;
+test)
+	for a in "$@"; do
+		if [ "$a" = "-list" ]; then
+			[ -f "$dir/list-fail" ] && exit 1
+			cat "$dir/list"; exit 0
+		fi
+	done
+	n=$(( $(cat "$dir/count" 2>/dev/null || echo 0) + 1 ))
+	echo "$n" > "$dir/count"
+	printf '%s\n' "$*" >> "$dir/calls"
+	[ "$n" = "$FAKE_FAIL_AT" ] && exit 1
+	exit 0 ;;
+esac
+exit 3
+`
+
+// shardEnv は偽の go を置いた作業場所を作り、台のスクリプトを回す関数を返す。
+func shardEnv(t *testing.T, list string, extra ...string) (run func(args ...string) (string, error), dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(bin, "fakego")
+	for path, body := range map[string]string{
+		fake:                            fakeGo,
+		filepath.Join(dir, "list"):      list,
+		filepath.Join(dir, "pkgs"):      "github.com/masanami/flywheel/internal/cli\ngithub.com/masanami/flywheel/internal/core\ngithub.com/masanami/flywheel/internal/core/coretest\ngithub.com/masanami/flywheel/internal/core/internal/store\n",
+		filepath.Join(dir, "list-fail"): "",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !contains(extra, "LISTFAIL=1") {
+		_ = os.Remove(filepath.Join(dir, "list-fail"))
+	}
+	run = func(args ...string) (string, error) {
+		cmd := exec.Command("bash", append([]string{filepath.Join(repoRoot(t), "scripts", "go-test-shard.sh")}, args...)...)
+		cmd.Env = append(os.Environ(), "GO="+fake, "FAKE_DIR="+dir, "TEST_JSON=")
+		for _, e := range extra {
+			if e != "LISTFAIL=1" {
+				cmd.Env = append(cmd.Env, e)
+			}
+		}
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	return run, dir
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// go test -list が実際に出す形（試験・例・fuzz・ベンチマークの名前と、末尾の ok の行）。
+func realisticList(n int) (list string, names []string) {
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		kind := "Test"
+		if i%7 == 3 {
+			kind = "Example"
+		} else if i%11 == 5 {
+			kind = "Fuzz"
+		}
+		name := fmt.Sprintf("%s%s_%03d", kind, "Name", i)
+		names = append(names, name)
+		b.WriteString(name + "\n")
+	}
+	b.WriteString("BenchmarkNotRun\n")
+	b.WriteString("ok  \tgithub.com/masanami/flywheel/internal/core\t0.123s\n")
+	sort.Strings(names)
+	return b.String(), names
+}
+
+// calledNames は -run '^(a|b)$' の呼び出しから、名前の一覧と 1 本ごとの -run の引数の長さを読む。
+func calledNames(t *testing.T, dir string) (names []string, runLens []int) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		_, rest, ok := strings.Cut(line, "-run ")
+		if !ok {
+			t.Fatalf("no -run in %q", line)
+		}
+		arg, _, _ := strings.Cut(rest, " ")
+		runLens = append(runLens, len(arg))
+		names = append(names, strings.Split(strings.TrimSuffix(strings.TrimPrefix(arg, "^("), ")$"), "|")...)
+		for _, must := range []string{"-race", "-timeout 40m"} {
+			if !strings.Contains(line, must) {
+				t.Errorf("call %q lacks %s", line, must)
+			}
+		}
+	}
+	return names, runLens
+}
+
+func TestShardCoreSplitsEveryNameExactlyOnceAcrossShards(t *testing.T) {
+	t.Parallel()
+	list, want := realisticList(60)
+	var all []string
+	for i := 1; i <= 3; i++ {
+		run, dir := shardEnv(t, list)
+		if out, err := run("core", fmt.Sprint(i), "3"); err != nil {
+			t.Fatalf("shard %d: %v\n%s", i, err, out)
+		}
+		got, _ := calledNames(t, dir)
+		all = append(all, got...)
+	}
+	sort.Strings(all)
+	if strings.Join(all, ",") != strings.Join(want, ",") {
+		t.Errorf("union of shards != original list (benchmarks and ok lines must be excluded, no overlap)\n got %d names, want %d", len(all), len(want))
+	}
+}
+
+func TestShardCoreSplitsRunArgumentsAtTheByteLimit(t *testing.T) {
+	t.Parallel()
+	list, want := realisticList(60)
+	run, dir := shardEnv(t, list, "TEST_RUN_MAX_BYTES=200")
+	if out, err := run("core", "1", "1"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got, lens := calledNames(t, dir)
+	if len(lens) < 2 {
+		t.Fatalf("expected the run to be split into several -run calls, got %d", len(lens))
+	}
+	for _, l := range lens {
+		if l > 200 {
+			t.Errorf("-run argument is %d bytes, over the limit 200", l)
+		}
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("names lost or duplicated by chunking")
+	}
+}
+
+func TestShardCoreContinuesAfterAFailedChunkAndExitsNonZero(t *testing.T) {
+	t.Parallel()
+	list, want := realisticList(60)
+	run, dir := shardEnv(t, list, "TEST_RUN_MAX_BYTES=200", "FAKE_FAIL_AT=1")
+	if _, err := run("core", "1", "1"); err == nil {
+		t.Fatal("a failed chunk must make the script exit non-zero")
+	}
+	got, _ := calledNames(t, dir)
+	if len(got) != len(want) {
+		t.Errorf("remaining chunks must still run: ran %d of %d names", len(got), len(want))
+	}
+}
+
+func TestShardCoreFailsWhenListingFailsOrIsEmptyOrOutOfRange(t *testing.T) {
+	t.Parallel()
+	list, _ := realisticList(5)
+	cases := map[string]struct {
+		list  string
+		extra []string
+		args  []string
+	}{
+		"list fails":      {list, []string{"LISTFAIL=1"}, []string{"core", "1", "3"}},
+		"empty list":      {"ok  \tgithub.com/masanami/flywheel/internal/core\t0.1s\n", nil, []string{"core", "1", "3"}},
+		"empty share":     {"TestOnly\n", nil, []string{"core", "3", "3"}},
+		"index too large": {list, nil, []string{"core", "4", "3"}},
+		"index zero":      {list, nil, []string{"core", "0", "3"}},
+		"not a number":    {list, nil, []string{"core", "x", "3"}},
+		"no mode":         {list, nil, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			run, dir := shardEnv(t, c.list, c.extra...)
+			if out, err := run(c.args...); err == nil {
+				t.Fatalf("expected non-zero exit\n%s", out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "calls")); err == nil {
+				t.Error("no test must be run on a failure before running")
+			}
+		})
+	}
+}
+
+func TestShardRestRunsEveryPackageExceptCoreItself(t *testing.T) {
+	t.Parallel()
+	run, dir := shardEnv(t, "")
+	if out, err := run("rest"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Fields(string(data))
+	got := map[string]bool{}
+	for _, f := range fields {
+		got[f] = true
+	}
+	const prefix = "github.com/masanami/flywheel/"
+	if got[prefix+"internal/core"] {
+		t.Error("rest must not run internal/core itself")
+	}
+	for _, p := range []string{"internal/cli", "internal/core/coretest", "internal/core/internal/store"} {
+		if !got[prefix+p] {
+			t.Errorf("rest must run %s", p)
+		}
+	}
+}
+
+// 分けた名前の選び方（-run の完全一致）が、実際の go test で働くことを小さなパッケージで確かめる。
+func TestShardRunPatternSelectsExactTopLevelTestsWithRealGoTest(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":      "module shardprobe\n\ngo 1.21\n",
+		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc TestAB(t *testing.T) { t.Fatal(\"must not run\") }\nfunc TestC(t *testing.T) {}\n",
+	}
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "test", "-v", "-run", "^(TestA|TestC)$", "./p")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	s := string(out)
+	if !strings.Contains(s, "--- PASS: TestA ") || !strings.Contains(s, "--- PASS: TestC ") || strings.Contains(s, "TestAB") {
+		t.Errorf("unexpected selection:\n%s", s)
+	}
+}
+
+// 名前が多バイト文字でも、-run の長さの上限はバイト数で守られる（UTF-8 のロケールでも）。
+func TestShardCoreCountsRunLengthInBytesForMultibyteNames(t *testing.T) {
+	t.Parallel()
+	run, dir := shardEnv(t, "Test日本\nTest中国\nTest韓国\n", "TEST_RUN_MAX_BYTES=30", "LC_ALL=en_US.UTF-8", "LANG=en_US.UTF-8")
+	if out, err := run("core", "1", "1"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	_, lens := calledNames(t, dir)
+	for _, l := range lens {
+		if l > 30 {
+			t.Errorf("-run argument is %d bytes, over the limit 30", l)
+		}
+	}
+	if len(lens) < 2 {
+		t.Errorf("expected a split, got %d calls", len(lens))
+	}
+}

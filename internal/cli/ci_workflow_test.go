@@ -52,7 +52,7 @@ func TestCIRunsTheGoTestsOnlyInTheConditionalGoTestJob(t *testing.T) {
 			}
 		}
 	}
-	want := map[string]string{"check": "make check-light|make e2e", "go-test": "make ui-build test", "e2e-real": "make ui-install|make e2e-real"}
+	want := map[string]string{"check": "make check-light|make e2e", "go-test-part": "make ui-build", "go-test": "", "e2e-real": "make ui-install|make e2e-real"}
 	for id, commands := range want {
 		if got := strings.Join(runs[id], "|"); got != commands {
 			t.Errorf("job %s runs %q, want %q", id, got, commands)
@@ -64,8 +64,12 @@ func TestCIRunsTheGoTestsOnlyInTheConditionalGoTestJob(t *testing.T) {
 	const fullOnly = "github.event_name == 'workflow_dispatch' && inputs.scope != 'light'"
 	for id, job := range workflow.Jobs {
 		want := ""
-		if id == "go-test" {
+		switch id {
+		case "go-test-part":
 			want = fullOnly
+		case "go-test":
+			// まとめ役は、分けた台が失敗・取り消しでも必ず走る（always()）。light と push では if が偽で skipped になる。
+			want = "always() && " + fullOnly
 		}
 		if job.If != want {
 			t.Errorf("job %s: if = %q, want %q", id, job.If, want)
@@ -115,24 +119,76 @@ func TestCIManualRunDefaultsToFullAndOnlyTheSameScopeCancelsIt(t *testing.T) {
 	}
 }
 
-// フルのジョブは go test -json の出力を TEST_JSON のファイルへ書き、失敗しても同じファイルを artifact に残す。
-func TestCIGoTestJobKeepsTheGoTestJSON(t *testing.T) {
+// 分けたジョブ go-test-part は、internal/core の 3 台とそれ以外の 1 台を fail-fast なしで並べ、台ごとの
+// artifact に go test -json の出力を失敗しても残す。
+func TestCIGoTestPartShardsCoreIntoThreeAndRunsTheRestOnOne(t *testing.T) {
 	t.Parallel()
+	job := readWorkflow(t, "ci.yml").Jobs["go-test-part"]
+	if job.Strategy.FailFast == nil || *job.Strategy.FailFast {
+		t.Error("go-test-part must set fail-fast: false")
+	}
+	var args []string
+	names := map[string]bool{}
+	for _, row := range job.Strategy.Matrix.Include {
+		args = append(args, row["args"])
+		names[row["name"]] = true
+	}
+	if got, want := strings.Join(args, "|"), "core 1 3|core 2 3|core 3 3|rest"; got != want {
+		t.Errorf("matrix args = %q, want %q", got, want)
+	}
+	if len(names) != len(args) {
+		t.Errorf("matrix names must be unique: %v", names)
+	}
 	var testJSON string
 	var upload workflowStep
-	for _, step := range readWorkflow(t, "ci.yml").Jobs["go-test"].Steps {
-		if step.Run == "make ui-build test" {
+	var shardRun bool
+	for _, step := range job.Steps {
+		if strings.HasPrefix(step.Run, "scripts/go-test-shard.sh ") {
+			shardRun = step.Run == "scripts/go-test-shard.sh ${{ matrix.args }}"
 			testJSON = step.Env["TEST_JSON"]
 		}
 		if step.Name == "Upload go test JSON" {
 			upload = step
 		}
 	}
-	if testJSON != "${{ runner.temp }}/go-test.json" {
+	if !shardRun {
+		t.Error("go-test-part must run scripts/go-test-shard.sh ${{ matrix.args }}")
+	}
+	if testJSON != "${{ runner.temp }}/go-test-${{ matrix.name }}.json" {
 		t.Errorf("TEST_JSON = %q", testJSON)
 	}
 	if upload.If != "always()" || !strings.HasPrefix(upload.Uses, "actions/upload-artifact@") ||
-		upload.With["name"] != "go-test-json" || upload.With["path"] != testJSON {
-		t.Errorf("upload step = %+v, want it to always upload %q as go-test-json", upload, testJSON)
+		upload.With["name"] != "go-test-json-${{ matrix.name }}" || upload.With["path"] != testJSON {
+		t.Errorf("upload step = %+v, want it to always upload %q under a per-shard name", upload, testJSON)
+	}
+}
+
+// 名前 go-test のジョブは、分けた台に needs を取るまとめ役。success 以外（失敗・取り消し・skipped）なら失敗する。
+func TestCIGoTestJobAggregatesTheShards(t *testing.T) {
+	t.Parallel()
+	job := readWorkflow(t, "ci.yml").Jobs["go-test"]
+	if job.Needs != "go-test-part" {
+		t.Errorf("needs = %v, want go-test-part", job.Needs)
+	}
+	if len(job.Steps) != 1 {
+		t.Fatalf("steps = %d, want 1", len(job.Steps))
+	}
+	step := job.Steps[0]
+	if step.Env["PART_RESULT"] != "${{ needs.go-test-part.result }}" || !strings.Contains(step.Run, `test "$PART_RESULT" = "success"`) {
+		t.Errorf("aggregate step = %+v", step)
+	}
+}
+
+// 分けた台が、go list ./... の全パッケージのどれかで回ることを、台のスクリプトの割り当てで確かめる（rest は core 以外の全部）。
+func TestCIEveryPackageRunsInSomeShard(t *testing.T) {
+	t.Parallel()
+	script, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "go-test-shard.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`grep -v -x -F "$core_pkg"`, "-race -timeout 40m"} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("go-test-shard.sh lacks %q", want)
+		}
 	}
 }
