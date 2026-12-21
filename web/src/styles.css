@@ -1449,6 +1449,42 @@ div.hint {
   overflow-wrap: anywhere;
 }
 
+/* 計画の承認の行の依頼の要約・違う点の囲み・規模の 1 行（仕様 1.6〜1.8）。文字のまま出し、長い語も折り返す。 */
+.plan-request-summary,
+.plan-scale-line,
+.plan-differences {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.plan-request-summary {
+  white-space: pre-wrap;
+}
+.plan-differences {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid;
+  border-radius: 6px;
+}
+.plan-differences p,
+.plan-differences ul {
+  margin: 0;
+}
+.plan-differences ul {
+  padding-left: 1.25rem;
+}
+.plan-differences-attention {
+  background: var(--st-human-bg);
+  border-color: var(--st-human);
+}
+.plan-differences-calm {
+  background: var(--st-confirm-bg);
+  border-color: var(--st-confirm);
+}
+.plan-difference-kind {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* タスクのフローの段の図（#1458 の決定 9）: 段は押すと、その段の細かいステップの図が下に開く。 */
 .task-flow-stage {
   cursor: pointer;
@@ -1690,4 +1726,45 @@ details.detail-section > summary {
 .spec-hold .hold-option-note {
   display: block;
   overflow-wrap: anywhere;
+}
+
+/* 会話の一覧の 1 つの会話（2 行の枠）。1 行目は折り返さず、長い名前は「…」で切る。2 行目は幅が狭いときだけ折り返す。 */
+.chat-session-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.chat-session-line.chat-session-meta {
+  flex-wrap: wrap;
+}
+.chat-session-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-session-line > button,
+.chat-session-mark {
+  flex: none;
+  white-space: nowrap;
+}
+.chat-session-current {
+  border: 2px solid var(--board-link);
+}
+.chat-session-mark {
+  font-weight: bold;
+}
+.chat-session-toggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.chat-session-meta .chat-session-actions {
+  flex: none;
 }

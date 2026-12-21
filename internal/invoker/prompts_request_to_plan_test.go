@@ -155,10 +155,10 @@ func TestJ2Prompt_LimitIsTheBodySizePlusTheHeadroom(t *testing.T) {
 }
 
 // AC-408（docs/features/request-to-plan-s2b.md。S2a の天井 20 KiB を置き換える）: j2.md の上限は天井を超えない。
-// 天井は AC-408 の 21 KiB から、区画「要求の文書」の 1 行（docs/features/request-document.md の AC-324520e6）を入れるために 22 KiB へ、取り込み元の範囲の基準（docs/features/partial-source-issue-scope.md）を入れるために 23 KiB（23552）へ、範囲外の達成条件の外し方と変えない資材の値を固定しない規律を入れるために 24 KiB（24576。既存の文を削ると振る舞いが変わるため）へ、選択肢ごとの「選ぶとどうなるか」の決まりと、実際に届く値の確かめと残りの登録の書き方を入れるために 25 KiB（25600）へ上げた（理由は prompts.go の judgmentPromptLimit のコメント）。
+// 天井は AC-408 の 21 KiB から、区画「要求の文書」の 1 行（docs/features/request-document.md の AC-324520e6）を入れるために 22 KiB へ、取り込み元の範囲の基準（docs/features/partial-source-issue-scope.md）を入れるために 23 KiB（23552）へ、範囲外の達成条件の外し方と変えない資材の値を固定しない規律を入れるために 24 KiB（24576。既存の文を削ると振る舞いが変わるため）へ、選択肢ごとの「選ぶとどうなるか」の決まりと、実際に届く値の確かめと残りの登録の書き方を入れるために 25 KiB（25600）へ、分けるかの問いの規則（S3）と、依頼の要約と違う点の書き方を、それぞれ入れるために 27 KiB（27648）へ、その 2 つを合わせるために 29 KiB（29696）へ上げた（理由は prompts.go の judgmentPromptLimit のコメント）。
 func TestJ2Prompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit["j2.md"]; limit > 25600 {
-		t.Errorf("j2.md limit %d bytes, want <= 25600", limit)
+	if limit := judgmentPromptLimit["j2.md"]; limit > 29696 {
+		t.Errorf("j2.md limit %d bytes, want <= 29696", limit)
 	}
 }
 
@@ -245,8 +245,8 @@ func TestChatPrompt_LimitIsRaisedAndCoversTheBody(t *testing.T) {
 // AC-213 の天井を S1 の 7200 バイトから仮決めの確認の節（616 バイト）の分と、使うフローを変える案内の 1 行（300 バイト。
 // docs/features/plan-flow-selection.md）の分だけ上げる。
 func TestChatPrompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit[chatPromptFile]; limit > 8116 {
-		t.Errorf("chat.md limit %d bytes, want <= 8116", limit)
+	if limit := judgmentPromptLimit[chatPromptFile]; limit > 10218 {
+		t.Errorf("chat.md limit %d bytes, want <= 10218", limit)
 	}
 }
 

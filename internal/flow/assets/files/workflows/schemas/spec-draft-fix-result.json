@@ -4,22 +4,81 @@
   "required": [
     "outcome",
     "summary",
-    "questions",
-    "fixes"
+    "changes",
+    "unasked",
+    "prior_questions"
   ],
   "properties": {
     "outcome": {
       "type": "string",
       "enum": [
         "ok",
-        "fix",
         "failure"
       ]
     },
     "summary": {
       "type": "string"
     },
-    "questions": {
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "section",
+          "point"
+        ],
+        "properties": {
+          "section": {
+            "type": "string",
+            "minLength": 1
+          },
+          "point": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "直した所の一覧（節と要点）"
+    },
+    "unasked": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "section",
+          "point",
+          "note"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "writing",
+              "implementation",
+              "minor"
+            ]
+          },
+          "section": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "point": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "受け取った前の回の打ち切った点をそのまま写す"
+    },
+    "prior_questions": {
       "type": "array",
       "maxItems": 10,
       "items": {
@@ -128,49 +187,9 @@
           }
         },
         "additionalProperties": false
-      }
-    },
-    "fixes": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      }
+      },
+      "description": "受け取った prior_questions をそのまま写す"
     }
   },
-  "additionalProperties": false,
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "outcome": {
-            "const": "fix"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "fixes": {
-            "minItems": 1
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "outcome": {
-            "const": "ok"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "fixes": {
-            "maxItems": 0
-          }
-        }
-      }
-    }
-  ]
+  "additionalProperties": false
 }

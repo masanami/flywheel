@@ -34,6 +34,7 @@ import { Body, PlanView } from "./PlanView.tsx";
 import { PrototypeLinks } from "./PrototypeLinks.tsx";
 import { Relation } from "./Relation.tsx";
 import { RequirementSection } from "./RequirementSection.tsx";
+import { SpecRounds } from "./SpecRounds.tsx";
 import { SourceChildren, TreeView } from "./TreeView.tsx";
 import {
   KindTag,
@@ -163,6 +164,7 @@ export function ChallengeDetail({
         awaiting={awaitingPlan}
       />
       <AiDecisions show={show} />
+      <SpecRounds show={show} />
       <DetailExpected show={show} />
       {hasBackground ? (
         <details

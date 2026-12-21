@@ -176,7 +176,7 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	}
 	enc := json.NewEncoder(stdout)
 	params := map[string]any{"cwd": e.dirFor(u)}
-	if isSpecDraft {
+	if isSpecDraft || st.NameOrLineage(isSpecDraftClaude) {
 		params = codex.ReadOnlyThreadParams(e.dirFor(u))
 	}
 	// Keep Codex's configured sandbox and approval policy. The unattended

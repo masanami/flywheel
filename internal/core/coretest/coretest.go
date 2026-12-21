@@ -1235,6 +1235,7 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`UPDATE challenge SET issues_hold_id = 1 WHERE id = 1`, nil},
 			{`INSERT INTO challenge_issue(challenge_id,plan_version,repo,marker,external_key,create_state) VALUES(1,1,'o/r','test-create','o/r#1','done')`, nil},
 			{`INSERT INTO requirement_issue(requirement_id,marker) VALUES(1,'test-close')`, nil},
+			{`INSERT INTO source_issue_close(challenge_id,external_key,marker) VALUES(1,'o/r#1','test-source-close')`, nil},
 			{`INSERT INTO request_document (challenge_id, body, fingerprint, created_at, prototype_name) VALUES (2, '要求の文書', '0000000000000000000000000000000000000000000000000000000000000000', ?, 'notify')`, []any{at}},
 			{`INSERT INTO request_document (requirement_id, body, fingerprint, created_at) VALUES (1, '要求の記録の文書', '1111111111111111111111111111111111111111111111111111111111111111', ?)`, []any{at}},
 			{`INSERT INTO hold (challenge_id, question, from_status, raised_at, closed_at, kind) VALUES (2, '親が直接行う', 'unclassified', ?, ?, 'parent_direct')`, []any{at, at}},
@@ -1277,7 +1278,7 @@ func FillAllTables(t *testing.T, workspace string) {
 			  VALUES ('g2', NULL, 'withdrawn', '要らない', ?, ?, ?)`, []any{at, at, at}},
 			{`INSERT INTO challenge_goal (challenge_id, goal_id, created_at) VALUES (1, 1, ?)`, []any{at}},
 			{`INSERT INTO challenge_goal (challenge_id, goal_id, created_at) VALUES (1, 2, ?)`, []any{at}},
-			{`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at) VALUES ('11111111-1111-4111-8111-111111111111', 1, ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at, name) VALUES ('11111111-1111-4111-8111-111111111111', 1, ?, ?, '会話の名前 "quoted"')`, []any{at, at}},
 			{`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at) VALUES ('22222222-2222-4222-8222-222222222222', 0, ?, NULL)`, []any{at}},
 			{`INSERT INTO chat_message (session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at)
 			  VALUES (1, 'owner', '状況を教えて "quoted"', 'done', 0, 'C-1', 'T-1', '見ている題名', '[]', ?, ?)`, []any{at, at}},

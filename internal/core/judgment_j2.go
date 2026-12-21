@@ -73,6 +73,10 @@ type j2RawOutput struct {
 	SpecDraft *j2SpecDraft `json:"spec_draft"`
 	// ApprovalBrief は計画の承認の本文（plan のときだけ読む）。形が違っても出力の全体を不正にしないよう、生のまま受けて parsePlanBrief が読む。
 	ApprovalBrief json.RawMessage `json:"approval_brief,omitempty"`
+	// RequestSummary・RequestDifferences は依頼の要約と依頼と違う点（plan のときだけ読む。plan_request.go）。承認の本文と同じく生のまま受け、
+	// 2 つを別々に読む（使えない欄だけを捨てる）。
+	RequestSummary     json.RawMessage `json:"request_summary,omitempty"`
+	RequestDifferences json.RawMessage `json:"request_differences,omitempty"`
 }
 
 // j2SpecDraft は出力の spec_draft。検査を通った値では、BasePath の空は nil、Reason は空白でない。
@@ -178,6 +182,9 @@ type j2ValidatedOutput struct {
 	RelatedRepos      []string
 	Question          *string
 	QuestionTitle     string
+	// SplitAsk は取り込み元の対応がある課題で source_issue_scope が partial のとき真（計画を登録せず、分けるかを聞く）。
+	// 受け持たない基準の検査と同じ条件（J2 の出力の確定）で検査した値だけが立つ。
+	SplitAsk bool
 	// ParentDirectCriteria は parent_direct のときの、親が満たすべき達成条件（検査済み。空白を除いた値）。
 	// 理由は Question に入る。
 	ParentDirectCriteria string
@@ -224,6 +231,9 @@ type j2ValidationContext struct {
 	// 取り込み元の差し込み（{issue_number}・{issue_url}・{external_key}）を持つ
 	// 操作を選んだ出力は不正（§J2）。
 	HasSource bool
+	// SplitAnswered は課題に、理由が plan_split で回答が split の保留が 1 件以上あるか（「分ける」と答えた課題。
+	// 受け持たない受入基準があっても whole の計画を受け付ける）。J2 の出力の確定だけが立てる。
+	SplitAnswered bool
 	// CheckSource が真のとき、タスクの source は OpenChildKeys（上流で開いている子の external_key。
 	// 子が無ければ空）のどれかでなければならない。偽のとき source の値の突き合わせはしない
 	// （承認済みの計画を委譲の段で読み直すとき。子はその後に閉じうる）。同じ source を 2 つのタスクが
@@ -423,6 +433,8 @@ func j2OutputSchema() []byte {
 			"question":            nullableString,
 			"spec_draft":          specDraftSchema,
 			"approval_brief":      planBriefSchema(),
+			"request_summary":     requestSummarySchema(),
+			"request_differences": requestDifferencesSchema(),
 		},
 		"required":             []string{"verdict"},
 		"additionalProperties": false,
@@ -732,8 +744,14 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 
 	// 受け持たない受入基準がある計画は、取り込み元の Issue の要求の一部だけを範囲にする。取り込み元の対応が無い課題では検査しない。
 	// 承認済みの計画を読み直すとき（CheckCriteria が偽）は検査しない（この欄を足す前に承認した計画は欄を持たない）。
-	if vc.CheckCriteria && vc.HasSource && len(raw.DeferredCriteria) > 0 && (raw.SourceIssueScope == nil || *raw.SourceIssueScope != SourceIssueScopePartial) {
+	// 例外: 「分ける」と答えた課題（理由が plan_split で回答が split の保留がある）では、残りの課題が受け持つ基準を書くので whole を受け付ける。
+	isPartial := raw.SourceIssueScope != nil && *raw.SourceIssueScope == SourceIssueScopePartial
+	if vc.CheckCriteria && vc.HasSource && len(raw.DeferredCriteria) > 0 && !isPartial && !vc.SplitAnswered {
 		return nil, "the plan has deferred_criteria (acceptance criteria it does not cover), so source_issue_scope must be partial"
+	}
+	// 取り込み元の対応がある課題で partial なら、分けるかの問いに載せる文（残りの区切りの案）が要る。
+	if vc.CheckCriteria && vc.HasSource && isPartial && (raw.Question == nil || strings.TrimSpace(*raw.Question) == "") {
+		return nil, "source_issue_scope is partial, so question must say the remaining slices (the owner is asked whether to split)"
 	}
 	if vc.CheckCriteria {
 		if raw.AcceptanceCriteria != nil {
@@ -789,12 +807,15 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 		Figure:            raw.Figure,
 		DependsOn:         raw.DependsOn,
 		Question:          raw.Question,
+		SplitAsk:          vc.CheckCriteria && vc.HasSource && isPartial,
 		Spec:              spec.Bytes(),
 	}
 	// 使えない承認の本文は、本文だけを捨てる（計画は不正にしない）。
 	if raw.ApprovalBrief != nil && parsePlanBrief(raw.ApprovalBrief) == nil {
 		v.Spec = dropPlanBrief(v.Spec)
 	}
+	// 使えない依頼の要約・違う点も、その欄だけを捨てる（片方が使えなくても、もう片方は残る）。
+	v.Spec = dropUnusableRequestFields(v.Spec, raw.RequestSummary, raw.RequestDifferences)
 	if !vc.SkipFlowReason {
 		v.Spec = addPlannedFlow(v.Spec, tasks)
 	}
@@ -1361,6 +1382,8 @@ type j2Prepared struct {
 	Sections      []JudgmentDataSection
 	// HasSource は課題が取り込み元の対応を持つか（出力の検査に使う）。
 	HasSource bool
+	// SplitAnswered は課題に「分ける」と答えた分けるかの保留（plan_split）があるか（出力の検査に使う）。
+	SplitAnswered bool
 	// OpenChildKeys は課題の、上流で開いている取り込み元の子の external_key（記録した順。出力の検査に使う）。
 	OpenChildKeys []string
 	// HasDoneTasks は課題に済み（done）のタスクがあるか（出力の検査に使う）。
@@ -1410,6 +1433,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	}
 
 	var holds []Hold
+	var splitAnswered bool
 	var sb *sourceBinding
 	var children []SourceChild
 	var replan *replanNote
@@ -1474,6 +1498,9 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 			return err
 		}
 		holds = hs
+		if splitAnswered, err = planSplitAnswered(ctx, tx, cid); err != nil {
+			return err
+		}
 		if replan, err = loadReplanNote(ctx, tx, cid); err != nil {
 			return err
 		}
@@ -1530,7 +1557,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		}
 	}
 
-	prepared := &j2Prepared{HasSource: sb != nil, HasDoneTasks: len(doneTasks) > 0, KeptBudgets: keptBudgets, Criteria: criteria, DoneCovers: doneTaskCovers(doneTasks), DoneSpecLanding: doneSpecLanding}
+	prepared := &j2Prepared{HasSource: sb != nil, SplitAnswered: splitAnswered, HasDoneTasks: len(doneTasks) > 0, KeptBudgets: keptBudgets, Criteria: criteria, DoneCovers: doneTaskCovers(doneTasks), DoneSpecLanding: doneSpecLanding}
 	seenDoneRepo := map[string]bool{}
 	for _, t := range doneTasks {
 		if !seenDoneRepo[t.Repo] {
@@ -1626,6 +1653,9 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		prepared.SpecDraftRepos = draftTargets
 	}
 	sections = append(sections, JudgmentDataSection{Label: SpecDraftSectionName, Content: formatSpecDraftSection(unavailable, draftTargets)})
+	if t := formatSpecDraftAnswersSection(specDraft); t != "" {
+		sections = append(sections, JudgmentDataSection{Label: SpecDraftAnswersSectionLabel, Content: t})
+	}
 	if stagesText := formatJ2StagesSection(ch); stagesText != "" {
 		sections = append(sections, JudgmentDataSection{Label: "いまの予想・やらないこと・図", Content: stagesText})
 	}
@@ -1806,6 +1836,8 @@ const (
 	j2PlanInvalidDependsOn
 	// j2PlanExpectedEmpty はサイズ M・L なのに予想が空のまま（計画を登録せず保留）。
 	j2PlanExpectedEmpty
+	// j2PlanSplitAsk は取り込み元の Issue がある課題の計画が一部だけ（計画を登録せず、分けるかを聞く保留）。予想が空かの判定より先に判定する。
+	j2PlanSplitAsk
 	// j2PlanRegister は計画を登録する。
 	j2PlanRegister
 )
@@ -1826,6 +1858,9 @@ type j2PlanMapping struct {
 func j2PlanDecide(ch *Challenge, v *j2ValidatedOutput) j2PlanKind {
 	if ch.Status != StatusClassified {
 		return j2PlanNotEligible
+	}
+	if v.SplitAsk {
+		return j2PlanSplitAsk
 	}
 	big := v.Size == JudgmentSizeM || v.Size == JudgmentSizeL
 	if big && len(v.Expected) == 0 && len(ch.Expected) == 0 {
@@ -1879,7 +1914,7 @@ func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDi
 	}
 
 	op := OpPlan
-	if kind == j2PlanExpectedEmpty {
+	if kind == j2PlanExpectedEmpty || kind == j2PlanSplitAsk {
 		op = OpHold
 	}
 	specText := string(v.Spec)
@@ -1895,6 +1930,18 @@ func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDi
 		}
 		if note.signature() != v.correctionSig {
 			return ErrConflict
+		}
+		if kind == j2PlanSplitAsk {
+			// 止まり方は渡さない（スーパーバイザーに渡さず、自走のモードに関わらずオーナーの返事を待つ）。課題や Issue は作らない。
+			if _, err := s.insertHoldWithOccurrenceOptions(ctx, tc, planSplitQuestion(v.Question), holdReasonPlanSplit, "", HoldOptionsInput{
+				Options:       planSplitHoldOptions(),
+				Required:      true,
+				FallbackTitle: "計画を分けるか",
+			}); err != nil {
+				return err
+			}
+			m.Mapped = true
+			return nil
 		}
 		if kind == j2PlanExpectedEmpty {
 			if err := insertHold(ctx, tc, j2ExpectedEmptyQuestion(v.Question)); err != nil {
@@ -2131,7 +2178,7 @@ func (s *Store) finalizeJ2Output(ctx context.Context, runIDDisplay, challengeIDD
 		if !pm.Mapped {
 			return j2Finalized{Outcome: string(J2VerdictPlan), Result: RunResultSucceeded}, nil
 		}
-		if pm.Kind == j2PlanExpectedEmpty {
+		if pm.Kind == j2PlanExpectedEmpty || pm.Kind == j2PlanSplitAsk {
 			return succeeded(J2VerdictUncertain, StatusAwaitingHuman), nil
 		}
 		out := succeeded(J2VerdictPlan, StatusAwaitingPlanApproval)
@@ -2439,7 +2486,7 @@ func (s *Store) runJ2Once(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 	item := J2AutoItem{ChallengeID: res.ChallengeID, RunID: res.RunID, Result: res.Result}
 	if res.Result == RunResultSucceeded {
 		fin, err := s.finalizeJ2Output(ctx, res.RunID, res.ChallengeID, res.StructuredOutput, j2Finalize{
-			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, PlanOnly: true, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, CorrectionSig: prepared.CorrectionSig, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
+			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, SplitAnswered: prepared.SplitAnswered, PlanOnly: true, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, CorrectionSig: prepared.CorrectionSig, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
 			Read:       prepared.Read,
 			Direct:     in.ChallengeID != nil,
 		})

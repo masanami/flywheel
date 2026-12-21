@@ -492,10 +492,11 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
   expect(screen.queryByRole("button", { name: "承認" })).toBeNull();
   const plan2 = await openRow("計画の課題");
   const panel = await within(plan2).findByTestId("plan-panel");
-  // 要約は、1 行の文と決めてほしいこととボタンだけ（要旨・費用の上限・本文は詳細ページで読む）
-  expect(within(panel).getByTestId("plan-panel-start-line")).toHaveTextContent(
-    "承認すると、作業を、上限 45 USD で始めます。",
+  // 要約は、規模の 1 行と決めてほしいこととボタンだけ（要旨・費用の上限・本文は詳細ページで読む）
+  expect(within(panel).getByTestId("plan-panel-scale-line")).toHaveTextContent(
+    "上限 45 USD",
   );
+  expect(within(panel).queryByTestId("plan-panel-start-line")).toBeNull();
   expect(within(panel).queryByTestId("plan-panel-summary")).toBeNull();
   expect(within(panel).queryByTestId("plan-panel-brief")).toBeNull();
   expect(within(panel).queryByTestId("plan-panel-budget")).toBeNull();
@@ -1370,8 +1371,15 @@ it.each([
     await act(async () => FakeEventSource.latest.open());
     const row = await openRow("計画の課題");
     const panel = await within(row).findByTestId("plan-panel");
-    const line = within(panel).getByTestId("plan-panel-start-line");
-    expect(line).toHaveTextContent(head);
+    const proposal = source === "issue";
+    const line = within(panel).getByTestId(
+      proposal ? "plan-panel-start-line" : "plan-panel-scale-line",
+    );
+    if (proposal) expect(line).toHaveTextContent(head);
+    else {
+      expect(within(panel).queryByTestId("plan-panel-start-line")).toBeNull();
+      expect(line).toHaveTextContent(/上限/);
+    }
     expect(within(panel).queryByTestId("plan-panel-brief")).toBeNull();
     expect(within(panel).queryByTestId("plan-panel-budget")).toBeNull();
     expect(panel).not.toHaveTextContent("計画の要旨の文");
@@ -3215,3 +3223,61 @@ it.each([
     ]);
   },
 );
+
+// AC-51f8e944: 依頼の要約・違う点の囲み・規模の 1 行は計画の承認の行だけ。問い・完了確認（main マージの承認）の行には出ない。
+it("AC-51f8e944: 問い・完了確認（main マージ）の行を開いても、違う点が書かれた計画の値を応答に持たせても、依頼の要約・違う点の囲み・規模の 1 行は出ない", async () => {
+  const withDiff = (id: string, title: string) => {
+    const base = approvalSummary(5).approval;
+    return {
+      approval: {
+        ...base,
+        challenge_id: id,
+        title,
+        plan: {
+          ...base.plan,
+          request_summary: "依頼の要約の文",
+          request_differences: [
+            { kind: "added", text: "設定の移行が増えた" },
+            { kind: "ai_decided", text: "再送は 5 回までにした" },
+          ],
+        },
+      },
+    };
+  };
+  const done = {
+    id: "C-4",
+    title: "完了確認の課題",
+    status: "awaiting_completion_approval",
+    impact: { main_merge: true },
+  };
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": fleet([answer, done]),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({ questions: [q("H-1")], unreadable_workspaces: [] }),
+      ),
+    "/api/v1/workspaces/alpha/challenges/C-1/approval": withDiff(
+      "C-1",
+      "回答待ちの課題",
+    ),
+    "/api/v1/workspaces/alpha/challenges/C-4/approval": withDiff(
+      "C-4",
+      "完了確認の課題",
+    ),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  for (const name of ["回答待ちの課題", "完了確認の課題"]) {
+    const row = await openRow(name);
+    // 開いた中身が描き終わるのを待ってから見る。
+    await within(row).findByRole("link", { name: "詳細" });
+    expect(within(row).queryByTestId("plan-panel-request-summary")).toBeNull();
+    expect(within(row).queryByTestId("plan-panel-differences")).toBeNull();
+    expect(within(row).queryByTestId("plan-panel-scale-line")).toBeNull();
+    expect(row).not.toHaveTextContent("依頼の要約の文");
+    expect(row).not.toHaveTextContent("依頼と違う点が");
+    expect(row).not.toHaveTextContent("設定の移行が増えた");
+  }
+});

@@ -31,7 +31,7 @@
 | 対象 | いまの振る舞い | コード |
 | --- | --- | --- |
 | 問いの形 | 問いの文・選択肢（見出しだけ）・おすすめの番号・おすすめの理由。題名と、選ぶとどうなるかは無い | `internal/core/spec_draft_record.go`・`spec_draft_finish.go` |
-| 問いを作る所 | フロー `spec-draft`・`spec-draft-v2` の `critique` と、`spec-draft-codex` の `critique`・`final-questions`。下書きづくりで core が起動するのは `spec-draft` | `internal/flow/assets/files/workflows/`・`internal/core/spec_draft_start.go` |
+| 問いを作る所 | フロー `spec-draft` の `triage`・`triage-final`、`spec-draft-v2` の `critique` と、`spec-draft-codex` の `critique`・`final-questions`。下書きづくりで core が起動するのは `spec-draft` | `internal/flow/assets/files/workflows/`・`internal/core/spec_draft_start.go` |
 | 保留の文 | 残った件数と下書きの場所。題名は「仕様の下書きに残った問いにどう答えるか」に固定 | `internal/core/spec_draft_hold.go` |
 | 「あなた待ち」 | 問いの件数だけを受け取り、詳細へ案内する。答えるボタンは無い | `internal/view/browse.go`・`web/src/screens/waiting/WaitingScreen.tsx` |
 | 課題の詳細 | 問い・選択肢・おすすめの印・理由を表示する。選ぶ部品は無い。違う答えは、対話の欄に下書きを入れて書き直す | `web/src/detail/SpecDraftHold.tsx` |

@@ -322,6 +322,7 @@ export interface ShowChallenge {
   spec_draft: SpecDraft | null;
   spec_is_draft: boolean;
   spec_path: string | null;
+  spec_rounds: SpecDraftRound[];
   status: string;
   status_label: string;
   title: string;
@@ -407,6 +408,28 @@ export interface SpecOwnerTextOption {
 
 export interface SpecDraftOption {
   label: string;
+}
+
+export interface SpecDraftRound {
+  attempt: number;
+  second_critique: SpecSecondCritique | null;
+  unasked: SpecUnaskedPoint[];
+  unasked_unreadable: boolean;
+}
+
+export interface SpecSecondCritique {
+  reasons: string[];
+  replaced: number;
+  rounds: number;
+  text: string;
+}
+
+export interface SpecUnaskedPoint {
+  kind: string;
+  kind_label: string;
+  note: string;
+  point: string;
+  section: string;
 }
 
 export interface PassedConflictFix {
@@ -1157,12 +1180,19 @@ export interface ApprovalPlan {
   budget_usd: number | null;
   has_source_binding: boolean;
   issue_repo?: string | null;
+  request_differences: ApprovalRequestDifference[] | null;
+  request_summary: string | null;
   source_issue_scope: string | null;
   summary: string | null;
   tasks: ApprovalPlanTask[];
   topics: PlanTopic[];
   uses_integration: boolean | null;
   version: number;
+}
+
+export interface ApprovalRequestDifference {
+  kind: string;
+  text: string;
 }
 
 export interface ApprovalPlanTask {
@@ -1505,6 +1535,7 @@ export interface ChatMessage {
   created_at: string;
   delivery: string;
   id: number;
+  kind: string;
   prompts: ChatPrompt[];
   role: string;
   state: string;
@@ -1616,6 +1647,14 @@ export interface ChatPostResponse {
   id: number;
 }
 
+export interface ChatCompactRequest {
+  instructions: string;
+}
+
+export interface ChatCompactResponse {
+  id: number;
+}
+
 export interface ChatPromptAnswerRequest {
   answers?: Record<string, string>;
   decision?: string;
@@ -1634,6 +1673,8 @@ export interface ChatSessionSummary {
   engine?: string;
   first_message: string;
   id: string;
+  last_message_at: string | null;
+  name: string;
   open: boolean;
   started_at: string;
   transcript_available: boolean;
@@ -1641,6 +1682,7 @@ export interface ChatSessionSummary {
 
 export interface ChatSessionChallenge {
   challenge_id: string;
+  status: string;
   title: string;
 }
 

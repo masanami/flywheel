@@ -98,7 +98,7 @@ flywheel の開発者として、フローの定義と進める仕組みを flyw
 
 ### 画面
 
-- [ ] 計画の承認の画面のタスクの一覧に、`flow` の形の委譲先のタスクでは、フローの名前と、選んだ理由を出す（出す場所は詳細ページの「計画のタスク」に移した。「あなた待ち」の行と判断の箱には、タスクの一覧を出さず、1 行の文に標準・重いの内訳だけを出す。[計画の承認で、あなた待ちを要約にし、詳細ページと構成をそろえる](plan-approval-summary.md) の S1。1 行の文が数える標準・重いのフローの名前は `web/src/labels.ts` の `STANDARD_FLOW_NAMES`・`HEAVY_FLOW_NAMES` で、`FLOW_LABELS` の表と食い違わないことを試験で確かめる）
+- [ ] 計画の承認の画面のタスクの一覧に、`flow` の形の委譲先のタスクでは、フローの名前と、選んだ理由を出す（出す場所は詳細ページの「計画のタスク」に移した。「あなた待ち」の行と判断の箱には、タスクの一覧を出さず、1 行の文に標準・重いの内訳だけを出す。S4 からは、提案でない行ではこの内訳を規模の 1 行〔「2 件の作業・すべて標準の実装・上限 67.5 USD」。内訳の言葉と出す条件は同じ規則を共用する〕に出し、1 行の文は提案の行だけに残る。[計画の承認で、あなた待ちを要約にし、詳細ページと構成をそろえる](plan-approval-summary.md) の S1。1 行の文が数える標準・重いのフローの名前は `web/src/labels.ts` の `STANDARD_FLOW_NAMES`・`HEAVY_FLOW_NAMES` で、`FLOW_LABELS` の表と食い違わないことを試験で確かめる）
 - [ ] タスクの詳細の画面に、`flow` の形の委譲先のタスクでは、フローの名前と、選んだ理由を出す
 - [ ] ステップの一覧のモデルの欄に、書いた effort があれば添える
 - [ ] ステップの名前の表に、`branch`（作業ブランチ名の決定）を足す
@@ -623,19 +623,19 @@ Codex レビューの有無と結果を記録でき、標準・簡略のどち�
 
 ### システムのフロー `spec-draft`
 
-- 定義は `internal/flow/assets/files/workflows/spec-draft.yaml`。指示文は `prompts/spec-draft-write.md`・`prompts/spec-draft-critique.md`、出力の型は `schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json`（写した元の無い flywheel の資材。`SHA256SUMS` に載せる）。
-- ステップは `llm` の 2 つで、`write`（失敗の理由 `write_failed`）の後に `critique`（`critique_failed`）。どちらもセッションは新しく始め、やり直しの遷移は持たない。`critique` は、プラグインの批評役（`claude-harness:spec-critic`）を 3 つの観点で並べて呼び、修正役（`claude-harness:spec-fixer`）に直させる。問いが残っても成功で終わる。
-- 〔改訂〕下書きのフローが返す問いに、任意でなく型で必須の項目 `title`（題名）と `owner_text`（読む文）を足した。core の読み取りでは任意。詳しくは [spec-draft-questions.md](spec-draft-questions.md) 要件 1・2。
-- 入力は `draft_file`・`brief_file`・`brief_dir`・`repo_dir`・`base_path`（任意）・`challenge_id`。`facts` は、`spec_questions`（`critique` の出力の問いの配列）と `spec_step_summary`（ステップの要約の文字列）の 2 つ。`spec_step_summary` は 2 つのステップの要約を並べて書き（`[$steps.write.summary, $steps.critique.summary]`）、値は、出力を返して最後に終わったステップの要約になる。core が使うのは、最後のステップの結果が `failure` のときの失敗の保留の問いの文だけで、1 行にして 500 文字で切る（区切り S2b-2 で足した。超えるときは先頭と末尾を残して中ほどを「…」で省く。（オーナーの決定 2026-12-03・#1399））。
-- 2 つのステップは、`add_dirs` に入力 `repo_dir`・`brief_dir` を持ち、`tools` は `Read`・`Grep`・`Glob`・`Write`・`Edit`・`Agent` だけ。
+- 定義は `internal/flow/assets/files/workflows/spec-draft.yaml`。指示文は `prompts/spec-draft-write.md`・`prompts/spec-draft-critique-first.md`・`prompts/spec-draft-critique-second.md`・`prompts/spec-draft-triage.md`・`prompts/spec-draft-fix.md`、出力の型は `schemas/spec-draft-write-changes.json`・`schemas/spec-draft-review-first.json`・`schemas/spec-draft-codex-review.json`・`schemas/spec-draft-triage-v3.json`・`schemas/spec-draft-fix-result.json`（写した元の無い flywheel の資材。`SHA256SUMS` に載せる）。
+- ステップは `llm` の 7 つ。`write`（失敗の理由 `write_failed`）→ `critique-claude`（1 人目。Claude の批評）→ `critique-codex`（2 人目。会社の違う Codex の批評）→ `triage`（振り分け）→ `fix`（直し）→ 1 人目へ戻る。2 人目が使えないとき（`failure`・`step_error`・`step_timeout`・`invalid_output`）は `critique-fallback`（同じ観点を Claude で見る代わりの批評）へ進む。予算切れは既定のまま失敗。直しは 2 回まで（`limits.corrections`）で、使い切ったら最後の振り分け `triage-final` をして終わる。批評・振り分け・直しの失敗の理由は `critique_failed`。どのステップもセッションは新しく始める。問いが残っても成功で終わる。プラグインの批評役・修正役のエージェントは呼ばない。
+- 〔改訂〕振り分け（`triage`・`triage-final`）が返す問いに、型で必須の項目 `title`（題名）と `owner_text`（読む文）を足した。直しの間に問いを持ち回る型（`spec-draft-review-first.json`・`spec-draft-fix-result.json`・`spec-draft-codex-fix-result.json` の `prior_questions`）にも同じ項目を足し、そのまま写す。core の読み取りでは任意。詳しくは [spec-draft-questions.md](spec-draft-questions.md) 要件 1・2。
+- 入力は `draft_file`・`brief_file`・`brief_dir`・`repo_dir`・`base_path`（任意）・`challenge_id`。`facts` は 3 つで、`spec_questions`（`triage`・`triage-final` の出力の問いの配列）・`spec_unasked`（同じ 2 つの出力の、問いにしなかった点の配列）・`spec_step_summary`（ステップの要約の文字列）。`spec_step_summary` は各ステップの要約を並べて書き（`[$steps.write.summary, $steps.critique-claude.summary, $steps.critique-codex.summary, $steps.critique-fallback.summary, $steps.triage.summary, $steps.fix.summary, $steps.triage-final.summary]`）、値は、出力を返して最後に終わったステップの要約になる。core が使うのは、最後のステップの結果が `failure` のときの失敗の保留の問いの文だけで、1 行にして 500 文字で切る（区切り S2b-2 で足した。超えるときは先頭と末尾を残して中ほどを「…」で省く。（オーナーの決定 2026-12-03・#1399））。
+- どのステップも `add_dirs` に入力 `repo_dir`・`brief_dir` を持つ。`tools` はステップごとに絞る: `write` は `Read`・`Grep`・`Glob`・`Write`・`Edit`・`Agent`、Claude の批評（`critique-claude`・`critique-fallback`）と振り分け（`triage`・`triage-final`）は `Read`・`Grep`・`Glob` だけ、`fix` は `Read`・`Grep`・`Glob`・`Write`・`Edit`。Codex の批評（`critique-codex`）は `tools` を持たず、読み取り専用で起動される。
 - 作業ディレクトリは下書きの置き場（`.flywheel/specs/`）で、Git の作業ツリーでなくてよい。
 - `limits.budget_usd` は、core の定数 `SpecDraftDefaultBudgetUSD` と同じ値（試験で一致させる）。モデル・effort・ステップの上限額・時間切れは定義が持つ（2026-11-27 に実物の実行を測って決めた値。1 回あたり 0.90〜1.93 USD・2.5〜6.0 分だった）。
 - 委譲先の操作の `flow` に書ける値（`ticket`・`ticket-light`）には入れない。core がタスクの無い契約の実行（種類 `spec`）として始める。
-- 書いただけの決定の項目（下書きの `## クリティカル設計決定` の節の中の `### ` の項目のうち、誰も答えていない項目。S2b-3）への整合の指摘は、`critique` が問いにせず、`Edit` で自分で直す（修正役へは渡さない）。確かめ直しの上限 2 回は、自分で直した分も数え、2 回目で残った整合の指摘は問いにする。答えで決まった決定の項目（「決めた元」の行がある項目、または答え・添え書きで決まっている項目）は、いまどおり修正役へ渡し、戻ったものを問いにする。迷ったら答えで決まった項目として扱う。見分けるのは指示文で、core は見分けない（定義・出力の型は変えない）。
+- 振り分け（`triage`）は、指摘を次のように分ける（指示文 `prompts/spec-draft-triage.md`。core は見分けない）。書いただけの決定の項目（下書きの `## クリティカル設計決定` の節の中の `### ` の項目のうち、誰も答えていない項目。S2b-3）への整合の指摘は、直し方が 1 つに決まるなら問いにせず `fixes` に入れ、`fix` が直す。直し方が決まらないもの、答えで決まった決定の項目（「決めた元」の行がある項目、または答え・添え書きで決まっている項目）への指摘、迷うものは `questions` に入れる。確認項目の書き方・分け方だけの点と、実装の中身だけの点は問いにせず、`unasked` に残す（`writing`・`implementation`・`minor`）。直しの上限 2 回を使い切った後の `triage-final` は `fixes` を空にし、残った点を問い・`unasked`・失敗に分ける。依頼（要求の文書）との食い違いが直らず残るときは、問いにせず失敗にする。
 
 ### Codex 主体の下書きづくり（#1466）
 
-Codex 主体では同じ開始操作と契約で Codex 版の定義を選ぶ。Claude の批評・修正役を起動せず、独立した 3 観点の批評、訂正、最大 2 回の再批評を行い、残る問いを既存の facts に返す。Codex のステップは読み取り専用とする。runtime は、新規の全文または一意な箇所の置換を検証した後だけ、指定された下書きファイルに書き込む。既存文書を丸ごとモデルから出力し直す必要はなく、変更しない箇所は元のままとなる。Codex 版にも既存の予算上限と失敗処理を適用する。Codex 版も、書いただけの決定の項目への整合の指摘は、振り分けるステップが `fixes` に入れて直すステップが直し（`inputs.final` が "true" のときは `questions`）、答えで決まった決定の項目への指摘は `questions` に入れる（S2b-3。書いただけの決定の項目の見分け方は Claude 版と同じ）。両版ともタスクの操作としては選べない。詳しい要件は「開発主体の選択」を参照。
+Codex 主体では同じ開始操作と契約で Codex 版の定義を選ぶ。プラグインの批評・修正役（`claude-harness:spec-critic`・`spec-fixer`）は起動せず、会社の違う 2 人の批評（1 人目は Codex の `consistency`、2 人目は Claude の `implementability`。使えないときは Codex の `implementability-fallback`）、訂正、最大 2 回の再批評を行い、残る問いと打ち切った点（`spec_unasked`）を既存の facts に返す。Codex のステップは読み取り専用とする（2 人目の Claude のステップの道具は Read・Grep・Glob だけ）。runtime は、新規の全文または一意な箇所の置換を検証した後だけ、指定された下書きファイルに書き込む。既存文書を丸ごとモデルから出力し直す必要はなく、変更しない箇所は元のままとなる。Codex 版にも既存の予算上限と失敗処理を適用する。Codex 版も、書いただけの決定の項目への整合の指摘は、振り分けるステップが `fixes` に入れて直すステップが直し（直しを使い切った最後の振り分けでは、問い・記録に残す点・失敗に分ける）、答えで決まった決定の項目への指摘は `questions` に入れる（S2b-3。書いただけの決定の項目の見分け方は Claude 版と同じ）。両版ともタスクの操作としては選べない。詳しい要件は「開発主体の選択」を参照。
 
 ### フローを進める仕組みに足したもの
 

@@ -47,12 +47,14 @@ type ShowChallenge struct {
 	// SpecIsDraft は仕様の文書が下書き（下書きの置き場の下の文書）か。
 	SpecIsDraft bool `json:"spec_is_draft"`
 	// SpecPath は仕様の文書の場所（ワークスペースから見た相対のパス）。無ければ null。
-	SpecPath    *string `json:"spec_path"`
-	Status      string  `json:"status"`
-	StatusLabel string  `json:"status_label"`
-	Title       string  `json:"title"`
-	UpdatedAt   string  `json:"updated_at"`
-	Urgency     *string `json:"urgency"`
+	SpecPath *string `json:"spec_path"`
+	// SpecRounds は下書きづくりの実行ごとの、問いにしなかった点と 2 人目の批評の記録（古い順。記録のある実行だけ。無ければ []）。
+	SpecRounds  []SpecDraftRound `json:"spec_rounds"`
+	Status      string           `json:"status"`
+	StatusLabel string           `json:"status_label"`
+	Title       string           `json:"title"`
+	UpdatedAt   string           `json:"updated_at"`
+	Urgency     *string          `json:"urgency"`
 	// UsesIntegration は課題が統合先を使うか（計画の承認で決まる）。未決か過去の課題は null。
 	UsesIntegration *bool `json:"uses_integration"`
 	Version         int   `json:"version"`
@@ -83,7 +85,7 @@ func FromShowChallenge(d *core.ChallengeDetail) ShowChallenge {
 	}
 	return ShowChallenge{
 		ChatSessions: fromChallengeChatSessions(d.ChatSessions), SpecCostUSD: d.SpecCostUSD, SpecPath: d.SpecPath,
-		SpecBasePath: d.SpecBasePath, SpecDraft: fromSpecDraft(d.SpecDraft), SpecIsDraft: d.SpecIsDraft(),
+		SpecBasePath: d.SpecBasePath, SpecDraft: fromSpecDraft(d.SpecDraft), SpecRounds: fromSpecDraftRounds(d.SpecRounds), SpecIsDraft: d.SpecIsDraft(),
 		Context: c.Context, CreatedAt: c.CreatedAt, Dependencies: FromDependencies(d.Dependencies), Dependents: dependents,
 		Description: c.Description, DoneCriteria: c.DoneCriteria, FollowupOf: d.FollowupOf, Headline: c.Headline, ID: c.ID, Improvement: imp, IntegrationRef: d.IntegrationRef, Priority: c.Priority,
 		Reporter: c.Reporter, SourceIssueScope: d.SourceIssueScope, Status: c.Status, StatusLabel: c.StatusLabel, Title: c.Title, UpdatedAt: c.UpdatedAt,

@@ -46,6 +46,8 @@ type conversation struct {
 
 	// awaiting は、送った発言の返事の終わりをまだ渡していないか。
 	awaiting atomic.Bool
+	// compacting は、圧縮を頼んで、その終わりをまだ渡していないか（stream の読み取りが見て、終わりを渡すときに下ろす）。
+	compacting atomic.Bool
 	// heardArmed は、発言を送り始めた後、出力の行をまだ読んでいないか（読んだら OutputAfterSend を呼んで下ろす）。
 	heardArmed atomic.Bool
 
@@ -155,6 +157,30 @@ func (c *conversation) Send(ctx context.Context, u core.ChatUtterance) error {
 	c.awaiting.Store(true)
 	c.heardArmed.Store(true)
 	return c.write(ctx, line)
+}
+
+// Compact は core.ChatConversation の実装。圧縮の文（/compact か /compact <残してほしいこと>）だけを標準入力へ
+// 1 行で送る。見出し・いま見ているもの・flywheel の文は付けず（付けると先頭が「/」でなくなる）、モデルと effort の
+// 設定も変えない。終わりは返事の終わりと同じ口で渡す（chat_conversation_stream.go の compactEnd）。
+func (c *conversation) Compact(ctx context.Context, keep string) error {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	line, err := compactLine(keep)
+	if err != nil {
+		return err
+	}
+	// 書き終える前に終わりが届きうるので、書く前に立てる。
+	c.compacting.Store(true)
+	c.awaiting.Store(true)
+	c.heardArmed.Store(true)
+	if err := c.write(ctx, line); err != nil {
+		// 書けなかった圧縮は始まっていない。圧縮中の状態を残すと、次の普通の返事を圧縮の終わりと読み違える。
+		c.compacting.Store(false)
+		c.awaiting.Store(false)
+		c.heardArmed.Store(false)
+		return err
+	}
+	return nil
 }
 
 // Steer は core.ChatConversation の実装。追加の指示を、識別（uuid）を付けた発言の行として標準入力へ書く。
