@@ -46,8 +46,8 @@ export function SessionList({
   // 記録の無いいまの会話に名前を付けて、会話の記録ができたとき（欄の会話を読み直す）。
   onNamedNewSession: () => void;
 }) {
-  const { result, reload } = useScreenData(live, agentName, () =>
-    api.chatSessions(agentName),
+  const { result, reload } = useScreenData(live, agentName, (signal) =>
+    api.chatSessions(agentName, signal),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -33,6 +33,12 @@ type pendingReconcileRetry struct {
 
 // loadPendingReconcileRetry は課題 cid が照合のやり直しの対象なら、その内容を返す（対象でなければ nil）。
 func loadPendingReconcileRetry(ctx context.Context, tx *sql.Tx, cid int64) (*pendingReconcileRetry, error) {
+	return loadPendingReconcileRetryWith(ctx, tx, cid, false)
+}
+
+// loadPendingReconcileRetryWith の countOnly が真なら、数えるだけなので、履歴の run の出力・誤りを読まない
+// （判定が見るのは、最後の委譲の run の結果と終了時刻・J5 の run の ID・保留だけ。返す Run の Output は空になる）。
+func loadPendingReconcileRetryWith(ctx context.Context, tx *sql.Tx, cid int64, countOnly bool) (*pendingReconcileRetry, error) {
 	var n int
 	var runID, mark sql.NullInt64
 	var branch sql.NullString
@@ -44,27 +50,48 @@ func loadPendingReconcileRetry(ctx context.Context, tx *sql.Tx, cid int64) (*pen
 	if err != nil {
 		return nil, err
 	}
-	h, err := loadLaunchHistory(ctx, tx, cid)
+	// 判定に要るのは、最後の委譲の run・その後の J5 の有無・保留だけ。課題のすべての実行は読まない。
+	var lastID int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND kind = 'delegate' ORDER BY id DESC LIMIT 1`, cid).Scan(&lastID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && lastID != runID.Int64) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if len(h.Runs) == 0 {
+	var lastp *runRow
+	if countOnly {
+		lastp, err = loadRunByIDLight(ctx, tx, lastID)
+	} else {
+		lastp, err = loadRunByID(ctx, tx, lastID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lastp == nil {
 		return nil, nil
 	}
-	last := h.Runs[len(h.Runs)-1]
-	if runIntID(last) != runID.Int64 || last.EndedAt == nil || last.Result != RunResultSucceeded {
+	last := *lastp
+	if last.EndedAt == nil || last.Result != RunResultSucceeded {
 		return nil, nil
 	}
-	for _, v := range h.Verifications {
-		if runIntID(v) > runID.Int64 {
-			return nil, nil
-		}
+	var laterJ5 int
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM run WHERE challenge_id = ? AND kind = 'judgment' AND judgment = 'J5' AND id > ?)`,
+		cid, runID.Int64).Scan(&laterJ5); err != nil {
+		return nil, err
+	}
+	if laterJ5 != 0 {
+		return nil, nil
+	}
+	holds, err := loadHoldRefs(ctx, tx, cid)
+	if err != nil {
+		return nil, err
 	}
 	closedByMark, err := holdsClosedByAction(ctx, tx, cid, mark)
 	if err != nil {
 		return nil, err
 	}
-	for _, hd := range h.Holds {
+	for _, hd := range holds {
 		if closedByMark[hd.ID] {
 			continue
 		}
@@ -107,9 +134,14 @@ func clearReconcileSupervisorMark(ctx context.Context, tx *sql.Tx, challengeID i
 // splitReconcileRetries は委譲の対象の課題の ID を、照合のやり直しの対象とそれ以外に分ける
 // （どちらも ids の順を保つ）。
 func (s *Store) splitReconcileRetries(ctx context.Context, ids []int64) (retries []*pendingReconcileRetry, rest []int64, err error) {
+	return s.splitReconcileRetriesWith(ctx, ids, false)
+}
+
+// splitReconcileRetriesWith の countOnly は loadPendingReconcileRetryWith と同じ（数えだけの呼び出し用）。
+func (s *Store) splitReconcileRetriesWith(ctx context.Context, ids []int64, countOnly bool) (retries []*pendingReconcileRetry, rest []int64, err error) {
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		for _, cid := range ids {
-			p, err := loadPendingReconcileRetry(ctx, tx, cid)
+			p, err := loadPendingReconcileRetryWith(ctx, tx, cid, countOnly)
 			if err != nil {
 				return err
 			}

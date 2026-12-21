@@ -62,7 +62,7 @@ export function ChallengeDetail({
   const { result, reload } = useScreenData(
     live,
     agentName,
-    () => api.challenge(agentName, id),
+    (signal) => api.challenge(agentName, id, signal),
     [id],
   );
   const home = hrefOf({ kind: "agent", name: agentName, screen: "waiting" });

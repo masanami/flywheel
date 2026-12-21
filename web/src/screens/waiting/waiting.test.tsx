@@ -1794,10 +1794,13 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       if (mode === "回答後") await afterAccepted();
     } else await refresh();
     if (finishOld) {
-      expect(row.querySelector(".waiting-questions")).toBeNull();
+      // 先に始めた読み取りが終わってから、予約の読み取りが走る（同時には走らない）。
       const finish = finishOld;
       await act(async () =>
         finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
+      );
+      await waitFor(() =>
+        expect(row.querySelector(".waiting-questions")).toBeNull(),
       );
     }
     if (mode === "回答後") {
@@ -2186,12 +2189,13 @@ it.each([200, 409])(
       expect(posts()).toHaveLength(1);
       return;
     }
-    expect(headOf(row)).toHaveTextContent(challenge.title);
-    expect(row.querySelector(".waiting-questions")).toBeNull();
     await act(async () =>
       finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
     );
-    expect(row.querySelector(".waiting-questions")).toBeNull();
+    await waitFor(() =>
+      expect(row.querySelector(".waiting-questions")).toBeNull(),
+    );
+    expect(headOf(row)).toHaveTextContent(challenge.title);
     expect(within(row).getByRole("link")).toHaveTextContent("詳細");
     expect(posts()).toHaveLength(1);
   },
@@ -2305,7 +2309,10 @@ it.each([
         const kept = screen
           .getByTestId("waiting-rows")
           .querySelector(".waiting-row") as HTMLElement;
-        expect(kept.textContent).toContain(b.question_title);
+        // 回答の後に始めた読み取りが成功済みなら、判断した行の印は外れている。
+        // その後の失敗では、最後に読めた一覧の問いは使わず、答えた問いも出さない。
+        if (!(first === "回答後" && oldOK))
+          expect(kept.textContent).toContain(b.question_title);
         expect(kept.textContent).not.toContain(a.question_title);
         return;
       }
@@ -2319,18 +2326,24 @@ it.each([
         ),
       ).toEqual(newOK ? [b.question] : []);
     };
-    check();
     await act(async () =>
       finish(
         oldOK
           ? Response.json({
-              questions: first === "全体（H-1のみ）" ? [a] : [a, b],
+              // 回答の後に始めた読み取りは、答えた問い（a）を含まない回答後の中身を返す。
+              questions:
+                first === "全体（H-1のみ）"
+                  ? [a]
+                  : first === "回答後"
+                    ? [b]
+                    : [a, b],
               unreadable_workspaces: [],
             })
           : new Response("{}", { status: 500 }),
       ),
     );
-    check();
+    // 先発の結果の後に、予約の読み取り（後発）の結果へ変わる。
+    await waitFor(check);
   },
 );
 

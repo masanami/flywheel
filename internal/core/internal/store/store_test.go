@@ -3,13 +3,18 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 )
 
 func prodMigrations(t *testing.T) []Migration {
@@ -279,6 +284,131 @@ func TestOpen_SingleWriteConnectionPerProcess(t *testing.T) {
 	if maxConns := db.Stats().MaxOpenConnections; maxConns != 1 {
 		t.Fatalf("MaxOpenConnections = %d, want 1 (プロセス内の書き込み接続は1本)", maxConns)
 	}
+}
+
+// 読み取りの接続は書き込みと別で、4 本までで、書き込みを拒む。
+func TestRead_UsesSeparateReadOnlyConnections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flywheel.db")
+	db, err := Open(path, prodMigrations(t))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if got := db.ReadStats().MaxOpenConnections; got != 4 {
+		t.Fatalf("read MaxOpenConnections = %d, want 4", got)
+	}
+	err = db.Read(context.Background(), func(tx *sql.Tx) error {
+		_, e := tx.Exec("CREATE TABLE should_not_exist (x INTEGER)")
+		return e
+	})
+	if err == nil {
+		t.Fatal("write through the read connection succeeded, want it rejected")
+	}
+}
+
+// 書き込みの確定の後に始めた読み取りには新しい値が見え、読み取りが開いたままでも書き込みは終わる。
+func TestRead_SeesCommittedWriteAndDoesNotBlockWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flywheel.db")
+	db, err := Open(path, prodMigrations(t))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx := context.Background()
+	if err := db.Write(ctx, func(tx *sql.Tx) error {
+		_, e := tx.Exec("CREATE TABLE rw_probe (v INTEGER)")
+		if e != nil {
+			return e
+		}
+		_, e = tx.Exec("INSERT INTO rw_probe VALUES (1)")
+		return e
+	}); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	readDone := make(chan error, 1)
+	go func() {
+		readDone <- db.Read(ctx, func(tx *sql.Tx) error {
+			var v int
+			if err := tx.QueryRow("SELECT v FROM rw_probe").Scan(&v); err != nil {
+				return err
+			}
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	<-started
+	// 読み取りのトランザクションを開いたまま、書き込みが終わる。
+	if err := db.Write(ctx, func(tx *sql.Tx) error {
+		_, e := tx.Exec("UPDATE rw_probe SET v = 2")
+		return e
+	}); err != nil {
+		t.Fatalf("Write while a read is open: %v", err)
+	}
+	close(release)
+	if err := <-readDone; err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	var v int
+	if err := db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRow("SELECT v FROM rw_probe").Scan(&v)
+	}); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if v != 2 {
+		t.Fatalf("v = %d, want 2 (確定した書き込みが後の読み取りに見える)", v)
+	}
+}
+
+// 取り消した文脈の読み取りは、実行中の問い合わせの途中でも終わる。問い合わせが走り出したことは、
+// 問い合わせの中から呼ぶ関数（fw_tick）が知らせる（問い合わせを呼ぶ前に知らせると、開始前の取り消しでも通ってしまう）。
+func TestRead_CancelStopsRunningQuery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flywheel.db")
+	db, err := Open(path, prodMigrations(t))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	var once sync.Once
+	tickHook.Store(func() { once.Do(func() { close(started) }) })
+	defer tickHook.Store((func())(nil))
+	done := make(chan error, 1)
+	go func() {
+		done <- db.Read(ctx, func(tx *sql.Tx) error {
+			// 終わらない再帰の問い合わせ。取り消しだけが止める。
+			var n int
+			return tx.QueryRowContext(ctx, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE fw_tick(x)) SELECT count(*) FROM c").Scan(&n)
+		})
+	}()
+	<-started // 問い合わせが実行に入った
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("Read returned nil after cancel, want an error")
+	}
+	// 取り消した後の読み取りは普通に成功する。
+	if err := db.Read(context.Background(), func(tx *sql.Tx) error {
+		var v int
+		return tx.QueryRow("PRAGMA user_version").Scan(&v)
+	}); err != nil {
+		t.Fatalf("Read after cancel: %v", err)
+	}
+}
+
+var tickHook atomic.Value // func()
+
+func init() {
+	sqlite.MustRegisterScalarFunction("fw_tick", 1, func(_ *sqlite.FunctionContext, _ []driver.Value) (driver.Value, error) {
+		if f, _ := tickHook.Load().(func()); f != nil {
+			f()
+		}
+		return int64(1), nil
+	})
 }
 
 // TestOpen_PragmasAreVerifiedByReadback は、Open が要求する PRAGMA

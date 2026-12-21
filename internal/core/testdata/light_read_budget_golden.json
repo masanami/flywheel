@@ -1,0 +1,424 @@
+## impl_remaining_at_least_one_usd
+{
+  "budget_exhausted": [],
+  "challenges": [
+    {
+      "ID": "C-1",
+      "Title": "t",
+      "Description": "DESC-t",
+      "DoneCriteria": "DC-t",
+      "Urgency": null,
+      "Priority": "P1",
+      "Status": "in_progress",
+      "Version": 3,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-2",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "unclassified",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    }
+  ],
+  "cycle_work": {
+    "Total": 1,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 1,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 0
+    },
+    "IngestCheck": false
+  },
+  "overview": {
+    "FailedIssueClosures": null,
+    "CycleWork": null,
+    "Ingestable": null,
+    "NeedsHumanChallenges": [],
+    "SupervisorCheckingChallenges": [],
+    "ProvisionalPending": 0,
+    "OpenHolds": {},
+    "SpecDrafts": null,
+    "ParentAgentChallenges": [],
+    "NeedsHumanOperations": [],
+    "ApprovedOperations": [],
+    "Discrepancies": [],
+    "NeedsHumanTriage": [
+      {
+        "ChallengeID": "C-2",
+        "RunID": "R-6",
+        "Reason": "TRIAGE-REASON-MUST-APPEAR"
+      }
+    ],
+    "NeedsHumanSlots": [],
+    "NeedsHumanBudgetExhausted": [],
+    "NeedsHumanHaltedCycles": [],
+    "NeedsHumanStuck": null,
+    "WaitingExternal": [],
+    "BinaryCommit": "",
+    "UnmetDependencies": {},
+    "Waiting": {
+      "Challenges": {},
+      "Operations": {},
+      "Triage": {
+        "C-2": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Discrepancies": {},
+      "Slots": {},
+      "HaltedCycles": {}
+    },
+    "Sources": {},
+    "Proposals": {},
+    "Impacts": {},
+    "IssueNumbers": {},
+    "Cycle": {
+      "Running": false,
+      "ActiveRuns": 0,
+      "MaxParallelRuns": 0,
+      "LastEndReason": null
+    }
+  },
+  "questions": [],
+  "round_work": {
+    "Startable": 1,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 1,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 0
+    },
+    "Active": 0
+  }
+}
+## impl_remaining_below_one_usd
+{
+  "budget_exhausted": [
+    {
+      "ChallengeID": "C-1",
+      "TaskID": "T-1",
+      "PlanVersion": 1,
+      "ImplRemainingUSD": 0.5,
+      "ReviewRemainingUSD": 30
+    }
+  ],
+  "challenges": [
+    {
+      "ID": "C-1",
+      "Title": "t",
+      "Description": "DESC-t",
+      "DoneCriteria": "DC-t",
+      "Urgency": null,
+      "Priority": "P1",
+      "Status": "in_progress",
+      "Version": 3,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-2",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "unclassified",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    }
+  ],
+  "cycle_work": {
+    "Total": 0,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 0,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 0
+    },
+    "IngestCheck": false
+  },
+  "overview": {
+    "FailedIssueClosures": null,
+    "CycleWork": null,
+    "Ingestable": null,
+    "NeedsHumanChallenges": [],
+    "SupervisorCheckingChallenges": [],
+    "ProvisionalPending": 0,
+    "OpenHolds": {},
+    "SpecDrafts": null,
+    "ParentAgentChallenges": [],
+    "NeedsHumanOperations": [],
+    "ApprovedOperations": [],
+    "Discrepancies": [],
+    "NeedsHumanTriage": [
+      {
+        "ChallengeID": "C-2",
+        "RunID": "R-6",
+        "Reason": "TRIAGE-REASON-MUST-APPEAR"
+      }
+    ],
+    "NeedsHumanSlots": [],
+    "NeedsHumanBudgetExhausted": [
+      {
+        "ChallengeID": "C-1",
+        "TaskID": "T-1",
+        "PlanVersion": 1,
+        "ImplRemainingUSD": 0.5,
+        "ReviewRemainingUSD": 30
+      }
+    ],
+    "NeedsHumanHaltedCycles": [],
+    "NeedsHumanStuck": null,
+    "WaitingExternal": [],
+    "BinaryCommit": "",
+    "UnmetDependencies": {},
+    "Waiting": {
+      "Challenges": {},
+      "Operations": {},
+      "Triage": {
+        "C-2": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Discrepancies": {},
+      "Slots": {},
+      "HaltedCycles": {}
+    },
+    "Sources": {},
+    "Proposals": {},
+    "Impacts": {},
+    "IssueNumbers": {},
+    "Cycle": {
+      "Running": false,
+      "ActiveRuns": 0,
+      "MaxParallelRuns": 0,
+      "LastEndReason": null
+    }
+  },
+  "questions": [],
+  "round_work": {
+    "Startable": 0,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 0,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 0
+    },
+    "Active": 0
+  }
+}
+## reconcile_retry_pending
+{
+  "budget_exhausted": [],
+  "challenges": [
+    {
+      "ID": "C-1",
+      "Title": "t",
+      "Description": "DESC-t",
+      "DoneCriteria": "DC-t",
+      "Urgency": null,
+      "Priority": "P1",
+      "Status": "in_progress",
+      "Version": 3,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    },
+    {
+      "ID": "C-2",
+      "Title": "t",
+      "Description": "d",
+      "DoneCriteria": "d",
+      "Urgency": null,
+      "Priority": null,
+      "Status": "unclassified",
+      "Version": 1,
+      "Reporter": "alice",
+      "CreatedAt": "2026-12-10T12:00:00Z",
+      "UpdatedAt": "2026-12-10T12:00:00Z",
+      "SpecPath": null,
+      "SpecBasePath": null,
+      "Headline": null,
+      "Context": null,
+      "Issues": null,
+      "IssuesHoldID": null,
+      "Expected": null,
+      "Actual": null,
+      "NonGoals": null,
+      "Figure": null
+    }
+  ],
+  "cycle_work": {
+    "Total": 1,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 1,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 0
+    },
+    "IngestCheck": false
+  },
+  "overview": {
+    "FailedIssueClosures": null,
+    "CycleWork": null,
+    "Ingestable": null,
+    "NeedsHumanChallenges": [],
+    "SupervisorCheckingChallenges": [],
+    "ProvisionalPending": 0,
+    "OpenHolds": {},
+    "SpecDrafts": null,
+    "ParentAgentChallenges": [],
+    "NeedsHumanOperations": [],
+    "ApprovedOperations": [],
+    "Discrepancies": [],
+    "NeedsHumanTriage": [
+      {
+        "ChallengeID": "C-2",
+        "RunID": "R-6",
+        "Reason": "TRIAGE-REASON-MUST-APPEAR"
+      }
+    ],
+    "NeedsHumanSlots": [],
+    "NeedsHumanBudgetExhausted": [],
+    "NeedsHumanHaltedCycles": [],
+    "NeedsHumanStuck": null,
+    "WaitingExternal": [],
+    "BinaryCommit": "",
+    "UnmetDependencies": {},
+    "Waiting": {
+      "Challenges": {},
+      "Operations": {},
+      "Triage": {
+        "C-2": {
+          "Since": "2026-12-10T12:00:00Z",
+          "Stalled": false
+        }
+      },
+      "Discrepancies": {},
+      "Slots": {},
+      "HaltedCycles": {}
+    },
+    "Sources": {},
+    "Proposals": {},
+    "Impacts": {},
+    "IssueNumbers": {},
+    "Cycle": {
+      "Running": false,
+      "ActiveRuns": 0,
+      "MaxParallelRuns": 0,
+      "LastEndReason": null
+    }
+  },
+  "questions": [],
+  "round_work": {
+    "Startable": 1,
+    "Stages": {
+      "Release": 0,
+      "Settle": 0,
+      "Classify": 0,
+      "Plan": 0,
+      "Run": 1,
+      "Verify": 0,
+      "Supervise": 0,
+      "Learn": 0,
+      "Improve": 0,
+      "Cleanup": 0
+    },
+    "Active": 0
+  }
+}

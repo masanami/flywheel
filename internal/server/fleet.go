@@ -110,6 +110,9 @@ type WorkspaceStatus struct {
 func (f *Fleet) Statuses(ctx context.Context) []WorkspaceStatus {
 	out := make([]WorkspaceStatus, 0, len(f.entries))
 	for _, e := range f.entries {
+		if ctx.Err() != nil {
+			break // 要求の取り消し。残りのワークスペースの状態確認（ストアを開く・版を読む）は始めない
+		}
 		_, release, st := e.lease(ctx, f)
 		release()
 		out = append(out, WorkspaceStatus{Name: e.name, Path: e.path, State: st.State, Err: st.Err})

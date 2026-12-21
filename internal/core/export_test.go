@@ -1316,3 +1316,22 @@ func TestImportRequiresChatWaitingTablesAndReferences(t *testing.T) {
 		}
 	}
 }
+
+// 版 86 は索引だけを足した（表と列は版 85 と同じ）。版 85 の書き出しは、補う列も無く、そのまま版 86 のストアへ読み込める。
+func TestImport_AVersion85ExportIsReadAsItIsByTheIndexOnlyVersion86(t *testing.T) {
+	t.Parallel()
+	src, _ := newWorkspaceStore(t)
+	if _, err := src.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "t", DoneCriteria: "d"}); err != nil {
+		t.Fatal(err)
+	}
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("85")
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import of a version 85 export: %v", err)
+	}
+	if got, err := dst.GetChallenge(context.Background(), "C-1"); err != nil || got.Title != "t" {
+		t.Fatalf("GetChallenge = %+v, %v", got, err)
+	}
+}

@@ -31,7 +31,7 @@ export function TranscriptScreen({
   const { result } = useScreenData(
     live,
     agentName,
-    () => api.chatTranscript(agentName, sessionId),
+    (signal) => api.chatTranscript(agentName, sessionId, signal),
     [sessionId],
   );
   const code =

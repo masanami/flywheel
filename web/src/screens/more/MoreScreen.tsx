@@ -27,8 +27,10 @@ export function MoreScreen({
   agentName: string;
 }) {
   const data = live.data[agentName];
-  const { result, reload } = useScreenData<CycleStatus>(live, agentName, () =>
-    api.cycle(agentName),
+  const { result, reload } = useScreenData<CycleStatus>(
+    live,
+    agentName,
+    (signal) => api.cycle(agentName, signal),
   );
   const {
     result: ing,
