@@ -435,3 +435,106 @@ func TestReference_CriteriaUseTheLatestPlanVersion(t *testing.T) {
 	wantRef(t, v, ReferenceCriteriaCount, ptrF(3))
 	wantRef(t, v, ReferenceCriteriaPerItem, ptrF(1.5))
 }
+
+// shaInvoker は計画の判断点の出力を差し替えられ、指示のハッシュも返す invoker。
+type shaInvoker struct {
+	*fakeJudgmentInvoker
+	sha string
+}
+
+func (h *shaInvoker) JudgmentInstructionSHA256(JudgmentPoint) (string, error) { return h.sha, nil }
+
+// 前と後の組の平均と中央値を、実ストアの BeforeStartMetrics の応答で確かめる。
+// 前は待機時間が偶数件・確認項目の比が奇数件、後は待機時間が奇数件・比が偶数件。記録なしの課題を各組に混ぜる。
+func TestBeforeStartMetrics_ReferenceMeanAndMedianPerSide(t *testing.T) {
+	setLocalZone(t, time.UTC)
+	b := newBSFixture(t)
+	r := &refFixture{f: b.f}
+	seq := 0
+	// mk は課題を作って計画する。wait は作ってから計画までの時間、items は要求の文書の箇条書きの数、
+	// criteria は確認項目の数（0 なら仕様の文書なし＝記録なし）、rejects は差し戻して作り直す回数。
+	mk := func(planAt time.Time, hash string, wait time.Duration, items, criteria, rejects int) {
+		t.Helper()
+		seq++
+		b.now = planAt.Add(-wait)
+		body := "# 要求\n"
+		for i := 0; i < items; i++ {
+			body += fmt.Sprintf("- 項目 %d-%d\n", seq, i)
+		}
+		id := r.docChallenge(t, body)
+		covers := func(m map[string]any) {}
+		if criteria > 0 {
+			path := fmt.Sprintf("docs/spec-%d.md", seq)
+			doc := "# 仕様\n\n## 受入基準\n\n"
+			ids := []any{}
+			for i := 0; i < criteria; i++ {
+				c := fmt.Sprintf("基準 %d-%d", seq, i)
+				doc += "- [ ] " + c + "\n"
+				ids = append(ids, acceptanceCriterionID(c))
+			}
+			writeWorkspaceFile(t, b.f.s.workspace, path, doc)
+			b.f.setSpec(t, id, path)
+			covers = func(m map[string]any) {
+				task := j2TestTask("t1", "harness-repo", "brief")
+				task["covers"] = ids
+				m["tasks"] = []any{task}
+			}
+		}
+		b.now = planAt
+		plan := func() {
+			out := j2OutputFor(false, func(m map[string]any) {
+				m["tasks"] = []any{j2TestTask("t1", "harness-repo", "brief")}
+				m["summary"] = "方針の文"
+				covers(m)
+			})
+			inv := &shaInvoker{fakeJudgmentInvoker: succeededInvoker(out), sha: hash}
+			res, err := b.f.run(t, inv, idPtr(id))
+			if err != nil || len(res.Items) != 1 || res.Items[0].Result != RunResultSucceeded {
+				t.Fatalf("plan: %v %+v", err, res)
+			}
+		}
+		plan()
+		for i := 0; i < rejects; i++ {
+			r.reject(t, id)
+			plan()
+		}
+	}
+	h := time.Hour
+	// 前（12-01）。待機 1・2・9・2 時間（中央値 2、平均 3.5）。確認項目の比 1/4・2/4・4/4＋記録なし（中央値 0.5、平均 7/12）。
+	mk(at("2026-12-01", "10:00:00"), hashA, 1*h, 4, 1, 0)
+	mk(at("2026-12-01", "11:00:00"), hashA, 2*h, 4, 2, 0)
+	mk(at("2026-12-01", "12:00:00"), hashA, 9*h, 4, 4, 3) // 作り直し 3 回・差し戻し 3 回
+	mk(at("2026-12-01", "13:00:00"), hashA, 2*h, 4, 0, 0) // 確認項目の記録なし
+	// 後（12-02。最初の計画の時刻ちょうどで指示が変わる）。待機 1・3・4・10・2 時間（中央値 3、平均 4）。
+	// 比 1/2・2/2・1/4・4/2＋記録なし（中央値 0.75、平均 0.9375）。
+	mk(at("2026-12-02", "10:00:00"), hashB, 1*h, 2, 1, 0)
+	mk(at("2026-12-02", "11:00:00"), hashB, 3*h, 2, 2, 0)
+	mk(at("2026-12-02", "12:00:00"), hashB, 4*h, 4, 1, 0)
+	mk(at("2026-12-02", "13:00:00"), hashB, 10*h, 2, 4, 0)
+	mk(at("2026-12-02", "14:00:00"), hashB, 2*h, 2, 0, 0)
+
+	m := b.metrics(t, "")
+	if m.Before.Count != 4 || m.After.Count != 5 {
+		t.Fatalf("counts = %d / %d", m.Before.Count, m.After.Count)
+	}
+	for _, c := range []struct {
+		name   string
+		side   *BeforeStartSide
+		metric ReferenceMetric
+		want   *float64
+	}{
+		{"前 待機（偶数件の中央値）", m.Before, ReferenceWaitHours, ptrF(2)},
+		{"前 比（奇数件の中央値。記録なしは入らない）", m.Before, ReferenceCriteriaPerItem, ptrF(0.5)},
+		{"前 確認項目の数（平均。記録なしは入らない）", m.Before, ReferenceCriteriaCount, ptrF(7.0 / 3)},
+		{"前 作り直し（平均）", m.Before, ReferenceReplans, ptrF(0.75)},
+		{"前 差し戻し（平均）", m.Before, ReferencePlanRejections, ptrF(0.75)},
+		{"後 待機（奇数件の中央値）", m.After, ReferenceWaitHours, ptrF(3)},
+		{"後 比（偶数件の中央値。記録なしは入らない）", m.After, ReferenceCriteriaPerItem, ptrF(0.75)},
+		{"後 確認項目の数（平均。記録なしは入らない）", m.After, ReferenceCriteriaCount, ptrF(2)},
+		{"後 作り直し（平均）", m.After, ReferenceReplans, ptrF(0)},
+	} {
+		if !eqRef(c.side.Reference[c.metric], c.want) {
+			t.Errorf("%s: %s = %s, want %s", c.name, c.metric, showRef(c.side.Reference[c.metric]), showRef(c.want))
+		}
+	}
+}
