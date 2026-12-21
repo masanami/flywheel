@@ -20,7 +20,7 @@ export function CompareTab({
   const result = useTargetLoad(
     agentName,
     "",
-    () => api.flowMetrics(agentName),
+    (signal) => api.flowMetrics(agentName, undefined, signal),
     true,
   );
   if (result.state === "loading") return <Loading />;

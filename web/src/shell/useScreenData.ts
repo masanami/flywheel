@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { markInitial } from "../api/client.ts";
 import type { LiveState } from "../live/useLive.ts";
 
 export type ScreenData<T> =
@@ -14,7 +15,7 @@ export type ScreenData<T> =
 export function useTargetLoad<T>(
   target: string,
   signal: string,
-  load: () => Promise<T>,
+  load: (signal: AbortSignal) => Promise<T>,
   deferWhileHidden: boolean,
 ): ScreenData<T> {
   const [held, setHeld] = useState<{
@@ -29,23 +30,35 @@ export function useTargetLoad<T>(
   // 予約があれば続けて 1 回だけ読む（失敗でも）。対象が変わったら前の対象は終わりを待たずに捨てる。
   const ctl = useRef<Control | null>(null);
 
+  // 部品が外れたら、走っている要求を中止し、予約は捨てる（開発時の二重の mount では、戻ったときに読み直す）。
   useEffect(() => {
     if (ctl.current) ctl.current.dead = false;
     return () => {
-      if (ctl.current) ctl.current.dead = true;
+      const c = ctl.current;
+      if (!c) return;
+      c.dead = true;
+      c.pending = false;
+      abortRunning(c);
     };
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 読み直しの合図は target・signal だけ
   useEffect(() => {
     if (ctl.current === null || ctl.current.target !== target) {
-      if (ctl.current) ctl.current.dead = true;
+      // 対象が変わったら、前の対象の走っている要求を中止し、待っている要求は始めずに捨てる。
+      if (ctl.current) {
+        ctl.current.dead = true;
+        ctl.current.pending = false;
+        abortRunning(ctl.current);
+      }
       ctl.current = {
         target,
         dead: false,
         running: false,
         pending: false,
         stale: false,
+        loaded: false,
+        abort: null,
       };
     }
     const c = ctl.current;
@@ -59,9 +72,19 @@ export function useTargetLoad<T>(
       }
       c.running = true;
       c.pending = false;
+      const ctrl = new AbortController();
+      // 最初の読み込みは、待っている合図の読み直しより先に出す。
+      if (!c.loaded) markInitial(ctrl.signal);
+      c.abort = ctrl;
       const done = (result: ScreenData<T>) => {
+        // 中止した要求（abortRunning が枠と running を戻し済み）の結果は、失敗も含めて見せない。
+        if (c.abort !== ctrl) return;
+        c.abort = null;
         c.running = false;
+        // 1 つの load が出した複数の GET の一部が失敗で先に終わっても、残りを走らせたり待たせたりしない。
+        ctrl.abort();
         if (c.dead) return;
+        c.loaded = true;
         setHeld({ target: c.target, result });
         if (c.pending) {
           c.pending = false;
@@ -71,7 +94,7 @@ export function useTargetLoad<T>(
       };
       let p: Promise<T>;
       try {
-        p = loadRef.current();
+        p = loadRef.current(ctrl.signal);
       } catch (e) {
         p = Promise.reject(e);
       }
@@ -105,8 +128,21 @@ export function useTargetLoad<T>(
   return held && held.target === target ? held.result : { state: "loading" };
 }
 
+// 走っている要求を中止する。結果は見せず、次の読み込みをすぐ始められる状態に戻す。
+function abortRunning(c: Control): void {
+  if (c.abort) {
+    c.abort.abort();
+    c.abort = null;
+  }
+  c.running = false;
+}
+
 interface Control {
   target: string;
+  // 最初の読み込みが済んだか（済むまでは、待っている合図の読み直しより先に出す）。
+  loaded: boolean;
+  // 走っている要求の中止の口。
+  abort: AbortController | null;
   dead: boolean;
   running: boolean;
   pending: boolean;
@@ -119,7 +155,7 @@ interface Control {
 export function useScreenData<T>(
   live: Pick<LiveState, "revision"> & Partial<Pick<LiveState, "chatSignal">>,
   workspace: string,
-  load: () => Promise<T>,
+  load: (signal: AbortSignal) => Promise<T>,
   deps: readonly unknown[] = [],
   extraRevision = 0,
   // 対話の欄の会話だけ true。一覧などの反映（revision）ではなく、合図を受けた時点の番号（chatSignal）で読む。

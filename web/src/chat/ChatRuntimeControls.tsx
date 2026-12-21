@@ -67,6 +67,7 @@ export function useChatRuntime(
     () => document.visibilityState !== "hidden",
   );
   const sequence = useRef(0);
+  const ctrl = useRef<AbortController | null>(null);
   const loadingRef = useRef(false);
   const limitsRef = useRef<ChatRateLimit[]>([]);
   const storedRef = useRef(storedLimits);
@@ -85,8 +86,10 @@ export function useChatRuntime(
     setLoading(true);
     setFailed(false);
     let unresolved = true;
+    const c = new AbortController();
+    ctrl.current = c;
     try {
-      const result = await api.chatRuntime(agent);
+      const result = await api.chatRuntime(agent, c.signal);
       if (sequence.current === request) {
         setHeld((prev) => ({
           agent,
@@ -123,6 +126,7 @@ export function useChatRuntime(
     if (open) void refresh();
     return () => {
       sequence.current++;
+      ctrl.current?.abort();
       loadingRef.current = false;
       setLoading(false);
     };

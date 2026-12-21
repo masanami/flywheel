@@ -55,7 +55,7 @@ export function FlowsScreen({
   const result = useTargetLoad(
     agentName,
     String(reloads),
-    () => api.flows(agentName),
+    (signal) => api.flows(agentName, signal),
     true,
   );
   const { control, notice } = useFlowCopy(agentName, () =>

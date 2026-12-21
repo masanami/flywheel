@@ -28,8 +28,8 @@ export function SessionList({
   resumeDisabled: boolean;
   onResumed: () => void;
 }) {
-  const { result, reload } = useScreenData(live, agentName, () =>
-    api.chatSessions(agentName),
+  const { result, reload } = useScreenData(live, agentName, (signal) =>
+    api.chatSessions(agentName, signal),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

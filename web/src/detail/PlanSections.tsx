@@ -48,9 +48,9 @@ export function useApprovalPlan(
   const { result } = useScreenData(
     live,
     agentName,
-    async () => {
+    async (signal) => {
       if (!awaiting) return null;
-      const r = await api.approvalSummary(agentName, id);
+      const r = await api.approvalSummary(agentName, id, signal);
       return r.approval.kind === "plan" ? r.approval.plan : null;
     },
     [id, awaiting],
