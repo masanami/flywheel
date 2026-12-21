@@ -341,8 +341,34 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 	j := releaseJudgment{observedHead: observed, route: run.route()}
 	draft := draftOperationQuestion(ra)
 	key := operationWaitKey(ra)
+	// 同じ待ちの問いがまだ無いとき、または問いはあるが判断の機会が無いまま（op exec など判断を呼べない経路）立てたもので、いま呼べるときに、
+	// スーパーバイザーが先に答える（対処の記録がある問いは、オーナーが答えるまで待つ。呼び直さない）。
+	hasQuestion, unconsidered, err := s.openOperationQuestionState(ctx, row.ID, run.row.ID, key)
+	if err != nil {
+		return releaseJudgment{}, err
+	}
+	if !hasQuestion || (unconsidered && canRouteToSupervisor(opts.Judgment, opts.Agent) && opts.CycleID != "") {
+		handled, svReason, svj, err := s.superviseOperationWait(ctx, row, opts, run, ra, key, draft, j)
+		if err != nil {
+			return releaseJudgment{}, err
+		}
+		if handled {
+			if hasQuestion {
+				// 先に立てていた問いは、スーパーバイザーが答えたので閉じる。
+				if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+					return closeOperationQuestionsTx(ctx, tx, row.ID, OperationQuestionClosedAdvanced, svNow(s, opts)())
+				}); classifyReadWriteErr(err) != nil {
+					return releaseJudgment{}, classifyReadWriteErr(err)
+				}
+			}
+			return svj, nil
+		}
+		if svReason != "" && !hasQuestion {
+			draft.reason = svReason + "\n\n" + draft.reason
+		}
+	}
 	var q *OperationQuestion
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		var err error
 		if q, err = loadOpenOperationQuestionInTx(ctx, tx, row.ID); err != nil {
 			return err
@@ -422,6 +448,41 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 		return j, nil
 	}
 	return releaseJudgment{}, fmt.Errorf("core: operation question %d has an unknown answer %q", q.ID, q.Answer.Option)
+}
+
+// openOperationQuestionState は、反映の操作 opID に、上げる依頼 contractRunID の待ち key の開いている問いがあるか（exists）と、
+// それが未回答で、立てた後にスーパーバイザーの対処の記録（この操作の）がまだ無いか（unconsidered）を返す（読み取りだけ）。
+func (s *Store) openOperationQuestionState(ctx context.Context, opID, contractRunID int64, key string) (exists, unconsidered bool, err error) {
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		var raised string
+		var answered sql.NullString
+		e := tx.QueryRowContext(ctx, `SELECT raised_at, answer_option FROM operation_question WHERE operation_id = ? AND closed_at IS NULL AND contract_run_id = ? AND wait_key = ?`,
+			opID, contractRunID, key).Scan(&raised, &answered)
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		exists = true
+		if answered.Valid {
+			return nil
+		}
+		var n int
+		if e := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM supervisor_action WHERE operation_id = ? AND created_at >= ?`, opID, raised).Scan(&n); e != nil {
+			return e
+		}
+		unconsidered = n == 0
+		return nil
+	})
+	return exists, unconsidered, classifyReadWriteErr(err)
+}
+
+func svNow(s *Store, opts ReleaseExecOptions) func() time.Time {
+	if opts.Now != nil {
+		return opts.Now
+	}
+	return s.currentTime
 }
 
 // resetOperationQuestionAnswer は、まだ上げる依頼へ送っていない回答を未回答へ戻す（問いは開いたまま）。
@@ -593,10 +654,14 @@ type OperationFixAnswer struct {
 	// ContractRunID は問いを出した上げる依頼の契約の実行の内部の番号。
 	ContractRunID int64
 	AnsweredAt    time.Time
+	// SupervisorActionID は、スーパーバイザーが答えた記録（対処の記録の ID。結果が executed のもの）のとき、その ID。オーナーの回答は 0。
+	// このとき QuestionID・ContractRunID は 0。
+	SupervisorActionID int64
 }
 
 // OperationFixAnswers は反映の操作の、「直す」と答えた記録を古い順に返す（回答を送ったか・問いを閉じたかによらない。上げ直して実行が替わっても、
-// 同じ操作の記録は残る）。操作の承認の時刻より後かどうかは、呼び出し側が AnsweredAt で見る。
+// 同じ操作の記録は残る）。オーナーの回答（操作の問い）と、スーパーバイザーの答え（対処の記録で、反映の操作の ID が付いて結果が executed のもの。
+// 上げる依頼へ返せたもの）を、同じ引き方で返す。操作の承認の時刻より後かどうかは、呼び出し側が AnsweredAt で見る。
 func (s *Store) OperationFixAnswers(ctx context.Context, operationID string) ([]OperationFixAnswer, error) {
 	opID, ok := parseOperationID(operationID)
 	if !ok {
@@ -613,6 +678,16 @@ func (s *Store) OperationFixAnswers(ctx context.Context, operationID string) ([]
 				out = append(out, OperationFixAnswer{QuestionID: q.ID, OperationID: q.OperationID, ContractRunID: q.ContractRunID, AnsweredAt: q.Answer.AnsweredAt})
 			}
 		}
+		actions, err := querySupervisorActions(ctx, tx, `WHERE operation_id = ? AND hand = ? AND result = ?`, opID, string(HandAnswer), string(ActionExecuted))
+		if err != nil {
+			return err
+		}
+		for _, a := range actions {
+			if len(a.Questions) == 1 && a.Questions[0].Answer == OperationQuestionFix {
+				out = append(out, OperationFixAnswer{OperationID: operationID, AnsweredAt: a.CreatedAt, SupervisorActionID: a.ID})
+			}
+		}
+		sort.SliceStable(out, func(i, j int) bool { return out[i].AnsweredAt.Before(out[j].AnsweredAt) })
 		return nil
 	})
 	if err = classifyReadWriteErr(err); err != nil {

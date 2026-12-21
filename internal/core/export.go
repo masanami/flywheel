@@ -394,7 +394,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜85 の書き出しは、版 86 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜86 の書き出しは、版 87 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 86 までは supervisor_action.operation_id（NULL。反映の操作に結び付かない記録）が無い。
 	// 版 85 までは表 operation_question（反映の操作に付く問い）が無い（問いを持たない）。
 	// 版 84 までは表 source_issue_close（取り込んだ Issue を閉じるための記録。移行の前に完了していた課題には作らない）が無い。
 	// 版 83 までは chat_session.name（空の文字列。名前の無い会話）が無い。
@@ -415,7 +416,7 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == operationQuestionSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
+	legacy := storeVersion == supervisorActionOperationSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
@@ -624,6 +625,16 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 				if _, ok := row[col]; !ok {
 					row[col] = nil
 				}
+			}
+		}
+	}
+	if legacy && p.version < supervisorActionOperationSchemaVersion {
+		for _, row := range p.tables["supervisor_action"] {
+			if row == nil {
+				continue
+			}
+			if _, ok := row["operation_id"]; !ok {
+				row["operation_id"] = nil
 			}
 		}
 	}
