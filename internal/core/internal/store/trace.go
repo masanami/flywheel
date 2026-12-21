@@ -17,7 +17,7 @@ import (
 const tracedDriverName = "sqlite-traced"
 
 var (
-	driverName   = "sqlite"
+	driverNameV  atomic.Value // string。既定は "sqlite"
 	registerOnce sync.Once
 )
 
@@ -73,10 +73,20 @@ func (t *QueryTrace) add(q string, rows int64) {
 	e[1] += rows
 }
 
-// UseTracedDriver は以後に開くストアを、問い合わせを数えるドライバで開くようにする（試験専用。戻せない）。
-func UseTracedDriver() {
+// driverName は、ストアを開くときのドライバの名前（既定は "sqlite"）。
+func driverName() string {
+	if v, ok := driverNameV.Load().(string); ok {
+		return v
+	}
+	return "sqlite"
+}
+
+// UseTracedDriver は以後に開くストアを、問い合わせを数えるドライバで開くようにする（試験専用）。
+// 返した関数で元の（数えない）ドライバへ戻す。戻した後に開くストアは数えず、取り消しの扱いも本番と同じになる。
+func UseTracedDriver() (restore func()) {
 	registerOnce.Do(func() { sql.Register(tracedDriverName, &tracedDriver{inner: &sqlite.Driver{}}) })
-	driverName = tracedDriverName
+	driverNameV.Store(tracedDriverName)
+	return func() { driverNameV.Store("sqlite") }
 }
 
 type tracedDriver struct{ inner driver.Driver }

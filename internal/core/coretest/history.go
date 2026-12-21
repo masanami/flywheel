@@ -360,12 +360,15 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 }
 
 // UseQueryTrace は、以後に開くストアの問い合わせの数と受け取る行の数を数えられるようにし、数え始める。
-// 返した関数で、ここまでの値を読んで数えるのをやめる（試験専用。一度呼ぶとこのプロセスのストアは数える版で開く）。
+// 返した関数で、ここまでの値を読んで数えるのをやめる（試験専用。試験の終わりに数えない版へ戻す）。
 func UseQueryTrace(t *testing.T) *store.QueryTrace {
 	t.Helper()
-	store.UseTracedDriver()
+	restore := store.UseTracedDriver()
 	tr := store.StartTrace()
-	t.Cleanup(store.StopTrace)
+	t.Cleanup(func() {
+		store.StopTrace()
+		restore()
+	})
 	return tr
 }
 
