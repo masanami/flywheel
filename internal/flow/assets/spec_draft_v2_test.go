@@ -163,7 +163,7 @@ func TestSpecDraftV2Tools(t *testing.T) {
 // AC-e528756c: 出力の型は旧のまま（写しを作らない）。
 func TestSpecDraftV2SharesTheOldOutputSchemas(t *testing.T) {
 	for name, want := range map[string]string{
-		"schemas/spec-draft-critique.json": "6d88a055062cdf6816f0c19e6745e492c94268595055f69924f9c449e4abefef",
+		"schemas/spec-draft-critique.json": "d4d44ac1236e31f98bf6088d66fa668a068722c3df533716f5ea719b1edebf67",
 		"schemas/spec-draft-write.json":    "68955d08d8de0530c4f6e893a9c589530b074dfa61540d95af74881435dfe59a",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))

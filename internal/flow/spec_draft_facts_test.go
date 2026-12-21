@@ -4,8 +4,10 @@ package flow
 // 仕組みの試験（spec_draft_test.go）は代わりの定義を差し込むので、定義の facts はここで確かめる。
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/flow/runstate"
@@ -85,16 +87,24 @@ func TestSpecDraftStepSummaryFactIsTriageSummaryWhenAllSucceed(t *testing.T) {
 	assertStepSummaryFact(t, d, "Y")
 }
 
-// S2b-2 の AC-383: spec_questions は、問いの配列の JSON の文字列のまま。spec_unasked は空の配列。
-func TestSpecDraftSpecQuestionsFactIsUnchanged(t *testing.T) {
+// S2b-2 の AC-383: spec_questions は、問いの配列の JSON の文字列のまま（題名と読む文も、そのままの値で載る）。
+func TestSpecDraftSpecQuestionsFactCarriesTitleAndOwnerText(t *testing.T) {
 	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	question := map[string]any{
 		"question": "どうするか", "options": []any{map[string]any{"label": "A"}, map[string]any{"label": "B"}},
-		"recommended": 1, "reason": "理由",
+		"recommended": 1, "reason": "理由", "title": "取り消しの効く範囲",
+		"owner_text": map[string]any{
+			"why": "取り消しの効く範囲が決まっていない", "now": "いまは待ちの処理だけ止められる", "recommended_reason": "すぐ止めたいという要望のため",
+			"options": []any{
+				map[string]any{"name": "実行中も止める", "effect": "実行中の処理もすぐ止まる", "decision_change": "いまは待ちだけ止める決まりを、実行中も止める決まりに変える"},
+				map[string]any{"name": "待ちだけ止める", "effect": "待ちの処理だけ止まる", "decision_change": nil},
+			},
+		},
 	}
 	d := runEmbeddedSpecDraft(t, "succeeded", specWriteAnswer("ok", "X"), specFirstAnswer("ok", "F"), specSecondAnswer("S"), specTriageAnswer("Y", question))
-	// キーの順は偽の claude の応答（encoding/json が辞書順に書く）のまま。
-	const want = `[{"options":[{"label":"A"},{"label":"B"}],"question":"どうするか","reason":"理由","recommended":1}]`
+	// キーの順は偽の claude の応答（encoding/json が辞書順に書く）のまま。題名と読む文も、そのままの値で載る。
+	// 同じ文字列を core の試験（internal/core/spec_draft_owner_text_test.go の flowFactsQuestions）が入力に使う。
+	const want = `[{"options":[{"label":"A"},{"label":"B"}],"owner_text":{"now":"いまは待ちの処理だけ止められる","options":[{"decision_change":"いまは待ちだけ止める決まりを、実行中も止める決まりに変える","effect":"実行中の処理もすぐ止まる","name":"実行中も止める"},{"decision_change":null,"effect":"待ちの処理だけ止まる","name":"待ちだけ止める"}],"recommended_reason":"すぐ止めたいという要望のため","why":"取り消しの効く範囲が決まっていない"},"question":"どうするか","reason":"理由","recommended":1,"title":"取り消しの効く範囲"}]`
 	if got := d.Facts["spec_questions"]; got != want {
 		t.Fatalf("spec_questions = %s, want %s (%s)", got, want, d.Summary)
 	}
@@ -121,5 +131,36 @@ func TestCodexSpecDraftVersionFacts(t *testing.T) {
 	d = contractFromView(newView(st), "")
 	if d.Facts["spec_base_sha256"] != "verified base" || d.Facts["spec_draft_sha256"] != "verified draft" || d.Facts["spec_questions"] != "[]" {
 		t.Fatalf("facts = %v", d.Facts)
+	}
+}
+
+// 問い 10 件で、各項目が上限の長さ（全文 2000 字・選択肢 5 個・読む文の上限）でも、facts の値は切れずに届く。
+func TestSpecDraftSpecQuestionsFactIsNotTruncated(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
+	long := func(n int) string { return strings.Repeat("あ", n) }
+	options := func() ([]any, []any) {
+		var full, read []any
+		for i := 0; i < 5; i++ {
+			full = append(full, map[string]any{"label": long(2000)})
+			read = append(read, map[string]any{"name": long(40), "effect": long(120), "decision_change": long(120)})
+		}
+		return full, read
+	}
+	var questions []any
+	for i := 0; i < 10; i++ {
+		full, read := options()
+		questions = append(questions, map[string]any{
+			"question": long(2000), "options": full, "recommended": 5, "reason": long(2000), "title": long(60),
+			"owner_text": map[string]any{"why": long(200), "now": long(200), "recommended_reason": long(200), "options": read},
+		})
+	}
+	d := runEmbeddedSpecDraft(t, "succeeded", specWriteAnswer("ok", "X"), specFirstAnswer("ok", "F"), specSecondAnswer("S"), specTriageAnswer("Y", questions...))
+	var got []map[string]any
+	if err := json.Unmarshal([]byte(d.Facts["spec_questions"]), &got); err != nil || len(got) != 10 {
+		t.Fatalf("spec_questions: %d questions, err = %v (%s)", len(got), err, d.Summary)
+	}
+	want, _ := json.Marshal(questions)
+	if d.Facts["spec_questions"] != string(want) {
+		t.Fatalf("spec_questions was altered: got %d bytes, want %d bytes", len(d.Facts["spec_questions"]), len(want))
 	}
 }

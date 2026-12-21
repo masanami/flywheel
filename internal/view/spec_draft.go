@@ -25,9 +25,14 @@ type SpecDraftAnswer struct {
 	Basis   []SpecDraftBasis `json:"basis"`
 	// By は答えた者。知らない値もそのまま出す。
 	By string `json:"by"`
+	// ChoiceEffect・ChoiceName は選んだ選択肢の読む文の結果と短い名前。無ければ null。
+	ChoiceEffect *string `json:"choice_effect"`
+	ChoiceName   *string `json:"choice_name"`
 	// Kind は要素の種類（答えか添え書き）。
 	Kind     string `json:"kind"`
 	Question string `json:"question"`
+	// Title は答えた問いの題名。記録に無ければ null。
+	Title *string `json:"title"`
 }
 
 // SpecDraftBasis は答えの根拠の場所。
@@ -38,11 +43,32 @@ type SpecDraftBasis struct {
 
 // SpecDraftQuestion は spec_draft.questions[] の要素。
 type SpecDraftQuestion struct {
-	Options  []SpecDraftOption `json:"options"`
-	Question string            `json:"question"`
-	Reason   string            `json:"reason"`
+	// OwnerText は利用者の言葉で書いた読む文。使えなかった・無いときは null（全文で出す）。
+	OwnerText *SpecOwnerText    `json:"owner_text"`
+	Options   []SpecDraftOption `json:"options"`
+	// OwnerTextUnusedReason は読む文を使わなかった理由（1 行）。無ければ null。
+	OwnerTextUnusedReason *string `json:"owner_text_unused_reason"`
+	Question              string  `json:"question"`
+	Reason                string  `json:"reason"`
 	// Recommended は推奨の選択肢の、1 から数えた位置。
 	Recommended int `json:"recommended"`
+	// Title は問いの題名。無ければ null。
+	Title *string `json:"title"`
+}
+
+// SpecOwnerText は問いの読む文。Options は全文の選択肢と同じ件数・同じ並び。
+type SpecOwnerText struct {
+	Now               string                `json:"now"`
+	Options           []SpecOwnerTextOption `json:"options"`
+	RecommendedReason string                `json:"recommended_reason"`
+	Why               string                `json:"why"`
+}
+
+// SpecOwnerTextOption は読む文の選択肢。DecisionChange は以前の決定を変える選択肢だけが持ち、無ければ null。
+type SpecOwnerTextOption struct {
+	DecisionChange *string `json:"decision_change"`
+	Effect         string  `json:"effect"`
+	Name           string  `json:"name"`
 }
 
 // SpecDraftOption は問いの選択肢。
@@ -55,13 +81,9 @@ func fromSpecDraft(d *core.SpecDraft) *SpecDraft {
 	if d == nil {
 		return nil
 	}
-	questions := make([]SpecDraftQuestion, 0, len(d.Questions))
-	for _, q := range d.Questions {
-		options := make([]SpecDraftOption, 0, len(q.Options))
-		for _, o := range q.Options {
-			options = append(options, SpecDraftOption{Label: o.Label})
-		}
-		questions = append(questions, SpecDraftQuestion{Options: options, Question: q.Question, Reason: q.Reason, Recommended: q.Recommended})
+	questions := fromSpecDraftQuestions(d.Questions)
+	if questions == nil {
+		questions = []SpecDraftQuestion{}
 	}
 	var holdReason *string
 	if d.HoldReason != nil {
@@ -82,9 +104,46 @@ func fromSpecDraftAnswers(as []core.SpecDraftAnswer) []SpecDraftAnswer {
 		for _, b := range a.Basis {
 			basis = append(basis, SpecDraftBasis{Locator: b.Locator, Path: b.Path})
 		}
-		out = append(out, SpecDraftAnswer{Answer: a.Answer, Attempt: a.Attempt, Basis: basis, By: a.By, Kind: string(a.Kind), Question: a.Question})
+		out = append(out, SpecDraftAnswer{Answer: a.Answer, Attempt: a.Attempt, Basis: basis, By: a.By, Kind: string(a.Kind), Question: a.Question, Title: nonEmptyPtr(a.Title), ChoiceName: nonEmptyPtr(a.ChoiceName), ChoiceEffect: nonEmptyPtr(a.ChoiceEffect)})
 	}
 	return out
+}
+
+// nonEmptyPtr は、空でない文字列の指す先を返す（空なら nil＝JSON の null）。
+func nonEmptyPtr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// fromSpecOwnerText は読む文を変換する（無ければ nil）。
+func fromSpecOwnerText(t *core.SpecOwnerText) *SpecOwnerText {
+	if t == nil {
+		return nil
+	}
+	options := make([]SpecOwnerTextOption, 0, len(t.Options))
+	for _, o := range t.Options {
+		options = append(options, SpecOwnerTextOption{DecisionChange: o.DecisionChange, Effect: o.Effect, Name: o.Name})
+	}
+	return &SpecOwnerText{Now: t.Now, Options: options, RecommendedReason: t.RecommendedReason, Why: t.Why}
+}
+
+// fromSpecDraftQuestions は問いの一覧を変換する（nil なら nil。空でない一覧も空の一覧もそのまま）。
+func fromSpecDraftQuestions(qs []core.SpecDraftQuestion) []SpecDraftQuestion {
+	if qs == nil {
+		return nil
+	}
+	questions := make([]SpecDraftQuestion, 0, len(qs))
+	for _, q := range qs {
+		options := make([]SpecDraftOption, 0, len(q.Options))
+		for _, o := range q.Options {
+			options = append(options, SpecDraftOption{Label: o.Label})
+		}
+		questions = append(questions, SpecDraftQuestion{Options: options, Question: q.Question, Reason: q.Reason, Recommended: q.Recommended,
+			Title: nonEmptyPtr(q.Title), OwnerText: fromSpecOwnerText(q.OwnerText), OwnerTextUnusedReason: nonEmptyPtr(q.OwnerTextUnusedReason)})
+	}
+	return questions
 }
 
 // SpecDraftRound は課題の詳細の spec_rounds[] の要素（下書きづくりの 1 回の実行の、問いにしなかった点と 2 人目の批評の記録）。

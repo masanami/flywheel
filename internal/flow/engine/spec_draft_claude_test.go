@@ -301,6 +301,7 @@ func TestSpecDraftWriteChangesReachBothCritics(t *testing.T) {
 func TestSpecDraftStopsAfterTwoFixesAndFinalTriageReportsQuestionsAndUnasked(t *testing.T) {
 	codexOK := map[string]any{"outcome": "ok", "summary": "codex", "findings": []any{sdFinding("x")}}
 	question := map[string]any{"question": "どちらを採りますか", "reason": "理由", "recommended": 1,
+		"title": draftQuestion["title"], "owner_text": draftQuestion["owner_text"],
 		"options": []any{map[string]string{"label": "A"}, map[string]string{"label": "B"}}}
 	unasked := []any{sdUnasked("implementation", "FINAL-UNASKED")}
 	r := runSpecDraft(t, 8,
@@ -332,6 +333,7 @@ func TestSpecDraftStopsAfterTwoFixesAndFinalTriageReportsQuestionsAndUnasked(t *
 // 直しと同時に出た問いは、直しと次の批評を通って次の振り分けへ届く（消えない）。
 func TestSpecDraftCarriesQuestionsAcrossAFix(t *testing.T) {
 	q := []any{map[string]any{"question": "CARRIED-QUESTION", "reason": "r", "recommended": 1,
+		"title": draftQuestion["title"], "owner_text": draftQuestion["owner_text"],
 		"options": []any{map[string]string{"label": "A"}, map[string]string{"label": "B"}}}}
 	ok := map[string]any{"outcome": "ok", "summary": "codex", "findings": []any{}}
 	r := runSpecDraft(t, 6,
@@ -344,6 +346,11 @@ func TestSpecDraftCarriesQuestionsAcrossAFix(t *testing.T) {
 	wantSteps(t, r, "write:ok", "critique-claude:ok", "critique-codex:ok", "triage:fix", "fix:ok", "critique-claude:ok", "critique-codex:ok", "triage:ok")
 	if !strings.Contains(r.claudePrompt(t, 4), "CARRIED-QUESTION") || !strings.Contains(r.claudePrompt(t, 5), "CARRIED-QUESTION") || !strings.Contains(r.claudePrompt(t, 6), "CARRIED-QUESTION") {
 		t.Error("the pending question must reach fix, the next critique and the next triage")
+	}
+	// 題名と読む文も落ちずに、最後の出力まで届く。
+	facts := r.st.Unit(MainUnit).Facts
+	if !strings.Contains(facts["spec_questions"], `"owner_text"`) || !strings.Contains(r.claudePrompt(t, 6), "おすすめの理由") {
+		t.Errorf("the title and owner_text must survive the fix: %s", facts["spec_questions"])
 	}
 }
 

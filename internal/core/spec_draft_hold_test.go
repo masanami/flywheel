@@ -169,7 +169,7 @@ func TestHoldSpecDraft_OptionsByReason(t *testing.T) {
 		"AC-290 失敗・1 回": {1, specDraftHold{Reason: SpecDraftHoldFailed, Detail: "失敗した"}, []string{"retry", "proceed", "skip"}},
 		"失敗・2 回":        {2, specDraftHold{Reason: SpecDraftHoldFailed, Detail: "失敗した"}, []string{"retry", "proceed", "skip"}},
 		"AC-291 失敗・3 回": {3, specDraftHold{Reason: SpecDraftHoldFailed, Detail: "失敗した"}, []string{"proceed", "skip"}},
-		"AC-292 回数の上限":  {3, specDraftHold{Reason: SpecDraftHoldAttemptLimit, Questions: shQuestions()}, []string{"proceed", "skip"}},
+		"AC-292 回数の上限":  {3, specDraftHold{Reason: SpecDraftHoldAttemptLimit, Questions: shQuestions()}, []string{"answer", "skip"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

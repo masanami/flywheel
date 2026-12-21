@@ -88,6 +88,14 @@ type preparedExplanationInput struct {
 	Reason       string
 	OwnerText    *ContractOwnerText
 	PriorAnswers map[string]int
+	// SpecDraft があれば、下書きの問いの保留の説明（何が起きたかと選択肢ごとの結果を、この値で決める）。契約の待ちの材料は使わない。
+	SpecDraft *specDraftExplanationInput
+}
+
+// specDraftExplanationInput は下書きの問いの保留の説明の材料。Effects は選択肢の識別 → 選ぶとどうなるか。
+type specDraftExplanationInput struct {
+	Happened string
+	Effects  map[string]string
 }
 
 // preparedFromContract は契約の待ちから用意した文の材料を作る（owner_text・prior_answers が無ければ nil の欄）。
@@ -144,6 +152,20 @@ func taskProgressSentence(ctx context.Context, tx *sql.Tx, cid int64) (string, e
 
 // buildPreparedExplanation は用意した文の説明を作る（保存の前。options は識別を振った後の問いの選択肢）。
 func buildPreparedExplanation(ctx context.Context, tx *sql.Tx, cid int64, in *preparedExplanationInput, options []HoldOption, title string) (*HoldExplanation, error) {
+	if sd := in.SpecDraft; sd != nil {
+		ex := &HoldExplanation{
+			Version: holdExplanationVersion, Source: HoldExplanationSourcePrepared, PreparedReason: preparedReasonDefault, Title: title,
+			Happened: sd.Happened, Options: []HoldExplanationOption{},
+		}
+		for _, o := range options {
+			effect, ok := sd.Effects[o.ID]
+			if !ok {
+				effect = preparedEffectFallback
+			}
+			ex.Options = append(ex.Options, HoldExplanationOption{ID: o.ID, Label: o.Label, Effect: effect})
+		}
+		return ex, nil
+	}
 	progress, err := taskProgressSentence(ctx, tx, cid)
 	if err != nil {
 		return nil, err

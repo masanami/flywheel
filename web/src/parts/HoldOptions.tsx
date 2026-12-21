@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
-import type { Hold, HoldExplanation, HoldOption } from "../api/types.gen.ts";
+import type {
+  Hold,
+  HoldAnswerRequestItem,
+  HoldExplanation,
+  HoldOption,
+} from "../api/types.gen.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { useOperationNotices } from "../shell/operationNotices.tsx";
 import { ErrorText } from "./ErrorText.tsx";
@@ -59,6 +64,8 @@ export interface HoldAnswerState {
     option: string,
     check: string,
     optionLabel?: string,
+    // 下書きの問いの保留への、問いごとの答え（省略すると、すべておすすめ）。
+    items?: HoldAnswerRequestItem[],
   ) => Promise<void>;
 }
 
@@ -127,6 +134,7 @@ export function useHoldAnswer(
       option: string,
       check: string,
       optionLabel?: string,
+      items?: HoldAnswerRequestItem[],
     ) => {
       if (locks.current.has(holdId)) return;
       locks.current.add(holdId);
@@ -136,6 +144,7 @@ export function useHoldAnswer(
         const res = await api.answerHold(agentName, challengeId, holdId, {
           option,
           check,
+          ...(items === undefined ? {} : { items }),
         });
         report(agentName, res.notice);
         onAnswered?.(holdId, option);
@@ -221,13 +230,21 @@ export function HoldAnswerNotices({ state }: { state: HoldAnswerState }) {
 export function HoldOptions({
   hold,
   state,
+  onConfirming,
 }: {
   hold: Pick<Hold, "hold_id" | "options" | "check"> & {
     explanation?: HoldExplanation | null;
   };
   state: HoldAnswerState;
+  // 確かめを開いている間 true を知らせる（同じ保留の別の確かめを同時に開かせないため）。
+  onConfirming?: (open: boolean) => void;
 }) {
   const [chosen, setChosen] = useState<HoldOption | null>(null);
+  const open = chosen !== null;
+  useEffect(() => {
+    onConfirming?.(open);
+    return () => onConfirming?.(false);
+  }, [open, onConfirming]);
   const check = hold.check ?? "";
   const { present } = state;
   useEffect(() => present(hold.hold_id), [present, hold.hold_id]);

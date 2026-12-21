@@ -293,7 +293,7 @@ export function aiDecisionsOf(show: ShowCardResponse): AiDecision[] {
   for (const [i, a] of supervisorAnswers(show).entries())
     out.push({
       key: `answer:${i}`,
-      title: firstSentence(a.question),
+      title: a.title?.trim() ? a.title : firstSentence(a.question),
       question: a.question,
       decided: a.answer,
       basis: a.basis.map((b) =>

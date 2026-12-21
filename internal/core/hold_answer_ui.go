@@ -54,14 +54,41 @@ func holdOptionButtons(reason holdReason, opts []HoldOption) []bool {
 // holdCheckValue は保留の照合の値。問いの文と、選択肢（識別・見出し・説明）と、識別なしの回答を断るかから作る。どれかが変われば値が変わる。
 // 作り方はここに閉じ、呼び出し側は受けた値をそのまま返す。保存しない（保留の行からその場で作る）。
 func holdCheckValue(question string, opts []HoldOption, required bool) string {
+	return holdCheckValueWithQuestions(question, opts, required, nil)
+}
+
+// specQuestionsForCheck は、保留の照合の値へ入れる下書きの問いを返す。問いごとの答えを受ける下書きの保留（理由が問いか、
+// 選択肢 answer を持つ回数の上限の保留。opts は保留の選択肢）のときだけ、記録の問いの JSON（無ければ空の一覧）を読んで返し、
+// それ以外は nil（ほかの保留の照合の値を変えない。前からある上限の保留も変えない）。
+func specQuestionsForCheck(draftReason, draftQuestions sql.NullString, opts []HoldOption) ([]SpecDraftQuestion, error) {
+	if !draftReason.Valid || !specDraftHoldTakesAnswers(SpecDraftHoldReason(draftReason.String), opts) {
+		return nil, nil
+	}
+	qs := []SpecDraftQuestion{}
+	if draftQuestions.Valid && draftQuestions.String != "" {
+		if err := json.Unmarshal([]byte(draftQuestions.String), &qs); err != nil {
+			return nil, fmt.Errorf("spec_draft questions: %w", err)
+		}
+	}
+	return qs, nil
+}
+
+// holdCheckValueWithQuestions は holdCheckValue に、下書きの問いの保留の問いごとの全文・選択肢・おすすめ・題名・読む文を含める。
+// specQuestions が nil のときの値は holdCheckValue と同じ（ほかの保留の値は前と変わらない）。
+func holdCheckValueWithQuestions(question string, opts []HoldOption, required bool, specQuestions []SpecDraftQuestion) string {
 	if opts == nil {
 		opts = []HoldOption{}
 	}
+	var sq *[]SpecDraftQuestion
+	if specQuestions != nil {
+		sq = &specQuestions
+	}
 	b, _ := json.Marshal(struct {
-		Question string       `json:"q"`
-		Options  []HoldOption `json:"o"`
-		Required bool         `json:"r"`
-	}{question, opts, required})
+		Question      string               `json:"q"`
+		Options       []HoldOption         `json:"o"`
+		Required      bool                 `json:"r"`
+		SpecQuestions *[]SpecDraftQuestion `json:"sq,omitempty"`
+	}{question, opts, required, sq})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -80,10 +107,11 @@ func checkUIAnswer(ctx context.Context, tx *sql.Tx, cid int64, req AnswerRequest
 		return fmt.Errorf("%w: the check value of the hold is required", ErrValidation)
 	}
 	var question string
-	var raw, reason, stopKind, answered, closed sql.NullString
+	var raw, reason, stopKind, answered, closed, draftReason, draftQs sql.NullString
 	var required int
-	if err := tx.QueryRowContext(ctx, `SELECT question, options, option_required, reason, stop_kind, answered_at, closed_at FROM hold WHERE id = ? AND challenge_id = ?`, n, cid).
-		Scan(&question, &raw, &required, &reason, &stopKind, &answered, &closed); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT h.question, h.options, h.option_required, h.reason, h.stop_kind, h.answered_at, h.closed_at, s.hold_reason, s.questions
+		FROM hold h LEFT JOIN spec_draft s ON s.hold_id = h.id WHERE h.id = ? AND h.challenge_id = ?`, n, cid).
+		Scan(&question, &raw, &required, &reason, &stopKind, &answered, &closed, &draftReason, &draftQs); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -100,8 +128,15 @@ func checkUIAnswer(ctx context.Context, tx *sql.Tx, cid int64, req AnswerRequest
 	if err != nil {
 		return err
 	}
-	if holdCheckValue(question, opts, required == 1) != req.HoldCheck {
+	specQs, err := specQuestionsForCheck(draftReason, draftQs, opts)
+	if err != nil {
+		return err
+	}
+	if holdCheckValueWithQuestions(question, opts, required == 1, specQs) != req.HoldCheck {
 		return ErrConflict
+	}
+	if err := checkUIAnswerItems(req, specQs); err != nil {
+		return err
 	}
 	if len(opts) == 0 {
 		return fmt.Errorf("%w: a hold without options cannot be answered from the screen", ErrVerificationRejected)
@@ -125,4 +160,39 @@ func checkUIAnswer(ctx context.Context, tx *sql.Tx, cid int64, req AnswerRequest
 		return nil
 	}
 	return fmt.Errorf("%w: option %q is not one of this hold's options", ErrValidation, EscapeControl(req.Option, false))
+}
+
+// checkUIAnswerItems は、画面の回答の問いごとの答え items を確かめる（何も書かない）。items が無い（nil）なら何も確かめない。
+// 受けるのは、下書きの問いの保留（specQs が nil でない）で、選択肢が answer のときの、問いの番号と選択肢の番号の組だけ。
+// 空の items・文の答え・選択肢の無い答え・無い問いの番号・無い選択肢の番号・同じ問いの重複・それ以外の保留・answer でない選択肢は ErrValidation。
+func checkUIAnswerItems(req AnswerRequest, specQs []SpecDraftQuestion) error {
+	if req.Items == nil {
+		return nil
+	}
+	if specQs == nil {
+		return fmt.Errorf("%w: %w", ErrValidation, ErrSpecAnswersNotAccepted)
+	}
+	if req.Option != specDraftOptionAnswer {
+		return fmt.Errorf("%w: answers per question can only be given with the option %s", ErrValidation, specDraftOptionAnswer)
+	}
+	if len(req.Items) == 0 {
+		return fmt.Errorf("%w: the answers per question are empty", ErrValidation)
+	}
+	seen := map[int64]bool{}
+	for _, it := range req.Items {
+		if it.Text != nil || it.Choice == nil {
+			return fmt.Errorf("%w: a screen answer takes only a choice number for each question", ErrValidation)
+		}
+		if it.Question < 1 || it.Question > int64(len(specQs)) {
+			return fmt.Errorf("%w: no such question Q%d", ErrValidation, it.Question)
+		}
+		if seen[it.Question] {
+			return fmt.Errorf("%w: Q%d is answered twice", ErrValidation, it.Question)
+		}
+		seen[it.Question] = true
+		if *it.Choice < 1 || *it.Choice > int64(len(specQs[it.Question-1].Options)) {
+			return fmt.Errorf("%w: choice %d is out of range for Q%d", ErrValidation, *it.Choice, it.Question)
+		}
+	}
+	return nil
 }

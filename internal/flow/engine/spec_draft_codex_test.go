@@ -75,6 +75,8 @@ func draftTriage(fix bool, unasked []any, questions ...any) map[string]any {
 
 var draftQuestion = map[string]any{
 	"question": "どちらを採りますか", "reason": "理由", "recommended": 1,
+	"title": "題名", "owner_text": map[string]any{"why": "なぜ", "now": "いま", "recommended_reason": "おすすめの理由", "options": []any{
+		map[string]any{"name": "A", "effect": "Aになる", "decision_change": nil}, map[string]any{"name": "B", "effect": "Bになる", "decision_change": nil}}},
 	"options": []any{map[string]string{"label": "A"}, map[string]string{"label": "B"}},
 }
 var draftBlocker = map[string]any{"section": "受入基準", "quote": "二つの主張", "problem": "複数主張", "severity": "blocker", "suggested_fix": "分ける"}

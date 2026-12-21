@@ -555,7 +555,7 @@ func TestSpecAttemptLimit_ProceedWithoutBaseWritesNoBaseVersion(t *testing.T) {
 	}
 }
 
-// AC-02d1238c〜AC-4035c5da: 手 escalate は、理由 spec_attempt_limit の保留（選択肢 proceed・skip）にする。
+// AC-02d1238c〜AC-4035c5da: 手 escalate は、理由 spec_attempt_limit の保留（選択肢 answer・skip）にする。
 func TestSpecAttemptLimit_Escalate(t *testing.T) {
 	t.Parallel()
 	f := spqLimit(t, nil)
@@ -567,7 +567,7 @@ func TestSpecAttemptLimit_Escalate(t *testing.T) {
 	for _, o := range h.Options {
 		ids = append(ids, o.ID)
 	}
-	if !slices.Equal(ids, []string{"proceed", "skip"}) {
+	if !slices.Equal(ids, []string{"answer", "skip"}) {
 		t.Errorf("options = %v", ids)
 	}
 	f.requireActions(t, StopKindSpecAttemptLimit, ActionExecuted)

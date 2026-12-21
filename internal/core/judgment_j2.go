@@ -1607,7 +1607,15 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	}
 	// 要求の文書がある課題は、区画「課題」の次に区画「要求の文書」を足す。無い課題は区画を作らない。
 	sections = withRequestDocumentSection(sections, requestDoc, requestDocumentBodyAtJ2)
-	if holdsText := formatHoldsSection(holds); holdsText != "" {
+	holdsText := formatHoldsSection(holds)
+	// 回数の上限に達した後のオーナーの答えは、下書きにまだ反映されていないので、保留の記録の末尾へ添える。
+	if t := formatSpecDraftLimitAnswers(specDraft); t != "" {
+		if holdsText != "" {
+			holdsText += "\n\n"
+		}
+		holdsText += t
+	}
+	if holdsText != "" {
 		sections = append(sections, JudgmentDataSection{Label: labelHoldRecord, Content: holdsText})
 	}
 	if t := formatPlanRejectionsSection(planRejections); t != "" {

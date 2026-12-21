@@ -112,7 +112,9 @@
           "question",
           "options",
           "recommended",
-          "reason"
+          "reason",
+          "title",
+          "owner_text"
         ],
         "properties": {
           "question": {
@@ -149,6 +151,64 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "title": {
+            "type": "string",
+            "description": "何を決めるかの題名。1 行・60 字以内。問いの全文と同じにしない"
+          },
+          "owner_text": {
+            "type": "object",
+            "description": "利用者の言葉で書いた読む文。全文の options と同じ件数・同じ並び",
+            "required": [
+              "why",
+              "now",
+              "recommended_reason",
+              "options"
+            ],
+            "properties": {
+              "why": {
+                "type": "string",
+                "description": "なぜ決める必要があるか。1 行・200 字以内"
+              },
+              "now": {
+                "type": "string",
+                "description": "いまどうなっているか。1 行・200 字以内"
+              },
+              "recommended_reason": {
+                "type": "string",
+                "description": "おすすめの理由。1 行・200 字以内"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "effect",
+                    "decision_change"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "選択肢の短い名前。40 字以内"
+                    },
+                    "effect": {
+                      "type": "string",
+                      "description": "選ぶとどうなるか。120 字以内"
+                    },
+                    "decision_change": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "以前の決定を変える選択肢で、何がどう変わるか。120 字以内。変えないなら null"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false

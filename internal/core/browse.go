@@ -102,6 +102,9 @@ type UnansweredHold struct {
 	// SpecDraftQuestions は、この保留が仕様の下書きに残った問いへの回答を待つ保留（課題の下書きづくりの記録が指している保留で、理由が問い〔spec_question〕か回数の上限〔spec_attempt_limit〕のもの）のとき、
 	// 記録に残っている問いの数。ほかの保留は nil。nil でないことが「下書きの保留」の印で、問いが記録に無い保留は 0。
 	SpecDraftQuestions *int
+	// SpecDraftQuestionList は、説明を持つ（新しい見せ方の）下書きの問いの保留のときだけ入る、記録に残っている問いの全部（全文・題名・読む文つき）。
+	// 説明の無い保留は nil。
+	SpecDraftQuestionList []SpecDraftQuestion
 }
 
 // ListUnansweredHolds は未回答の保留を raised_at の古い順（同時刻は課題の ID の
@@ -164,6 +167,9 @@ func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclarat
 				}
 				n := len(qs)
 				h.SpecDraftQuestions = &n
+				if explanation.Valid && explanation.String != "" {
+					h.SpecDraftQuestionList = append([]SpecDraftQuestion{}, qs...)
+				}
 			}
 			if optsJSON.Valid {
 				opts, err := parseHoldOptions(&optsJSON.String)
@@ -172,7 +178,11 @@ func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclarat
 				}
 				h.Options = opts
 			}
-			h.Check = holdCheckValue(h.Question, h.Options, optReq == 1)
+			specQs, err := specQuestionsForCheck(draftWhy, draftQs, h.Options)
+			if err != nil {
+				return err
+			}
+			h.Check = holdCheckValueWithQuestions(h.Question, h.Options, optReq == 1, specQs)
 			h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 			h.SupervisorFindings, h.SupervisorRecommendation = supFind.String, supRec.String
 			if h.Explanation, err = parseHoldExplanation(explanation); err != nil {

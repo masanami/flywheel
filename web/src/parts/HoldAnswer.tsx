@@ -31,7 +31,9 @@ export function HoldAnswer({
   showNote = true,
   draft,
   hideTell = false,
+  onConfirming,
 }: {
+  onConfirming?: (open: boolean) => void;
   hold: AnswerableHold;
   // 「対話の欄で伝える」が入れる下書き。
   draft: string;
@@ -54,6 +56,7 @@ export function HoldAnswer({
           key={JSON.stringify([hold.hold_id, hold.check])}
           hold={hold}
           state={state}
+          onConfirming={onConfirming}
         />
       ) : null}
       {!hideTell &&

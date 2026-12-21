@@ -371,8 +371,11 @@ export interface SpecDraftAnswer {
   attempt: number;
   basis: SpecDraftBasis[];
   by: string;
+  choice_effect: string | null;
+  choice_name: string | null;
   kind: string;
   question: string;
+  title: string | null;
 }
 
 export interface SpecDraftBasis {
@@ -381,10 +384,26 @@ export interface SpecDraftBasis {
 }
 
 export interface SpecDraftQuestion {
+  owner_text: SpecOwnerText | null;
   options: SpecDraftOption[];
+  owner_text_unused_reason: string | null;
   question: string;
   reason: string;
   recommended: number;
+  title: string | null;
+}
+
+export interface SpecOwnerText {
+  now: string;
+  options: SpecOwnerTextOption[];
+  recommended_reason: string;
+  why: string;
+}
+
+export interface SpecOwnerTextOption {
+  decision_change: string | null;
+  effect: string;
+  name: string;
 }
 
 export interface SpecDraftOption {
@@ -1093,6 +1112,7 @@ export interface Question {
   run_id: string | null;
   scope: string;
   spec_draft_questions: number | null;
+  spec_questions: SpecDraftQuestion[] | null;
   supervisor_findings: string | null;
   supervisor_recommendation: string | null;
   task_id: string | null;
@@ -1714,7 +1734,13 @@ export interface PhaseNotStarted {
 
 export interface HoldAnswerRequest {
   check: string;
+  items?: HoldAnswerRequestItem[];
   option: string;
+}
+
+export interface HoldAnswerRequestItem {
+  choice: number | null;
+  question: number;
 }
 
 export interface HoldAnswerResponse {

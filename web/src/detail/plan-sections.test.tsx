@@ -88,6 +88,9 @@ const specAnswer = (over: Partial<SpecDraftAnswer>): SpecDraftAnswer => ({
   by: "supervisor",
   kind: "question",
   question: "問い",
+  title: null,
+  choice_name: null,
+  choice_effect: null,
   ...over,
 });
 
@@ -579,6 +582,34 @@ it("費用の上限: 承認待ちでない課題にも、使った額と仕様�
   expect(within(cost).getByTestId("spec-cost-section")).toHaveTextContent(
     /0\.4 USD/,
   );
+});
+
+it("AI が決めたこと: 題名が記録された下書きの問いはその題名で出て、題名の無い問いは問いの最初の文で出る", async () => {
+  const root = await open(
+    show({
+      plans: [],
+      challenge: {
+        spec_draft: specDraft([
+          specAnswer({
+            question: "保存先はどこにしますか？詳しくは次の文",
+            title: "保存先の決め方",
+            answer: "既定の場所",
+          }),
+          specAnswer({ question: "二つ目の問い？詳しくは次", answer: "答え" }),
+        ]),
+      },
+    }),
+  );
+  const fold = root.getByTestId("detail-ai-decisions");
+  fireEvent.click(within(fold).getByText("AI が決めたこと"));
+  expect(
+    within(fold)
+      .getAllByTestId("ai-decision-title")
+      .map((e) => e.textContent),
+  ).toEqual(["保存先の決め方", "二つ目の問い？"]);
+  const first = within(fold).getAllByTestId("ai-decision")[0] as HTMLElement;
+  fireEvent.click(within(first).getByTestId("ai-decision-title"));
+  expect(first).toHaveTextContent("保存先はどこにしますか？詳しくは次の文");
 });
 
 // AC-51f8e944: 依頼の要約・違う点の囲み・規模の 1 行は「あなた待ち」の計画の承認の行だけ。詳細ページの判断の箱にも、ページのどこにも出ない。

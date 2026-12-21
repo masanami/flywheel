@@ -371,6 +371,13 @@ export function createMockApi(
                     m.specDraft.hold_reason === "spec_attempt_limit")
                     ? m.specDraft.questions.length
                     : null,
+                // 説明を持つ下書きの問いの保留だけ、問いの一覧を持つ
+                spec_questions:
+                  h.explanation != null &&
+                  m.specDraft?.hold_id === h.hold_id &&
+                  m.specDraft.hold_reason === "spec_question"
+                    ? m.specDraft.questions
+                    : null,
                 supervisor_findings: h.supervisor_findings,
                 supervisor_recommendation: h.supervisor_recommendation,
                 task_id: h.task_id,
