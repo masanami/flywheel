@@ -27,6 +27,12 @@ func allActivityCount(t *testing.T, ws string) int {
 	return len(all)
 }
 
+// 保留・問いごとの答え・作業ログの全行。断った送信の前後で同じであることの確かめに使う。
+func holdStateDump(t *testing.T, ws string) string {
+	t.Helper()
+	return coretest.DumpTables(t, ws, "hold", "spec_draft", "plan_answer", "activity")
+}
+
 func itemsBody(check, option, items string) string {
 	return `{"check":"` + check + `","option":"` + option + `","items":` + items + `}`
 }
@@ -145,9 +151,13 @@ func TestHoldAnswerItems_NotASpecDraftHold(t *testing.T) {
 	port, _ := recordingServer(t, ws, CycleLaunch{Started: true})
 	check, _ := readHold(t, port, "H-1")
 	before := allActivityCount(t, ws)
+	dump := holdStateDump(t, ws)
 	code, body := apiPost(t, port, holdAnswerPath, itemsBody(check, "a", `[{"question":1,"choice":1}]`))
 	if code != http.StatusBadRequest {
 		t.Fatalf("answer = %d %s", code, body)
+	}
+	if got := holdStateDump(t, ws); got != dump {
+		t.Error("stored rows changed")
 	}
 	if !holdState(t, ws, "C-1").Open() || allActivityCount(t, ws) != before {
 		t.Error("something was recorded")
@@ -160,8 +170,12 @@ func TestHoldAnswerItems_StaleCheckAndClosedHoldAre409(t *testing.T) {
 	port, _ := recordingServer(t, ws, CycleLaunch{Started: true})
 	check, _ := readHold(t, port, "H-1")
 	before := allActivityCount(t, ws)
+	dump := holdStateDump(t, ws)
 	if code, _ := apiPost(t, port, holdAnswerPath, itemsBody("stale", "answer", `[{"question":1,"choice":1}]`)); code != http.StatusConflict {
 		t.Errorf("stale check = %d", code)
+	}
+	if got := holdStateDump(t, ws); got != dump {
+		t.Error("stale check changed stored rows")
 	}
 	if !holdState(t, ws, "C-1").Open() || allActivityCount(t, ws) != before {
 		t.Error("something was recorded")
@@ -169,8 +183,16 @@ func TestHoldAnswerItems_StaleCheckAndClosedHoldAre409(t *testing.T) {
 	if code, body := apiPost(t, port, holdAnswerPath, itemsBody(check, "answer", `[{"question":1,"choice":1}]`)); code != http.StatusOK {
 		t.Fatalf("answer = %d %s", code, body)
 	}
+	closed := holdStateDump(t, ws)
+	closedActivities := allActivityCount(t, ws)
 	if code, _ := apiPost(t, port, holdAnswerPath, itemsBody(check, "answer", `[{"question":1,"choice":2}]`)); code != http.StatusConflict {
 		t.Errorf("closed hold = %d, want 409", code)
+	}
+	if got := holdStateDump(t, ws); got != closed {
+		t.Errorf("closed hold: stored rows changed:\nbefore:\n%s\nafter:\n%s", closed, got)
+	}
+	if n := allActivityCount(t, ws); n != closedActivities {
+		t.Errorf("closed hold: activity log %d -> %d", closedActivities, n)
 	}
 	if got := specDraftOf(t, ws).Answers; len(got) != 2 || got[0].Answer != "a1" {
 		t.Errorf("answers = %+v", got)

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { SpecDraft, SpecDraftQuestion } from "../api/types.gen.ts";
 import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import { specDraftQuestionsDraft } from "../chat/drafts.ts";
+import { PLAN_ANSWER_IN_CHAT_LABEL } from "../labels.ts";
 import { PlanQuestionView } from "../parts/PlanQuestionView.tsx";
 import { SpecAnswerList } from "../parts/SpecAnswers.tsx";
 
@@ -125,6 +126,7 @@ export function SpecAnswerGuide({
         )}
         subject="仕様の下書きの問い"
         testId="spec-draft-tell"
+        label={selected === undefined ? undefined : PLAN_ANSWER_IN_CHAT_LABEL}
       />
     </div>
   );

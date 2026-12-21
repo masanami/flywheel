@@ -2933,6 +2933,16 @@ it("「対話の欄で答える」は、いま選んでいる答えの下書き�
   expect(within(spec).getByTestId("spec-answer-guide")).toHaveTextContent(
     "選択肢に無い答えが 1 件でもあるときは、すべての答えを対話の欄でまとめて伝えます。",
   );
+  // 問いごとに選べる保留のボタンの名前は「対話の欄で答える」（前からある保留の「対話の欄で伝える」ではない）
+  expect(within(spec).getByTestId("spec-draft-tell").textContent).toBe(
+    "対話の欄で答える",
+  );
+  expect(
+    within(spec).getByRole("button", {
+      name: "対話の欄で答える（仕様の下書きの問いについて）",
+    }),
+  ).toBe(within(spec).getByTestId("spec-draft-tell"));
+  expect(within(spec).queryByText("対話の欄で伝える")).toBeNull();
   fireEvent.click(within(spec).getByTestId("spec-draft-tell"));
   const box = (await screen.findByRole("textbox", {
     name: "オーケストレーターへの文",
@@ -2940,6 +2950,143 @@ it("「対話の欄で答える」は、いま選んでいる答えの下書き�
   await waitFor(() =>
     expect(box.value).toContain(
       "Q1 題名 1: 選択肢 2 案 1-B\nQ2 題名 2: 選択肢 1 全文の案 2-A",
+    ),
+  );
+  expect(requests.filter(isAction)).toHaveLength(0);
+});
+
+// 選んだ答えは、別のエージェント・別の画面へ移ると引き継がない（要件 4「選択の保ち方」、AC-394725ca）。
+const twoAgentsWithSameHold = () => {
+  const both = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(both)),
+    "/api/v1/questions": {
+      questions: [
+        // 同じ課題・同じ保留の ID・同じ照合の値を、別のエージェントも持つ
+        selectHold("same-check", [
+          specQuestion(1, true),
+          specQuestion(2, true),
+        ]),
+        {
+          ...selectHold("same-check", [
+            specQuestion(1, true),
+            specQuestion(2, true),
+          ]),
+          workspace: "beta",
+        },
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+};
+const choiceChecks = (row: HTMLElement) =>
+  (within(row).getAllByTestId("spec-hold-choice") as HTMLInputElement[]).map(
+    (r) => r.checked,
+  );
+
+it("別のエージェントへ切り替えると、同じ保留の ID・同じ照合の値でも、選び直した答えは引き継がれずおすすめが選ばれている", async () => {
+  twoAgentsWithSameHold();
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  expect(choiceChecks(spec)).toEqual([true, false, true, false]);
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  // 切り替える前に、おすすめと違う答えが実際に選ばれている
+  expect(choiceChecks(spec)).toEqual([false, true, true, false]);
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "エージェント" })).getByRole(
+      "link",
+      { name: /beta/ },
+    ),
+  );
+  await waitFor(() => expect(window.location.hash).toContain("/a/beta/"));
+  const betaRow = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(betaRow).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+  // 戻っても、元のエージェントの選び直しは残っていない
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "エージェント" })).getByRole(
+      "link",
+      { name: /alpha/ },
+    ),
+  );
+  await waitFor(() => expect(window.location.hash).toContain("/a/alpha/"));
+  const back = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(back).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+it("「あなた待ち」で選び直した後、別の画面へ移って戻ると、おすすめに戻っている", async () => {
+  twoAgentsWithSameHold();
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[3] as HTMLElement,
+  );
+  expect(choiceChecks(spec)).toEqual([true, false, false, true]);
+  act(() => {
+    window.location.hash = "#/a/alpha/challenges";
+  });
+  await waitFor(() => expect(screen.queryByTestId("waiting-rows")).toBeNull());
+  act(() => {
+    window.location.hash = "#/a/alpha/waiting";
+  });
+  const again = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(again).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+it("選び直していない（おすすめのまま）でも「対話の欄で答える」は全問の下書きを入れ、書きかけの文は残して後ろに足し、送信はしない", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, true), specQuestion(2, false)]),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  const tell = within(spec).getByTestId("spec-draft-tell");
+  fireEvent.click(tell);
+  const box = (await screen.findByRole("textbox", {
+    name: "オーケストレーターへの文",
+  })) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(box.value).toContain(
+      "Q1 題名 1: 選択肢 1 案 1-A\nQ2 題名 2: 選択肢 1 全文の案 2-A",
+    ),
+  );
+  fireEvent.change(box, { target: { value: "書きかけの文" } });
+  fireEvent.click(tell);
+  await waitFor(() =>
+    expect(box.value).toMatch(
+      /^書きかけの文\n.*Q1 題名 1: 選択肢 1 案 1-A\nQ2 題名 2: 選択肢 1 全文の案 2-A/s,
     ),
   );
   expect(requests.filter(isAction)).toHaveLength(0);
