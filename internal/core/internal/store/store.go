@@ -276,7 +276,7 @@ func openWithOptions(path string, migrations []Migration, opts openOptions) (*DB
 	}
 
 	// 読み取りの接続は、マイグレーションと版の判定（上）が済んだ後に開く。
-	readDB, err := sql.Open("sqlite", dsnFor(path, openOptions{
+	readDB, err := sql.Open(driverName, dsnFor(path, openOptions{
 		mode:              modeExistingOnly,
 		busyTimeoutMillis: opts.busyTimeoutMillis,
 		readOnly:          true,
