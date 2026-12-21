@@ -97,7 +97,7 @@ func (s *Store) recordSupervisorChildEscalate(ctx context.Context, req superviso
 		if err != nil {
 			return err
 		}
-		executed, err = childQuestionTargetMayProceed(ctx, tx, ch, req.Target.TaskID)
+		executed, err = req.mayProceed(ctx, tx, ch)
 		if err != nil {
 			return err
 		}

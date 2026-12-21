@@ -24,8 +24,10 @@ type childQuestionEnv struct {
 // childRoute は子の問いの振り分けの結果。Answered が真なら保留を作らない（Answers が、問いごとの答え）。偽のとき、Escalation はスーパーバイザーが上げた（または判断できなかった）
 // ときの保留に残す値で、nil なら判断点を呼ばなかった・呼べなかった（印は NULL）。Reason は、呼べなかった理由（保留の問いの先頭に書く。無ければ空）。
 type childRoute struct {
-	Answered   bool
-	Answers    []SVAnswer
+	Answered bool
+	Answers  []SVAnswer
+	// Note は、答えた手の添え書き（スーパーバイザーが書いた指示。無ければ空）。
+	Note       string
 	Escalation *HoldEscalation
 	Reason     string
 	// ExplainReason は、説明の対象の待ち（childRouteParams.Explain）で、監督役の説明を使わず用意した文にする理由（保存する文。無ければ空）。
@@ -64,6 +66,13 @@ type childRouteParams struct {
 	// 答えによる再開の上限に達していても、選べる手を「上げる」だけにして説明のために 1 回だけ判断点を呼ぶ。nil（委譲の報告の問い・任せられた人あての関門）は、
 	// 上限に達したら判断点を呼ばない今の動きのまま。
 	Explain *childExplainParams
+	// Operation が 0 でなければ、この待ちは完了の課題の、承認済みの反映の操作（その内部の番号）の上げる依頼の検査の失敗の待ち。
+	// 完了の課題でも入口を通し（進めてよいかは、その操作が承認済みで課題が完了のままか）、答えは pending で書き、対処の記録と作業ログに操作の ID を付ける。
+	// 答えは、呼び出し元が上げる依頼へ返した結果で executed か rejected か failed に書き換える。
+	Operation int64
+	// OperationWait は、Operation の待ちの見分け（operationWaitToken）。空でなければ、対処の記録の作業ログ（supervise）の after へ
+	// operation_wait として残し、この待ちを判断した事実を、時刻の前後に頼らずに読めるようにする。
+	OperationWait string
 }
 
 // childExplainParams は、説明の対象の待ちの材料。
@@ -112,7 +121,19 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 	if jctx == nil {
 		jctx = ctx
 	}
-	if may, err := s.taskMayProceedFor(jctx, p.ChallengeID, p.TaskID); err != nil || !may {
+	if p.Operation != 0 {
+		var may bool
+		if err := classifyReadWriteErr(s.db.Read(jctx, func(tx *sql.Tx) error {
+			ch, err := loadChallenge(jctx, tx, p.ChallengeID)
+			if err != nil {
+				return err
+			}
+			may, err = releaseWaitMayProceed(jctx, tx, ch, p.Operation)
+			return err
+		})); err != nil || !may {
+			return childRoute{}, err
+		}
+	} else if may, err := s.taskMayProceedFor(jctx, p.ChallengeID, p.TaskID); err != nil || !may {
 		return childRoute{}, err
 	}
 	// 答えによる再開の上限に達していれば、判断点を呼ばない（保留を作る入口が、問いの先頭に固定の 1 行を付ける）。
@@ -141,7 +162,10 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 	if call.Run.RateLimited {
 		return childRoute{Reason: supervisorNotCalledText(NotStartedRateLimited)}, nil
 	}
-	req := supervisorHandRequest{CycleID: p.CycleID, Target: t, RunID: call.Run.RunID, Decl: p.Decl}
+	req := supervisorHandRequest{CycleID: p.CycleID, Target: t, RunID: call.Run.RunID, Decl: p.Decl, Operation: p.Operation}
+	if p.Operation != 0 && p.OperationWait != "" {
+		req.LogExtra = map[string]any{operationWaitLogKey: p.OperationWait}
+	}
 	var out *SVOutput
 	var bad string
 	places := childBasisPlaces{RunRecordDir: p.RunRecordDir, TargetBase: p.TargetBase}
@@ -180,7 +204,7 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 			}
 		}
 		record := s.recordSupervisorAnswer
-		if len(p.DelegateInputs) > 0 {
+		if len(p.DelegateInputs) > 0 || p.Operation != 0 {
 			record = s.recordSupervisorGateAnswer
 		}
 		actionID, executed, err := record(ctx, req, p.Questions)
@@ -191,8 +215,8 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 			// 判断の間に課題が進行中でなくなった。答えを返さず、保留も作らない（保留を作る入口が、進行中でない課題には作らない）。
 			return childRoute{}, nil
 		}
-		route := childRoute{Answered: true, Answers: answers}
-		if len(p.DelegateInputs) > 0 {
+		route := childRoute{Answered: true, Answers: answers, Note: strings.TrimSpace(out.Note)}
+		if len(p.DelegateInputs) > 0 || p.Operation != 0 {
 			route.ActionID = actionID
 		}
 		return route, nil

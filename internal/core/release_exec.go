@@ -78,6 +78,10 @@ type ReleaseExecOptions struct {
 	// PID・Host は試行に記録する値。0・空ならこのプロセスの値。
 	PID  int64
 	Host string
+	// Judgment が非 nil で、Agent の supervisor が真なら、上げる依頼が検査の失敗の待ち（fix・rerun を選べる待ち）に居るとき、操作の問いを立てる前に
+	// スーパーバイザーが先に答える（release_supervisor.go）。CycleID が空のときは呼ばない（対処の記録は周に結び付く）。JudgmentCycle は周の判断の束（無ければ nil）。
+	Judgment      JudgmentInvoker
+	JudgmentCycle *JudgmentCycle
 }
 
 // ReleaseExecItem は実行を試みた release 1 件の結果。
