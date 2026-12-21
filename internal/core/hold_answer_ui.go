@@ -52,10 +52,11 @@ func holdCheckValue(question string, opts []HoldOption, required bool) string {
 	return holdCheckValueWithQuestions(question, opts, required, nil)
 }
 
-// specQuestionsForCheck は、保留の照合の値へ入れる下書きの問いを返す。下書きの問いの保留（記録の保留の理由が問い）のときだけ、
-// 記録の問いの JSON（無ければ空の一覧）を読んで返し、それ以外は nil（ほかの保留の照合の値を変えない）。
-func specQuestionsForCheck(draftReason, draftQuestions sql.NullString) ([]SpecDraftQuestion, error) {
-	if !draftReason.Valid || SpecDraftHoldReason(draftReason.String) != SpecDraftHoldQuestion {
+// specQuestionsForCheck は、保留の照合の値へ入れる下書きの問いを返す。問いごとの答えを受ける下書きの保留（理由が問いか、
+// 選択肢 answer を持つ回数の上限の保留。opts は保留の選択肢）のときだけ、記録の問いの JSON（無ければ空の一覧）を読んで返し、
+// それ以外は nil（ほかの保留の照合の値を変えない。前からある上限の保留も変えない）。
+func specQuestionsForCheck(draftReason, draftQuestions sql.NullString, opts []HoldOption) ([]SpecDraftQuestion, error) {
+	if !draftReason.Valid || !specDraftHoldTakesAnswers(SpecDraftHoldReason(draftReason.String), opts) {
 		return nil, nil
 	}
 	qs := []SpecDraftQuestion{}
@@ -122,7 +123,7 @@ func checkUIAnswer(ctx context.Context, tx *sql.Tx, cid int64, req AnswerRequest
 	if err != nil {
 		return err
 	}
-	specQs, err := specQuestionsForCheck(draftReason, draftQs)
+	specQs, err := specQuestionsForCheck(draftReason, draftQs, opts)
 	if err != nil {
 		return err
 	}

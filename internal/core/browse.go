@@ -178,7 +178,7 @@ func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclarat
 				}
 				h.Options = opts
 			}
-			specQs, err := specQuestionsForCheck(draftWhy, draftQs)
+			specQs, err := specQuestionsForCheck(draftWhy, draftQs, h.Options)
 			if err != nil {
 				return err
 			}

@@ -102,16 +102,24 @@ func TestHoldSpecDraft_ExplanationIsSavedWithoutOwnerText(t *testing.T) {
 	}
 }
 
-// 上限に達した保留と失敗の保留には、この段では説明を残さない（いまの見せ方のまま）。
-func TestHoldSpecDraft_LimitAndFailedHoldsKeepNoExplanation(t *testing.T) {
+// 失敗の保留には説明を残さない（いまの見せ方のまま）。上限に達した保留は、問いの保留と同じ見せ方（見出し・説明・問いの一覧）を残す。
+func TestHoldSpecDraft_LimitKeepsExplanationAndFailedHoldKeepsNone(t *testing.T) {
 	t.Parallel()
 	t.Run("上限", func(t *testing.T) {
 		t.Parallel()
 		f, id, runID := shDrafting(t, SpecDraftStateRunning, SpecDraftMaxAttempts)
 		shRaise(t, f, runID, id, specDraftHold{Reason: SpecDraftHoldAttemptLimit, Questions: shTitled("題", "題2")})
-		hs := wantSourceTitle(t, f.s, "回数の上限に達した下書きをどう扱うか")
-		if hs.Explanation != nil || hs.SpecDraftQuestionList != nil || hs.SpecDraftQuestions == nil {
-			t.Errorf("hold = %+v", hs)
+		hs := wantSourceTitle(t, f.s, "題（ほか1問）")
+		if hs.Explanation == nil || len(hs.SpecDraftQuestionList) != 2 || hs.SpecDraftQuestions == nil {
+			t.Fatalf("hold = %+v", hs)
+		}
+		if want := "下書きづくりの回数の上限に達しました。次の 2 件に答えると、いまの下書きと答えを合わせて計画へ進みます。下書きは書き直しません。"; hs.Explanation.Happened != want {
+			t.Errorf("happened = %q", hs.Explanation.Happened)
+		}
+		for _, o := range hs.Explanation.Options {
+			if strings.Contains(o.Effect, "書き直して") || o.Effect == "" {
+				t.Errorf("effect of %s = %q", o.ID, o.Effect)
+			}
 		}
 	})
 	t.Run("失敗", func(t *testing.T) {

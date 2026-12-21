@@ -635,7 +635,7 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 			h.AnswerOption = &v
 		}
 		h.OptionRequired = optionRequired == 1
-		specQs, err := specQuestionsForCheck(draftReason, draftQuestions)
+		specQs, err := specQuestionsForCheck(draftReason, draftQuestions, h.Options)
 		if err != nil {
 			return nil, err
 		}

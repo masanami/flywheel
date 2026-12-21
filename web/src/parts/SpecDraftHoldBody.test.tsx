@@ -548,3 +548,39 @@ it("別の保留の選択は引き継がない", () => {
     ),
   ).toEqual([false, true]);
 });
+
+it("回数の上限の後の保留（書き直さず計画へ進む）は、答えるボタンの下に保存した結果の文が出て、選んだ答えを 1 回で送れる", () => {
+  const state = stateStub();
+  const base = hold();
+  const limitEffect =
+    "下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます";
+  const h = {
+    ...base,
+    explanation: {
+      ...base.explanation,
+      options: [
+        { id: "answer", label: "問いに答える", effect: limitEffect },
+        { id: "skip", label: "仕様の文書なしで計画する", effect: "x" },
+      ],
+    },
+  };
+  function LimitHarness() {
+    const selections = useSpecSelections();
+    return (
+      <SpecDraftHoldBody
+        hold={h}
+        questions={[withText(1), withText(2)]}
+        state={state}
+        selections={selections}
+        draft="d"
+      />
+    );
+  }
+  render(<LimitHarness />);
+  const buttons = screen.getByTestId("spec-answer-buttons");
+  expect(within(buttons).getAllByText(new RegExp(limitEffect))).toHaveLength(2);
+  fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
+  fireEvent.click(screen.getByTestId("spec-answer-selected"));
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  expect(sentItems(state)).toHaveLength(1);
+});

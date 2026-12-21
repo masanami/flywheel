@@ -27,6 +27,29 @@ func saFixture(t *testing.T, reason SpecDraftHoldReason, attempts int) (*j2Fixtu
 	return f, id, hold
 }
 
+// saLegacyLimitFixture は、この変更の前に出た回数の上限の保留（選択肢 proceed・skip だけで、説明を持たない）を持つ課題を作る。
+func saLegacyLimitFixture(t *testing.T) (*j2Fixture, string, Hold) {
+	t.Helper()
+	f, id, _ := saFixture(t, SpecDraftHoldAttemptLimit, SpecDraftMaxAttempts)
+	opts, err := jsonMarshalOptions([]HoldOption{{ID: "proceed", Label: specDraftOptionLabels["proceed"]}, {ID: "skip", Label: specDraftOptionLabels["skip"]}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE hold SET options = ?, explanation = NULL WHERE answer IS NULL`, opts)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range f.detail(t, id).Holds {
+		if h.Open() {
+			return f, id, h
+		}
+	}
+	t.Fatal("no open hold")
+	return nil, "", Hold{}
+}
+
 // saAnswer は回答の確かめと回答を続けて行う（CLI と同じ順）。確かめの誤りは、そのまま返す。
 func saAnswer(t *testing.T, f *j2Fixture, id, option string, items ...PlanAnswerItem) (*Challenge, error) {
 	t.Helper()
@@ -255,7 +278,7 @@ func TestSpecDraftAnswer_ItemsNeedAQuestionHold(t *testing.T) {
 	})
 	t.Run("AC-319 回数の上限の保留（下書きが読めなくても同じ）", func(t *testing.T) {
 		t.Parallel()
-		f, id, _ := saFixture(t, SpecDraftHoldAttemptLimit, 3)
+		f, id, _ := saLegacyLimitFixture(t)
 		require(t, f, id, "proceed")
 	})
 	t.Run("AC-320 下書きづくりでない保留", func(t *testing.T) {
@@ -378,7 +401,7 @@ func TestSpecDraftAnswer_ProceedNeedsAReadableDraftWithCriteria(t *testing.T) {
 	}
 	t.Run("AC-343 保留の後に基準を足せば成立する", func(t *testing.T) {
 		t.Parallel()
-		f, id, _ := saFixture(t, SpecDraftHoldAttemptLimit, 3)
+		f, id, _ := saLegacyLimitFixture(t)
 		path := f.detail(t, id).SpecDraft.Path
 		saWriteDraft(t, f, path, saDraftWithoutCriterion)
 		if _, err := saAnswer(t, f, id, "proceed"); !errors.Is(err, ErrValidation) {
