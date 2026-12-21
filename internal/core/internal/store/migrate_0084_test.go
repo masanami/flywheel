@@ -3,166 +3,82 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"path/filepath"
-	"reflect"
-	"sort"
-	"strings"
 	"testing"
 )
 
-// 一覧・状況・あなた待ちの読み取りのために索引だけを足す移行（版 84。docs/features/screen-refresh.md）。
-const migrationHistoryIndexes = 84
-
-// dumpAllTables は、ストアのすべての表の全行を、表名の昇順・rowid の昇順で文字列にして返す（書き出しの中身の比較用）。
-func dumpAllTables(t *testing.T, db *DB) map[string][]string {
-	t.Helper()
-	out := map[string][]string{}
-	err := db.Read(context.Background(), func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-		if err != nil {
-			return err
-		}
-		var tables []string
-		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			tables = append(tables, n)
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		for _, name := range tables {
-			r, err := tx.Query(`SELECT * FROM "` + name + `" ORDER BY rowid`)
-			if err != nil {
-				// rowid の無い表（WITHOUT ROWID）は順序を付けずに読む
-				if r, err = tx.Query(`SELECT * FROM "` + name + `"`); err != nil {
-					return err
-				}
-			}
-			cols, _ := r.Columns()
-			for r.Next() {
-				vals := make([]any, len(cols))
-				ptrs := make([]any, len(cols))
-				for i := range vals {
-					ptrs[i] = &vals[i]
-				}
-				if err := r.Scan(ptrs...); err != nil {
-					_ = r.Close()
-					return err
-				}
-				parts := make([]string, len(vals))
-				for i, v := range vals {
-					parts[i] = fmt.Sprintf("%v", v)
-				}
-				out[name] = append(out[name], strings.Join(parts, "\x1f"))
-			}
-			if err := r.Close(); err != nil {
+// 会話に名前の列（版 84）を足す移行。いまの行（開いている会話と閉じた会話）の値は変わらず、名前は空の文字列になる。
+func TestMigrations_0084_ChatSessionName_ExistingRowsKeepValuesAndGetEmptyName(t *testing.T) {
+	const prev, at = 83, "2026-12-01T00:00:00.000Z"
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, prev)
+	old, err := Open(path, migrationsUpTo(t, prev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tableColumnInfo(t, old, "chat_session")["name"]; ok {
+		t.Fatal("name exists before the migration")
+	}
+	if err := old.Write(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at, engine, model) VALUES ('closed-1', 1, '` + at + `', '` + at + `', 'codex', 'm1')`,
+			`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at) VALUES ('open-1', 0, '` + at + `', NULL)`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
 				return err
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(path, migrationsUpTo(t, 84))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return out
-}
-
-func indexNames(t *testing.T, db *DB) map[string]bool {
-	t.Helper()
-	got := map[string]bool{}
-	if err := db.Read(context.Background(), func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT name FROM sqlite_master WHERE type = 'index'`)
+	defer func() { _ = db.Close() }()
+	if got := userVersion(t, db); got != 84 {
+		t.Errorf("user_version = %d, want 84", got)
+	}
+	if notNull, ok := tableColumnInfo(t, db, "chat_session")["name"]; !ok || !notNull {
+		t.Errorf("chat_session.name: exists=%v notNull=%v, want a NOT NULL column", ok, notNull)
+	}
+	type row struct {
+		engineStarted       bool
+		closed              sql.NullString
+		engine, model, name string
+		startedAt           string
+	}
+	got := map[string]row{}
+	if err := db.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT engine_session, engine_started, closed_at, engine, model, name, started_at FROM chat_session`)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
+			var id string
+			var r row
+			if err := rows.Scan(&id, &r.engineStarted, &r.closed, &r.engine, &r.model, &r.name, &r.startedAt); err != nil {
 				return err
 			}
-			got[n] = true
+			got[id] = r
 		}
 		return rows.Err()
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return got
-}
-
-// 版 83 のストアから移行すると、記録は 1 行も変わらず（すべての表の全行が移行の前と同じ）、索引だけが増える。
-func TestMigrations_0084_HistoryIndexes_RowsUnchangedAndOnlyIndexesAdded(t *testing.T) {
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "flywheel.db")
-	copyStoreAtVersion(t, path, migrationHistoryIndexes-1)
-	old, err := Open(path, migrationsUpTo(t, migrationHistoryIndexes-1))
-	if err != nil {
-		t.Fatal(err)
+	if r := got["closed-1"]; !r.engineStarted || !r.closed.Valid || r.closed.String != at || r.engine != "codex" || r.model != "m1" || r.name != "" || r.startedAt != at {
+		t.Errorf("closed row = %+v, want its values unchanged and an empty name", r)
 	}
-	const at = "2026-12-01T00:00:00.000Z"
-	if err := old.Write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`INSERT INTO challenge (title, status, reporter, created_at, updated_at) VALUES ('c', 'in_progress', 't', ?, ?)`, at, at); err != nil {
-			return err
-		}
-		for i := 0; i < 3; i++ {
-			if _, err := tx.Exec(`INSERT INTO run (kind, challenge_id, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket, cost_usd, output)
-				VALUES ('delegate', 1, 1, ?, 1, 'h', ?, ?, ?, 'succeeded', 1000000, 'impl', 100, 'out')`, fmt.Sprintf("s-%d", i), at, at, at); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(`INSERT INTO run_artifact (run_id, kind, ref, state, base, verified_at) VALUES (3, 'pr', 'https://example.com/pr/1', 'open', 'main', ?)`, at); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`INSERT INTO hold (challenge_id, question, from_status, raised_at, run_id) VALUES (1, 'q', 'in_progress', ?, 2)`, at); err != nil {
-			return err
-		}
-		for _, action := range []string{"update", "withdraw"} {
-			if _, err := tx.Exec(`INSERT INTO activity (at, actor, channel, verification, entity, entity_id, action, after) VALUES (?, 'a', 'cli', 'none', 'challenge', 1, ?, '{"last_occurrence_id":3}')`, at, action); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	if r := got["open-1"]; r.engineStarted || r.closed.Valid || r.engine != "claude" || r.name != "" || r.startedAt != at {
+		t.Errorf("open row = %+v, want its values unchanged and an empty name", r)
 	}
-	before := dumpAllTables(t, old)
-	oldIndexes := indexNames(t, old)
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := Open(path, migrationsUpTo(t, migrationHistoryIndexes))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if got := userVersion(t, db); got != migrationHistoryIndexes {
-		t.Errorf("user_version = %d, want %d", got, migrationHistoryIndexes)
-	}
-	if after := dumpAllTables(t, db); !reflect.DeepEqual(before, after) {
-		t.Errorf("移行の前後で表の中身が変わった\n前: %v\n後: %v", before, after)
-	}
-	newIndexes := indexNames(t, db)
-	var added []string
-	for n := range newIndexes {
-		if !oldIndexes[n] {
-			added = append(added, n)
-		}
-	}
-	sort.Strings(added)
-	want := []string{"idx_activity_entity_action", "idx_contract_run_challenge", "idx_contract_run_start_run", "idx_hold_run", "idx_run_artifact_run_kind",
-		"idx_run_contract_failed", "idx_run_last_ended", "idx_run_open_started", "idx_run_slot_started", "idx_run_spend_challenge", "idx_run_spend_task", "idx_run_task_last_ended"}
-	if !reflect.DeepEqual(added, want) {
-		t.Errorf("足された索引 = %v, want %v", added, want)
-	}
-	for n := range oldIndexes {
-		if !newIndexes[n] {
-			t.Errorf("既存の索引 %s が消えた", n)
-		}
+	if len(got) != 2 {
+		t.Errorf("rows = %d, want 2", len(got))
 	}
 }

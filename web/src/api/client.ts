@@ -441,6 +441,15 @@ export interface ChatApi {
     signal?: AbortSignal,
   ): Promise<ChatSessionsResponse>;
   chatResume(name: string, sessionId: string): Promise<unknown>;
+  // 記録のある会話の名前を変える（空の文字列は名前を無くす。検査はサーバが行う）。
+  chatSessionName(
+    name: string,
+    sessionId: string,
+    sessionName: string,
+  ): Promise<unknown>;
+  // まだ記録が無いいまの会話に名前を付ける（開いている会話が無ければ記録を作る。空なら何も作らない。
+  // 開いている会話がすでにあれば 409 conflict）。
+  chatNewSessionName(name: string, sessionName: string): Promise<unknown>;
   chatTranscript(
     name: string,
     sessionId: string,
@@ -666,6 +675,12 @@ export const chatApi: ChatApi = {
     get<ChatSessionsResponse>(`${ws(name)}/chat/sessions`, signal),
   chatResume: (name, sessionId) =>
     post<unknown>(`${chatSessionPath(name, sessionId)}/resume`),
+  chatSessionName: (name, sessionId, sessionName) =>
+    post<unknown>(`${chatSessionPath(name, sessionId)}/name`, {
+      name: sessionName,
+    }),
+  chatNewSessionName: (name, sessionName) =>
+    post<unknown>(`${ws(name)}/chat/name`, { name: sessionName }),
   chatTranscript: (name, sessionId, signal) =>
     get<ChatTranscriptResponse>(
       `${chatSessionPath(name, sessionId)}/transcript`,
@@ -780,6 +795,8 @@ export const api: ApiClient = {
   chatAnswer: (n, p, r) => impl.chatAnswer(n, p, r),
   chatSessions: (n, s) => impl.chatSessions(n, s),
   chatResume: (n, s) => impl.chatResume(n, s),
+  chatSessionName: (n, s, v) => impl.chatSessionName(n, s, v),
+  chatNewSessionName: (n, s) => impl.chatNewSessionName(n, s),
   chatTranscript: (n, id, s) => impl.chatTranscript(n, id, s),
   closeIssue: (n, t) => impl.closeIssue(n, t),
   answerHold: (n, c, h, r) => impl.answerHold(n, c, h, r),

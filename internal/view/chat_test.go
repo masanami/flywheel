@@ -122,10 +122,10 @@ func TestChatSessionsAndTranscriptShapes(t *testing.T) {
 	}
 	got := chatJSON(t, view.FromChatSessions([]core.ChatSessionSummary{
 		{EngineSession: "u1", StartedAt: at, FirstMessage: "m", CostUSD: 0.5, Open: true},
-		{EngineSession: "u2", StartedAt: at, ClosedAt: &at, TranscriptAvailable: true, Challenges: []core.ChatSessionChallenge{{ChallengeID: "C-1", Title: "題"}}},
+		{EngineSession: "u2", StartedAt: at, ClosedAt: &at, LastMessageAt: &at, TranscriptAvailable: true, Challenges: []core.ChatSessionChallenge{{ChallengeID: "C-1", Title: "題", Status: "in_progress"}}},
 	}))
-	want := `{"sessions":[{"challenges":[],"closed_at":null,"cost_usd":0.5,"first_message":"m","id":"u1","open":true,"started_at":` + ts + `,"transcript_available":false},` +
-		`{"challenges":[{"challenge_id":"C-1","title":"題"}],"closed_at":` + ts + `,"cost_usd":0,"first_message":"","id":"u2","open":false,"started_at":` + ts + `,"transcript_available":true}]}`
+	want := `{"sessions":[{"challenges":[],"closed_at":null,"cost_usd":0.5,"first_message":"m","id":"u1","last_message_at":null,"name":"","open":true,"started_at":` + ts + `,"transcript_available":false},` +
+		`{"challenges":[{"challenge_id":"C-1","status":"in_progress","title":"題"}],"closed_at":` + ts + `,"cost_usd":0,"first_message":"","id":"u2","last_message_at":` + ts + `,"name":"","open":false,"started_at":` + ts + `,"transcript_available":true}]}`
 	if got != want {
 		t.Errorf("sessions =\n%s\nwant\n%s", got, want)
 	}

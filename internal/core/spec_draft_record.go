@@ -100,6 +100,26 @@ type SpecDraftQuestion struct {
 	// Recommended は推奨の選択肢の、1 から数えた位置。
 	Recommended int    `json:"recommended"`
 	Reason      string `json:"reason"`
+	// Title は問いの題名（何を決めるか）、OwnerText は利用者の言葉で書いた読む文。どちらも任意で、無い・決まりに合わなかったときは空（nil）。
+	// 全文（上の項目）は変えずに残す。OwnerTextUnusedReason は、読む文を使わなかった理由（1 行。使ったとき・読む文が元から無かったときは空）。
+	Title                 string         `json:"title,omitempty"`
+	OwnerText             *SpecOwnerText `json:"owner_text,omitempty"`
+	OwnerTextUnusedReason string         `json:"owner_text_unused_reason,omitempty"`
+}
+
+// SpecOwnerText は問いの読む文。Options は全文の選択肢と同じ件数・同じ並び。
+type SpecOwnerText struct {
+	Why               string                `json:"why"`
+	Now               string                `json:"now"`
+	RecommendedReason string                `json:"recommended_reason"`
+	Options           []SpecOwnerTextOption `json:"options"`
+}
+
+// SpecOwnerTextOption は読む文の選択肢 1 件。DecisionChange は以前の決定を変える選択肢だけが持つ（変えないなら nil）。
+type SpecOwnerTextOption struct {
+	Name           string  `json:"name"`
+	Effect         string  `json:"effect"`
+	DecisionChange *string `json:"decision_change"`
 }
 
 // SpecDraftOption は問いの選択肢（推奨の印は label に含めない）。
@@ -125,6 +145,11 @@ type SpecDraftAnswer struct {
 	// Question は問いの文（添え書きでは空）。Answer は答えの文か、添え書きの文。
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
+	// Title は答えた問いの題名（記録の問いに題名があったときだけ。無ければ空）。
+	Title string `json:"title,omitempty"`
+	// ChoiceName・ChoiceEffect は、選んだ選択肢の読む文の短い名前と結果（読む文があり、選択肢で答えたときだけ。無ければ空）。
+	ChoiceName   string `json:"choice_name,omitempty"`
+	ChoiceEffect string `json:"choice_effect,omitempty"`
 	// By は答えた者。知らない値も誤りにせず、そのまま持つ。
 	By    string           `json:"by"`
 	Basis []SpecDraftBasis `json:"basis"`
@@ -377,4 +402,13 @@ func (s *Store) applyJ2NeedsSpec(ctx context.Context, runIDDisplay, challengeIDD
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// ownerChoice は、選択肢 choice（1 から数える）の読む文の短い名前と結果を返す（読む文が無い・範囲外なら空）。
+func (q SpecDraftQuestion) ownerChoice(choice int64) (name, effect string) {
+	if q.OwnerText == nil || choice < 1 || choice > int64(len(q.OwnerText.Options)) {
+		return "", ""
+	}
+	o := q.OwnerText.Options[choice-1]
+	return o.Name, o.Effect
 }

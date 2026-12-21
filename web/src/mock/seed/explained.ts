@@ -2,6 +2,7 @@
 // 既定の件数・課題の並びは変えない（待ちの種に足すだけ）。
 import type { Hold, HoldExplanation, HoldOption } from "../../api/types.gen.ts";
 import { type MockWorkspace, iso, mk, taskHold } from "./helpers.ts";
+import { specQuestionChallenge } from "./human-wait.ts";
 import { waitingSeed } from "./waiting.ts";
 
 const opts = (ids: string[]): HoldOption[] =>
@@ -116,6 +117,7 @@ export function explainedSeed(
       ],
     }),
   ];
+  alpha.items.push(specSelectChallenge());
   // タスクに付いた説明つきの問い（タスクの詳細にも出す）。C-28 の T-44 は答え待ちのタスク。
   const c28 = alpha.items.find((i) => i.c.id === "C-28");
   if (!c28) throw new Error("C-28 がありません");
@@ -132,4 +134,76 @@ export function explainedSeed(
     },
   ];
   return out;
+}
+
+// 説明を持つ下書きの問いの保留（問いごとに選んで答える。`?mock=explained` の C-214）。1 件目と 3 件目は読む文あり、2 件目は全文で出す問い。
+export function specSelectChallenge() {
+  const base = specQuestionChallenge();
+  const spec = base.specDraft;
+  if (spec === undefined || spec === null)
+    throw new Error("下書きの記録がありません");
+  const text = (n: number) => ({
+    why: `なぜ ${n}: 取り消しの扱いを決めます`,
+    now: `いま ${n}: まだ決まっていません`,
+    recommended_reason: `おすすめの理由 ${n}`,
+    options: [
+      { name: `案 ${n}-A`, effect: `結果 ${n}-A`, decision_change: null },
+      {
+        name: `案 ${n}-B`,
+        effect: `結果 ${n}-B`,
+        decision_change:
+          n === 1 ? "取り消しは待ちだけ、から全部へ変わります" : null,
+      },
+    ],
+  });
+  const q = (n: number, owner: boolean) => ({
+    title: `題名 ${n}`,
+    question: `全文の問い ${n}`,
+    options: [{ label: `全文の案 ${n}-A` }, { label: `全文の案 ${n}-B` }],
+    recommended: 2,
+    reason: `全文の理由 ${n}`,
+    owner_text: owner ? text(n) : null,
+    owner_text_unused_reason: owner ? null : "なぜ決めるかが長すぎる",
+  });
+  const explanation: HoldExplanation = {
+    version: 1,
+    source: "prepared",
+    prepared_reason: "用意した文を出しています",
+    title: "題名 1（ほか2問）",
+    happened: "仕様の下書きに、あなたに決めてほしい点が 3 件残りました。",
+    assessment: "",
+    recommendation: null,
+    options: [
+      {
+        id: "answer",
+        label: "推奨のまま進める",
+        effect: "問いに、おすすめのとおり答えます",
+      },
+      {
+        id: "proceed",
+        label: "いまの下書きで計画へ進む",
+        effect: "問いには答えずに進みます",
+      },
+      {
+        id: "skip",
+        label: "仕様の文書なしで計画する",
+        effect: "仕様の文書を使いません",
+      },
+    ],
+  };
+  return {
+    ...base,
+    c: { ...base.c, id: "C-214", title: "問いごとに選べる下書き" },
+    specDraft: {
+      ...spec,
+      path: ".flywheel/specs/c-214.md",
+      questions: [q(1, true), q(2, false), q(3, true)],
+    },
+    holds: base.holds.map((h) => ({
+      ...h,
+      hold_id: "H-1",
+      check: "seed-spec-select",
+      explanation,
+    })),
+  };
 }

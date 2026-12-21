@@ -86,6 +86,9 @@ const QUESTIONS: SpecDraft["questions"] = [
     options: [{ label: "実行中にも効かせる" }, { label: "待ちの処理だけ" }],
     recommended: 1,
     reason: "Issue の本文が「すぐ止めたい」と書いているため",
+    title: null,
+    owner_text: null,
+    owner_text_unused_reason: null,
   },
   {
     question: "取り消した記録を残すか",
@@ -96,6 +99,9 @@ const QUESTIONS: SpecDraft["questions"] = [
     ],
     recommended: 2,
     reason: "後から調べられるようにするため",
+    title: null,
+    owner_text: null,
+    owner_text_unused_reason: null,
   },
 ];
 
@@ -255,6 +261,10 @@ it("AC-380 #1357: 問いの保留では、spec-answer-guide に「対話の欄�
   expect(
     within(root).getAllByRole("button", { name: /対話の欄で伝える/ }),
   ).toHaveLength(2);
+  // 説明の無い前からある保留は、名前が変わらない
+  expect(within(guide).getByTestId("spec-draft-tell").textContent).toBe(
+    "対話の欄で伝える",
+  );
   fireEvent.click(within(guide).getByTestId("spec-draft-tell"));
   const box = (await screen.findByRole("textbox", {
     name: "オーケストレーターへの文",
@@ -306,12 +316,18 @@ it("#1791: 問いが 4 問残った下書きの保留では、問いごとに番
       options: [{ label: "本人だけ" }, { label: "店舗にも" }],
       recommended: 2,
       reason: "店舗が空きの変わりに気付けるため",
+      title: null,
+      owner_text: null,
+      owner_text_unused_reason: null,
     },
     {
       question: "期限はいつまでか",
       options: [{ label: "前日まで" }, { label: "期限なし" }],
       recommended: 1,
       reason: "課題の説明に期限の指定が無いため",
+      title: null,
+      owner_text: null,
+      owner_text_unused_reason: null,
     },
   ];
   const { root } = await open(questionDetail({ questions: four }));
@@ -414,6 +430,9 @@ it("#1357: 答えの by に知らない値を持つ記録でも、画面は誤�
           kind: "answer",
           attempt: 1,
           question: "前の問い",
+          title: null,
+          choice_name: null,
+          choice_effect: null,
           answer: "前の答え",
           by: "supervisor",
           basis: [{ path: "docs/a.md", locator: "L1" }],
@@ -465,5 +484,242 @@ it.each([
     expect(posts).toHaveLength(1);
     expect(posts[0]?.url).toBe(url);
     expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ option, check });
+  },
+);
+
+const explainedHold = (id: string): Hold => ({
+  ...specHold(id, ["answer", "proceed", "skip"]),
+  explanation: {
+    version: 1,
+    source: "prepared",
+    prepared_reason: "用意した文を出しています",
+    title: "取り消しの範囲（ほか1問）",
+    happened: "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+    assessment: "",
+    recommendation: null,
+    options: [],
+  },
+});
+
+it("説明を持つ下書きの問いの保留は、課題の詳細でも同じ部品で出て、ほかの保留向けの部品や古い見せ方には流れない", async () => {
+  const { root } = await open(questionDetail({}, [explainedHold("H-1")]));
+  const spec = within(root).getByTestId("spec-hold");
+  // 見出しは保存した値をそのまま出す（問いの一覧の取得に頼らない）
+  expect(within(root).getByTestId("spec-hold-heading")).toHaveTextContent(
+    "取り消しの範囲（ほか1問）",
+  );
+  expect(spec).toHaveTextContent(
+    "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(items).toHaveLength(2);
+  // 読む文が無い問いは全文のまま
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-full-question"),
+  ).toHaveTextContent("取り消しは、実行中の処理にも効かせるか");
+  expect(within(root).queryByTestId("explained-hold")).toBeNull();
+  expect(within(root).queryByTestId("spec-questions")).toBeNull();
+  // 下書きの場所と保留の番号は、はじめは閉じた「詳しい記録」の中だけ
+  expect(spec.textContent).not.toContain(PATH);
+  expect(within(root).queryByTestId("hold-id")).toBeNull();
+  expect(within(spec).queryByTestId("explained-record-body")).toBeNull();
+});
+
+// 保存された見出しの決まり（docs/features/spec-draft-questions.md 要件 3）の 5 つの場合。課題の詳細は保存された見出しをそのまま同じ文で出す。
+const FIXED_SPEC_HEADING = "仕様の下書きに残った問いにどう答えるか";
+it.each([
+  ["1 件", "取り消しの範囲"],
+  ["複数件", "取り消しの範囲（ほか2問）"],
+  ["1 件目の題名が無い", FIXED_SPEC_HEADING],
+  ["全体が 60 字ちょうど", `${"あ".repeat(54)}（ほか1問）`],
+  ["1 字超過", FIXED_SPEC_HEADING],
+])(
+  "下書きの保留の見出し（%s）は、保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const h: Hold = {
+      ...explainedHold("H-1"),
+      explanation: {
+        ...(explainedHold("H-1").explanation as NonNullable<
+          Hold["explanation"]
+        >),
+        title: heading,
+      },
+    };
+    const { root } = await open(questionDetail({}, [h]));
+    expect(within(root).getByTestId("spec-hold-heading").textContent).toBe(
+      heading,
+    );
+  },
+);
+
+it("課題の詳細でも、問いごとに選んで 1 回の要求で答えられる（items に全問の番号）", async () => {
+  const h: Hold = { ...explainedHold("H-1"), check: "chk-1" };
+  const url = `${BASE}/challenges/C-1/holds/H-1/answer`;
+  const { root, requests } = await open(questionDetail({}, [h]), {
+    [`POST ${url}`]: { hold: h, cycle: { started: false } },
+  });
+  const spec = within(root).getByTestId("spec-hold");
+  // 問いごとに選べる保留のボタンの名前は「対話の欄で答える」
+  expect(within(spec).getByTestId("spec-draft-tell").textContent).toBe(
+    "対話の欄で答える",
+  );
+  expect(within(spec).queryByText("対話の欄で伝える")).toBeNull();
+  const radios = () =>
+    within(spec).getAllByTestId("spec-hold-choice") as HTMLInputElement[];
+  // おすすめは Q1 が 1 番目・Q2 が 2 番目。Q2 を 1 番目へ選び直す。
+  expect(radios().map((r) => r.checked)).toEqual([
+    true,
+    false,
+    false,
+    true,
+    false,
+  ]);
+  fireEvent.click(radios()[2] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  await act(async () => {
+    fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  });
+  const posts = requests.filter((r) => r.method === "POST" && r.url === url);
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "chk-1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 1 },
+    ],
+  });
+});
+
+// 回数の上限の保留（core が保存する実際の文）。選択肢は answer・skip の 2 つ。
+const LIMIT_HAPPENED =
+  "下書きづくりの回数の上限に達しました。次の 2 件に答えると、いまの下書きと答えを合わせて計画へ進みます。下書きは書き直しません。";
+const LIMIT_EFFECT =
+  "問いに、選んだ答え（選ばなければおすすめ）のとおり答えます。下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます";
+const NORMAL_EFFECT =
+  "問いに、おすすめのとおり答えます。答えを入れて仕様の下書きを書き直し、計画へ進みます";
+const limitHold = (happened: string, effect: string): Hold => ({
+  ...specHold("H-1", ["answer", "skip"]),
+  check: "chk-1",
+  explanation: {
+    version: 1,
+    source: "prepared",
+    prepared_reason: "用意した文を出しています",
+    title: "取り消しの範囲（ほか1問）",
+    happened,
+    assessment: "",
+    recommendation: null,
+    options: [
+      { id: "answer", label: "問いに答える", effect },
+      {
+        id: "skip",
+        label: "仕様の文書なしで計画する",
+        effect: "仕様の文書を使わずに、計画を作ります",
+      },
+    ],
+  },
+});
+const ownerQuestion = (n: number): SpecDraft["questions"][number] => ({
+  title: `題名 ${n}`,
+  question: `全文の問い ${n}`,
+  options: [{ label: `全文の案 ${n}-A` }, { label: `全文の案 ${n}-B` }],
+  recommended: 1,
+  reason: `全文の理由 ${n}`,
+  owner_text_unused_reason: null,
+  owner_text: {
+    why: `なぜ ${n}`,
+    now: `いま ${n}`,
+    recommended_reason: `おすすめの理由 ${n}`,
+    options: [
+      { name: `案 ${n}-A`, effect: `結果 ${n}-A`, decision_change: null },
+      { name: `案 ${n}-B`, effect: `結果 ${n}-B`, decision_change: null },
+    ],
+  },
+});
+
+it("回数の上限の保留（answer・skip）は課題の詳細でも、問いの中身が読め、「いまの下書きで計画へ進む」が出ず、選び直した答えが 1 回で送られる", async () => {
+  const h = limitHold(LIMIT_HAPPENED, LIMIT_EFFECT);
+  const url = `${BASE}/challenges/C-1/holds/H-1/answer`;
+  const { root, requests } = await open(
+    questionDetail(
+      {
+        hold_reason: "spec_attempt_limit",
+        attempts: 3,
+        questions: [ownerQuestion(1), ownerQuestion(2)],
+      },
+      [h],
+    ),
+    { [`POST ${url}`]: { hold: h, cycle: { started: false } } },
+  );
+  const spec = within(root).getByTestId("spec-hold");
+  expect(within(spec).getByTestId("spec-hold-happened").textContent).toBe(
+    LIMIT_HAPPENED,
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(items).toHaveLength(2);
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-title"),
+  ).toHaveTextContent("1. 題名 1");
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-why"),
+  ).toHaveTextContent("なぜ 1");
+  expect(
+    within(items[1] as HTMLElement).getByTestId("spec-hold-now"),
+  ).toHaveTextContent("いま 2");
+  expect(within(spec).queryByText("いまの下書きで計画へ進む")).toBeNull();
+  const radios = within(spec).getAllByTestId(
+    "spec-hold-choice",
+  ) as HTMLInputElement[];
+  fireEvent.click(radios[3] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  const send = within(spec).getByTestId("hold-confirm-send");
+  await act(async () => {
+    fireEvent.click(send);
+  });
+  const posts = requests.filter((r) => r.method === "POST" && r.url === url);
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "chk-1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 2 },
+    ],
+  });
+});
+
+it.each([
+  [
+    "上限に達していない保留",
+    NORMAL_EFFECT,
+    "答えを入れて仕様の下書きを書き直し、計画へ進みます",
+    "spec_question",
+  ],
+  [
+    "回数の上限の保留",
+    LIMIT_EFFECT,
+    "下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます",
+    "spec_attempt_limit",
+  ],
+] as const)(
+  "答えるボタンの下の説明は、%s でもそのボタンの答え方とその後だけになる",
+  async (_name, effect, after, reason) => {
+    const { root } = await open(
+      questionDetail(
+        {
+          hold_reason: reason,
+          attempts: reason === "spec_attempt_limit" ? 3 : 1,
+          questions: [ownerQuestion(1), ownerQuestion(2)],
+        },
+        [limitHold("何が起きたか", effect)],
+      ),
+    );
+    const notes = within(root)
+      .getByTestId("spec-answer-buttons")
+      .querySelectorAll(".hold-option-note");
+    expect([...notes].map((n) => n.textContent)).toEqual([
+      `どの問いもおすすめで答えます。${after}`,
+      `問いごとに選んだ答えで答えます。${after}`,
+    ]);
   },
 );

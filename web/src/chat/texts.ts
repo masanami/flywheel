@@ -49,7 +49,12 @@ export const CHAT_PROMPT_RESULT_TEXTS: Record<string, string> = {
 export const CHAT_PROMPT_NOT_PENDING_TEXT =
   "この確認は、もう答えを待っていません。";
 
-export const CHAT_SESSIONS_EMPTY_TEXT = "会話はまだありません。";
+// 会話の名前の長さの上限（前後の空白を除いたコードポイントの数。サーバと同じ）。
+export const CHAT_NAME_LIMIT = 60;
+export const CHAT_NAME_LIMIT_TEXT = "60 文字まで";
+export const CHAT_NEW_SESSION_NAME_TEXT = "新しい会話(まだ発言なし)";
+export const CHAT_SESSION_CURRENT_TEXT = "いまの会話";
+export const CHAT_SESSION_JUST_STARTED_TEXT = "始めたばかり";
 export const CHAT_TRANSCRIPT_GONE_TEXT = "全文はもう無い";
 export const CHAT_RESUME_UNAVAILABLE_TEXT =
   "この会話は全文のファイルが無いので、続けられません。";

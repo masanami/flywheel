@@ -322,6 +322,7 @@ export interface ShowChallenge {
   spec_draft: SpecDraft | null;
   spec_is_draft: boolean;
   spec_path: string | null;
+  spec_rounds: SpecDraftRound[];
   status: string;
   status_label: string;
   title: string;
@@ -370,8 +371,11 @@ export interface SpecDraftAnswer {
   attempt: number;
   basis: SpecDraftBasis[];
   by: string;
+  choice_effect: string | null;
+  choice_name: string | null;
   kind: string;
   question: string;
+  title: string | null;
 }
 
 export interface SpecDraftBasis {
@@ -380,14 +384,52 @@ export interface SpecDraftBasis {
 }
 
 export interface SpecDraftQuestion {
+  owner_text: SpecOwnerText | null;
   options: SpecDraftOption[];
+  owner_text_unused_reason: string | null;
   question: string;
   reason: string;
   recommended: number;
+  title: string | null;
+}
+
+export interface SpecOwnerText {
+  now: string;
+  options: SpecOwnerTextOption[];
+  recommended_reason: string;
+  why: string;
+}
+
+export interface SpecOwnerTextOption {
+  decision_change: string | null;
+  effect: string;
+  name: string;
 }
 
 export interface SpecDraftOption {
   label: string;
+}
+
+export interface SpecDraftRound {
+  attempt: number;
+  second_critique: SpecSecondCritique | null;
+  unasked: SpecUnaskedPoint[];
+  unasked_unreadable: boolean;
+}
+
+export interface SpecSecondCritique {
+  reasons: string[];
+  replaced: number;
+  rounds: number;
+  text: string;
+}
+
+export interface SpecUnaskedPoint {
+  kind: string;
+  kind_label: string;
+  note: string;
+  point: string;
+  section: string;
 }
 
 export interface PassedConflictFix {
@@ -1070,6 +1112,7 @@ export interface Question {
   run_id: string | null;
   scope: string;
   spec_draft_questions: number | null;
+  spec_questions: SpecDraftQuestion[] | null;
   supervisor_findings: string | null;
   supervisor_recommendation: string | null;
   task_id: string | null;
@@ -1630,6 +1673,8 @@ export interface ChatSessionSummary {
   engine?: string;
   first_message: string;
   id: string;
+  last_message_at: string | null;
+  name: string;
   open: boolean;
   started_at: string;
   transcript_available: boolean;
@@ -1637,6 +1682,7 @@ export interface ChatSessionSummary {
 
 export interface ChatSessionChallenge {
   challenge_id: string;
+  status: string;
   title: string;
 }
 
@@ -1688,7 +1734,13 @@ export interface PhaseNotStarted {
 
 export interface HoldAnswerRequest {
   check: string;
+  items?: HoldAnswerRequestItem[];
   option: string;
+}
+
+export interface HoldAnswerRequestItem {
+  choice: number | null;
+  question: number;
 }
 
 export interface HoldAnswerResponse {

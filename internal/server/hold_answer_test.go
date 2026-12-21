@@ -329,13 +329,13 @@ func TestAnsweredOptionWord_FallsBackToRecordedAnswer(t *testing.T) {
 	ans := "案 B"
 	h := &core.Hold{Answer: &ans}
 	expl := &core.HoldExplanation{Options: []core.HoldExplanationOption{{ID: "b", Label: ""}}}
-	if got := answeredOptionWord(h, expl, "b"); got != "案 B" {
+	if got := answeredOptionWord(h, expl, "b", ""); got != "案 B" {
 		t.Fatalf("empty label: %q", got)
 	}
-	if got := answeredOptionWord(h, nil, "b"); got != "案 B" {
+	if got := answeredOptionWord(h, nil, "b", ""); got != "案 B" {
 		t.Fatalf("no explanation: %q", got)
 	}
-	if got := answeredOptionWord(h, &core.HoldExplanation{Options: []core.HoldExplanationOption{{ID: "x", Label: "X"}}}, "b"); got != "案 B" {
+	if got := answeredOptionWord(h, &core.HoldExplanation{Options: []core.HoldExplanationOption{{ID: "x", Label: "X"}}}, "b", ""); got != "案 B" {
 		t.Fatalf("unknown id: %q", got)
 	}
 }

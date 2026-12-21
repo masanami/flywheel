@@ -694,7 +694,11 @@ func (s *Store) buildPlanApprovalSections(ctx context.Context, decl *AgentDeclar
 		// 大きさ L の計画だけ、承認で起票される受け持たない受入基準と取り込み元の範囲の区画を足す。
 		if t.Size == string(JudgmentSizeL) {
 			if d, ok := loadPlanDeferral(spec.String); ok {
-				sections = append(sections, planDeferralSection(d))
+				sb, err := loadSourceBindingByChallengeID(ctx, tx, t.ChallengeID)
+				if err != nil {
+					return err
+				}
+				sections = append(sections, planDeferralSection(d, !planFilesDeferred(d, sb != nil)))
 			}
 		}
 

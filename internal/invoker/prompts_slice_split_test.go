@@ -218,9 +218,11 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
 	// 仮決めの確認の節を件数とリンクだけの形に直したが、上限は上げない（節の置き換えで収める）。
 	const beforePlanFlowLine = 7816
+	// 分けるかの問いで「分ける」を選ばれたときの節（2102 バイト。docs/features/partial-source-issue-scope.md）を足した分。
+	const chatSplitSectionDelta = 2102
 	// 使うフローを変えたいと言われたときの案内の 1 行（300 バイト。docs/features/plan-flow-selection.md）を足した分。
 	const chatPlanFlowLineDelta = 300
-	if got, want := judgmentPromptLimit[chatPromptFile], beforePlanFlowLine+chatPlanFlowLineDelta; got != want {
+	if got, want := judgmentPromptLimit[chatPromptFile], beforePlanFlowLine+chatPlanFlowLineDelta+chatSplitSectionDelta; got != want {
 		t.Errorf("chat.md limit %d bytes, want %d", got, want)
 	}
 	if got, want := len(chatInstructions(t)), judgmentPromptLimit[chatPromptFile]; got > want {

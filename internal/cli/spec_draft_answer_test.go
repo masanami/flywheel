@@ -2,6 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,6 +21,7 @@ const (
 		`{"question":"SQ-2","options":[{"label":"b1"},{"label":"b2"},{"label":"b3"}],"recommended":2,"reason":"r2"}]`
 	saQuestionOptions = `[{"id":"answer","label":"推奨のまま進める"},{"id":"proceed","label":"いまの下書きで計画へ進む"},{"id":"skip","label":"仕様の文書なしで計画する"}]`
 	saFailedOptions   = `[{"id":"retry","label":"やり直す"},{"id":"proceed","label":"いまの下書きで計画へ進む"},{"id":"skip","label":"仕様の文書なしで計画する"}]`
+	saNewLimitOptions = `[{"id":"answer","label":"問いに答える"},{"id":"skip","label":"仕様の文書なしで計画する"}]`
 	saLimitOptions    = `[{"id":"proceed","label":"いまの下書きで計画へ進む"},{"id":"skip","label":"仕様の文書なしで計画する"}]`
 )
 
@@ -290,5 +294,33 @@ func TestShowJSON_SpecDraftAnswerKinds(t *testing.T) {
 	}
 	if len(after) != 11 { // AC-281
 		t.Errorf("spec_draft has %d keys: %v", len(after), after)
+	}
+}
+
+// 選択肢が answer・skip の回数の上限の保留（新しい形）は、--option answer と --choice・--text で答えられ、下書きは書き直さず済みになる。
+func TestAnswerSpecDraftCLI_AttemptLimitHoldAnswers(t *testing.T) {
+	t.Parallel()
+	ws, id := saWorkspace(t, "spec_attempt_limit", saQuestionsJSON, saNewLimitOptions)
+	path := filepath.Join(ws, ".flywheel", "specs", fmt.Sprintf("c-%d.md", challengeIDToInternalID(t, id)))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("# 下書き\n\n## 受入基準\n- [ ] 取り消せる\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runJSON(t, ws, relayedAnswerArgs(id, "--option", "answer", "--choice", "1=2", "--text", "2=自由な答え")...)
+	if got, want := saRecorded(t, ws, id), []string{"a2", "自由な答え"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("answers = %q, want %q", got, want)
+	}
+	draft := runJSON(t, ws, "show", id)["challenge"].(map[string]any)["spec_draft"].(map[string]any)
+	if draft["state"] != "done" {
+		t.Errorf("spec_draft.state = %v, want done", draft["state"])
+	}
+	if got := workStatus(t, ws, id); got != "classified" {
+		t.Errorf("status = %q", got)
+	}
+	h := anySlice(t, runJSON(t, ws, "show", id)["holds"], "holds")[0].(map[string]any)
+	if h["answer"] == nil || h["answer_option"] != "answer" {
+		t.Errorf("hold = %v", h)
 	}
 }

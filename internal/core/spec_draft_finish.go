@@ -425,12 +425,24 @@ func parseSpecQuestions(facts map[string]string) ([]SpecDraftQuestion, error) {
 	if !strings.HasPrefix(strings.TrimSpace(raw), "[") {
 		return nil, fmt.Errorf("%s is not a JSON array", specQuestionsFact)
 	}
-	var out []SpecDraftQuestion
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+	// 題名と読む文は任意の欄で、型が違っても一覧の全体を誤りにしない。ほかの項目と分けて（生の JSON のまま）読む。
+	type wireQuestion struct {
+		SpecDraftQuestion
+		Title     json.RawMessage `json:"title"`
+		OwnerText json.RawMessage `json:"owner_text"`
+	}
+	var wire []wireQuestion
+	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
 		return nil, fmt.Errorf("%s is not a JSON array of questions: %w", specQuestionsFact, err)
 	}
-	if len(out) > maxSpecQuestions {
-		return nil, fmt.Errorf("%d questions, more than %d", len(out), maxSpecQuestions)
+	if len(wire) > maxSpecQuestions {
+		return nil, fmt.Errorf("%d questions, more than %d", len(wire), maxSpecQuestions)
+	}
+	var out []SpecDraftQuestion
+	for _, w := range wire {
+		q := w.SpecDraftQuestion
+		q.Title, q.OwnerText, q.OwnerTextUnusedReason = "", nil, ""
+		out = append(out, q)
 	}
 	text := func(v string) bool {
 		return strings.TrimSpace(v) != "" && utf8.RuneCountInString(v) <= maxSpecQuestionRunes
@@ -444,6 +456,9 @@ func parseSpecQuestions(facts map[string]string) ([]SpecDraftQuestion, error) {
 		if bad {
 			return nil, fmt.Errorf("question %d is malformed", i+1)
 		}
+		// 既存の項目が合ってから、題名と読む文を問いごとに独立に検査する（不備は一覧の誤りにしない）。
+		out[i].Title = checkSpecTitle(wire[i].Title, q.Question)
+		out[i].OwnerText, out[i].OwnerTextUnusedReason = checkSpecOwnerText(wire[i].OwnerText, len(q.Options))
 	}
 	return out, nil
 }

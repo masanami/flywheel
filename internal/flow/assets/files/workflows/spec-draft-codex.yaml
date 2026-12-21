@@ -1,8 +1,19 @@
-# Codex版。独立した3観点の批評と、上限付きの修正・再批評。
-# Codexは読み取り専用。下書きの更新のみruntimeが行う。
+# 下書きづくり（Codex 版。主が Codex）。仕様の下書きを書き（write）、会社の違う 2 人で批評し、振り分けて直し、残った問いを返して終わる。
+# 人を待たない。問いが残っても成功で終わる。
+# 批評は 2 人。1 人目（consistency。engine: codex の gpt-6.3-astra・medium）は、依頼（要求の文書）・これまでの答え・添え書きとの食い違いと、下書きの中の矛盾を見る。
+# 2 人目（implementability。engine: claude の fable・medium）は、いまのコードと照らして、そのまま作り始められるか・決め忘れ・見落とし・確認項目の足りなさを見る。
+# 2 人目が使えないとき（起動できない・認証切れ・利用の上限＝step_error、時間切れ＝step_timeout、型に合わない出力＝invalid_output、自分で failure を返した）は、
+# 同じ観点の代わりの批評（implementability-fallback。Codex の gpt-6.3-astra・medium）が見る。予算切れ（budget_exhausted）は既定のまま失敗。2 回目の批評でも、また Claude から試す。
+# 前の回の 2 人目の出力は、失敗したステップでも残る。古い指摘を振り分けへ渡さないよう、2 人目の指摘は遷移の with（$edge）で渡す。
+# 直し（fix）の後は 1 人目へ戻る（2 回まで）。使い切ったら最後の振り分け（final-questions）をして終わる。
+# 2 回目からの批評は、直した所とその影響を受ける所だけを見る（prompts/spec-draft-codex-critique-first.md・spec-draft-codex-critique-second.md）。
+# Codex のステップは読み取り専用で起動され、下書きの更新は runtime だけが行う。Codex のステップの前には下書きの版の照合が働く
+# （Claude のステップは版を読み書きしない。Claude のステップの間に下書きや元の文書が変わると、次の Codex のステップが止まる）。
+# 2 人目の Claude の道具は Read・Grep・Glob だけ。Agent は使わない。作業ディレクトリは下書きの置き場で、Git の作業ツリーでなくてよい。
+#
 schema: harness.workflow/v1
 id: spec-draft-codex
-description: 仕様の下書きを書き、3 つの観点で批評して直し、残った問いを返す
+description: 仕様の下書きを書き、会社の違う 2 人で批評し、振り分けて直し、残った問いと打ち切った点を返す
 inputs:
   draft_file:   { type: string, required: true }   # 下書きのファイルの名前（作業ディレクトリから見た名前）
   brief_file:   { type: string, required: true }   # 下書きづくりの文面のファイルの場所
@@ -11,15 +22,19 @@ inputs:
   base_path:    { type: string }                   # 置き換える元の文書の、リポジトリの中の相対のパス（新しい文書なら無し）
   challenge_id: { type: string, required: true }
 models:
-  main: gpt-6.3-astra
+  main: gpt-6.3-astra             # 書く・振り分ける・直す
+  critic: gpt-6.3-astra           # 1 人目と、2 人目の代わり（Codex）
+  second: fable                   # 2 人目（Claude）。claude の CLI で別名 fable が通ることを確かめた
 efforts:
   main: xhigh
+  critic: medium
 limits:
-  budget_usd: 15                  # Claude版と同じ既定の実行上限（実モデルでの調整は今後）
-  corrections: 2
+  budget_usd: 15                  # core の定数 SpecDraftDefaultBudgetUSD と同じ値にする
+  corrections: 2                  # 直しの上限（いまの確かめ直し 2 回と同じ）
 facts:
   spec_questions: [$steps.critique.questions, $steps.final-questions.questions]
-  spec_step_summary: [$steps.write.summary, $steps.testability.summary, $steps.consistency.summary, $steps.implementability.summary, $steps.critique.summary, $steps.fix.summary, $steps.final-questions.summary]
+  spec_unasked: [$steps.critique.unasked, $steps.final-questions.unasked]
+  spec_step_summary: [$steps.write.summary, $steps.consistency.summary, $steps.implementability.summary, $steps.implementability-fallback.summary, $steps.critique.summary, $steps.fix.summary, $steps.final-questions.summary]
 steps:
   write:
     kind: llm
@@ -35,18 +50,19 @@ steps:
       repo_dir: $inputs.repo_dir
       base_path: $inputs.base_path
       challenge_id: $inputs.challenge_id
-    output: schemas/spec-draft-codex-write.json
+    output: schemas/spec-draft-codex-write-changes.json
     budget_usd: 10
     timeout: 30m
     on:
-      ok: testability
+      ok: { goto: consistency, with: { after_fix: "false", started_from: $steps.write.started_from, changes: $steps.write.changes, prior_unasked: $steps.write.unasked, prior_questions: $steps.write.questions } }
       failure: { fail: write_failed }
-  testability:
+
+  consistency:                    # 1 人目。依頼・これまでの答え・添え書きとの食い違いと、下書きの中の矛盾
     kind: llm
     engine: codex
-    prompt: prompts/spec-draft-codex-review.md
-    model: $models.main
-    effort: $efforts.main
+    prompt: prompts/spec-draft-codex-critique-first.md
+    model: $models.critic
+    effort: $efforts.critic
     session: new
     add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
     with:
@@ -55,40 +71,51 @@ steps:
       repo_dir: $inputs.repo_dir
       base_path: $inputs.base_path
       challenge_id: $inputs.challenge_id
-      focus: acceptance-criteria-testability
-    output: schemas/spec-draft-codex-review.json
-    budget_usd: 3
-    timeout: 15m
-    on:
-      ok: consistency
-      failure: { fail: critique_failed }
-  consistency:
-    kind: llm
-    engine: codex
-    prompt: prompts/spec-draft-codex-review.md
-    model: $models.main
-    effort: $efforts.main
-    session: new
-    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
-    with:
-      draft_file: $inputs.draft_file
-      brief_file: $inputs.brief_file
-      repo_dir: $inputs.repo_dir
-      base_path: $inputs.base_path
-      challenge_id: $inputs.challenge_id
-      focus: internal-consistency
-    output: schemas/spec-draft-codex-review.json
+      after_fix: $edge.after_fix
+      started_from: $edge.started_from
+      changes: $edge.changes
+      prior_unasked: $edge.prior_unasked
+      prior_questions: $edge.prior_questions
+    output: schemas/spec-draft-review-first.json
     budget_usd: 3
     timeout: 15m
     on:
       ok: implementability
       failure: { fail: critique_failed }
-  implementability:
+
+  implementability:               # 2 人目（別の会社）。いまのコードと照らして、作り始められるか・決め忘れ・確認項目の足りなさ
+    kind: llm
+    engine: claude
+    prompt: prompts/spec-draft-codex-critique-second.md
+    model: $models.second
+    effort: $efforts.critic
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    tools: [Read, Grep, Glob]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+      scope: $steps.consistency.scope
+      changes: $steps.consistency.changes
+    output: schemas/spec-draft-codex-review.json
+    budget_usd: 3
+    timeout: 15m
+    on:                           # 使えないときは実行を失敗にせず、代わりの批評へ進む。予算切れ（budget_exhausted）だけは既定のまま失敗
+      ok: { goto: critique, with: { second_by: claude, second_findings: $steps.implementability.findings } }
+      failure: implementability-fallback
+      step_error: implementability-fallback
+      step_timeout: implementability-fallback
+      invalid_output: implementability-fallback
+
+  implementability-fallback:      # 2 人目の代わり。同じ観点（同じ指示文）を Codex の gpt-6.3-astra・medium で見る。読み取り専用で起動される
     kind: llm
     engine: codex
-    prompt: prompts/spec-draft-codex-review.md
-    model: $models.main
-    effort: $efforts.main
+    prompt: prompts/spec-draft-codex-critique-second.md
+    model: $models.critic
+    effort: $efforts.critic
     session: new
     add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
     with:
@@ -97,14 +124,19 @@ steps:
       repo_dir: $inputs.repo_dir
       base_path: $inputs.base_path
       challenge_id: $inputs.challenge_id
-      focus: downstream-implementability
+      scope: $steps.consistency.scope
+      changes: $steps.consistency.changes
     output: schemas/spec-draft-codex-review.json
     budget_usd: 3
     timeout: 15m
     on:
-      ok: critique
+      ok: { goto: critique, with: { second_by: codex-fallback, second_findings: $steps.implementability-fallback.findings } }
       failure: { fail: critique_failed }
-  critique:
+      step_error: { fail: critique_failed }
+      step_timeout: { fail: critique_failed }
+      invalid_output: { fail: critique_failed }
+
+  critique:                       # 指摘を振り分ける。問いにするのは、使う人から見た動き・範囲・費用・データの扱いが変わる点だけ
     kind: llm
     engine: codex
     prompt: prompts/spec-draft-codex-triage.md
@@ -118,18 +150,26 @@ steps:
       repo_dir: $inputs.repo_dir
       base_path: $inputs.base_path
       challenge_id: $inputs.challenge_id
-      testability: $steps.testability.findings
-      consistency: $steps.consistency.findings
-      implementability: $steps.implementability.findings
+      first_findings: $steps.consistency.findings
+      second_findings: $edge.second_findings
+      second_by: $edge.second_by
+      scope: $steps.consistency.scope
+      prior_unasked: $steps.consistency.prior_unasked
+      prior_questions: $steps.consistency.prior_questions
       final: "false"
-    output: schemas/spec-draft-codex-triage.json
+    output: schemas/spec-draft-triage-v3.json
     budget_usd: 3
     timeout: 15m
     on:
       ok: { done: drafted }
-      fix: { goto: fix, limit: corrections, exhausted: final-questions }
+      fix:
+        goto: fix
+        limit: corrections
+        with: { fixes: $steps.critique.fixes, prior_unasked: $steps.critique.unasked, prior_questions: $steps.critique.questions }
+        exhausted: { goto: final-questions, with: { pending_fixes: $steps.critique.fixes, pending_questions: $steps.critique.questions, pending_unasked: $steps.critique.unasked } }
       failure: { fail: critique_failed }
-  fix:
+
+  fix:                            # 直す。直した所の一覧（節と要点）を返し、次の批評へ渡す
     kind: llm
     engine: codex
     prompt: prompts/spec-draft-codex-fix.md
@@ -143,15 +183,17 @@ steps:
       repo_dir: $inputs.repo_dir
       base_path: $inputs.base_path
       challenge_id: $inputs.challenge_id
-      fixes: $steps.critique.fixes
-      unresolved_questions: $steps.critique.questions
-    output: schemas/spec-draft-codex-write.json
+      fixes: $edge.fixes
+      prior_unasked: $edge.prior_unasked
+      prior_questions: $edge.prior_questions
+    output: schemas/spec-draft-codex-fix-result.json
     budget_usd: 10
     timeout: 30m
     on:
-      ok: testability
+      ok: { goto: consistency, with: { after_fix: "true", started_from: existing, changes: $steps.fix.changes, prior_unasked: $steps.fix.unasked, prior_questions: $steps.fix.prior_questions } }
       failure: { fail: critique_failed }
-  final-questions:
+
+  final-questions:                # 直しを使い切った後の最後の振り分け。残った指摘を問い・打ち切った点・失敗に分けて終わる
     kind: llm
     engine: codex
     prompt: prompts/spec-draft-codex-triage.md
@@ -165,11 +207,11 @@ steps:
       repo_dir: $inputs.repo_dir
       base_path: $inputs.base_path
       challenge_id: $inputs.challenge_id
-      testability: $steps.testability.findings
-      consistency: $steps.consistency.findings
-      implementability: $steps.implementability.findings
+      pending_fixes: $edge.pending_fixes
+      pending_questions: $edge.pending_questions
+      pending_unasked: $edge.pending_unasked
       final: "true"
-    output: schemas/spec-draft-codex-triage.json
+    output: schemas/spec-draft-triage-v3.json
     budget_usd: 3
     timeout: 15m
     on:

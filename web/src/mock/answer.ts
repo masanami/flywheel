@@ -41,8 +41,54 @@ export function answerMock(ctx: MockContext): Pick<ApiClient, "answerHold"> {
           403,
         );
       }
+      // 問いごとの答え（下書きの問いの保留の answer だけ）。本物の core と同じに、空・無い番号・重複・文の答えは 400。
+      let changed: string | null = null;
+      if (req.items !== undefined) {
+        const qs = m.specDraft?.questions ?? [];
+        if (
+          m.specDraft?.hold_id !== h.hold_id ||
+          opt.id !== "answer" ||
+          req.items.length === 0
+        )
+          throw new ApiError(
+            "validation_failed",
+            "問いごとの答えは受けません",
+            400,
+          );
+        const seen = new Set<number>();
+        for (const it of req.items) {
+          const q = qs[it.question - 1];
+          if (
+            q === undefined ||
+            seen.has(it.question) ||
+            typeof it.choice !== "number" ||
+            it.choice < 1 ||
+            it.choice > q.options.length
+          )
+            throw new ApiError(
+              "validation_failed",
+              "問いごとの答えが合いません",
+              400,
+            );
+          seen.add(it.question);
+        }
+        const diff = qs
+          .map((q, i) => ({
+            n: i + 1,
+            c:
+              req.items?.find((it) => it.question === i + 1)?.choice ??
+              q.recommended,
+            r: q.recommended,
+          }))
+          .filter((x) => x.c !== x.r)
+          .map((x) => `Q${x.n}`);
+        if (diff.length > 0) changed = diff.join("・");
+      }
       const now = new Date().toISOString();
-      h.answer = opt.label;
+      h.answer =
+        changed === null
+          ? opt.label
+          : `問いに答えた（推奨と違う答え: ${changed}）`;
       h.answer_option = opt.id;
       h.answered_at = now;
       h.answered_by = "owner";
@@ -54,7 +100,10 @@ export function answerMock(ctx: MockContext): Pick<ApiClient, "answerHold"> {
       ).length;
       // 知らせの語は、説明を持つ問いでは選んだ選択肢の表示名（サーバーと同じ決まり）。記録する答えは元の値のまま。
       const shown =
-        h.explanation?.options.find((o) => o.id === opt.id)?.label || opt.label;
+        changed !== null
+          ? `おすすめと違う答え（${changed}）`
+          : h.explanation?.options.find((o) => o.id === opt.id)?.label ||
+            opt.label;
       return {
         cycle: { started: true, reason: "" },
         hold: { ...h },

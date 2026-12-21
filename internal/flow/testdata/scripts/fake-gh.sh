@@ -66,6 +66,7 @@ case "$1 ${2:-}" in
     echo "https://github.com/o/r/pull/$num" ;;
   "pr view")
     case "$*" in
+      *mergeCommit*) ;; # land の問い合わせ（headRefName・isCrossRepository も求める）。adopt ではない
       *isCrossRepository*)
         [ -f "$dir/adopt.json" ] || { echo "fake gh: no adopt.json" >&2; exit 1; }
         cat "$dir/adopt.json"; exit 0 ;;

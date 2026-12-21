@@ -458,7 +458,8 @@
       "SupervisorFindings": "",
       "SupervisorRecommendation": "",
       "Explanation": null,
-      "SpecDraftQuestions": null
+      "SpecDraftQuestions": null,
+      "SpecDraftQuestionList": null
     }
   ],
   "waiting_candidates": null
@@ -923,7 +924,8 @@
       "SupervisorFindings": "",
       "SupervisorRecommendation": "",
       "Explanation": null,
-      "SpecDraftQuestions": null
+      "SpecDraftQuestions": null,
+      "SpecDraftQuestionList": null
     }
   ],
   "waiting_candidates": null
@@ -1388,7 +1390,8 @@
       "SupervisorFindings": "",
       "SupervisorRecommendation": "",
       "Explanation": null,
-      "SpecDraftQuestions": null
+      "SpecDraftQuestions": null,
+      "SpecDraftQuestionList": null
     }
   ],
   "waiting_candidates": null
