@@ -261,6 +261,10 @@ it("AC-380 #1357: 問いの保留では、spec-answer-guide に「対話の欄�
   expect(
     within(root).getAllByRole("button", { name: /対話の欄で伝える/ }),
   ).toHaveLength(2);
+  // 説明の無い前からある保留は、名前が変わらない
+  expect(within(guide).getByTestId("spec-draft-tell").textContent).toBe(
+    "対話の欄で伝える",
+  );
   fireEvent.click(within(guide).getByTestId("spec-draft-tell"));
   const box = (await screen.findByRole("textbox", {
     name: "オーケストレーターへの文",
@@ -547,3 +551,42 @@ it.each([
     );
   },
 );
+
+it("課題の詳細でも、問いごとに選んで 1 回の要求で答えられる（items に全問の番号）", async () => {
+  const h: Hold = { ...explainedHold("H-1"), check: "chk-1" };
+  const url = `${BASE}/challenges/C-1/holds/H-1/answer`;
+  const { root, requests } = await open(questionDetail({}, [h]), {
+    [`POST ${url}`]: { hold: h, cycle: { started: false } },
+  });
+  const spec = within(root).getByTestId("spec-hold");
+  // 問いごとに選べる保留のボタンの名前は「対話の欄で答える」
+  expect(within(spec).getByTestId("spec-draft-tell").textContent).toBe(
+    "対話の欄で答える",
+  );
+  expect(within(spec).queryByText("対話の欄で伝える")).toBeNull();
+  const radios = () =>
+    within(spec).getAllByTestId("spec-hold-choice") as HTMLInputElement[];
+  // おすすめは Q1 が 1 番目・Q2 が 2 番目。Q2 を 1 番目へ選び直す。
+  expect(radios().map((r) => r.checked)).toEqual([
+    true,
+    false,
+    false,
+    true,
+    false,
+  ]);
+  fireEvent.click(radios()[2] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  await act(async () => {
+    fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  });
+  const posts = requests.filter((r) => r.method === "POST" && r.url === url);
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "chk-1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 1 },
+    ],
+  });
+});

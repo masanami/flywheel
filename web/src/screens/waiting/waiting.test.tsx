@@ -2542,8 +2542,10 @@ it("説明を持つ仕様の下書きの保留は、行を開くだけで問い�
   // 詳細へ案内する文と、ほかの保留向けの部品には流れない
   expect(within(row).queryByTestId("spec-draft-pointer")).toBeNull();
   expect(within(row).queryByTestId("explained-hold")).toBeNull();
-  // 答えるボタンは保留のいまの選択肢のまま
-  expect(within(spec).getAllByTestId("hold-option-button")).toHaveLength(1);
+  // 答えるボタンは、問いごとに選んで答える 2 つ（すべておすすめ・選んだ答え）。保留のほかの選択肢は無い
+  expect(within(spec).getByTestId("spec-answer-all")).toBeVisible();
+  expect(within(spec).getByTestId("spec-answer-selected")).toBeDisabled();
+  expect(within(spec).queryByTestId("hold-option-button")).toBeNull();
   // 同じ行の通常の問いはそのまま
   expect(within(row).getByText("問い H-2")).toBeVisible();
 });
@@ -2700,3 +2702,392 @@ it.each(HEADING_CASES)(
     ).toBe(heading);
   },
 );
+
+// ---- 問いごとに選んで送る（docs/features/spec-draft-questions.md 要件 4）----
+
+const specOptions = ["answer", "proceed", "skip"].map((id) => ({
+  id,
+  label: id,
+  description: "",
+  button: true,
+}));
+const selectHold = (check: string, questions: unknown[]) =>
+  q("H-1", {
+    question: "下書き: .flywheel/specs/c-1.md",
+    question_title: "題名 1",
+    title: "題名 1",
+    task_id: null,
+    check,
+    explanation: specExplanation,
+    spec_draft_questions: questions.length,
+    spec_questions: questions,
+    options: specOptions,
+  });
+const specAnswerPath =
+  "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-1/answer";
+const answered = () =>
+  new Response(
+    JSON.stringify({
+      cycle: { started: false },
+      hold: {},
+      notice: operationNotice("答えました。"),
+    }),
+  );
+const answerPosts = (requests: Recorded[]) =>
+  requests.filter((r) => r.method === "POST" && r.url.endsWith("H-1/answer"));
+
+it("1 問だけ選び直して「選んだ答えで進める」を押すと、全問の番号を入れた 1 回の要求になり、続けて押しても 1 回だけ送られる", async () => {
+  let held = true;
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({
+          questions: held
+            ? [
+                selectHold("c1", [
+                  specQuestion(1, true),
+                  specQuestion(2, false),
+                ]),
+              ]
+            : [],
+          unreadable_workspaces: [],
+        }),
+      ),
+    [specAnswerPath]: () => {
+      held = false;
+      return answered();
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  const radios = () =>
+    within(spec).getAllByTestId("spec-hold-choice") as HTMLInputElement[];
+  // おすすめは recommended=1（1 番目）。2 問目を 2 番目へ選び直す。
+  expect(radios().map((r) => r.checked)).toEqual([true, false, true, false]);
+  fireEvent.click(radios()[3] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  const send = within(spec).getByTestId("hold-confirm-send");
+  fireEvent.click(send);
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await waitFor(() => expect(answerPosts(requests)).toHaveLength(1));
+  expect(JSON.parse(answerPosts(requests)[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "c1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 2 },
+    ],
+  });
+});
+
+it("選び直した後に「すべておすすめで進める」を押すと、全問のおすすめの番号を 1 回送る", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, true), specQuestion(2, true)]),
+      ],
+      unreadable_workspaces: [],
+    },
+    [specAnswerPath]: answered,
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  fireEvent.click(within(spec).getByTestId("spec-answer-all"));
+  expect(within(spec).getByTestId("spec-confirm-discard")).toBeInTheDocument();
+  fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  await waitFor(() => expect(answerPosts(requests)).toHaveLength(1));
+  expect(JSON.parse(answerPosts(requests)[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "c1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 1 },
+    ],
+  });
+});
+
+it("送ったときに問いが変わっていた（409）なら、画面を読み直し、問いが変わったことが出て、選んだ答えはおすすめへ戻る", async () => {
+  let check = "c1";
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({
+          questions: [
+            selectHold(check, [specQuestion(1, true), specQuestion(2, true)]),
+          ],
+          unreadable_workspaces: [],
+        }),
+      ),
+    [specAnswerPath]: () => {
+      check = "c2"; // 送っている間に問いの中身が変わった
+      return new Response(
+        JSON.stringify({ error: { code: "conflict", message: "changed" } }),
+        { status: 409 },
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  const before = requests.filter((r) =>
+    r.url.endsWith("/api/v1/questions"),
+  ).length;
+  fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  expect(await within(row).findByTestId("hold-changed")).toHaveTextContent(
+    "問いか選択肢が変わっていました",
+  );
+  await waitFor(() =>
+    expect(
+      requests.filter((r) => r.url.endsWith("/api/v1/questions")).length,
+    ).toBeGreaterThan(before),
+  );
+  expect(answerPosts(requests)).toHaveLength(1);
+  // 読み直した問いはおすすめへ戻り、戻したことが出る
+  await waitFor(() =>
+    expect(
+      (
+        within(row).getAllByTestId("spec-hold-choice") as HTMLInputElement[]
+      ).map((r) => r.checked),
+    ).toEqual([true, false, true, false]),
+  );
+  expect(within(row).getByTestId("spec-selection-reset")).toHaveTextContent(
+    "問いが変わったので、選んだ答えをおすすめに戻しました",
+  );
+});
+
+it("残った問いの全部が全文で出る場合も、行の中で選んで 1 回で送れる", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, false), specQuestion(2, false)]),
+      ],
+      unreadable_workspaces: [],
+    },
+    [specAnswerPath]: answered,
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  await waitFor(() => expect(answerPosts(requests)).toHaveLength(1));
+  expect(JSON.parse(answerPosts(requests)[0]?.body ?? "{}").items).toEqual([
+    { question: 1, choice: 2 },
+    { question: 2, choice: 1 },
+  ]);
+});
+
+it("「対話の欄で答える」は、いま選んでいる答えの下書きを入れ、送信はしない", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, true), specQuestion(2, false)]),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  expect(within(spec).getByTestId("spec-answer-guide")).toHaveTextContent(
+    "選択肢に無い答えが 1 件でもあるときは、すべての答えを対話の欄でまとめて伝えます。",
+  );
+  // 問いごとに選べる保留のボタンの名前は「対話の欄で答える」（前からある保留の「対話の欄で伝える」ではない）
+  expect(within(spec).getByTestId("spec-draft-tell").textContent).toBe(
+    "対話の欄で答える",
+  );
+  expect(
+    within(spec).getByRole("button", {
+      name: "対話の欄で答える（仕様の下書きの問いについて）",
+    }),
+  ).toBe(within(spec).getByTestId("spec-draft-tell"));
+  expect(within(spec).queryByText("対話の欄で伝える")).toBeNull();
+  fireEvent.click(within(spec).getByTestId("spec-draft-tell"));
+  const box = (await screen.findByRole("textbox", {
+    name: "オーケストレーターへの文",
+  })) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(box.value).toContain(
+      "Q1 題名 1: 選択肢 2 案 1-B\nQ2 題名 2: 選択肢 1 全文の案 2-A",
+    ),
+  );
+  expect(requests.filter(isAction)).toHaveLength(0);
+});
+
+// 選んだ答えは、別のエージェント・別の画面へ移ると引き継がない（要件 4「選択の保ち方」、AC-394725ca）。
+const twoAgentsWithSameHold = () => {
+  const both = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(both)),
+    "/api/v1/questions": {
+      questions: [
+        // 同じ課題・同じ保留の ID・同じ照合の値を、別のエージェントも持つ
+        selectHold("same-check", [
+          specQuestion(1, true),
+          specQuestion(2, true),
+        ]),
+        {
+          ...selectHold("same-check", [
+            specQuestion(1, true),
+            specQuestion(2, true),
+          ]),
+          workspace: "beta",
+        },
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+};
+const choiceChecks = (row: HTMLElement) =>
+  (within(row).getAllByTestId("spec-hold-choice") as HTMLInputElement[]).map(
+    (r) => r.checked,
+  );
+
+it("別のエージェントへ切り替えると、同じ保留の ID・同じ照合の値でも、選び直した答えは引き継がれずおすすめが選ばれている", async () => {
+  twoAgentsWithSameHold();
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  expect(choiceChecks(spec)).toEqual([true, false, true, false]);
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  // 切り替える前に、おすすめと違う答えが実際に選ばれている
+  expect(choiceChecks(spec)).toEqual([false, true, true, false]);
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "エージェント" })).getByRole(
+      "link",
+      { name: /beta/ },
+    ),
+  );
+  await waitFor(() => expect(window.location.hash).toContain("/a/beta/"));
+  const betaRow = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(betaRow).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+  // 戻っても、元のエージェントの選び直しは残っていない
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "エージェント" })).getByRole(
+      "link",
+      { name: /alpha/ },
+    ),
+  );
+  await waitFor(() => expect(window.location.hash).toContain("/a/alpha/"));
+  const back = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(back).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+it("「あなた待ち」で選び直した後、別の画面へ移って戻ると、おすすめに戻っている", async () => {
+  twoAgentsWithSameHold();
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[3] as HTMLElement,
+  );
+  expect(choiceChecks(spec)).toEqual([true, false, false, true]);
+  act(() => {
+    window.location.hash = "#/a/alpha/challenges";
+  });
+  await waitFor(() => expect(screen.queryByTestId("waiting-rows")).toBeNull());
+  act(() => {
+    window.location.hash = "#/a/alpha/waiting";
+  });
+  const again = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(again).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+it("選び直していない（おすすめのまま）でも「対話の欄で答える」は全問の下書きを入れ、書きかけの文は残して後ろに足し、送信はしない", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, true), specQuestion(2, false)]),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  const tell = within(spec).getByTestId("spec-draft-tell");
+  fireEvent.click(tell);
+  const box = (await screen.findByRole("textbox", {
+    name: "オーケストレーターへの文",
+  })) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(box.value).toContain(
+      "Q1 題名 1: 選択肢 1 案 1-A\nQ2 題名 2: 選択肢 1 全文の案 2-A",
+    ),
+  );
+  fireEvent.change(box, { target: { value: "書きかけの文" } });
+  fireEvent.click(tell);
+  await waitFor(() =>
+    expect(box.value).toMatch(
+      /^書きかけの文\n.*Q1 題名 1: 選択肢 1 案 1-A\nQ2 題名 2: 選択肢 1 全文の案 2-A/s,
+    ),
+  );
+  expect(requests.filter(isAction)).toHaveLength(0);
+});

@@ -5,9 +5,19 @@ package view
 
 // HoldAnswerRequest は `POST …/challenges/{id}/holds/{hold}/answer` の本文。option は選んだ選択肢の識別、check は画面が保留を読んだときの照合の値
 // （Hold.check をそのまま返す）。
+//
+// items は省略できる、下書きの問いの保留への問いごとの答え（問いの番号と選択肢の番号。どちらも 1 始まり）。省略と空の配列は区別する（空は断る）。
 type HoldAnswerRequest struct {
-	Check  string `json:"check"`
-	Option string `json:"option"`
+	Check  string                  `json:"check"`
+	Items  []HoldAnswerRequestItem `json:"items,omitempty"`
+	Option string                  `json:"option"`
+}
+
+// HoldAnswerRequestItem は問いごとの答え 1 件。question は問いの番号、choice は選んだ選択肢の番号（どちらも 1 始まり）。
+// 画面の口は番号だけを受ける（文の答えは受けない）ので、choice は必須。
+type HoldAnswerRequestItem struct {
+	Choice   *int64 `json:"choice"`
+	Question int64  `json:"question"`
 }
 
 // HoldAnswerResponse は選ぶだけの回答が成立したときの本文。hold は回答を記録した保留、cycle は回答の後にサイクルを始めたか（承認の応答と同じ形）。

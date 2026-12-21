@@ -1530,6 +1530,16 @@ div.hint {
   list-style: none;
   padding: 0;
 }
+.spec-hold-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.spec-hold-choice > :not(input) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .explained-plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

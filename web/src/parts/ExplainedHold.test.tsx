@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Hold, HoldExplanation } from "../api/types.gen.ts";
 import { AnswerBlock, ExplainedHoldHistory } from "./ExplainedHold.tsx";
 import type { HoldAnswerState } from "./HoldOptions.tsx";
@@ -271,4 +271,59 @@ it("履歴: 実際の保存の形（識別 o1・元の値 fix、添えた文は�
   expect(screen.getByTestId("explained-answer").textContent).toBe(
     "回答: 試験を直す（ログを見て決めた）",
   );
+});
+
+// 下書きの問いへの回答の履歴（完了条件 6・AC-c46dee37）。
+// 回答の文が「問いに答えた（推奨と違う答え: …）」で始まるときは、表示名の代わりに違う答えにした問いの番号を出す。
+describe("履歴: 下書きの問いへの、おすすめと違う答え", () => {
+  const mkChanged = (answer: string, answerOption = "answer") =>
+    ({
+      ...hold(
+        explanation({
+          options: [
+            { id: "o1", label: "推奨のまま進める", effect: "e" },
+            { id: "o2", label: "やめる", effect: "e" },
+          ],
+        }),
+      ),
+      options: [
+        { id: "o1", label: "answer", description: "", button: true },
+        { id: "o2", label: "abort", description: "", button: true },
+      ],
+      answer,
+      answer_option: answerOption,
+    }) as never;
+
+  it("見出しだけなら「おすすめと違う答え（Q1・Q3）」。表示名や「すべておすすめで進める」は出さない", () => {
+    render(
+      <ExplainedHoldHistory
+        hold={mkChanged("問いに答えた（推奨と違う答え: Q1・Q3）", "o1")}
+      />,
+    );
+    const t = screen.getByTestId("explained-answer").textContent;
+    expect(t).toBe("回答: おすすめと違う答え（Q1・Q3）");
+    expect(t).not.toContain("すべておすすめで進める");
+    expect(t).not.toContain("推奨のまま進める");
+  });
+
+  it("見出しの後ろに添え書きが続くときは、括弧に添え書きを出す", () => {
+    render(
+      <ExplainedHoldHistory
+        hold={mkChanged(
+          "問いに答えた（推奨と違う答え: Q1・Q3）\n短くする",
+          "o1",
+        )}
+      />,
+    );
+    const t = screen.getByTestId("explained-answer").textContent;
+    expect(t).toBe("回答: おすすめと違う答え（Q1・Q3）（短くする）");
+    expect(t).not.toContain("推奨のまま進める");
+  });
+
+  it("すべておすすめのとき（見出しで始まらない）は、いまの表示のまま", () => {
+    render(<ExplainedHoldHistory hold={mkChanged("answer", "o1")} />);
+    expect(screen.getByTestId("explained-answer").textContent).toBe(
+      "回答: 推奨のまま進める",
+    );
+  });
 });

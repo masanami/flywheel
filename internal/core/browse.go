@@ -178,7 +178,11 @@ func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclarat
 				}
 				h.Options = opts
 			}
-			h.Check = holdCheckValue(h.Question, h.Options, optReq == 1)
+			specQs, err := specQuestionsForCheck(draftWhy, draftQs)
+			if err != nil {
+				return err
+			}
+			h.Check = holdCheckValueWithQuestions(h.Question, h.Options, optReq == 1, specQs)
 			h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 			h.SupervisorFindings, h.SupervisorRecommendation = supFind.String, supRec.String
 			if h.Explanation, err = parseHoldExplanation(explanation); err != nil {

@@ -586,7 +586,8 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, scope, question, from_status, raised_at, answer, answered_at, answered_by, run_id,
 		        answered_channel, answered_verification, relay_session, relay_quote, closed_at, kind, replan, task_id, options, answer_option, option_required,
-		        stop_kind, supervisor_state, supervisor_findings, supervisor_recommendation, reason, closed_reason, explanation
+		        stop_kind, supervisor_state, supervisor_findings, supervisor_recommendation, reason, closed_reason, explanation,
+		        (SELECT s.hold_reason FROM spec_draft s WHERE s.hold_id = hold.id), (SELECT s.questions FROM spec_draft s WHERE s.hold_id = hold.id)
 		 FROM hold WHERE challenge_id = ? ORDER BY id ASC`, challengeID)
 	if err != nil {
 		return nil, err
@@ -611,11 +612,12 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 			supFindings, supRecommendation    sql.NullString
 			reason, closedReason              sql.NullString
 			explanation                       sql.NullString
+			draftReason, draftQuestions       sql.NullString
 			h                                 Hold
 			rowID                             int64
 			scope                             sql.NullString
 		)
-		if err := rows.Scan(&rowID, &scope, &h.Question, &fromStatus, &raisedAtStr, &answer, &answeredAtStr, &answeredBy, &runID, &ansChannel, &ansVerif, &relSess, &relQuote, &closedAtStr, &kind, &replan, &taskID, &optionsJSON, &answerOption, &optionRequired, &stopKind, &supState, &supFindings, &supRecommendation, &reason, &closedReason, &explanation); err != nil {
+		if err := rows.Scan(&rowID, &scope, &h.Question, &fromStatus, &raisedAtStr, &answer, &answeredAtStr, &answeredBy, &runID, &ansChannel, &ansVerif, &relSess, &relQuote, &closedAtStr, &kind, &replan, &taskID, &optionsJSON, &answerOption, &optionRequired, &stopKind, &supState, &supFindings, &supRecommendation, &reason, &closedReason, &explanation, &draftReason, &draftQuestions); err != nil {
 			return nil, err
 		}
 		h.HoldID = formatHoldID(rowID)
@@ -633,7 +635,11 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 			h.AnswerOption = &v
 		}
 		h.OptionRequired = optionRequired == 1
-		h.Check = holdCheckValue(h.Question, h.Options, h.OptionRequired)
+		specQs, err := specQuestionsForCheck(draftReason, draftQuestions)
+		if err != nil {
+			return nil, err
+		}
+		h.Check = holdCheckValueWithQuestions(h.Question, h.Options, h.OptionRequired, specQs)
 		h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 		h.StopKind = StopKind(stopKind.String)
 		h.SupervisorState = SupervisorState(supState.String)

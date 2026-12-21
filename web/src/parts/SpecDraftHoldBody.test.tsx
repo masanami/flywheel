@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { HoldExplanation, SpecDraftQuestion } from "../api/types.gen.ts";
 import type { HoldAnswerState } from "./HoldOptions.tsx";
 import { SpecDraftHoldBody } from "./SpecDraftHoldBody.tsx";
+import { useSpecSelections } from "./specSelection.ts";
 
 // 仕様の下書きに残った問いの部品（「あなた待ち」と課題の詳細が同じ部品を使う）。docs/features/spec-draft-questions.md の要件 3。
 
@@ -78,15 +79,35 @@ const hold = (
   })),
 });
 
-const renderBody = (questions: SpecDraftQuestion[], happened?: string) =>
-  render(
+function Harness({
+  questions,
+  happened,
+  state,
+  check = "chk",
+}: {
+  questions: SpecDraftQuestion[];
+  happened?: string;
+  state: HoldAnswerState;
+  check?: string;
+}) {
+  const selections = useSpecSelections();
+  return (
     <SpecDraftHoldBody
-      hold={hold(happened)}
+      hold={{ ...hold(happened), check }}
       questions={questions}
-      state={stateStub()}
+      state={state}
+      selections={selections}
       draft="d"
-    />,
+    />
   );
+}
+
+const renderBody = (
+  questions: SpecDraftQuestion[],
+  happened?: string,
+  state: HoldAnswerState = stateStub(),
+) =>
+  render(<Harness questions={questions} happened={happened} state={state} />);
 
 const root = () => screen.getByTestId("spec-hold");
 
@@ -220,7 +241,8 @@ it("全部が全文で出す問いでも、番号順に出て、ボタンで答�
   expect(
     items.map((li) => within(li).getByTestId("spec-hold-title").textContent),
   ).toEqual(["問い 1", "問い 2"]);
-  expect(screen.getAllByTestId("hold-option-button")).toHaveLength(2);
+  expect(screen.getAllByTestId("hold-option-button")).toHaveLength(1);
+  expect(screen.getByTestId("spec-answer-all")).toBeEnabled();
 });
 
 it("題名だけが合わない問いは「問い 1」のように番号で呼ばれ、読む文はそのまま出る", () => {
@@ -268,4 +290,261 @@ it("Markdown やタグの書き方は解釈せず、ふつうの文字のまま�
   expect(screen.getByTestId("spec-hold-why").textContent).toBe(md);
   expect(screen.getByTestId("spec-hold-happened").textContent).toBe(md);
   expect(screen.getByTestId("spec-hold-title").textContent).toBe(`1. ${md}`);
+});
+
+// ---- 問いごとに選んで送る（要件 4）----
+
+const sentItems = (state: HoldAnswerState) =>
+  (state.answer as ReturnType<typeof vi.fn>).mock.calls;
+
+it("はじめはどの問いもおすすめが選ばれ、「選んだ答えで進める」は押せない。「すべておすすめで進める」は全問のおすすめの番号を 1 回だけ送る", async () => {
+  const state = stateStub();
+  renderBody([withText(1), withText(2)], undefined, state);
+  const radios = screen.getAllByTestId(
+    "spec-hold-choice",
+  ) as HTMLInputElement[];
+  expect(radios.map((r) => r.checked)).toEqual([false, true, false, true]);
+  expect(screen.getByTestId("spec-answer-selected")).toBeDisabled();
+  fireEvent.click(screen.getByTestId("spec-answer-all"));
+  expect(screen.getByTestId("hold-confirm")).toBeInTheDocument();
+  expect(screen.queryByTestId("spec-confirm-discard")).toBeNull();
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  expect(sentItems(state)).toEqual([
+    [
+      "H-7",
+      "answer",
+      "chk",
+      "すべておすすめで進める",
+      [
+        { question: 1, choice: 2 },
+        { question: 2, choice: 2 },
+      ],
+    ],
+  ]);
+});
+
+it("1 問だけ選び直すと「選んだ答えで進める」が押せ、確かめに全問の題名と答えが並び、違う答えに印と決定の変更が付く。送る本文は全問の番号", () => {
+  const state = stateStub();
+  renderBody([withText(1), withText(2)], undefined, state);
+  const radios = screen.getAllByTestId(
+    "spec-hold-choice",
+  ) as HTMLInputElement[];
+  fireEvent.click(radios[0] as HTMLInputElement); // 問い 1 を案 A へ
+  expect(
+    (screen.getAllByTestId("spec-hold-choice") as HTMLInputElement[]).map(
+      (r) => r.checked,
+    ),
+  ).toEqual([true, false, false, true]);
+  const selected = screen.getByTestId("spec-answer-selected");
+  expect(selected).toBeEnabled();
+  fireEvent.click(selected);
+  const lines = within(screen.getByTestId("spec-confirm-answers")).getAllByRole(
+    "listitem",
+  );
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toHaveTextContent("1. 題名 1: 案 1-A（おすすめと違う答え）");
+  expect(lines[1]).toHaveTextContent("2. 題名 2: 案 2-B");
+  expect(lines[1]).toHaveTextContent("以前の決定が変わります");
+  expect(lines[1]).not.toHaveTextContent("おすすめと違う答え");
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  expect(sentItems(state)).toEqual([
+    [
+      "H-7",
+      "answer",
+      "chk",
+      "選んだ答えで進める",
+      [
+        { question: 1, choice: 1 },
+        { question: 2, choice: 2 },
+      ],
+    ],
+  ]);
+});
+
+it("選び直した後の「すべておすすめで進める」は、選び直した答えは使わないことを確かめに出し、全問のおすすめの番号で送る", () => {
+  const state = stateStub();
+  renderBody([withText(1), withText(2)], undefined, state);
+  fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
+  fireEvent.click(screen.getByTestId("spec-answer-all"));
+  expect(screen.getByTestId("spec-confirm-discard")).toHaveTextContent(
+    "選び直した答えは使いません",
+  );
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  expect(sentItems(state)).toEqual([
+    [
+      "H-7",
+      "answer",
+      "chk",
+      "すべておすすめで進める",
+      [
+        { question: 1, choice: 2 },
+        { question: 2, choice: 2 },
+      ],
+    ],
+  ]);
+});
+
+it("全部を選び直してから元へ戻すと、違う答えが無くなり「選んだ答えで進める」は押せない", () => {
+  renderBody([withText(1)]);
+  const r = () =>
+    screen.getAllByTestId("spec-hold-choice") as HTMLInputElement[];
+  fireEvent.click(r()[0] as HTMLElement);
+  expect(screen.getByTestId("spec-answer-selected")).toBeEnabled();
+  fireEvent.click(r()[1] as HTMLElement);
+  expect(screen.getByTestId("spec-answer-selected")).toBeDisabled();
+});
+
+it("全文で出す問いも、全文の選択肢を選んで送れ、確かめには見出しの全文が出る", () => {
+  const state = stateStub();
+  const f = (n: number) => withText(n, { owner_text: null, title: null });
+  renderBody([f(1), f(2)], undefined, state);
+  fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
+  fireEvent.click(screen.getByTestId("spec-answer-selected"));
+  const lines = within(screen.getByTestId("spec-confirm-answers")).getAllByRole(
+    "listitem",
+  );
+  expect(lines[0]).toHaveTextContent(
+    "問い 1: 全文の案 1-A（おすすめと違う答え）",
+  );
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  expect(sentItems(state)[0]?.[4]).toEqual([
+    { question: 1, choice: 1 },
+    { question: 2, choice: 2 },
+  ]);
+});
+
+it("読み直しで問いの中身が同じなら選んだ答えを保ち、変わっていればおすすめへ戻して知らせる。選び直すと知らせは消える", () => {
+  const qs = [withText(1), withText(2)];
+  const state = stateStub();
+  const { rerender } = render(<Harness questions={qs} state={state} />);
+  fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
+  rerender(<Harness questions={qs} state={state} />);
+  expect(
+    (screen.getAllByTestId("spec-hold-choice") as HTMLInputElement[])[0]
+      ?.checked,
+  ).toBe(true);
+  expect(screen.queryByTestId("spec-selection-reset")).toBeNull();
+  rerender(<Harness questions={qs} state={state} check="chk2" />);
+  expect(
+    (screen.getAllByTestId("spec-hold-choice") as HTMLInputElement[]).map(
+      (x) => x.checked,
+    ),
+  ).toEqual([false, true, false, true]);
+  expect(screen.getByTestId("spec-selection-reset")).toHaveTextContent(
+    "問いが変わったので、選んだ答えをおすすめに戻しました。確かめて、もう一度選んでください。",
+  );
+  fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
+  expect(screen.queryByTestId("spec-selection-reset")).toBeNull();
+});
+
+it("選び直していなければ、問いが変わっても戻した知らせは出ない", () => {
+  const qs = [withText(1)];
+  const state = stateStub();
+  const { rerender } = render(<Harness questions={qs} state={state} />);
+  rerender(<Harness questions={qs} state={state} check="chk2" />);
+  expect(screen.queryByTestId("spec-selection-reset")).toBeNull();
+});
+
+it("送っている間は、選ぶ口も答えるボタンも押せない", () => {
+  const state = {
+    ...stateStub(),
+    phaseOf: () => ({ kind: "sending" as const }),
+  };
+  renderBody([withText(1)], undefined, state);
+  expect(screen.getByTestId("spec-answer-all")).toBeDisabled();
+  for (const r of screen.getAllByTestId("spec-hold-choice"))
+    expect(r).toBeDisabled();
+});
+
+it("選ぶ口は問いごとに同じ名前のラジオで、ボタンは本物のボタン（キーボードで選べる形）", () => {
+  renderBody([withText(1), withText(2)]);
+  const names = (
+    screen.getAllByTestId("spec-hold-choice") as HTMLInputElement[]
+  ).map((r) => [r.type, r.name]);
+  expect(names).toEqual([
+    ["radio", "H-7-q1"],
+    ["radio", "H-7-q1"],
+    ["radio", "H-7-q2"],
+    ["radio", "H-7-q2"],
+  ]);
+  expect(screen.getByTestId("spec-answer-all").tagName).toBe("BUTTON");
+});
+
+it("全部の問いを選び直して送ると、全問の違う答えが 1 回で送られる", () => {
+  const state = stateStub();
+  renderBody([withText(1), withText(2)], undefined, state);
+  const r = screen.getAllByTestId("spec-hold-choice");
+  fireEvent.click(r[0] as HTMLElement);
+  fireEvent.click(r[2] as HTMLElement);
+  fireEvent.click(screen.getByTestId("spec-answer-selected"));
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  expect(sentItems(state)).toHaveLength(1);
+  expect(sentItems(state)[0]?.[4]).toEqual([
+    { question: 1, choice: 1 },
+    { question: 2, choice: 1 },
+  ]);
+});
+
+it("「すべておすすめで進める」の確かめにも、おすすめが以前の決定を変えるなら変更の内容が出る", () => {
+  renderBody([withText(1)]);
+  fireEvent.click(screen.getByTestId("spec-answer-all"));
+  expect(screen.getByTestId("spec-confirm-answers")).toHaveTextContent(
+    "以前の決定が変わります",
+  );
+});
+
+it("確かめを開いたまま問いが変わると確かめは閉じ、別の確かめも同時には開けない", () => {
+  const qs = [withText(1)];
+  const state = stateStub();
+  const { rerender } = render(<Harness questions={qs} state={state} />);
+  fireEvent.click(screen.getByTestId("spec-answer-all"));
+  expect(screen.getByTestId("hold-confirm")).toBeInTheDocument();
+  // 開いている間は、残りの選択肢のボタンは押せない
+  for (const b of screen.getAllByTestId("hold-option-button"))
+    expect(b).toBeDisabled();
+  rerender(<Harness questions={qs} state={state} check="chk2" />);
+  expect(screen.queryByTestId("hold-confirm")).toBeNull();
+  // 残りの選択肢の確かめが開いている間は、答えるボタンは押せない
+  fireEvent.click(
+    screen.getAllByTestId("hold-option-button")[0] as HTMLElement,
+  );
+  expect(screen.getByTestId("spec-answer-all")).toBeDisabled();
+  expect(screen.getByTestId("spec-answer-selected")).toBeDisabled();
+});
+
+it("問いが変わってから元に戻っても、捨てた選択は復活しない", () => {
+  const qs = [withText(1)];
+  const state = stateStub();
+  const { rerender } = render(<Harness questions={qs} state={state} />);
+  fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
+  rerender(<Harness questions={qs} state={state} check="chk2" />);
+  rerender(<Harness questions={qs} state={state} check="chk" />);
+  expect(
+    (screen.getAllByTestId("spec-hold-choice") as HTMLInputElement[]).map(
+      (r) => r.checked,
+    ),
+  ).toEqual([false, true]);
+});
+
+it("別の保留の選択は引き継がない", () => {
+  function Two({ id }: { id: string }) {
+    const selections = useSpecSelections();
+    return (
+      <SpecDraftHoldBody
+        hold={{ ...hold(), hold_id: id }}
+        questions={[withText(1)]}
+        state={stateStub()}
+        selections={selections}
+        draft="d"
+      />
+    );
+  }
+  const { rerender } = render(<Two id="H-7" />);
+  fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
+  rerender(<Two id="H-8" />);
+  expect(
+    (screen.getAllByTestId("spec-hold-choice") as HTMLInputElement[]).map(
+      (r) => r.checked,
+    ),
+  ).toEqual([false, true]);
 });
