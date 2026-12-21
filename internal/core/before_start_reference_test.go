@@ -462,7 +462,7 @@ func TestBeforeStartMetrics_ReferenceMeanAndMedianPerSide(t *testing.T) {
 			body += fmt.Sprintf("- 項目 %d-%d\n", seq, i)
 		}
 		id := r.docChallenge(t, body)
-		covers := func(m map[string]any) {}
+		covers := func(map[string]any) {}
 		if criteria > 0 {
 			path := fmt.Sprintf("docs/spec-%d.md", seq)
 			doc := "# 仕様\n\n## 受入基準\n\n"
