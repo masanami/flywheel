@@ -485,16 +485,6 @@ func svNow(s *Store, opts ReleaseExecOptions) func() time.Time {
 	return s.currentTime
 }
 
-// resetOperationQuestionAnswer は、まだ上げる依頼へ送っていない回答を未回答へ戻す（問いは開いたまま）。
-func (s *Store) resetOperationQuestionAnswer(ctx context.Context, qid int64) error {
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE operation_question SET answer_option = NULL, answer_text = NULL, answered_at = NULL, answered_by = NULL, answered_channel = NULL,
-			answered_verification = NULL, relay_session = NULL, relay_quote = NULL WHERE id = ? AND closed_at IS NULL AND handed_at IS NULL`, qid)
-		return err
-	})
-	return classifyReadWriteErr(err)
-}
-
 // OperationAnswerPreview は答える前に示す要約の材料。
 type OperationAnswerPreview struct {
 	OperationID    string
