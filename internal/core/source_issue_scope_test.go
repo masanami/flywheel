@@ -134,6 +134,9 @@ func deferredScopePlan(scope func(m map[string]any)) func(m map[string]any) {
 	return func(m map[string]any) {
 		covPlan([]any{covDeferred(covIDA, "後の段に回す")}, []string{covID80, covID81})(m)
 		scope(m)
+		if m["source_issue_scope"] == "partial" {
+			m["question"] = "この計画は最初の区切りだけを扱います。残りは区切り 2「後の段」です。"
+		}
 	}
 }
 
@@ -219,12 +222,28 @@ func newScopeFix(t *testing.T, scope func(m map[string]any)) *childPlanFix {
 
 func (f *childPlanFix) planWithScope(t *testing.T, scope func(m map[string]any)) {
 	t.Helper()
+	// S3 の後、取り込み元の Issue がある課題の partial の計画は登録されない（分けるかを聞く）。partial の計画は、S3 より前から承認待ちだった計画として、
+	// whole で作った計画の記録を書き換えて用意する。
+	probe := map[string]any{}
+	scope(probe)
+	partial := probe["source_issue_scope"] == "partial"
 	_, item := f.plan(t, func(m map[string]any) {
 		srcTasks(m, "")
+		if partial {
+			withScope(nil, true)(m)
+			return
+		}
 		scope(m)
 	})
 	if item.Outcome != "plan" {
 		t.Fatalf("outcome = %q, want plan (%+v)", item.Outcome, item)
+	}
+	if partial {
+		cid, _ := parseChallengeID(f.ch.ID)
+		writeForTest(t, f.s, func(tx *sql.Tx) error {
+			_, err := tx.Exec(`UPDATE task_plan SET spec = json_set(spec, '$.source_issue_scope', 'partial') WHERE challenge_id = ? AND version = (SELECT MAX(version) FROM task_plan WHERE challenge_id = ?)`, cid, cid)
+			return err
+		})
 	}
 }
 
