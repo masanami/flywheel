@@ -231,11 +231,19 @@ func listBudgetExhausted(ctx context.Context, tx *sql.Tx, agent *AgentDeclaratio
 		if err != nil {
 			return nil, err
 		}
-		var history *launchHistory
-		if agent != nil {
-			if history, err = loadLaunchHistory(ctx, tx, cid); err != nil {
-				return nil, err
+		// 起動の履歴は、実装枠の残りが 1 USD 未満のときだけ読む（残りが足りれば再開の許可の判定は要らない）。
+		// 読むときも、委譲の run の出力・誤りは読まない。
+		// タスクごとに、そのタスクの履歴だけを必要な分読む（終わった実行が増えても読む量が増えない）。
+		histories := map[int64]*launchHistory{}
+		lazyHistory := func(taskID int64) (*launchHistory, error) {
+			if histories[taskID] == nil {
+				h, herr := loadLaunchHistoryWith(ctx, tx, cid, &historyReads{planVersion: int64(plan.Version), taskID: taskID, window: true, reworkLimit: agent.ReworkLimit})
+				if herr != nil {
+					return nil, herr
+				}
+				histories[taskID] = h
 			}
+			return histories[taskID], nil
 		}
 		found := false
 		for _, tb := range bs {
@@ -264,8 +272,12 @@ func listBudgetExhausted(ctx context.Context, tx *sql.Tx, agent *AgentDeclaratio
 			}
 			implRem := rem.Impl
 			// 費用が取れない失敗の後の再開が許される間は、人間の増額を待たない（履歴はこのタスクの単位に絞る）。
-			if history != nil {
-				th := history.forTask(formatTaskID(tb.TaskID))
+			if agent != nil && implRem < minImplLaunchMicros {
+				hist, err := lazyHistory(tb.TaskID)
+				if err != nil {
+					return nil, err
+				}
+				th := hist.forTask(formatTaskID(tb.TaskID))
 				implRem = th.effectiveImplBudget(plan.Version, th.decideLaunchFull(plan.Version, agent), implRem)
 			}
 			if implRem >= minImplLaunchMicros {
@@ -295,12 +307,12 @@ func listBudgetExhausted(ctx context.Context, tx *sql.Tx, agent *AgentDeclaratio
 		rem := computeBucketRemaining(applyBudgetOverride(implUSD, reviewUSD, override), sp)
 		implRem := rem.Impl
 		// 費用が取れない失敗の後の再開が許される間は、人間の増額を待たない。
-		if agent != nil {
-			history, err := loadLaunchHistory(ctx, tx, cid)
+		if agent != nil && implRem < minImplLaunchMicros {
+			hist, err := lazyHistory(0)
 			if err != nil {
 				return nil, err
 			}
-			implRem = history.effectiveImplBudget(plan.Version, history.decideLaunchFull(plan.Version, agent), implRem)
+			implRem = hist.effectiveImplBudget(plan.Version, hist.decideLaunchFull(plan.Version, agent), implRem)
 		}
 		if implRem >= minImplLaunchMicros {
 			continue

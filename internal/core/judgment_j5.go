@@ -1617,6 +1617,27 @@ type WaitingExternalCandidate struct {
 	artifacts   []runArtifactRow
 }
 
+// PullRequests は候補の課題の成果物にある PR（repo "<owner>/<name>" と番号）を返す。読めない URL は飛ばす。
+// 呼び出し側が、先頭の PR の取得の結果を待たずに、すべての PR の取得を始められるようにする。
+func (c WaitingExternalCandidate) PullRequests() []PullRequestRef {
+	var out []PullRequestRef
+	for _, a := range c.artifacts {
+		if a.Kind != artifactKindPR {
+			continue
+		}
+		if repo, n, ok := parsePullRequestURL(a.Ref); ok {
+			out = append(out, PullRequestRef{Repo: repo, Number: n})
+		}
+	}
+	return out
+}
+
+// PullRequestRef は PR 1 件の指し先。
+type PullRequestRef struct {
+	Repo   string
+	Number int
+}
+
 // WaitingExternalCandidates は ListWaitingExternal のうちストアを読む部分。返した値はストアを
 // 参照しないので、ストアの借りを返した後に ResolveWaitingExternal へ渡してよい。
 func (s *Store) WaitingExternalCandidates(ctx context.Context) ([]WaitingExternalCandidate, error) {

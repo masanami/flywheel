@@ -107,12 +107,14 @@ function CasesPanel({
   >({ s: "loading" });
   useEffect(() => {
     let cancelled = false;
+    const ctrl = new AbortController();
     api
       .benchmarkResults(
         agentName,
         onlyFlow === undefined
           ? { run: runId }
           : { run: runId, flow: onlyFlow },
+        ctrl.signal,
       )
       .then(
         (r) => {
@@ -124,6 +126,7 @@ function CasesPanel({
       );
     return () => {
       cancelled = true;
+      ctrl.abort();
     };
   }, [agentName, runId, onlyFlow]);
   if (state.s === "loading") return <p>{CASES_LOADING_TEXT}</p>;

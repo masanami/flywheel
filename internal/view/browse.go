@@ -225,6 +225,8 @@ type Question struct {
 	Scope         string           `json:"scope"`
 	// SpecDraftQuestions は、仕様の下書きの保留のうち理由が問い・回数の上限のもの（課題の詳細で答える保留）のときだけ入る、記録に残っている問いの数。ほかの保留は null。
 	SpecDraftQuestions *int `json:"spec_draft_questions"`
+	// SpecQuestions は、説明を持つ（新しい見せ方の）下書きの問いの保留のときだけ入る、問いの一覧（課題の詳細の spec_draft.questions と同じ形。どの問いにも全文を入れ、題名・読む文・使わなかった理由は無ければ null）。説明の無い保留は null。
+	SpecQuestions *[]SpecDraftQuestion `json:"spec_questions"`
 	// SupervisorFindings・SupervisorRecommendation は、スーパーバイザーがオーナーへ上げたときに残した、調べたことと推奨。
 	SupervisorFindings       *string `json:"supervisor_findings"`
 	SupervisorRecommendation *string `json:"supervisor_recommendation"`
@@ -247,8 +249,8 @@ func FromUnansweredHold(workspace string, h core.UnansweredHold) Question {
 		ChallengeID: h.ChallengeID, Check: h.Check, Explanation: FromHoldExplanation(h.Explanation), FromStatus: string(h.FromStatus), HoldID: h.HoldID, Options: FromHoldOptionsForScreen(h.Options, h.OptionButtons), Question: h.Question,
 		RaisedAt: FormatTimestamp(h.RaisedAt), RunID: h.RunID, Scope: h.Scope,
 		SupervisorFindings: strOrNil(h.SupervisorFindings), SupervisorRecommendation: strOrNil(h.SupervisorRecommendation),
-		SpecDraftQuestions: h.SpecDraftQuestions,
-		TaskID:             h.TaskID, Title: h.Title, Workspace: workspace,
+		SpecDraftQuestions: h.SpecDraftQuestions, SpecQuestions: fromSpecQuestionList(h.SpecDraftQuestionList),
+		TaskID: h.TaskID, Title: h.Title, Workspace: workspace,
 	}
 }
 
@@ -329,4 +331,13 @@ func FromProgress(p *core.Progress) *Progress {
 		out.TasksDone, out.TasksTotal = &d, &t
 	}
 	return out
+}
+
+// fromSpecQuestionList は、問いの保留の問いの一覧を変換する（説明の無い保留の nil は null のまま。空でない一覧だけが入る）。
+func fromSpecQuestionList(qs []core.SpecDraftQuestion) *[]SpecDraftQuestion {
+	if qs == nil {
+		return nil
+	}
+	out := fromSpecDraftQuestions(qs)
+	return &out
 }

@@ -259,13 +259,18 @@ func runCodexDraftFlow(t *testing.T, name, derivedOf string, budget float64, set
 	writeFile(t, filepath.Join(repo, "source.md"), "source", 0o600)
 	f.setToolEnv("GIT_CEILING_DIRECTORIES", f.root)
 
-	review := map[string]any{"outcome": "ok", "summary": "review", "findings": []any{}}
+	// 起動の順: write → 1 人目の批評（Codex）→ [2 人目の批評は Claude] → 振り分け（Codex）。
+	first := map[string]any{"outcome": "ok", "summary": "review", "findings": []any{}, "scope": "full", "changes": []any{}, "prior_unasked": []any{}, "prior_questions": []any{}}
+	f.respond(1, claudeStructured(map[string]any{"outcome": "ok", "summary": "review", "findings": []any{}}, 1))
 	var responses strings.Builder
 	for i, answer := range []any{
-		map[string]any{"outcome": "ok", "summary": "draft", "draft_markdown": "", "edits": []map[string]string{{"before": "old draft", "after": "new draft"}}},
-		review, review, review,
-		map[string]any{"outcome": "ok", "summary": "triage", "fixes": []string{}, "questions": []any{map[string]any{
+		map[string]any{"outcome": "ok", "summary": "draft", "draft_markdown": "", "edits": []map[string]string{{"before": "old draft", "after": "new draft"}},
+			"started_from": "existing", "changes": []any{}, "unasked": []any{}, "questions": []any{}},
+		first,
+		map[string]any{"outcome": "ok", "summary": "triage", "fixes": []string{}, "unasked": []any{}, "questions": []any{map[string]any{
 			"question": "どちらを採りますか", "reason": "理由", "recommended": 1,
+			"title": "題名", "owner_text": map[string]any{"why": "なぜ", "now": "いま", "recommended_reason": "おすすめの理由", "options": []any{
+				map[string]any{"name": "A", "effect": "Aになる", "decision_change": nil}, map[string]any{"name": "B", "effect": "Bになる", "decision_change": nil}}},
 			"options": []any{map[string]string{"label": "A"}, map[string]string{"label": "B"}}}}},
 	} {
 		content, err := json.Marshal(answer)

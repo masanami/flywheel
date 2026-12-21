@@ -90,7 +90,7 @@ func TestInstructionRecord_LegacyExportsStillImport(t *testing.T) {
 	}
 }
 
-// 版 85 以降の書き出しで表 instruction_record が欠けているときは断る（欠けを補うのは前の版の書き出しだけ）。
+// 版 87 以降の書き出しで表 instruction_record が欠けているときは断る（欠けを補うのは前の版の書き出しだけ）。
 func TestInstructionRecord_ImportRejectsACurrentExportWithoutTheTable(t *testing.T) {
 	src, _ := newWorkspaceStore(t)
 	data := mustExport(t, src)

@@ -101,7 +101,7 @@ export function FlowDetailTab({
   const result = useTargetLoad(
     `${agentName}/${flow}`,
     String(reloads),
-    () => api.flowDetail(agentName, flow),
+    (signal) => api.flowDetail(agentName, flow, signal),
     true,
   );
   // 読み直し（409 の後など）が失敗しても、手元の直しを持つ画面を作り直さないよう、最後に読めた詳細を持つ。
@@ -406,9 +406,9 @@ function DetailBench({
   const result = useTargetLoad(
     `${agentName}/${flow.name}`,
     "",
-    () =>
+    (signal) =>
       runnable
-        ? api.benchmarkResults(agentName, { flow: flow.name })
+        ? api.benchmarkResults(agentName, { flow: flow.name }, signal)
         : Promise.resolve(null),
     true,
   );

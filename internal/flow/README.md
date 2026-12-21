@@ -32,7 +32,7 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 
 ## assets/
 
-`runtime/workflows/` の `ticket.yaml`・`reflect.yaml` と、その 2 つが使う `prompts/`・`schemas/`・`scripts/` のファイルを `assets/files/workflows/` へ写して `go:embed` したもの。`conflict-predict-issue.yaml`・`list-tests.yaml` とその 2 つだけが使うファイルは写していない。プラグインのスクリプトは埋め込まない。エージェント定義は、上の「別の写し（サブエージェントの定義）」の 5 つだけを `assets/files/workflows/agents/` に埋め込む（宣言を読む `lib/declarations.sh` だけは、`quality-gate.sh` が自分の置き場からの相対で読むために写した。上の「別の写し」）。文書の `prompts/README.md` も写していない。写した後に変えた点は、下の「写した後に振る舞いを変えた点」にある。なお `spec-draft.yaml`・`prompts/spec-draft-write.md`・`prompts/spec-draft-critique.md`・`schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json` は写した元の無い flywheel 独自の資材（`docs/features/flow-port.md` の「下書きづくりのフロー `spec-draft` と、そのための直し」）。また `ticket-light.yaml`・`prompts/ticket-light-*.md`・`scripts/ticket-light-branch.sh`・`schemas/ticket-light-branch.json` は写した元の無い flywheel 独自の資材で、`ticket.yaml` との差分は `docs/features/flow-port.md` の「簡略なフローの定義」の表のとおり。
+`runtime/workflows/` の `ticket.yaml`・`reflect.yaml` と、その 2 つが使う `prompts/`・`schemas/`・`scripts/` のファイルを `assets/files/workflows/` へ写して `go:embed` したもの。`conflict-predict-issue.yaml`・`list-tests.yaml` とその 2 つだけが使うファイルは写していない。プラグインのスクリプトは埋め込まない。エージェント定義は、上の「別の写し（サブエージェントの定義）」の 5 つだけを `assets/files/workflows/agents/` に埋め込む（宣言を読む `lib/declarations.sh` だけは、`quality-gate.sh` が自分の置き場からの相対で読むために写した。上の「別の写し」）。文書の `prompts/README.md` も写していない。写した後に変えた点は、下の「写した後に振る舞いを変えた点」にある。なお `spec-draft.yaml`・`prompts/spec-draft-write.md`・`prompts/spec-draft-critique-first.md`・`prompts/spec-draft-critique-second.md`・`prompts/spec-draft-triage.md`・`prompts/spec-draft-fix.md`・`schemas/spec-draft-write-changes.json`・`schemas/spec-draft-review-first.json`・`schemas/spec-draft-codex-review.json`・`schemas/spec-draft-triage-v3.json`・`schemas/spec-draft-fix-result.json`、Codex 版の `spec-draft-codex.yaml`・`prompts/spec-draft-codex-{write,critique-first,critique-second,triage,fix}.md`・`schemas/spec-draft-codex-write-changes.json`・`schemas/spec-draft-codex-fix-result.json` は写した元の無い flywheel 独自の資材（`docs/features/flow-port.md` の「下書きづくりのフロー `spec-draft` と、そのための直し」）。また `ticket-light.yaml`・`prompts/ticket-light-*.md`・`scripts/ticket-light-branch.sh`・`schemas/ticket-light-branch.json` は写した元の無い flywheel 独自の資材で、`ticket.yaml` との差分は `docs/features/flow-port.md` の「簡略なフローの定義」の表のとおり。
 
 - `assets/SHA256SUMS`: 写した元のファイルごとの SHA-256（`assets/files/` からのパス）。試験が埋め込んだ資材と過不足なく突き合わせる。資材のファイルを足す・消す・直すときは、この一覧も更新する。
 - 展開先は `<ワークスペース>/.flywheel/flow/runtime/<版>/`（版は flywheel のバイナリのコミット。版を得られない・未コミットの変更つきのビルドでは、中身のハッシュの 12 文字を版に足す）。置き場は `--workspace` の値だけから決め、環境変数は読まない。中身のハッシュ（`.bundle-sha256`）で確かめ、違えば上書きしない。
@@ -140,6 +140,7 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - **`facts` に配列の欄を載せる**: 写した元の `facts` は、出力の型が文字列の欄だけ。配列の欄も宣言できるようにし、値は `encoding/json` の既定の直列化（空白なし・要素とキーは出力の順）の文字列にして載せる。配列を宣言した欄が `null`・欠けている・配列でないときは値なしにする（前の値も残さない）。オブジェクト・数値・真偽の欄は、定義の読み込みで誤り。契約の JSON の形（名前 → 文字列）と版は変えない。
 - **`llm` のステップのキー `tools`**: 道具の名前の並び（1 件以上）。書いたステップだけ、claude の起動の引数に `--tools <名前をカンマでつないだもの>` を足す。
 - **`flow start --budget-usd <額>`**: 正の数。フロー `spec-draft` のときだけ受け付け（ほかのフローでは使い方の誤り）、渡した額をその実行の `limits.budget_usd` にする。
+- **Codex のステップの読み取り専用**: `engine/codex.go` は、読み取り専用の起動（`codex.ReadOnlyThreadParams`）を、系統が `spec-draft-codex` のフローに加えて `spec-draft` の `engine: codex` のステップ（2 人目の批評 `critique-codex`）にも使う。下書きの版の照合と書き出し（`SpecDraftVersion`・`draftSnapshot`）は `spec-draft-codex` だけで、`spec-draft` の Codex のステップは下書きを読むだけで書き換えない。`spec-draft-codex` は、1 人目（`consistency`）と代わりの批評（`implementability-fallback`）が Codex、2 人目（`implementability`）が `engine: claude` の `fable`・medium（道具は Read・Grep・Glob だけ）。Claude のステップは下書きの版を読み書きしないので、挟んでも照合は通り、Claude のステップの間に下書きや元の文書が変わると次の Codex のステップが `step_error` で止まる。2 人目の指摘は `spec-draft` と同じく遷移の `with` で振り分けへ渡す。`spec-draft` は、2 人目が使えないとき（`step_error`・`step_timeout`・`invalid_output`・`failure`）に代わりの批評（`critique-fallback`）へ進み、2 人目の指摘は遷移の `with`（`$edge`）で振り分けへ渡す。
 
 ### ステップの一覧の出力
 
@@ -217,13 +218,13 @@ GitHub は、既定ブランチへ入ったときにだけ Issue を閉じる。
 - **番号の経路**: core が、課題の取り込み元の Issue の番号を、入力 `challenge_issue` で渡す（`ticket`・`ticket-light` の開始は統合先を使う課題だけ。`reflect` の開始は統合先を使う課題だけ）。タスクの開始には、反映の依頼の口の委譲先が `form: flow` のときだけ渡す（`form: cli` の口と、口の無いリポジトリには番号が届かないので、タスクの PR の参照は足す前のままにする）。タスクの数や、タスクが対応する取り込み元の子には依らない。取り込み元が無いときと、取り込み元の Issue が PR を作るリポジトリのものでないときは渡さない。`issue` の入力の決め方は変えない。
 - **タスクの PR**: `resolve`（`resolve-ticket.sh`）は、`uses_integration` が `true` で `challenge_issue` があれば、その番号を `closes` でなく `refs` に入れる。タスクが対応する子の `Closes` は変えない。統合先を使わない 1 タスクの課題は、`issue` の入力のとおり `Closes` を書く。
 - **昇格の PR**: `reflect` に段 `links`（`resolve-ticket.sh --links_only true`。出力の型は `schemas/source-issue-links.json`）を `describe` と `open` の間に足した。`open` は `with.closes`（任意の整数）の番号の `Closes` の行を、タスクの PR の本文に依らず書く。同じ番号は `Closes` だけにする。Issue の参照の行のほかの本文は変えない。
-- **`Closes: なし`**: 取り込み元の本文にあれば、タスクの PR も昇格の PR も、足す前と同じ。`Closes:` の行の値が読めない（「なし」でない）ときに `links_invalid` で止めるのは、取り込み元がその実行の入力の Issue（`issue`）のときだけ。入力でない取り込み元は、`resolve` では参照を足さず、`links` では `Closes` を書かずに（理由は出力の `message`）、止めずに進める。`resolve` は、入力でない取り込み元を `gh` で読めなかったときも同じ。`links` は読めなければ失敗で終わる（`Closes` の無い昇格の PR を作らない）。本文を読むのは `resolve-ticket.sh` の 1 か所。
+- **`Closes: なし`**: 取り込み元の本文にあれば、タスクの PR も昇格の PR も、足す前と同じ。`Closes:` の行の値が読めない（「なし」でない）ときに `links_invalid` で止めるのは、取り込み元がその実行の入力の Issue（`issue`）のときだけ。入力でない取り込み元は、`resolve` では参照を足さず、`links` では `Closes` を書かずに（理由は出力の `message`）、止めずに進める。`resolve` は、入力でない取り込み元を `gh` で読めなかったときも同じ。`links` は読めなければ失敗で終わる（`Closes` の無い昇格の PR を作らない）。本文を読むのは `resolve-ticket.sh` の 1 か所。 `Closes: なし` が効くのは PR の本文に `Closes` を書くかどうかだけで、課題が完了した後の flywheel 本体による取り込んだ Issue のコメントとクローズ（`source_issue_close`）は、この行を読まず、行があっても閉じる。
 - **開いている昇格の PR**: `open` が既存の PR を使うときは、本文を書き換えない。
 - **足す前に書き出したワークスペースの定義**: 入力 `challenge_issue` を宣言していない定義は、渡されても読み飛ばして始める（足す前と同じ動き）。ワークスペースの `reflect` が宣言していない（か読めない）ときは、タスクのフローにも渡さない（タスクの PR の参照は足す前と同じになり、`Closes` を持つタスクの PR の行は昇格の PR へ写る）。どちらの場合も `flow start` は理由を標準エラーに出す。昇格の PR に取り込み元の `Closes` を必ず書くには、`reflect` の定義にも、入力 `challenge_issue`・段 `links`・`open` の `closes` を足す。
 
 #### 範囲が一部だけの課題は、取り込み元の Issue を閉じない（入力 `keep_open_issue`）
 
-課題の範囲が取り込み元の Issue の一部だけのとき、PR は取り込み元の Issue を `Closes` でなく `Refs` で参照するだけにする。入力 `keep_open_issue`（1 以上の整数）が、その Issue の番号を運ぶ。
+課題の範囲が取り込み元の Issue の一部だけのとき、PR は取り込み元の Issue を `Closes` でなく `Refs` で参照するだけにする。この節の対象は、S3（docs/features/partial-source-issue-scope.md）より前の計画で一部だけと記録された課題（列 `challenge.source_issue_scope` が `partial`）に限られる。S3 の後、取り込み元の Issue がある課題の一部だけの計画は承認へ進まず、オーナーに分けるかを聞く（分けた後の計画は全部になる）ので、新しく `partial` と記録される課題は増えない。入力 `keep_open_issue`（1 以上の整数）が、その Issue の番号を運ぶ。
 
 - **渡る条件**: core が、課題の取り込み元の範囲が一部だけで、取り込み元の Issue が PR を作るリポジトリのものであるときに、`ticket` 系（`impl`・`impl-heavy`・`impl-heavy-codex` を含む）の開始と `reflect` の開始へ `--input keep_open_issue=<番号>` を渡す（統合先を使うか・タスクの数には依らない）。渡さない実行のコマンド・本文・出力は、足す前と同じ。
 - **`resolve`**（`resolve-ticket.sh --keep_open_issue <番号>`）: 1 以上の整数でなければ、標準エラーに理由を出して終了コード 2。参照の決め方の最後に、決めた `closes` がその番号なら `closes` を 0 にして `refs` に足す（重複は足さない）。統合先を使わない実行で `issue` が、統合先を使う実行で `challenge_issue` がその番号なら、本文の `Closes:` 行（`Closes: なし` を含む）に依らず `refs` に足す。`closes` とも `challenge_issue` とも違う番号（タスクが対応する取り込み元の子など）なら何も変えない。`links_invalid` の扱いは変えない。
@@ -432,6 +433,8 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - `prompts/ticket-merge.md`・`prompts/codex-ticket-merge.md`・`schemas/merge-result.json` は、`merge` が `llm`（`allow_pr_merge: true`）の定義の写しで始めた run が使うので残す。
 
 ### 規則 7 の例外: 既定ブランチ宛てを拒む `land` は、直前の確かめのステップの出力から先頭を受けてよい
+
+**`land` の PR の先頭の取得と照合**: 入れる前の確かめの 1 つとして、PR の先頭のコミットを origin から取り、`gh pr view` が返す `headRefOid` と照合する。同じリポジトリの PR は PR のブランチ（`refs/heads/<headRefName>`）から取る（GitHub が `refs/pull/<番号>/head` を作らないことがあるため）。別のリポジトリからの PR は、origin の同名の別ブランチを取り違えないよう、ブランチを試さず `refs/pull/<番号>/head` から取る。ブランチ名が読めない・ブランチを取れないときも `refs/pull/<番号>/head` を使う。両方取れなければ `blocked`（理由に両方の失敗を書く）。どちらから取っても、取ったコミットが `headRefOid` と違えば `gh pr merge` を呼ばずに `mismatch` で返し、取得元・取ったコミット・`headRefOid` を理由に書く（`refs/pull` へ切り替えて入れることはしない）。入れる命令の失敗の後の確かめ直しも同じ道を通る。
 
 写した元の規則 7（`workflow/landrules.go`）は、入れるステップ（`pull-request` の `action: land`）の `with.approved_ref` を `$edge.<名前>` に限り、そのステップへ入るすべての遷移が `$gate.approved_ref`（人の待ちの解決）で渡す形だけを通す。flywheel は、これに次の例外を足す（claude-harness の runtime の規則 7 には無い）。
 

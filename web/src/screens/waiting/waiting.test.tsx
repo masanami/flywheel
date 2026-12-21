@@ -1794,10 +1794,13 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
       if (mode === "回答後") await afterAccepted();
     } else await refresh();
     if (finishOld) {
-      expect(row.querySelector(".waiting-questions")).toBeNull();
+      // 先に始めた読み取りが終わってから、予約の読み取りが走る（同時には走らない）。
       const finish = finishOld;
       await act(async () =>
         finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
+      );
+      await waitFor(() =>
+        expect(row.querySelector(".waiting-questions")).toBeNull(),
       );
     }
     if (mode === "回答後") {
@@ -2186,12 +2189,13 @@ it.each([200, 409])(
       expect(posts()).toHaveLength(1);
       return;
     }
-    expect(headOf(row)).toHaveTextContent(challenge.title);
-    expect(row.querySelector(".waiting-questions")).toBeNull();
     await act(async () =>
       finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
     );
-    expect(row.querySelector(".waiting-questions")).toBeNull();
+    await waitFor(() =>
+      expect(row.querySelector(".waiting-questions")).toBeNull(),
+    );
+    expect(headOf(row)).toHaveTextContent(challenge.title);
     expect(within(row).getByRole("link")).toHaveTextContent("詳細");
     expect(posts()).toHaveLength(1);
   },
@@ -2305,7 +2309,10 @@ it.each([
         const kept = screen
           .getByTestId("waiting-rows")
           .querySelector(".waiting-row") as HTMLElement;
-        expect(kept.textContent).toContain(b.question_title);
+        // 回答の後に始めた読み取りが成功済みなら、判断した行の印は外れている。
+        // その後の失敗では、最後に読めた一覧の問いは使わず、答えた問いも出さない。
+        if (!(first === "回答後" && oldOK))
+          expect(kept.textContent).toContain(b.question_title);
         expect(kept.textContent).not.toContain(a.question_title);
         return;
       }
@@ -2319,18 +2326,24 @@ it.each([
         ),
       ).toEqual(newOK ? [b.question] : []);
     };
-    check();
     await act(async () =>
       finish(
         oldOK
           ? Response.json({
-              questions: first === "全体（H-1のみ）" ? [a] : [a, b],
+              // 回答の後に始めた読み取りは、答えた問い（a）を含まない回答後の中身を返す。
+              questions:
+                first === "全体（H-1のみ）"
+                  ? [a]
+                  : first === "回答後"
+                    ? [b]
+                    : [a, b],
               unreadable_workspaces: [],
             })
           : new Response("{}", { status: 500 }),
       ),
     );
-    check();
+    // 先発の結果の後に、予約の読み取り（後発）の結果へ変わる。
+    await waitFor(check);
   },
 );
 
@@ -2468,6 +2481,761 @@ it("「AI が対応中」の行の番号は、Issue の番号を持つ課題で�
   expect(id).toHaveTextContent("C-4");
   expect(ai).not.toHaveTextContent("#1491");
 });
+
+const specExplanation = {
+  version: 1,
+  source: "prepared",
+  prepared_reason: "用意した文を出しています",
+  title: "取り消しの範囲（ほか1問）",
+  happened: "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+  assessment: "",
+  recommendation: null,
+  options: [
+    { id: "answer", label: "推奨のまま進める", effect: "答えを入れて進めます" },
+  ],
+};
+const specQuestion = (n: number, owner: boolean) => ({
+  title: `題名 ${n}`,
+  question: `全文の問い ${n}`,
+  options: [{ label: `全文の案 ${n}-A` }, { label: `全文の案 ${n}-B` }],
+  recommended: 1,
+  reason: `全文の理由 ${n}`,
+  owner_text_unused_reason: owner ? null : "読む文が無い",
+  owner_text: owner
+    ? {
+        why: `なぜ ${n}`,
+        now: `いま ${n}`,
+        recommended_reason: `おすすめの理由 ${n}`,
+        options: [
+          { name: `案 ${n}-A`, effect: `結果 ${n}-A`, decision_change: null },
+          { name: `案 ${n}-B`, effect: `結果 ${n}-B`, decision_change: null },
+        ],
+      }
+    : null,
+});
+
+it("説明を持つ仕様の下書きの保留は、行を開くだけで問いの中身が読め、同じ行の通常の問いは今の見せ方のまま", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        q("H-1", {
+          question:
+            "仕様の下書きに、決めないと進まない問いが 2 件残りました。下書き: .flywheel/specs/c-1.md",
+          question_title: "取り消しの範囲（ほか1問）",
+          explanation: specExplanation,
+          spec_draft_questions: 2,
+          spec_questions: [specQuestion(1, true), specQuestion(2, false)],
+          options: [
+            {
+              id: "answer",
+              label: "推奨のまま進める",
+              description: "",
+              button: true,
+            },
+          ],
+        }),
+        q("H-2", { spec_draft_questions: null, spec_questions: null }),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  expect(spec).toHaveTextContent(
+    "仕様の下書きに、あなたに決めてほしい点が 2 件残りました。",
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-why"),
+  ).toHaveTextContent("なぜ 1");
+  expect(
+    within(items[1] as HTMLElement).getByTestId("spec-hold-full-question"),
+  ).toHaveTextContent("全文の問い 2");
+  // 下書きの場所と保留の番号は、閉じた「詳しい記録」の外に出ない
+  expect(within(spec).queryByTestId("explained-record-body")).toBeNull();
+  expect(spec.textContent).not.toContain(".flywheel/specs/c-1.md");
+  // 詳細へ案内する文と、ほかの保留向けの部品には流れない
+  expect(within(row).queryByTestId("spec-draft-pointer")).toBeNull();
+  expect(within(row).queryByTestId("explained-hold")).toBeNull();
+  // 答えるボタンは、問いごとに選んで答える 2 つ（すべておすすめ・選んだ答え）。保留のほかの選択肢は無い
+  expect(within(spec).getByTestId("spec-answer-all")).toBeVisible();
+  expect(within(spec).getByTestId("spec-answer-selected")).toBeDisabled();
+  expect(within(spec).queryByTestId("hold-option-button")).toBeNull();
+  // 同じ行の通常の問いはそのまま
+  expect(within(row).getByText("問い H-2")).toBeVisible();
+});
+
+it.each([1, 2, 10])(
+  "説明を持つ下書きの保留（問い %i 件）の行は、開くだけで全部の問いが番号順に読め、同名の通常の問いがあっても保留の番号は詳しい記録の外に出ない",
+  async (n) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    const heading =
+      n === 1 ? "題名" : "題名（ほか%d問）".replace("%d", String(n - 1));
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [
+          q("H-1", {
+            question: "下書き: .flywheel/specs/c-1.md",
+            question_title: heading,
+            title: heading,
+            task_id: null,
+            explanation: { ...specExplanation, title: heading },
+            spec_draft_questions: n,
+            spec_questions: Array.from({ length: n }, (_, i) =>
+              specQuestion(i + 1, true),
+            ),
+            options: [
+              {
+                id: "answer",
+                label: "推奨のまま進める",
+                description: "",
+                button: true,
+              },
+            ],
+          }),
+          q("H-2", {
+            question_title: heading,
+            title: heading,
+            task_id: null,
+            spec_draft_questions: null,
+            spec_questions: null,
+          }),
+        ],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("回答待ちの課題");
+    const spec = within(row).getByTestId("spec-hold");
+    expect(
+      within(spec)
+        .getAllByTestId("spec-hold-question")
+        .map((e) => e.getAttribute("data-number")),
+    ).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
+    const li = spec.closest("li") as HTMLElement;
+    expect(
+      within(li).getAllByRole("heading", { level: 3 })[0],
+    ).toHaveTextContent(heading);
+    expect(
+      within(li).getAllByRole("heading", { level: 3 })[0]?.textContent,
+    ).not.toContain("H-1");
+    expect(spec.textContent).not.toContain("H-1");
+  },
+);
+
+// 保存された見出しの決まり（docs/features/spec-draft-questions.md 要件 3）の 5 つの場合。画面は保存された見出しをそのまま同じ文で出す。
+const FIXED_SPEC_HEADING = "仕様の下書きに残った問いにどう答えるか";
+const HEADING_CASES: [string, string][] = [
+  ["1 件", "取り消しの範囲"],
+  ["複数件", "取り消しの範囲（ほか2問）"],
+  ["1 件目の題名が無い", FIXED_SPEC_HEADING],
+  ["全体が 60 字ちょうど", `${"あ".repeat(54)}（ほか1問）`],
+  ["1 字超過", FIXED_SPEC_HEADING],
+];
+
+const headingHold = (heading: string, id = "H-1") =>
+  q(id, {
+    question: "下書き: .flywheel/specs/c-1.md",
+    question_title: heading,
+    title: heading,
+    task_id: null,
+    explanation: { ...specExplanation, title: heading },
+    spec_draft_questions: 1,
+    spec_questions: [specQuestion(1, true)],
+    options: [
+      {
+        id: "answer",
+        label: "推奨のまま進める",
+        description: "",
+        button: true,
+      },
+    ],
+  });
+
+it.each(HEADING_CASES)(
+  "下書きの保留が 1 つだけの行（%s）は、閉じた行の見出しに保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [headingHold(heading)],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const rows = await screen.findByTestId("waiting-rows");
+    const head = await waitFor(() => {
+      const found = within(rows)
+        .getAllByRole("listitem")
+        .map((r) => headOf(r))
+        .find((h) => h?.getAttribute("aria-expanded") === "false");
+      expect(found).toBeDefined();
+      return found as HTMLElement;
+    });
+    // 閉じたまま（行を開く前）に、切られずに全部読める
+    expect(head.textContent).toContain(heading);
+  },
+);
+
+it.each(HEADING_CASES)(
+  "同じ行に問いが 2 つ以上あるとき（%s）、開いた中の下書きの保留の見出しに保存された見出しがそのまま同じ文で出る",
+  async (_name, heading) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [
+          headingHold(heading),
+          q("H-2", {
+            question_title: "別の問い",
+            title: "別の問い",
+            task_id: null,
+            spec_draft_questions: null,
+            spec_questions: null,
+          }),
+        ],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("回答待ちの課題");
+    const spec = within(row).getByTestId("spec-hold");
+    const li = spec.closest("li") as HTMLElement;
+    expect(
+      within(li).getAllByRole("heading", { level: 3 })[0]?.textContent,
+    ).toBe(heading);
+  },
+);
+
+// ---- 問いごとに選んで送る（docs/features/spec-draft-questions.md 要件 4）----
+
+const specOptions = ["answer", "proceed", "skip"].map((id) => ({
+  id,
+  label: id,
+  description: "",
+  button: true,
+}));
+const selectHold = (check: string, questions: unknown[]) =>
+  q("H-1", {
+    question: "下書き: .flywheel/specs/c-1.md",
+    question_title: "題名 1",
+    title: "題名 1",
+    task_id: null,
+    check,
+    explanation: specExplanation,
+    spec_draft_questions: questions.length,
+    spec_questions: questions,
+    options: specOptions,
+  });
+const specAnswerPath =
+  "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-1/answer";
+const answered = () =>
+  new Response(
+    JSON.stringify({
+      cycle: { started: false },
+      hold: {},
+      notice: operationNotice("答えました。"),
+    }),
+  );
+const answerPosts = (requests: Recorded[]) =>
+  requests.filter((r) => r.method === "POST" && r.url.endsWith("H-1/answer"));
+
+it("1 問だけ選び直して「選んだ答えで進める」を押すと、全問の番号を入れた 1 回の要求になり、続けて押しても 1 回だけ送られる", async () => {
+  let held = true;
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({
+          questions: held
+            ? [
+                selectHold("c1", [
+                  specQuestion(1, true),
+                  specQuestion(2, false),
+                ]),
+              ]
+            : [],
+          unreadable_workspaces: [],
+        }),
+      ),
+    [specAnswerPath]: () => {
+      held = false;
+      return answered();
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  const radios = () =>
+    within(spec).getAllByTestId("spec-hold-choice") as HTMLInputElement[];
+  // おすすめは recommended=1（1 番目）。2 問目を 2 番目へ選び直す。
+  expect(radios().map((r) => r.checked)).toEqual([true, false, true, false]);
+  fireEvent.click(radios()[3] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  const send = within(spec).getByTestId("hold-confirm-send");
+  fireEvent.click(send);
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await waitFor(() => expect(answerPosts(requests)).toHaveLength(1));
+  expect(JSON.parse(answerPosts(requests)[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "c1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 2 },
+    ],
+  });
+});
+
+it("選び直した後に「すべておすすめで進める」を押すと、全問のおすすめの番号を 1 回送る", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, true), specQuestion(2, true)]),
+      ],
+      unreadable_workspaces: [],
+    },
+    [specAnswerPath]: answered,
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  fireEvent.click(within(spec).getByTestId("spec-answer-all"));
+  expect(within(spec).getByTestId("spec-confirm-discard")).toBeInTheDocument();
+  fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  await waitFor(() => expect(answerPosts(requests)).toHaveLength(1));
+  expect(JSON.parse(answerPosts(requests)[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "c1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 1 },
+    ],
+  });
+});
+
+it("送ったときに問いが変わっていた（409）なら、画面を読み直し、問いが変わったことが出て、選んだ答えはおすすめへ戻る", async () => {
+  let check = "c1";
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({
+          questions: [
+            selectHold(check, [specQuestion(1, true), specQuestion(2, true)]),
+          ],
+          unreadable_workspaces: [],
+        }),
+      ),
+    [specAnswerPath]: () => {
+      check = "c2"; // 送っている間に問いの中身が変わった
+      return new Response(
+        JSON.stringify({ error: { code: "conflict", message: "changed" } }),
+        { status: 409 },
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  const before = requests.filter((r) =>
+    r.url.endsWith("/api/v1/questions"),
+  ).length;
+  fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  expect(await within(row).findByTestId("hold-changed")).toHaveTextContent(
+    "問いか選択肢が変わっていました",
+  );
+  await waitFor(() =>
+    expect(
+      requests.filter((r) => r.url.endsWith("/api/v1/questions")).length,
+    ).toBeGreaterThan(before),
+  );
+  expect(answerPosts(requests)).toHaveLength(1);
+  // 読み直した問いはおすすめへ戻り、戻したことが出る
+  await waitFor(() =>
+    expect(
+      (
+        within(row).getAllByTestId("spec-hold-choice") as HTMLInputElement[]
+      ).map((r) => r.checked),
+    ).toEqual([true, false, true, false]),
+  );
+  expect(within(row).getByTestId("spec-selection-reset")).toHaveTextContent(
+    "問いが変わったので、選んだ答えをおすすめに戻しました",
+  );
+});
+
+it("残った問いの全部が全文で出る場合も、行の中で選んで 1 回で送れる", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, false), specQuestion(2, false)]),
+      ],
+      unreadable_workspaces: [],
+    },
+    [specAnswerPath]: answered,
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  fireEvent.click(within(spec).getByTestId("hold-confirm-send"));
+  await waitFor(() => expect(answerPosts(requests)).toHaveLength(1));
+  expect(JSON.parse(answerPosts(requests)[0]?.body ?? "{}").items).toEqual([
+    { question: 1, choice: 2 },
+    { question: 2, choice: 1 },
+  ]);
+});
+
+it("「対話の欄で答える」は、いま選んでいる答えの下書きを入れ、送信はしない", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, true), specQuestion(2, false)]),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  expect(within(spec).getByTestId("spec-answer-guide")).toHaveTextContent(
+    "選択肢に無い答えが 1 件でもあるときは、すべての答えを対話の欄でまとめて伝えます。",
+  );
+  // 問いごとに選べる保留のボタンの名前は「対話の欄で答える」（前からある保留の「対話の欄で伝える」ではない）
+  expect(within(spec).getByTestId("spec-draft-tell").textContent).toBe(
+    "対話の欄で答える",
+  );
+  expect(
+    within(spec).getByRole("button", {
+      name: "対話の欄で答える（仕様の下書きの問いについて）",
+    }),
+  ).toBe(within(spec).getByTestId("spec-draft-tell"));
+  expect(within(spec).queryByText("対話の欄で伝える")).toBeNull();
+  fireEvent.click(within(spec).getByTestId("spec-draft-tell"));
+  const box = (await screen.findByRole("textbox", {
+    name: "オーケストレーターへの文",
+  })) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(box.value).toContain(
+      "Q1 題名 1: 選択肢 2 案 1-B\nQ2 題名 2: 選択肢 1 全文の案 2-A",
+    ),
+  );
+  expect(requests.filter(isAction)).toHaveLength(0);
+});
+
+// 選んだ答えは、別のエージェント・別の画面へ移ると引き継がない（要件 4「選択の保ち方」、AC-394725ca）。
+const twoAgentsWithSameHold = () => {
+  const both = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(both)),
+    "/api/v1/questions": {
+      questions: [
+        // 同じ課題・同じ保留の ID・同じ照合の値を、別のエージェントも持つ
+        selectHold("same-check", [
+          specQuestion(1, true),
+          specQuestion(2, true),
+        ]),
+        {
+          ...selectHold("same-check", [
+            specQuestion(1, true),
+            specQuestion(2, true),
+          ]),
+          workspace: "beta",
+        },
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+};
+const choiceChecks = (row: HTMLElement) =>
+  (within(row).getAllByTestId("spec-hold-choice") as HTMLInputElement[]).map(
+    (r) => r.checked,
+  );
+
+it("別のエージェントへ切り替えると、同じ保留の ID・同じ照合の値でも、選び直した答えは引き継がれずおすすめが選ばれている", async () => {
+  twoAgentsWithSameHold();
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  expect(choiceChecks(spec)).toEqual([true, false, true, false]);
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[1] as HTMLElement,
+  );
+  // 切り替える前に、おすすめと違う答えが実際に選ばれている
+  expect(choiceChecks(spec)).toEqual([false, true, true, false]);
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "エージェント" })).getByRole(
+      "link",
+      { name: /beta/ },
+    ),
+  );
+  await waitFor(() => expect(window.location.hash).toContain("/a/beta/"));
+  const betaRow = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(betaRow).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+  // 戻っても、元のエージェントの選び直しは残っていない
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "エージェント" })).getByRole(
+      "link",
+      { name: /alpha/ },
+    ),
+  );
+  await waitFor(() => expect(window.location.hash).toContain("/a/alpha/"));
+  const back = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(back).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+it("「あなた待ち」で選び直した後、別の画面へ移って戻ると、おすすめに戻っている", async () => {
+  twoAgentsWithSameHold();
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  fireEvent.click(
+    within(spec).getAllByTestId("spec-hold-choice")[3] as HTMLElement,
+  );
+  expect(choiceChecks(spec)).toEqual([true, false, false, true]);
+  act(() => {
+    window.location.hash = "#/a/alpha/challenges";
+  });
+  await waitFor(() => expect(screen.queryByTestId("waiting-rows")).toBeNull());
+  act(() => {
+    window.location.hash = "#/a/alpha/waiting";
+  });
+  const again = await openRow("回答待ちの課題");
+  expect(choiceChecks(within(again).getByTestId("spec-hold"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+it("選び直していない（おすすめのまま）でも「対話の欄で答える」は全問の下書きを入れ、書きかけの文は残して後ろに足し、送信はしない", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        selectHold("c1", [specQuestion(1, true), specQuestion(2, false)]),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  const tell = within(spec).getByTestId("spec-draft-tell");
+  fireEvent.click(tell);
+  const box = (await screen.findByRole("textbox", {
+    name: "オーケストレーターへの文",
+  })) as HTMLTextAreaElement;
+  await waitFor(() =>
+    expect(box.value).toContain(
+      "Q1 題名 1: 選択肢 1 案 1-A\nQ2 題名 2: 選択肢 1 全文の案 2-A",
+    ),
+  );
+  fireEvent.change(box, { target: { value: "書きかけの文" } });
+  fireEvent.click(tell);
+  await waitFor(() =>
+    expect(box.value).toMatch(
+      /^書きかけの文\n.*Q1 題名 1: 選択肢 1 案 1-A\nQ2 題名 2: 選択肢 1 全文の案 2-A/s,
+    ),
+  );
+  expect(requests.filter(isAction)).toHaveLength(0);
+});
+
+// ---- 回数の上限に達した後の保留（core が保存する実際の文）----
+
+const LIMIT_HAPPENED =
+  "下書きづくりの回数の上限に達しました。次の 2 件に答えると、いまの下書きと答えを合わせて計画へ進みます。下書きは書き直しません。";
+const LIMIT_ANSWER_EFFECT =
+  "問いに、選んだ答え（選ばなければおすすめ）のとおり答えます。下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます";
+const NORMAL_ANSWER_EFFECT =
+  "問いに、おすすめのとおり答えます。答えを入れて仕様の下書きを書き直し、計画へ進みます";
+const limitExplanation = {
+  ...specExplanation,
+  happened: LIMIT_HAPPENED,
+  options: [
+    { id: "answer", label: "問いに答える", effect: LIMIT_ANSWER_EFFECT },
+    {
+      id: "skip",
+      label: "仕様の文書なしで計画する",
+      effect: "仕様の文書を使わずに、計画を作ります",
+    },
+  ],
+};
+const limitHold = (explanation: unknown, ids: string[]) => ({
+  ...selectHold("c1", [specQuestion(1, true), specQuestion(2, true)]),
+  explanation,
+  options: ids.map((id) => ({ id, label: id, description: "", button: true })),
+});
+
+it("回数の上限の保留（answer・skip）は「あなた待ち」でも、問いの中身が読め、「いまの下書きで計画へ進む」が出ず、選び直した答えが 1 回で送られる", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [limitHold(limitExplanation, ["answer", "skip"])],
+      unreadable_workspaces: [],
+    },
+    [specAnswerPath]: answered,
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  const spec = within(row).getByTestId("spec-hold");
+  expect(within(spec).getByTestId("spec-hold-happened").textContent).toBe(
+    LIMIT_HAPPENED,
+  );
+  const items = within(spec).getAllByTestId("spec-hold-question");
+  expect(items).toHaveLength(2);
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-title"),
+  ).toHaveTextContent("1. 題名 1");
+  expect(
+    within(items[0] as HTMLElement).getByTestId("spec-hold-why"),
+  ).toHaveTextContent("なぜ 1");
+  expect(
+    within(items[1] as HTMLElement).getByTestId("spec-hold-now"),
+  ).toHaveTextContent("いま 2");
+  expect(within(spec).queryByText("いまの下書きで計画へ進む")).toBeNull();
+  expect(within(spec).queryByText("proceed")).toBeNull();
+  const radios = within(spec).getAllByTestId(
+    "spec-hold-choice",
+  ) as HTMLInputElement[];
+  fireEvent.click(radios[3] as HTMLElement);
+  fireEvent.click(within(spec).getByTestId("spec-answer-selected"));
+  const send = within(spec).getByTestId("hold-confirm-send");
+  fireEvent.click(send);
+  fireEvent.click(send);
+  await waitFor(() => expect(answerPosts(requests)).toHaveLength(1));
+  expect(JSON.parse(answerPosts(requests)[0]?.body ?? "{}")).toEqual({
+    option: "answer",
+    check: "c1",
+    items: [
+      { question: 1, choice: 1 },
+      { question: 2, choice: 2 },
+    ],
+  });
+});
+
+it.each([
+  [
+    "上限に達していない保留",
+    {
+      ...specExplanation,
+      options: [
+        {
+          id: "answer",
+          label: "推奨のまま進める",
+          effect: NORMAL_ANSWER_EFFECT,
+        },
+      ],
+    },
+    "答えを入れて仕様の下書きを書き直し、計画へ進みます",
+  ],
+  [
+    "回数の上限の保留",
+    limitExplanation,
+    "下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます",
+  ],
+])(
+  "答えるボタンの下の説明は、%s でもそのボタンの答え方とその後だけで、ほかのボタンの答え方が混ざらない",
+  async (_name, explanation, after) => {
+    const nh = fleet([answer]);
+    window.location.hash = "#/a/alpha/waiting";
+    installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+      "/api/v1/questions": {
+        questions: [limitHold(explanation, ["answer", "skip"])],
+        unreadable_workspaces: [],
+      },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("回答待ちの課題");
+    const spec = within(row).getByTestId("spec-hold");
+    const notes = within(spec)
+      .getByTestId("spec-answer-buttons")
+      .querySelectorAll(".hold-option-note");
+    expect([...notes].map((n) => n.textContent)).toEqual([
+      `どの問いもおすすめで答えます。${after}`,
+      `問いごとに選んだ答えで答えます。${after}`,
+    ]);
+  },
+);
 
 // AC-51f8e944: 依頼の要約・違う点の囲み・規模の 1 行は計画の承認の行だけ。問い・完了確認（main マージの承認）の行には出ない。
 it("AC-51f8e944: 問い・完了確認（main マージ）の行を開いても、違う点が書かれた計画の値を応答に持たせても、依頼の要約・違う点の囲み・規模の 1 行は出ない", async () => {

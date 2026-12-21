@@ -582,7 +582,10 @@ type prView struct {
 	HeadRefOid  string `json:"headRefOid"`
 	BaseRefName string `json:"baseRefName"`
 	IsDraft     bool   `json:"isDraft"`
-	MergeCommit *struct {
+	// HeadRefName は PR のブランチ名、IsCrossRepository は別のリポジトリ（fork）からの PR か。
+	HeadRefName       string `json:"headRefName"`
+	IsCrossRepository bool   `json:"isCrossRepository"`
+	MergeCommit       *struct {
 		Oid string `json:"oid"`
 	} `json:"mergeCommit"`
 }
@@ -749,7 +752,7 @@ func (c *prCtx) readPR(pr int, v *prView, tries int) ([]string, toolResult) {
 		if i > 0 && !c.pause() {
 			return argv, toolResult{how: cancelledByRequest, code: -1}
 		}
-		argv, r = c.gh("pr", "view", fmt.Sprint(pr), "--json", "title,state,headRefOid,baseRefName,mergeCommit,isDraft")
+		argv, r = c.gh("pr", "view", fmt.Sprint(pr), "--json", "title,state,headRefOid,baseRefName,mergeCommit,isDraft,headRefName,isCrossRepository")
 		if cancelled(r) {
 			return argv, r
 		}
@@ -826,16 +829,47 @@ func (c *prCtx) landChecks(pr int, base, approved string, view *prView) (*landOu
 	if !r.ok() {
 		return &landOutput{Outcome: "blocked", Detail: "宛先 " + base + " を取得できなかった: " + firstLine(r.describe([]string{"git", "fetch", "origin", base}))}, nil
 	}
-	r = c.try(func() toolResult {
-		_, r := c.git("fetch", "origin", fmt.Sprintf("refs/pull/%d/head", pr))
-		return r
-	})
-	if cancelled(r) {
-		res := result{cancelled: true}
-		return nil, &res
+	// PR の先頭の取得。同じリポジトリの PR はブランチから取る（GitHub が refs/pull/<番号>/head を作らないことがある）。
+	// 別のリポジトリからの PR は、origin の同名の別ブランチを取り違えないよう、ブランチを試さない。取れなければ refs/pull を使う。
+	// どちらから取っても、取ったコミットを GitHub が返した先頭と照合する。
+	type source struct{ ref, label string }
+	var sources []source
+	if !v.IsCrossRepository && v.HeadRefName != "" {
+		sources = append(sources, source{"refs/heads/" + v.HeadRefName, "ブランチ " + v.HeadRefName})
 	}
-	if !r.ok() {
-		return &landOutput{Outcome: "blocked", Detail: fmt.Sprintf("PR #%d の先頭を取得できなかった: %s", pr, firstLine(r.describe([]string{"git", "fetch", "origin", "refs/pull/head"})))}, nil
+	sources = append(sources, source{fmt.Sprintf("refs/pull/%d/head", pr), fmt.Sprintf("refs/pull/%d/head", pr)})
+	var failures []string
+	fetched, from := "", ""
+	for _, src := range sources {
+		ref := src.ref
+		r = c.try(func() toolResult {
+			_, r := c.git("fetch", "origin", ref)
+			return r
+		})
+		if cancelled(r) {
+			res := result{cancelled: true}
+			return nil, &res
+		}
+		if !r.ok() {
+			failures = append(failures, fmt.Sprintf("%s: %s", src.label, firstLine(r.describe([]string{"git", "fetch", "origin", ref}))))
+			continue
+		}
+		sha, rr := c.revParse("FETCH_HEAD")
+		if cancelled(rr) {
+			res := result{cancelled: true}
+			return nil, &res
+		}
+		if sha == "" {
+			return &landOutput{Outcome: "blocked", Detail: fmt.Sprintf("PR #%d の先頭（%s）を取得したが、取ったコミットを読めない: %s", pr, src.label, firstLine(rr.describe([]string{"git", "rev-parse", "FETCH_HEAD"})))}, nil
+		}
+		fetched, from = sha, src.label
+		break
+	}
+	if fetched == "" {
+		return &landOutput{Outcome: "blocked", Detail: fmt.Sprintf("PR #%d の先頭を取得できなかった（%s）", pr, strings.Join(failures, " / "))}, nil
+	}
+	if fetched != v.HeadRefOid {
+		return &landOutput{Outcome: "mismatch", Detail: fmt.Sprintf("PR #%d の先頭を %s から取ったコミット %s が、GitHub が返した先頭 %s と違う。入れていない。", pr, from, fetched, v.HeadRefOid)}, nil
 	}
 	baseSHA, _ := c.revParse(baseRef)
 	_, r = c.git("merge-base", "--is-ancestor", baseRef, v.HeadRefOid)

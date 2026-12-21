@@ -168,6 +168,7 @@ function show(o: Over = {}): ShowCardResponse {
       chat_sessions: [],
       spec_cost_usd: 0,
       spec_draft: null,
+      spec_rounds: [],
       spec_base_path: null,
       spec_is_draft: false,
       spec_path: null,

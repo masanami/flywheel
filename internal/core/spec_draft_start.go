@@ -89,6 +89,9 @@ func formatSpecBrief(title, description string, binding *sourceBinding, d SpecDr
 		}
 		seq[a.Attempt]++
 		fmt.Fprintf(&answers, "### %d-%d\n- 問い: %s\n- 答え: %s\n- 答えた者: %s\n", a.Attempt, seq[a.Attempt], item(a.Question), item(a.Answer), item(a.By))
+		if a.ChoiceName != "" {
+			fmt.Fprintf(&answers, "- 選んだ選択肢の短い名前: %s\n- 選んだ結果: %s\n", item(a.ChoiceName), item(a.ChoiceEffect))
+		}
 		for _, basis := range a.Basis {
 			fmt.Fprintf(&answers, "- 根拠: %s（%s）\n", oneLine(basis.Path), oneLine(basis.Locator))
 		}

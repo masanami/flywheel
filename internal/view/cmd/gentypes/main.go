@@ -61,6 +61,7 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.SupervisorAction{}),
 	reflect.TypeOf(view.SupervisePhase{}),
 	reflect.TypeOf(view.HoldAnswerRequest{}),
+	reflect.TypeOf(view.HoldAnswerRequestItem{}),
 	reflect.TypeOf(view.HoldAnswerResponse{}),
 	reflect.TypeOf(view.IngestRequest{}),
 	reflect.TypeOf(view.RejectRequest{}),

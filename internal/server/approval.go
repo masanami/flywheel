@@ -182,7 +182,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う（借りを持ったまま待たない）。
 		cyc := startApproveDecision(path, dec, start, cfg.startRelease)
-		ov := read.resolve(ctx, checks)
+		ov := read.resolveAwait(ctx, r.PathValue("name"), checks)
 		runs.ApplyTaskActivities(d.Tasks, at)
 		in := noticeInput{op: noticePlanApprove, probe: np, cycle: cyc}
 		switch {

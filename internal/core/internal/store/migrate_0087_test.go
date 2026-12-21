@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-// 計画・対話の AI への指示の変更の記録の表 instruction_record を足す移行（版 85）。
-const migrationInstructionRecord = 85
+// 計画・対話の AI への指示の変更の記録の表 instruction_record を足す移行（版 87）。
+const migrationInstructionRecord = 87
 
-// 版 84 のストアに行を作ってから移行すると、既存の行は保たれ、新しい表は空で、決まった値だけを受ける。
-func TestMigrations_0085_InstructionRecord_KeepsExistingRowsAndCreatesAnEmptyTable(t *testing.T) {
+// 版 86 のストアに行を作ってから移行すると、既存の行は保たれ、新しい表は空で、決まった値だけを受ける。
+func TestMigrations_0087_InstructionRecord_KeepsExistingRowsAndCreatesAnEmptyTable(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
 	copyStoreAtVersion(t, path, migrationInstructionRecord-1)

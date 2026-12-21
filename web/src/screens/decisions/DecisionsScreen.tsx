@@ -35,8 +35,8 @@ export function DecisionsScreen({
   live: LiveState;
   agentName: string;
 }) {
-  const { result, reload } = useScreenData(live, agentName, () =>
-    api.provisionalDecisionsAll(agentName),
+  const { result, reload } = useScreenData(live, agentName, (signal) =>
+    api.provisionalDecisionsAll(agentName, undefined, signal),
   );
   // 直しの文（書きかけ）。行の ID → 文。無ければ欄を閉じている。
   const [drafts, setDrafts] = useState<Record<string, string>>({});

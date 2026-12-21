@@ -62,6 +62,8 @@ let chatByAgent: Record<string, ChatResponse> = {};
 let chatHoldByAgent: Record<string, Promise<void>> = {};
 let chatFailByAgent: Record<string, boolean> = {};
 let resumedBody: ChatResponse | null = null;
+// 会話のほかの読み取り（一覧・状況・あなた待ちなど）を止める。
+let stallOthers: Promise<never> | null = null;
 
 const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
   additions: [],
@@ -92,6 +94,7 @@ beforeEach(() => {
   chatHoldByAgent = {};
   chatFailByAgent = {};
   resumedBody = null;
+  stallOthers = null;
   sendBodies = [];
   compactBodies = [];
   compactError = null;
@@ -107,8 +110,20 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", FakeEventSource);
   FakeEventSource.instances = [];
   const base = createMockApi(new MockStore(), { latencyMs: 0 });
+  const stalled =
+    <A extends unknown[], R>(f: (...a: A) => Promise<R>) =>
+    async (...a: A) => {
+      if (stallOthers) await stallOthers;
+      return f(...a);
+    };
   const api: ApiClient = {
     ...base,
+    workspaces: stalled(base.workspaces),
+    needsHuman: stalled(base.needsHuman),
+    questions: stalled(base.questions),
+    challenges: stalled(base.challenges),
+    status: stalled(base.status),
+    cycle: stalled(base.cycle),
     chat: async (name) => {
       chatCount++;
       const hold = chatHoldByAgent[name];
@@ -2106,6 +2121,28 @@ describe("値を出し続ける・リセット済み・自動の取り直し（S
       fireEvent.click(panel().getByRole("button", { name: "対話の欄を開く" }));
       await waitFor(() => expect(runtimeCalls()).toBe(2));
     });
+  });
+
+  it("一覧・状況・あなた待ちの読み取りが止まっていても、合図で会話の新しい返信が出て、会話の要求は 1 つ", async () => {
+    const first = msg({ id: 1, body: "最初の返事" });
+    chatBody = chatOf({ session_id: "s", messages: [first] });
+    await open();
+    await loaded();
+    stallOthers = new Promise<never>(() => {});
+    const before = chatCount;
+    chatBody = chatOf({
+      session_id: "s",
+      messages: [first, msg({ id: 2, body: "新しい返事" })],
+    });
+    act(() =>
+      FakeEventSource.latest.send({
+        type: "workspace_changed",
+        workspace: "alpha",
+      }),
+    );
+    await screen.findByText(/新しい返事/);
+    await act(async () => {});
+    expect(chatCount).toBe(before + 1);
   });
 
   it("画面が表に出ている間も、変化の知らせでは取り直しが増えない", async () => {

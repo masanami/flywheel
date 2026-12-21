@@ -48,9 +48,9 @@ export function useApprovalPlan(
   const { result } = useScreenData(
     live,
     agentName,
-    async () => {
+    async (signal) => {
       if (!awaiting) return null;
-      const r = await api.approvalSummary(agentName, id);
+      const r = await api.approvalSummary(agentName, id, signal);
       return r.approval.kind === "plan" ? r.approval.plan : null;
     },
     [id, awaiting],
@@ -293,7 +293,7 @@ export function aiDecisionsOf(show: ShowCardResponse): AiDecision[] {
   for (const [i, a] of supervisorAnswers(show).entries())
     out.push({
       key: `answer:${i}`,
-      title: firstSentence(a.question),
+      title: a.title?.trim() ? a.title : firstSentence(a.question),
       question: a.question,
       decided: a.answer,
       basis: a.basis.map((b) =>

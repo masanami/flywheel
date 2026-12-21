@@ -118,10 +118,10 @@ export function CompletionApproval({
   const { result, reload } = useScreenData<Loaded>(
     live,
     agentName,
-    async () => {
+    async (signal) => {
       const [a, show] = await Promise.all([
-        api.approvalSummary(agentName, id),
-        given === undefined ? api.challenge(agentName, id) : null,
+        api.approvalSummary(agentName, id, signal),
+        given === undefined ? api.challenge(agentName, id, signal) : null,
       ]);
       return { approval: a.approval, show };
     },

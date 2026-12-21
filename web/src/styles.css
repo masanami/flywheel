@@ -1566,6 +1566,16 @@ div.hint {
   list-style: none;
   padding: 0;
 }
+.spec-hold-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.spec-hold-choice > :not(input) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .explained-plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1721,6 +1731,24 @@ details.detail-section > summary {
 }
 .survey-choice:has(input:checked) {
   font-weight: 700;
+}
+
+/* 仕様の下書きに残った問い（parts/SpecDraftHoldBody.tsx）。番号は見出しに含めるので、リストの印は出さない。狭い画面で横にはみ出さない。 */
+.spec-hold-questions {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+.spec-hold-questions > li {
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.spec-hold .hold-option-mark {
+  margin-left: 0.25rem;
+}
+.spec-hold .hold-option-note {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 /* 会話の一覧の 1 つの会話（2 行の枠）。1 行目は折り返さず、長い名前は「…」で切る。2 行目は幅が狭いときだけ折り返す。 */

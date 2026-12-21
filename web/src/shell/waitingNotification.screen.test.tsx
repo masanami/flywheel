@@ -728,6 +728,7 @@ describe("止まったまま", () => {
           fleetApplied: 0,
           questionsApplied: 0,
           revision: {},
+          chatSignal: {},
           loadError: null,
           fleetError: null,
           needsHuman: {

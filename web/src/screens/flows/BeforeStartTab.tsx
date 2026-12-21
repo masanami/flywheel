@@ -24,7 +24,7 @@ export function BeforeStartTab({ agentName }: { agentName: string }) {
   const result = useTargetLoad(
     `${agentName}\u0000${picked ?? ""}`,
     "",
-    () => api.beforeStartMetrics(agentName, picked),
+    (signal) => api.beforeStartMetrics(agentName, picked, signal),
     true,
   );
   return (

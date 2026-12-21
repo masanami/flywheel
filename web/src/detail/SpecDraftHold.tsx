@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { SpecDraft, SpecDraftQuestion } from "../api/types.gen.ts";
 import { ChatTellButton } from "../chat/ChatTellButton.tsx";
 import { specDraftQuestionsDraft } from "../chat/drafts.ts";
+import { PLAN_ANSWER_IN_CHAT_LABEL } from "../labels.ts";
 import { PlanQuestionView } from "../parts/PlanQuestionView.tsx";
 import { SpecAnswerList } from "../parts/SpecAnswers.tsx";
 
@@ -58,19 +59,12 @@ export function SpecDraftHold({
         </div>
       )}
       {asksQuestion && (
-        <div data-testid="spec-answer-guide">
-          <p>{SPEC_ANSWER_GUIDE_TEXT}</p>
-          <ChatTellButton
-            draft={specDraftQuestionsDraft(
-              challengeTitle,
-              challengeId,
-              holdId,
-              draft.questions,
-            )}
-            subject="仕様の下書きの問い"
-            testId="spec-draft-tell"
-          />
-        </div>
+        <SpecAnswerGuide
+          challengeId={challengeId}
+          challengeTitle={challengeTitle}
+          holdId={holdId}
+          questions={draft.questions}
+        />
       )}
     </>
   );
@@ -96,5 +90,44 @@ function SpecQuestion({
       recommendedMark="（推奨）"
       reason={spec.reason}
     />
+  );
+}
+
+// 推奨と違う答えにしたいときの案内と、「対話の欄で伝える」の口。
+export const SPEC_TELL_GUIDE_TEXT =
+  "選択肢に無い答えが 1 件でもあるときは、すべての答えを対話の欄でまとめて伝えます。";
+
+export function SpecAnswerGuide({
+  challengeId,
+  challengeTitle,
+  holdId,
+  questions,
+  selected,
+}: {
+  challengeId: string;
+  challengeTitle: string;
+  holdId: string;
+  questions: readonly SpecDraftQuestion[];
+  // 画面でいま選んでいる答え（問いごとの選択肢の番号）。渡すのは、問いごとに選べる保留。
+  selected?: readonly number[];
+}) {
+  return (
+    <div data-testid="spec-answer-guide">
+      <p>
+        {selected === undefined ? SPEC_ANSWER_GUIDE_TEXT : SPEC_TELL_GUIDE_TEXT}
+      </p>
+      <ChatTellButton
+        draft={specDraftQuestionsDraft(
+          challengeTitle,
+          challengeId,
+          holdId,
+          questions,
+          selected,
+        )}
+        subject="仕様の下書きの問い"
+        testId="spec-draft-tell"
+        label={selected === undefined ? undefined : PLAN_ANSWER_IN_CHAT_LABEL}
+      />
+    </div>
   );
 }
