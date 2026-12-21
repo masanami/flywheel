@@ -25,7 +25,12 @@ export function answerMock(
         throw new ApiError("not_found", "答えられる問いがありません", 404);
       }
       if (q.answer !== null) {
-        throw new ApiError("validation_failed", "もう答え済みです", 400);
+        // 本物の口の本文（core の英語の文が、そのまま message に入る）。
+        throw new ApiError(
+          "validation_failed",
+          `core: validation failed: the question of ${operationId} is already answered (${q.answer.option})`,
+          400,
+        );
       }
       if (req.question_id !== q.id) {
         throw new ApiError("conflict", "問いが変わりました", 409);

@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import { measureOverflow } from "./overflow";
 
 // 上げる途中の問い（承認の後に、上げるフローが検査の失敗・衝突を直せずに出した問い）を、実物の画面で通す。
-// 偽のデータ（?mock=operation-question）に、検査の失敗（直す・やり直す・やめる）と衝突（回答を付けて上げ直す・やめる）がある。
+// 偽のデータ（?mock=operation-question）に、検査の失敗（試験を直す・もう一度検査する・やめる）と衝突（回答を付けて上げ直す・やめる）がある。
+// 問いの中身は、core が実際に立てた問い（src/testdata/operation-questions.json）そのもの。
 // FLYWHEEL_E2E_SHOTS に置き場を渡すと、確認の画像（PR の説明用）をそこへ書く。
 const url = "/?mock=operation-question#/a/alpha/waiting";
 const shots = process.env.FLYWHEEL_E2E_SHOTS;
@@ -22,10 +23,9 @@ test("検査の失敗の問い: 理由と 3 つの選択肢が出て、確かめ
   await expect(row.getByTestId("operation-reason")).toContainText(
     "main に入れる前の検査が落ちた",
   );
-  await expect(row.getByTestId("operation-reason")).toContainText("<b>x</b>");
   await expect(row.getByTestId("operation-option-button")).toHaveText([
-    "直す",
-    "やり直す",
+    "試験を直す",
+    "もう一度検査する",
     "やめる",
   ]);
   // 承認のボタンは出ない
@@ -37,12 +37,12 @@ test("検査の失敗の問い: 理由と 3 つの選択肢が出て、確かめ
     });
   await row.getByTestId("operation-option-button").first().click();
   await expect(row.getByTestId("operation-confirm")).toContainText(
-    "「直す」で答えます",
+    "「試験を直す」で答えます",
   );
   await row.getByTestId("operation-text").fill("試験を直して");
   await row.getByTestId("operation-confirm-send").click();
   await expect(row.getByTestId("decision-accepted")).toContainText(
-    "✓ 「直す」で答えました",
+    "✓ 「試験を直す」で答えました",
   );
   // 2 秒の後に行が外れ、件数が減る
   await expect(byId(page, "C-120")).toHaveCount(0, { timeout: 10_000 });

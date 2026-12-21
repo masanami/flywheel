@@ -450,25 +450,25 @@ describe("上げる途中の問い（mock）", () => {
       (await api.status("alpha")).needs_human.operation_questions?.map(
         (x) => x.operation_id,
       );
-    expect(await ids()).toEqual(["OP-7", "OP-8"]);
+    expect(await ids()).toEqual(["OP-1", "OP-4"]);
     await expect(
-      api.answerOperation("alpha", "OP-8", {
+      api.answerOperation("alpha", "OP-4", {
         option: "retry",
-        question_id: 8,
+        question_id: 4,
         text: " ",
       }),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
-      api.answerOperation("alpha", "OP-7", { option: "fix", question_id: 99 }),
+      api.answerOperation("alpha", "OP-1", { option: "fix", question_id: 99 }),
     ).rejects.toMatchObject({ status: 409 });
-    const res = await api.answerOperation("alpha", "OP-7", {
+    const res = await api.answerOperation("alpha", "OP-1", {
       option: "fix",
-      question_id: 7,
+      question_id: 1,
     });
     expect(res.question.answer?.option).toBe("fix");
-    expect(await ids()).toEqual(["OP-8"]);
+    expect(await ids()).toEqual(["OP-4"]);
     await expect(
-      api.answerOperation("alpha", "OP-7", { option: "fix", question_id: 7 }),
+      api.answerOperation("alpha", "OP-1", { option: "fix", question_id: 1 }),
     ).rejects.toMatchObject({ status: 400 });
   });
 });

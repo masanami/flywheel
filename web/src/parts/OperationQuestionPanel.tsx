@@ -27,6 +27,11 @@ export const OPERATION_NOTE_REQUIRED = new Set(["retry"]);
 
 export const OPERATION_QUESTION_GONE_TEXT =
   "この問いは先に閉じたか、別の経路で答え済みでした。一覧を読み直しました。";
+// core は、答え済みの問いへの回答を 400（validation_failed）で、本文に「the question of OP-n is already answered (選択肢)」と書いて断る
+// （internal/server の TestOperationAnswer_EachOfTheFourOptionsIsRecordedOnceAndASecondAnswerIsRefused が、実際の本文にこの目印があることを固定する）。
+// 知らない選択肢・必須の文が空の 400 とは、この目印で見分ける。
+export const OPERATION_ALREADY_ANSWERED_MARKER = "is already answered";
+
 export const OPERATION_CONFIRM_CANCEL = "やめる";
 export const OPERATION_CONFIRM_SEND = "この内容で答える";
 export const OPERATION_RELEASE_NOT_STARTED_TEXT =
@@ -90,7 +95,11 @@ export function OperationQuestionPanel({
       let reason: string;
       if (
         e instanceof ApiError &&
-        (e.status === 409 || e.status === 404 || e.code === "not_found")
+        (e.status === 409 ||
+          e.status === 404 ||
+          e.code === "not_found" ||
+          (e.status === 400 &&
+            e.message.includes(OPERATION_ALREADY_ANSWERED_MARKER)))
       ) {
         reason = OPERATION_QUESTION_GONE_TEXT;
       } else if (

@@ -205,3 +205,60 @@ func TestOperationAnswer_AbortIsRecordedOnce(t *testing.T) {
 		t.Errorf("stored = %+v calls=%d", got.Answer, r.calls)
 	}
 }
+
+// 画面の 4 つの選択肢（直す・やり直す・回答を付けて上げ直す・やめる）の回答は、core の記録に選択肢・文・経路 ui で 1 回だけ残り、反映の段も 1 回だけ起動する。
+// 2 回目（同じ選択肢の二重送信も、別の選択肢への送り直しも）は断られ、記録も起動の回数も変わらない。断る本文は、画面が「答え済み」の案内を出す目印
+// （web の OPERATION_ALREADY_ANSWERED_MARKER）を含む。
+func TestOperationAnswer_EachOfTheFourOptionsIsRecordedOnceAndASecondAnswerIsRefused(t *testing.T) {
+	const endedOptions = `[{"id":"retry","label":"回答を付けて上げ直す","effect":"回答の文を渡して上げ直す"},{"id":"abort","label":"やめる","effect":"中止する"}]`
+	for _, tc := range []struct {
+		option, text, options string
+	}{
+		{"fix", "試験を直して", ""},
+		{"rerun", "", ""},
+		{"retry", "main を取り込んで直して", endedOptions},
+		{"abort", "", endedOptions},
+	} {
+		t.Run(tc.option, func(t *testing.T) {
+			ws := initWorkspace(t)
+			if _, err := openStore(t, ws).CreateChallenge(context.Background(), core.ChannelCLI, core.CreateInput{Title: "課題 1", DoneCriteria: "d"}); err != nil {
+				t.Fatal(err)
+			}
+			op := coretest.InsertOperationQuestion(t, ws, 1, "理由", tc.options)
+			r := &releaseRecorder{}
+			port := noticeServer(t, ws, &startRecorder{}, r)
+			qid := strconv.FormatInt(openQuestionOf(t, ws).ID, 10)
+			body := `{"option":"` + tc.option + `","question_id":` + qid
+			if tc.text != "" {
+				body += `,"text":"` + tc.text + `"`
+			}
+			if code, res := apiPost(t, port, opAnswerPath(op), body+`}`); code != http.StatusOK {
+				t.Fatalf("answer = %d %s", code, res)
+			}
+			first := openQuestionOf(t, ws)
+			if a := first.Answer; a == nil || a.Option != tc.option || a.Text != tc.text || a.Channel != "ui" {
+				t.Fatalf("stored = %+v", a)
+			}
+			if atomic.LoadInt32(&r.calls) != 1 {
+				t.Fatalf("release calls = %d, want 1", r.calls)
+			}
+			other := "abort"
+			if tc.option == "abort" {
+				other = "retry"
+				if tc.options == "" {
+					other = "fix"
+				}
+			}
+			for _, again := range []string{body + `}`, `{"option":"` + other + `","question_id":` + qid + `,"text":"別の文"}`} {
+				code, res := apiPost(t, port, opAnswerPath(op), again)
+				if code != http.StatusBadRequest || !strings.Contains(res, "validation_failed") || !strings.Contains(res, "is already answered") {
+					t.Errorf("second answer %s = %d %s, want 400 validation_failed saying it is already answered", again, code, res)
+				}
+			}
+			second := openQuestionOf(t, ws)
+			if second.Answer == nil || *second.Answer != *first.Answer || atomic.LoadInt32(&r.calls) != 1 {
+				t.Errorf("after the refused answers: %+v (was %+v), release calls = %d", second.Answer, first.Answer, r.calls)
+			}
+		})
+	}
+}
