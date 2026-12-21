@@ -278,6 +278,10 @@ func (s *Store) ExecuteReleases(ctx context.Context, ids []string, opts ReleaseE
 		return nil, classifyReadWriteErr(err)
 	}
 
+	// 承認が取り消された・課題が完了から戻された・取り下げられた反映の操作の、開いている問いを閉じる。
+	if err := s.closeStaleOperationQuestions(ctx, s.currentTime()); err != nil {
+		return nil, err
+	}
 	res := &ReleaseExecResult{Items: []ReleaseExecItem{}, NotStarted: []NotStarted{}, Tidied: []ReleaseTidyItem{}}
 	// 承認待ちの release の片付けは、実行より先に行う（実行で取り消した・置き換えた release を同じ呼び出しで読み直さない）。
 	if sweepPending {
@@ -745,6 +749,17 @@ func (s *Store) judgeRelease(ctx context.Context, row *operationRow, approvedHea
 	if err != nil {
 		return releaseJudgment{}, err
 	}
+	// オーナーが「やめる」と答えた問いがあれば、待ちの進みや上流の読めなさによらず、上げる依頼を取り消して承認待ちへ戻す。
+	if aborted, err := s.hasAbortedOperationQuestion(ctx, row.ID); err != nil {
+		return releaseJudgment{}, err
+	} else if aborted {
+		j := releaseJudgment{result: ExecutionResultDelegateEnded, route: run.route(), run: run,
+			detail: "the owner chose to abort the release at the question of " + formatOperationID(row.ID)}
+		if cancelsCorrespondingRun(run, j.result) {
+			j.detail = appendDetail(j.detail, s.cancelReleaseRunNote(ctx, opts, run, nil))
+		}
+		return j, nil
+	}
 	// 対応する契約の実行があれば、先に commands.status で読む（「入れてよい」を返したか・最後に読んだ状態が何かによらない）。
 	// ただし終わりを持ち越している実行（state が終わりで ended_at が空）は status を呼ばず、記録した状態・要約から判定する。
 	var rep *ContractRunReport
@@ -755,6 +770,12 @@ func (s *Store) judgeRelease(ctx context.Context, row *operationRow, approvedHea
 			rep = &ContractRunReport{Result: RunResultSucceeded, State: run.row.State, Summary: run.row.Summary, ExternalRunID: run.row.ExternalRunID}
 		} else if rep, early, err = s.readReleaseRun(ctx, opts, run, true); err != nil {
 			return releaseJudgment{}, err
+		}
+		// 開いている操作の問いが、いまの待ちと合っているか（待ちが外から進んでいれば閉じる。状態を読めなかったときは閉じない）。
+		if rep != nil {
+			if err := s.reconcileOperationQuestion(ctx, row, run, rep, s.currentTime()); err != nil {
+				return releaseJudgment{}, err
+			}
 		}
 		if early != nil {
 			early.route = run.route()
@@ -855,6 +876,7 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 		return releaseJudgment{result: ExecutionResultBaseChanged, observedHead: observed, detail: pr.Base}, nil
 	}
 	// 7
+	answerWait := releaseAnswerWait(run, rep)
 	moved := pr.HeadSHA != approvedHead
 	origin := approvedHead // 取り込みだけで動いたとき、取り込む前に確かめた中身（コンフリクトの解消の確かめを通した中身があればそれ）
 	var fix releaseFixMove
@@ -867,13 +889,21 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 		case fixMoveContentChanged:
 			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed}, nil
 		case fixMoveConflictFix:
-			return releaseJudgment{result: ExecutionResultWaitingFixCheck, observedHead: observed, route: run.route(),
-				fixPendingRef: pr.HeadSHA}, nil
+			// 上げる依頼が検査の失敗の待ちに居る間は、確かめ待ちにせず、待ちへの答えに進む（下の操作の問い）。
+			if answerWait == nil {
+				return releaseJudgment{result: ExecutionResultWaitingFixCheck, observedHead: observed, route: run.route(),
+					fixPendingRef: pr.HeadSHA}, nil
+			}
 		}
 		staleFixPending = run.row.FixPendingRef != ""
 		origin = fix.origin
 	} else if moved && !movedByMergeInOnly(ctx, opts.Compare, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA) {
 		return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed}, nil
+	}
+	// 上げる依頼が検査の失敗の待ち（fix・rerun を選べる待ち）に居る間は、PR のチェックの失敗・未完了・0 件より前に、待ちへの答えに進む
+	// （PR が閉じた・別の形で入った・宛先が変わった・説明のつかない中身の変更は、上で先に見ている）。
+	if answerWait != nil {
+		return s.judgeOperationQuestion(ctx, row, opts, run, answerWait, observed)
 	}
 	// 8・9
 	failed, pending := summarizeChecks(pr.Checks)

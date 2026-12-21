@@ -695,6 +695,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"answer", "C-1", "--choice", "Q1=1", "--choice", "1=2"},                                        // 同じ問いの番号を 2 度指定した
 	{"answer", "C-1", "--choice", "Q1=x"},                                                           // 選択肢の番号が 1 以上の整数でない
 	{"answer", "C-1", "--option", " "},                                                              // --option の識別が空
+	{"answer", "OP-1", "--option", "fix", "--hold", "H-1"},                                          // 操作の問いへの回答に --hold（--replan・--choice・--text も同じ）
 	{"answer", "C-1", "--choice", "1=1", "--hold", "H-1"},                                           // --option の無い --choice に --hold
 	{"answer", "C-1", "--option", "answer", "--choice", "1=1", "--hold", " "},                       // --choice に空の --hold
 	{"answer", "C-1", "--option", "answer", "--choice", "1=1"},                                      // --option と --choice の相手が下書きの問いの保留でない

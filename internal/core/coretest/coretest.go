@@ -1263,6 +1263,8 @@ func FillAllTables(t *testing.T, workspace string) {
 			  VALUES (1, 'delegation', 2, 1, 's1', 1, 1, 'testhost', ?, ?, ?, 'succeeded', 50000000, 'impl')`, []any{at, at, at}},
 			{`INSERT INTO run_artifact (run_id, kind, ref, state, base, verified_at) VALUES (1, 'pr', 'o/r#3', 'open', 'main', ?)`, []any{at}},
 			{`INSERT INTO contract_run (challenge_id, connector_id, external_run_id, start_run_id, state, summary, cost_usd, max_budget_usd, started_at, observed_at) VALUES (1, 'tool', 'ext-1', 1, 'running', 's', 1500000, 5000000, ?, ?)`, []any{at, at}},
+			{`INSERT INTO operation_question (operation_id, contract_run_id, reason, options, raised_at, answer_option, answer_text, answered_at, answered_by, answered_channel, answered_verification, handed_at, closed_at, closed_reason)
+			  VALUES (1, 1, '検査が落ちた', '[{"id":"fix","label":"直す","effect":"直す"}]', ?, 'fix', '添え書き', ?, 'tester', 'cli', 'tty', ?, ?, 'handed')`, []any{at, at, at, at}},
 			{`INSERT INTO task (challenge_id, plan_version, key, title, body, done_criteria, non_goals, repo, operation, status, created_at, updated_at)
 			  VALUES (1, 1, 'a', 't1 "quoted" <&>', 'body', 'done', '["x"]', 'o/r', 'pull_request', 'pending', ?, ?)`, []any{at, at}},
 			{`INSERT INTO task (challenge_id, plan_version, key, title, body, done_criteria, non_goals, repo, operation, status, created_at, updated_at)

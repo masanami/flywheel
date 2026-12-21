@@ -105,6 +105,7 @@ export interface StatusNeedsHuman {
   discrepancies: Discrepancy[];
   halted_cycles: HaltedCycle[];
   holds?: StatusHold[];
+  operation_questions?: OperationQuestion[];
   operations: Operation[];
   slots: Slot[];
   stuck: Stuck[];
@@ -184,6 +185,39 @@ export interface HoldOption {
   label: string;
 }
 
+export interface OperationQuestion {
+  answer: OperationQuestionAnswer | null;
+  answer_command?: string;
+  challenge_id: string;
+  challenge_title: string;
+  closed_at: string | null;
+  closed_reason?: string;
+  handed_at: string | null;
+  id: number;
+  note_undelivered: boolean;
+  operation_id: string;
+  options: OperationQuestionOption[];
+  raised_at: string;
+  reason: string;
+}
+
+export interface OperationQuestionAnswer {
+  answered_at: string;
+  answered_by: string;
+  channel: string;
+  option: string;
+  relay_quote: string | null;
+  relay_session: string | null;
+  text: string;
+  verification: string;
+}
+
+export interface OperationQuestionOption {
+  effect: string;
+  id: string;
+  label: string;
+}
+
 export interface Slot {
   path: string;
   repo: string;
@@ -246,6 +280,7 @@ export interface ShowResponse {
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
   observation_groups: RunObservationGroup[];
+  operation_questions?: OperationQuestion[];
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
