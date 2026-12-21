@@ -522,6 +522,8 @@ type ContractRunReport struct {
 	Facts map[string]string
 	// GateResolved は読んだ出力の gate_resolved（無ければ nil。flow approve --supervisor-action の応答だけが持つ）。
 	GateResolved *bool
+	// NoteDelivered は読んだ出力の note_delivered（resume が添え書きを受けたときだけ。偽は文がどのステップにも届かなかったこと。無ければ nil）。
+	NoteDelivered *bool
 	// FactsCounted は、この読みで満たさなかった回数（contract_run.facts_unmet_count）を数えたとき真（状態の確認で、課題が
 	// 進行中のレビュー待ちが中身の確認を通ったとき）。FactsUnmetCount は数えた後の回数。
 	FactsCounted    bool
@@ -1747,6 +1749,7 @@ func (s *Store) recordContractStatus(ctx context.Context, tx *sql.Tx, c contract
 	}
 	report.Facts = st.Facts
 	report.GateResolved = st.GateResolved
+	report.NoteDelivered = st.NoteDelivered
 	report.Failure = st.Failure
 	if err := s.writeContractRunRecord(ctx, tx, c, st, rk, rd, rt, rb, totalMicros, now, endedAt, report); err != nil {
 		return err

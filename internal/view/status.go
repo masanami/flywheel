@@ -149,11 +149,14 @@ type StatusNeedsHuman struct {
 	HaltedCycles    []HaltedCycle     `json:"halted_cycles"`
 	// Holds は needs_human.challenges の課題の、いま開いている保留（課題の ID・保留の番号の昇順）。status の画面の口だけが入れる。
 	// 開いている保留が 0 件のときと、CLI の --json・画面のほかの口では、キーごと省く。
-	Holds      []StatusHold `json:"holds,omitempty"`
-	Operations []Operation  `json:"operations"`
-	Slots      []Slot       `json:"slots"`
-	Stuck      []Stuck      `json:"stuck"`
-	Triage     []Triage     `json:"triage"`
+	Holds []StatusHold `json:"holds,omitempty"`
+	// OperationQuestions は、承認済みの反映の操作に付いた、オーナーの回答を待っている問い（上げる依頼が検査の失敗の待ちに居る。問いの番号の昇順）。
+	// 承認の行（operations）とは別の種類。無ければキーごと出さない。
+	OperationQuestions []OperationQuestion `json:"operation_questions,omitempty"`
+	Operations         []Operation         `json:"operations"`
+	Slots              []Slot              `json:"slots"`
+	Stuck              []Stuck             `json:"stuck"`
+	Triage             []Triage            `json:"triage"`
 }
 
 // StatusParentAgent は status.parent_agent（親のエージェントが動く番）。状態は対応待ちのままで、
@@ -334,14 +337,15 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		CycleWork:           FromCycleWork(ov.CycleWork),
 		Ingestable:          FromIngestable(ov.Ingestable),
 		NeedsHuman: StatusNeedsHuman{
-			BudgetExhausted: budget,
-			Challenges:      withChallengeMarks(withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources, ov.Proposals), ov.Impacts, ov.IssueNumbers),
-			Discrepancies:   FromDiscrepancies(ov.Discrepancies, ov.Waiting.Discrepancies),
-			HaltedCycles:    halted,
-			Operations:      withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
-			Slots:           slots,
-			Stuck:           fromStuck(ov.NeedsHumanStuck),
-			Triage:          triage,
+			BudgetExhausted:    budget,
+			Challenges:         withChallengeMarks(withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources, ov.Proposals), ov.Impacts, ov.IssueNumbers),
+			Discrepancies:      FromDiscrepancies(ov.Discrepancies, ov.Waiting.Discrepancies),
+			HaltedCycles:       halted,
+			OperationQuestions: omitEmptyQuestions(FromOperationQuestions(ov.OperationQuestions)),
+			Operations:         withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
+			Slots:              slots,
+			Stuck:              fromStuck(ov.NeedsHumanStuck),
+			Triage:             triage,
 		},
 		ParentAgent:        StatusParentAgent{Challenges: FromChallenges(ov.ParentAgentChallenges)},
 		ProvisionalPending: ov.ProvisionalPending,

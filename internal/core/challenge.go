@@ -255,6 +255,8 @@ type ChallengeDetail struct {
 	// DirectCompletions は親が直接行った完了の記録（古い順。無ければ空のスライス）。1 件以上あることが「親が直接行った」印。
 	DirectCompletions []DirectCompletion
 	Operations        []IrreversibleOperation
+	// OperationQuestions は課題の反映の操作に付いた問い（閉じたものも含む。問いの番号の昇順。無ければ空のスライス）。
+	OperationQuestions []OperationQuestion
 	// SourceBinding は課題と上流の GitHub Issue の対応（#56。
 	// docs/features/m2-github-issue-ingest.md §IF / API「`show` の拡張」）。
 	// 対応が無ければ nil（`create` で作った課題・スキーマ版 1 から上げたストアの
@@ -1112,6 +1114,9 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			return err
 		}
 		detail.Operations = operations
+		if detail.OperationQuestions, err = listOperationQuestionsOfChallenge(ctx, tx, cid); err != nil {
+			return err
+		}
 
 		sb, err := loadSourceBindingByChallengeID(ctx, tx, cid)
 		if err != nil {

@@ -78,6 +78,9 @@ const chatSessionNameSchemaVersion = 84
 // sourceIssueCloseSchemaVersion は表 source_issue_close（取り込んだ Issue を閉じるための記録）を足したストアのスキーマ版（0085）。
 const sourceIssueCloseSchemaVersion = 85
 
+// operationQuestionSchemaVersion は表 operation_question（反映の操作に付く問い）を足したストアのスキーマ版（0086）。
+const operationQuestionSchemaVersion = 86
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

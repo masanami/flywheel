@@ -83,5 +83,6 @@ func operationDetailText(d *core.OperationDetail) string {
 			fmt.Fprintf(&b, "  詳細:       %s\n", escapeControl(*op.LastExecutionDetail))
 		}
 	}
+	writeOperationQuestions(&b, d.Questions)
 	return b.String()
 }

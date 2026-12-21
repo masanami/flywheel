@@ -41,6 +41,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   task mark-done <T-ID> --pr <PR の URL>   （引き取り中のタスク 1 つを成果物の PR つきで済みにする。課題の完了の検証はいつもどおり走る）
   task set-flow <T-ID> --operation <操作の id> --reason <理由> [--relayed --session <s> --quote <q>]   （未着手のタスクの操作とフローを付け替える。計画の承認と枠は変えない。作業中・済みのタスクは不可。サイクルは始めない）
   answer <ID> ((--answer <a> [--replan] | --option <識別> [--answer <a>]) [--hold <H-ID>] | (--choice <Q番号>=<選択肢の番号> | --text <Q番号>=<文>)...) [--relayed --session <s> --quote <q>]
+  answer <OP-ID> --option <fix|rerun|abort> [--answer <文>] [--relayed --session <s> --quote <q>]   （完了の課題の、承認済みの反映の操作に付いた問いへの回答。上げる依頼が検査の失敗で止まったときの「直す・やり直す・やめる」。選択肢は status に出る。fix・rerun は選択と文を上げる依頼へ返し、abort は上げる依頼を取り消して承認待ちへ戻す。本人確認は保留への回答と同じ）
             （--hold＝回答する保留の ID。開いている保留が 2 つ以上の課題では必須。ID は flywheel show・status に出る）
             （--option＝選択肢つきの問いの、選ぶ選択肢の識別。選んだ見出しが回答の文になる（--answer も付けると、見出しの後に改行してその文が続く）。--replan とは併用できない）
             （--choice・--text＝計画の承認待ちの問いへの答え。推奨と違う選択肢か文の答えがあれば、課題を分類済へ戻して計画を作り直す）

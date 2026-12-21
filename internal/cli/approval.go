@@ -353,6 +353,9 @@ func passSummaryText(p *core.PassPreview, reason string) string {
 // 「範囲が変わる」印を付け、委譲を再開せず計画の作り直しへ戻す（遷移・成立条件は core が持つ）。
 func runAnswer(a Args) (any, error) {
 	id := a.Positional[0]
+	if isOperationID(id) {
+		return runOperationAnswer(a, id)
+	}
 	_, hasAnswer := a.Values["answer"]
 	replan := a.Bools["replan"]
 	option, hasOption := a.Values["option"]

@@ -58,6 +58,9 @@ type Overview struct {
 	// ParentAgentChallenges は「親のエージェントが動く番」の課題（id 昇順）。状態は対応待ちのままで、
 	// いま開いている保留の種類が親が直接行う課題だけ（課題 #452。新しい状態は作らない）。
 	ParentAgentChallenges []Challenge
+	// OperationQuestions は、承認済みの反映の操作に付いた、オーナーの回答を待っている問い（上げる依頼が検査の失敗の待ちに居る。問いの番号の昇順。
+	// 回答を記録した後・承認が取り消された後・課題が完了から戻された後は載らない。承認の行とは別に出す）。
+	OperationQuestions []OperationQuestion
 	// NeedsHumanOperations は未承認（pending）の不可逆操作（id 昇順）。
 	NeedsHumanOperations []IrreversibleOperation
 	// ApprovedOperations は承認済み（approved）の不可逆操作（id 昇順）。
@@ -643,6 +646,10 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 		return nil, err
 	}
 	result.NeedsHumanOperations = pendingOps
+
+	if result.OperationQuestions, err = listWaitingOperationQuestions(ctx, tx); err != nil {
+		return nil, err
+	}
 
 	approvedOps, err := listOperationsInState(ctx, tx, OperationStateApproved)
 	if err != nil {
