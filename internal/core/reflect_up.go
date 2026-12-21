@@ -46,6 +46,21 @@ func reflectEndedQuestion(runID string, state ContractState, summary string) str
 		"課題を進行中へ戻して保留にした。委譲先を確かめてから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す。"
 }
 
+// reflectEndedQuestionFor は、上げる依頼が終わったときの保留の問い。衝突か検査の失敗を直せずに終わったとき（対象の失敗の識別）は、直せなかった理由
+// （直す AI の要約・落ちた検査の出力の末尾）を足し、回答の文が直す AI に渡ることを書く（form: cli の委譲先は、渡らないことを書く）。
+func reflectEndedQuestionFor(rep *ContractRunReport, connector *Connector) string {
+	q := reflectEndedQuestion(rep.ExternalRunID, rep.State, rep.Summary)
+	code := reflectEndedFailureCode(rep)
+	if code == "" {
+		return q
+	}
+	q += "\n\n" + endedFailureText(code, rep)
+	if connector != nil && connector.Form == ConnectorFormFlow {
+		return q + "\n\n回答の文は、次に始める上げる依頼の直す AI（衝突を直すステップ・検査の失敗を直すステップ）へ、この問いと一緒に渡る。"
+	}
+	return q + replyTextNotice
+}
+
 func reflectNoLandablePRQuestion(runID string) string {
 	return fmt.Sprintf("委譲先の実行（%s）のレビュー待ちに、マージ先宛ての成果物が見つからない。統合先からマージ先へ上げる依頼は、マージ先宛ての成果物がちょうど 1 つ要るので、検証中へ進めなかった。", runID) +
 		"委譲先の出力を直してから回答するか、課題を取り下げる。回答しても、回答の文は委譲先へ返さない。次に読んだレビュー待ちも同じなら、もう一度保留にする。"
@@ -141,13 +156,13 @@ func closeReflectOperations(ctx context.Context, tc *transitionCtx, cid int64, e
 // holdReflectEnded は、完了でない課題の上げる依頼が終わりの状態を返したとき（契約の実行は、読んだ記録と同じ書き込みで終わった記録になっている）、
 // 作っていた反映の操作を閉じ、理由 reflect_failed で保留にする（保留への遷移 1 つ・トランザクション 1 つ。回答で戻る先は進行中）。
 // 課題が進行中・検証中のときだけ行う。保留中の課題は、契約の実行を開けたまま残し（回答の後の状態の確認が同じ終わりを読み直す）、取り下げなどは終わった記録にするだけ。
-func (s *Store) holdReflectEnded(ctx context.Context, rep *ContractRunReport) error {
+func (s *Store) holdReflectEnded(ctx context.Context, rep *ContractRunReport, connector *Connector) error {
 	cid, ok := parseChallengeID(rep.ChallengeID)
 	if !ok {
 		return nil
 	}
 	ctx = context.WithoutCancel(ctx)
-	question := reflectEndedQuestion(rep.ExternalRunID, rep.State, rep.Summary)
+	question := reflectEndedQuestionFor(rep, connector)
 	// 1 つの遷移（保留 T11。検証中からも進行中からも入れる）・1 つのトランザクションで、反映の操作を閉じて保留を立てる。
 	// 検証中から入るときも、保留に入る前の状態（回答で戻る先）は進行中にする（上げる依頼は終わったので、
 	// 検証中へ戻すと待つものが無くなる。進行中へ戻れば、回答の後に次の委譲の段が上げる依頼を始め直す）。
@@ -458,8 +473,19 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 	})); err != nil {
 		return nil, nil, err
 	}
+	// 上げる途中の問いとオーナーの回答の組（古い順）。form: cli の宣言には差し込む口が無いので、集めない（渡らない）。
+	ownerNote := ""
+	if connector.Form == ConnectorFormFlow {
+		var nerr error
+		if ownerNote, nerr = s.ownerNoteFor(ctx, cid); nerr != nil {
+			if errors.Is(nerr, ErrStoreError) {
+				return nil, nil, nerr
+			}
+			return nil, nil, holdFailed("上げる依頼に渡す owner_note を組み立てられなかった（" + nerr.Error() + "）。")
+		}
+	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl), KeepOpenIssue: keepOpen, PrimaryEngine: primaryEngineArg(in.AgentDecl)})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl), KeepOpenIssue: keepOpen, PrimaryEngine: primaryEngineArg(in.AgentDecl), OwnerNote: ownerNote})
 	if err != nil {
 		return nil, nil, holdFailed("宣言の commands.reflect の引数を埋められなかった（" + err.Error() + "）。")
 	}

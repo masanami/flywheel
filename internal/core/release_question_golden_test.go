@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -115,57 +114,6 @@ func TestOperationQuestion_TheRealFlowWaitPassesTheNoteOnce(t *testing.T) {
 				t.Fatalf("resumes = %v, want exactly %v", f.client.resumes, want)
 			}
 		})
-	}
-}
-
-// 手順 8: 「直す」が添え書きを受けない（受けると確かめられない）待ちには、文つきの「直す」を答えさせない。再開を 1 回も呼ばず、理由を返し、回答も記録しない。
-// 文の無い「直す」と、文つきの「やり直す」は、これまでどおり受け付ける。
-func TestOperationQuestion_AFixThatDoesNotTakeTheNoteIsRefusedWithoutResuming(t *testing.T) {
-	t.Parallel()
-	f := newQuestionFixture(t, "promotion-failed")
-	wait := realFailedGateWait(t, "promotion-failed")
-	wait.Status.RequestedAction.NoteOptions = nil // 契約の出力に印が無い（受けると確かめられない）
-	f.client.last = wait
-	f.exec(t)
-	_, err := f.answer(t, "fix", "直して")
-	if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "dropped") {
-		t.Fatalf("error = %v, want ErrValidation with the reason", err)
-	}
-	if len(f.client.resumes) != 0 {
-		t.Fatalf("resumes = %v, want none", f.client.resumes)
-	}
-	if c := f.counts(t); c != (questionCounts{total: 1, open: 1}) {
-		t.Fatalf("questions = %+v, want the question still open and unanswered", c)
-	}
-	f.mustAnswer(t, "fix", "")
-	if len(f.client.resumes) != 1 || f.client.resumes[0][6] != "" {
-		t.Fatalf("resumes = %v, want the fix without a text sent once", f.client.resumes)
-	}
-}
-
-// 手順 8: 答えを記録した後に、待ちが「直す」で文を受けない形になっていたとき（待ちの印が消えた）も、再開を呼ばず、理由を返す。回答は未回答へ戻し、答え直せる。
-func TestOperationQuestion_AnAnswerWhoseFixNoLongerTakesTheNoteIsNotSent(t *testing.T) {
-	t.Parallel()
-	f := newQuestionFixture(t, "linux-ci-failed")
-	f.client.last = realFailedGateWait(t, "linux-ci-failed")
-	f.exec(t)
-	wait := realFailedGateWait(t, "linux-ci-failed")
-	wait.Status.RequestedAction.NoteOptions = nil
-	f.client.last = wait
-	res := f.mustAnswer(t, "fix", "直して")
-	if len(f.client.resumes) != 0 {
-		t.Fatalf("resumes = %v, want none", f.client.resumes)
-	}
-	if res.Question.Answer != nil || !res.Question.Open() {
-		t.Fatalf("question = %+v, want reset to unanswered and open", res.Question)
-	}
-	if d := f.lastDetail(t); !strings.Contains(d, "would be dropped") {
-		t.Fatalf("detail = %q, want the reason", d)
-	}
-	f.wantApprovedAndDone(t)
-	f.mustAnswer(t, "rerun", "")
-	if len(f.client.resumes) != 1 || f.client.resumes[0][4] != "rerun" {
-		t.Fatalf("resumes = %v, want the rerun sent once", f.client.resumes)
 	}
 }
 

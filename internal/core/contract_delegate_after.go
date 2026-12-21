@@ -190,7 +190,7 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 			return err
 		}
 		// 完了でない課題の上げる依頼が、終わりの状態を返した（flywheel が取り消した応答は、この関数へ来ない）。
-		return s.holdReflectEnded(ctx, rep)
+		return s.holdReflectEnded(ctx, rep, connector)
 	}
 	switch rep.State {
 	case ContractStateSucceeded:

@@ -322,6 +322,9 @@ func (s *Store) reconcileOperationQuestion(ctx context.Context, row *operationRo
 		if ra := releaseAnswerWait(run, rep); ra != nil && run.row.ID == q.ContractRunID && q.waitKey == operationWaitKey(ra) {
 			return nil
 		}
+		if isEndedWaitKey(q.waitKey) && run != nil && run.row.ID == q.ContractRunID && rep != nil && rep.State.Terminal() {
+			return nil // 終わった上げる依頼の問いは、依頼が終わりのままの間は開いたまま
+		}
 		return closeOperationQuestionsTx(ctx, tx, row.ID, OperationQuestionClosedAdvanced, at)
 	})
 	return classifyReadWriteErr(err)
@@ -341,33 +344,8 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 	j := releaseJudgment{observedHead: observed, route: run.route()}
 	draft := draftOperationQuestion(ra)
 	key := operationWaitKey(ra)
-	var q *OperationQuestion
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		var err error
-		if q, err = loadOpenOperationQuestionInTx(ctx, tx, row.ID); err != nil {
-			return err
-		}
-		if q != nil && (q.ContractRunID != run.row.ID || q.waitKey != key) {
-			if err := closeOperationQuestionsTx(ctx, tx, row.ID, OperationQuestionClosedAdvanced, now()); err != nil {
-				return err
-			}
-			q = nil
-		}
-		if q != nil {
-			return nil
-		}
-		raw, err := json.Marshal(draft.options)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO operation_question (operation_id, contract_run_id, reason, options, raised_at, wait_key) VALUES (?, ?, ?, ?, ?, ?)`,
-			row.ID, run.row.ID, draft.reason, string(raw), formatTimestamp(now()), key); err != nil {
-			return err
-		}
-		q, err = loadOpenOperationQuestionInTx(ctx, tx, row.ID)
-		return err
-	})
-	if err = classifyReadWriteErr(err); err != nil {
+	q, err := s.ensureOperationQuestion(ctx, row.ID, run.row.ID, key, draft, now())
+	if err != nil {
 		return releaseJudgment{}, err
 	}
 	j.result = ExecutionResultWaitingDelegate
@@ -383,13 +361,13 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 		return j, nil
 	case OperationQuestionFix, OperationQuestionRerun:
 		if q.Answer.Text != "" && q.Answer.Option == OperationQuestionFix && !hasOption(ra.NoteOptions, OperationQuestionFix) {
-			// 「直す」が添え書きを受けない（受けると確かめられない）待ちに文が付いている（文を受け取らない「やり直す」の文は、これまでどおり送って、届かなかったことを残す）。文を捨てて再開せず、再開を呼ばずに断る。
-			// 回答を未回答へ戻し、オーナーが文なしで（または別の選択肢で）答え直せるようにする。
-			if err := s.resetOperationQuestionAnswer(ctx, q.ID); err != nil {
-				return releaseJudgment{}, err
+			// 「直す」が添え書きを受けない（受けると確かめられない）待ちに文が付いている（文を受け取らない「やり直す」の文は、これまでどおり送って、届かなかったことを残す）。
+			// 文を捨てて再開しない。その依頼を取り消し、文を owner_note に入れて、同じ道で上げ直す。
+			if note := s.cancelReleaseRunNote(ctx, opts, run, nil); note != "" {
+				j.detail = "could not cancel the contract run to restart it with the owner's text (the answer is kept and tried again at the next stage): " + note
+				return j, nil
 			}
-			j.detail = fmt.Sprintf("did not return the owner's answer: the wait does not pass a note to the next step at %q, so the text would be dropped; the answer was cleared and the question %s waits for a new answer (without the text, or another option)", OperationQuestionFix, formatOperationID(row.ID))
-			return j, nil
+			return s.restartReflectAfterAnswer(ctx, row, opts, run, observed)
 		}
 		rep, why, err := s.releaseContractCommand(ctx, opts, run, "resume",
 			contractFill{Answer: contractAnswer{Choice: q.Answer.Option, Note: q.Answer.Text, AnsweredBy: contractAnsweredByOwner}}, true)
@@ -422,16 +400,6 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 		return j, nil
 	}
 	return releaseJudgment{}, fmt.Errorf("core: operation question %d has an unknown answer %q", q.ID, q.Answer.Option)
-}
-
-// resetOperationQuestionAnswer は、まだ上げる依頼へ送っていない回答を未回答へ戻す（問いは開いたまま）。
-func (s *Store) resetOperationQuestionAnswer(ctx context.Context, qid int64) error {
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE operation_question SET answer_option = NULL, answer_text = NULL, answered_at = NULL, answered_by = NULL, answered_channel = NULL,
-			answered_verification = NULL, relay_session = NULL, relay_quote = NULL WHERE id = ? AND closed_at IS NULL AND handed_at IS NULL`, qid)
-		return err
-	})
-	return classifyReadWriteErr(err)
 }
 
 // OperationAnswerPreview は答える前に示す要約の材料。
@@ -546,8 +514,8 @@ func (s *Store) ExecuteOperationAnswer(ctx context.Context, req OperationAnswerR
 		if !ok {
 			return fmt.Errorf("%w: %q is not an option of the question of %s", ErrValidation, req.Option, req.OperationID)
 		}
-		if req.Text != "" && o.ID == OperationQuestionFix && !o.AcceptsNote {
-			return fmt.Errorf("%w: %q of %s does not pass a text to the release flow, so the text would be dropped; answer without --answer, or choose another option", ErrValidation, req.Option, req.OperationID)
+		if o.ID == OperationQuestionRetry && strings.TrimSpace(req.Text) == "" {
+			return fmt.Errorf("%w: %q of %s needs the answer text (--answer): it is passed to the AI that fixes the problem", ErrValidation, req.Option, req.OperationID)
 		}
 		sess, quote := att.relayColumns()
 		res, err := tx.ExecContext(ctx, `UPDATE operation_question SET answer_option = ?, answer_text = ?, answered_at = ?, answered_by = ?, answered_channel = ?,
@@ -629,4 +597,39 @@ func (s *Store) hasAbortedOperationQuestion(ctx context.Context, opID int64) (bo
 			opID, OperationQuestionAbort).Scan(&n)
 	})
 	return n > 0, classifyReadWriteErr(err)
+}
+
+// ensureOperationQuestion は反映の操作 opID の、契約の実行 runID・待ちの見分け key の開いている問いを返す。無ければ draft から 1 件立てる
+// （同じ待ちを何回回しても 1 件）。別の実行・別の待ちの開いている問いは、advanced で閉じてから立てる。
+func (s *Store) ensureOperationQuestion(ctx context.Context, opID, runID int64, key string, draft operationQuestionDraft, at time.Time) (*OperationQuestion, error) {
+	var q *OperationQuestion
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		var err error
+		if q, err = loadOpenOperationQuestionInTx(ctx, tx, opID); err != nil {
+			return err
+		}
+		if q != nil && (q.ContractRunID != runID || q.waitKey != key) {
+			if err := closeOperationQuestionsTx(ctx, tx, opID, OperationQuestionClosedAdvanced, at); err != nil {
+				return err
+			}
+			q = nil
+		}
+		if q != nil {
+			return nil
+		}
+		raw, err := json.Marshal(draft.options)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO operation_question (operation_id, contract_run_id, reason, options, raised_at, wait_key) VALUES (?, ?, ?, ?, ?, ?)`,
+			opID, runID, draft.reason, string(raw), formatTimestamp(at), key); err != nil {
+			return err
+		}
+		q, err = loadOpenOperationQuestionInTx(ctx, tx, opID)
+		return err
+	})
+	if err = classifyReadWriteErr(err); err != nil {
+		return nil, err
+	}
+	return q, nil
 }

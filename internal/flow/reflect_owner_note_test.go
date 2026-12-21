@@ -2,6 +2,7 @@ package flow
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -254,6 +255,54 @@ func TestFailedReflectRunsCarryTheFailureInTheContractOutput(t *testing.T) {
 			}
 			if !strings.Contains(doc.Failure.OutputTail, c.wantTail) {
 				t.Errorf("output_tail = %q, want it to contain %q", doc.Failure.OutputTail, c.wantTail)
+			}
+		})
+	}
+}
+
+// core が組み立てる owner_note の見本（internal/core/owner_note_test.go が固定する）を、そのまま入力にして、上げるフロー 2 本で、衝突を直すステップ
+// （land-sync-resolve）と検査の失敗を直すステップ（promotion-fix）の入力に届くことを確かめる。区画の見出し・印の行・改行・引用符も壊れない。
+func TestComposedOwnerNoteReachesTheFixSteps(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "owner-note-composed.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := string(raw)
+	for _, fl := range promotionFlows() {
+		t.Run(fl.name+"/sync-resolve", func(t *testing.T) {
+			p := newConflictLinuxCIRun(t, fl.codex)
+			f := p.f
+			p.armLinuxCI("success")
+			p.startWith("owner_note=" + note)
+			f.waitGate(p.id, "review")
+			writeFile(t, filepath.Join(f.repo, "version.txt"), "main=73\n", 0644)
+			git(t, f.repo, "add", "version.txt")
+			git(t, f.repo, "commit", "-qm", "main version")
+			git(t, f.repo, "push", "-q", "origin", "main")
+			f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+			out := map[string]any{"outcome": "failure", "summary": failedReflectAIReason}
+			if fl.codex {
+				p.cx.respond(1, out)
+			} else {
+				f.respond(1, claudeStructured(out, 0.2))
+			}
+			f.landByResume(p.id, p.head)
+			waitEnd(f, p.id) // 衝突を直せずに失敗で終わる
+			got := p.fixPrompt(1)
+			if !carriesText(t, got, note) {
+				t.Errorf("the conflict step was not given the composed owner_note:\n%s", got)
+			}
+		})
+		t.Run(fl.name+"/promotion-fix", func(t *testing.T) {
+			p := newPromotionRun(t, fl.codex)
+			p.fixer(1, true)
+			p.startWith("owner_note=" + note)
+			p.failedWait()
+			p.answerWithNote("fix", "")
+			p.f.waitGate(p.id, "review")
+			got := p.fixPrompt(1)
+			if !carriesText(t, got, note) {
+				t.Errorf("the fix step was not given the composed owner_note:\n%s", got)
 			}
 		})
 	}
