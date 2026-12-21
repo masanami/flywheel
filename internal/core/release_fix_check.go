@@ -13,6 +13,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -36,15 +37,105 @@ type releaseFixMove struct {
 	// origin は見分けの起点（通した中身 fix_verified_ref があればそれ、無ければ承認した中身）。outcome が fixMoveProceed のときだけ入る。
 	// いまの中身が起点と違えば、起点から取り込みだけで動いた中身（その起点のチェックを、取り込んだ後の先頭の根拠にできる）。
 	origin string
+	// detail は outcome が fixMoveContentChanged のとき、確かめに回せなかった理由（記録を根拠に広げた見分けだけ。無ければ空）。
+	detail string
 }
 
-// fixRejectedDetail は、確かめが通らなかった中身で head_changed にした試行の記録の詳細。
-func fixRejectedDetail(ref string) string {
-	return fmt.Sprintf("the conflict-fix check did not pass for %s", ref)
+// fixRejectedDetail は、確かめが通らなかった中身で head_changed にした試行の記録の詳細。reason は確かめが書いた、何が変わったか・なぜ確かめられなかったか（無ければ空）。
+func fixRejectedDetail(ref, reason string) string {
+	d := fmt.Sprintf("the conflict-fix check did not pass for %s", ref)
+	if reason != "" {
+		d += ": " + reason
+	}
+	return d
+}
+
+// 直しの種類（作業ログ conflict_fix_passed・conflict_fix_rejected の after の kind）。
+const (
+	// fixKindConflict は、既定ブランチの取り込みで直したファイルだけ（衝突の解消）。
+	fixKindConflict = "conflict_fix"
+	// fixKindCheck は、普通のコミットを含む（検査の失敗の直し。取り込み・衝突の解消が混ざってよい）。
+	fixKindCheck = "check_fix"
+)
+
+func fixKindOf(ch HeadChange) string {
+	if ch.Kind == HeadChangeFixCommits {
+		return fixKindCheck
+	}
+	return fixKindConflict
+}
+
+// fixFileNames は、確かめた差分（衝突の解消のファイルと、直しのコミットのファイル）の名前を、現れた順に重複なく返す（無ければ空のスライス。nil でない）。
+func fixFileNames(ch HeadChange) []string {
+	out := conflictFixFileNames(ch.ConflictFixes)
+	seen := map[string]bool{}
+	for _, n := range out {
+		seen[n] = true
+	}
+	for _, c := range ch.FixCommits {
+		for _, f := range c.Files {
+			if !seen[f.Filename] {
+				seen[f.Filename] = true
+				out = append(out, f.Filename)
+			}
+		}
+	}
+	return out
+}
+
+// releaseFixRecords は、反映の操作 opID の「直す」と答えた記録のうち、最後の承認より後のものを古い順に返す（上げ直して実行が替わっても、同じ操作の記録は数える。
+// 別の操作の記録・承認し直す前の記録は数えない。オーナーの回答とスーパーバイザーの答えの両方）。承認の記録が無ければ空。
+func (s *Store) releaseFixRecords(ctx context.Context, opID int64) ([]OperationFixAnswer, error) {
+	var decidedAt sql.NullString
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT decided_at FROM approval WHERE operation_id = ? AND kind = ? AND decision = ? ORDER BY id DESC LIMIT 1`,
+			opID, string(ApprovalKindRelease), string(ApprovalDecisionApproved)).Scan(&decidedAt)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err = classifyReadWriteErr(err); err != nil {
+		return nil, err
+	}
+	approvedAt, err := parseTimestamp(decidedAt.String)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.OperationFixAnswers(ctx, formatOperationID(opID))
+	if err != nil {
+		return nil, err
+	}
+	var out []OperationFixAnswer
+	for _, a := range all {
+		if a.AnsweredAt.After(approvedAt) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// lastFixRejectedReason は、反映の操作 opID の確かめが ref を通さなかったときに残した理由（作業ログ conflict_fix_rejected の最後のもの）。無ければ空。
+func (s *Store) lastFixRejectedReason(ctx context.Context, opID int64, ref string) string {
+	var after sql.NullString
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT after FROM activity WHERE entity = 'operation' AND entity_id = ? AND action = ?
+			AND json_extract(after, '$.ref') = ? ORDER BY id DESC LIMIT 1`, opID, ActivityActionConflictFixRejected, ref).Scan(&after)
+	})
+	if err != nil || !after.Valid {
+		return ""
+	}
+	var a struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal([]byte(after.String), &a)
+	return a.Reason
 }
 
 // classifyFixMove は、対応する契約の実行 run があるときの、いまの中身 head の見分け。ストアは書かない。
-func (s *Store) classifyFixMove(ctx context.Context, opts ReleaseExecOptions, run *releaseRun, repo, base, approvedHead, head string) releaseFixMove {
+//
+// allowFixCommits が真（この操作に、最後の承認より後の「直す」の答えの記録がある）のとき、取り込み・衝突の解消のほかに普通のコミットが足されていても、
+// 検査の失敗の直しとして確かめ待ちにする（ClassifyHeadChangeWithFixes）。偽のときは、普通のコミットは中身の変更（承認を取り消す）のまま。
+func (s *Store) classifyFixMove(ctx context.Context, opts ReleaseExecOptions, run *releaseRun, repo, base, approvedHead, head string, allowFixCommits bool) releaseFixMove {
 	if r := run.row.FixRejectedRef; r != "" && head == r {
 		return releaseFixMove{outcome: fixMoveRejected}
 	}
@@ -58,13 +149,22 @@ func (s *Store) classifyFixMove(ctx context.Context, opts ReleaseExecOptions, ru
 	if head == origin {
 		return releaseFixMove{outcome: fixMoveProceed, origin: origin}
 	}
-	switch classifyContentMove(ClassifyHeadChange(ctx, opts.Compare, repo, base, origin, head)) {
+	classify := ClassifyHeadChange
+	if allowFixCommits {
+		classify = ClassifyHeadChangeWithFixes
+	}
+	ch := classify(ctx, opts.Compare, repo, base, origin, head)
+	switch classifyContentMove(ch) {
 	case contentMoveMergeInOnly:
 		return releaseFixMove{outcome: fixMoveProceed, origin: origin}
-	case contentMoveConflictFix:
+	case contentMoveConflictFix, contentMoveCheckFix:
 		return releaseFixMove{outcome: fixMoveConflictFix}
 	}
-	return releaseFixMove{outcome: fixMoveContentChanged}
+	mv := releaseFixMove{outcome: fixMoveContentChanged}
+	if allowFixCommits && ch.Detail != "" {
+		mv.detail = "the commits added after the approval cannot be sent to the fix check: " + ch.Detail
+	}
+	return mv
 }
 
 // applyReleaseFixWrites は結果を書く書き込み（finishReleaseAttempt）の中で、確かめ待ちの中身の記録（すでにあれば、いまの中身に改める）・
@@ -123,11 +223,20 @@ func (s *Store) writeReflectFix(ctx context.Context, tx *sql.Tx, rec *activityRe
 		}
 		return rec.record("operation", *sc.Target.OperationID, ActivityActionConflictFixPassed,
 			map[string]any{"ref": sc.PassedRef},
-			map[string]any{"ref": sc.PendingRef, "files": conflictFixFileNames(sc.Change.ConflictFixes), "run_id": r.RunID})
+			map[string]any{"ref": sc.PendingRef, "kind": fixKindOf(sc.Change), "files": fixFileNames(sc.Change), "run_id": r.RunID})
 	case J5VerdictNotMet, J5VerdictUncertain:
 		res, err := tx.ExecContext(ctx, `UPDATE contract_run SET fix_rejected_ref = ?, fix_pending_ref = NULL WHERE id = ? AND fix_pending_ref = ?`,
 			sc.PendingRef, rowID, sc.PendingRef)
-		return requireOneRow(res, err)
+		if err := requireOneRow(res, err); err != nil {
+			return err
+		}
+		why := r.Reason
+		if r.Verdict == J5VerdictUncertain && r.Question != "" && !r.LimitReached {
+			why = r.Reason + "（問い: " + r.Question + "）"
+		}
+		return rec.record("operation", *sc.Target.OperationID, ActivityActionConflictFixRejected,
+			map[string]any{"ref": sc.PassedRef},
+			map[string]any{"ref": sc.PendingRef, "kind": fixKindOf(sc.Change), "verdict": string(r.Verdict), "reason": why, "run_id": r.RunID})
 	}
 	return fmt.Errorf("%w: unknown verdict %q", ErrValidation, r.Verdict)
 }
