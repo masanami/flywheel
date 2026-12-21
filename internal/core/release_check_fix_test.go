@@ -298,6 +298,29 @@ func TestReleaseCheckFix_PendingRestartAfterTheRunEndedKeepsTheApproval(t *testi
 	}
 }
 
+// 「直す」の記録が、終わった古い契約の実行に結び付いていても、同じ反映の操作に新しい契約の実行があれば、記録は数える（記録は操作で数える）。
+// 新しい実行で普通のコミットが足された先頭は、確かめ待ちになり、承認は保たれる。
+func TestReleaseCheckFix_RecordOfAnEndedRunCountsForANewRunOfTheSameOperation(t *testing.T) {
+	t.Parallel()
+	f := newFixCheckFixture(t)
+	f.seed(t, checkFixAnswerAfter) // 記録は、いまある契約の実行（古い実行）に結び付く
+	f.sql(t, `UPDATE contract_run SET ended_at = '2026-09-26T00:00:00.000Z', external_run_id = external_run_id || '-old'`)
+	f.sql(t, `INSERT INTO contract_run (challenge_id, connector_id, external_run_id, start_run_id, task_id, state, summary, kind, operation_id, content_ref, land_ref, land_delivered, max_budget_usd, started_at, observed_at)
+		SELECT challenge_id, connector_id, replace(external_run_id, '-old', ''), start_run_id, task_id, 'waiting', summary, kind, operation_id, content_ref, land_ref, land_delivered, max_budget_usd, started_at, observed_at FROM contract_run WHERE ended_at IS NOT NULL`)
+	f.checkFixMove(f.head, "h1", "PATCH")
+	f.moveHeadTo("h1")
+	item := f.one(t)
+	var pending sql.NullString
+	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+		return tx.QueryRow(`SELECT fix_pending_ref FROM contract_run WHERE ended_at IS NULL`).Scan(&pending)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if item.Result != ExecutionResultWaitingFixCheck || f.opState(t) != "approved" || pending.String != "h1" {
+		t.Fatalf("item = %+v op = %s pending = %q", item, f.opState(t), pending.String)
+	}
+}
+
 // 見分けで差分を読めなかった理由は、承認待ちへ戻す試行の記録の詳細に残る。
 func TestReleaseCheckFix_UndeterminableDetailIsRecorded(t *testing.T) {
 	t.Parallel()
