@@ -49,7 +49,7 @@ func TestHistoryScaleReadsDoNotGrow(t *testing.T) {
 	type counts struct{ queries, rows int64 }
 	measure := func(runs, activity int) map[string]counts {
 		ws := initWorkspace(t)
-		coretest.SeedHistory(t, ws, coretest.HistoryInput{Challenges: 40, FinishedRuns: runs, ActivityRows: activity})
+		coretest.SeedHistory(t, ws, coretest.HistoryInput{Challenges: 40, FinishedRuns: runs, ActivityRows: activity, Connectors: true})
 		h := historyHandler(t, ws)
 		out := map[string]counts{}
 		for _, p := range historyAPIs {
@@ -71,6 +71,28 @@ func TestHistoryScaleReadsDoNotGrow(t *testing.T) {
 	}
 }
 
+// 状況の API の数えが、委譲の対象の選び・タスクの枠・起動の履歴の読み取りまで届いている（宣言があるので conn == nil で途中で返らない）。
+func TestHistoryScaleReachesLaunchHistory(t *testing.T) {
+	tr := coretest.UseQueryTrace(t)
+	ws := initWorkspace(t)
+	coretest.SeedHistory(t, ws, coretest.HistoryInput{Challenges: 40, FinishedRuns: 400, ActivityRows: 800, Connectors: true})
+	h := historyHandler(t, ws)
+	getHistoryAPI(t, h, "/api/v1/workspaces/w/status")
+	var launch, targets bool
+	for q := range tr.Stats().PerSQL {
+		flat := strings.Join(strings.Fields(q), " ")
+		if strings.Contains(flat, "kind = 'delegate' AND plan_version = ?") {
+			launch = true // 起動の履歴（委譲の run の窓）
+		}
+		if strings.Contains(flat, "FROM hold WHERE challenge_id = ?") {
+			targets = true
+		}
+	}
+	if !launch || !targets {
+		t.Fatalf("起動の履歴の読み取りに届いていない（窓の読み %v、保留の読み %v）", launch, targets)
+	}
+}
+
 var tableRef = regexp.MustCompile(`(?i)\b(?:FROM|JOIN)\s+(run|contract_run|activity)\b(?:\s+(?:AS\s+)?([a-z_][a-z_0-9]*))?`)
 
 var notAlias = map[string]bool{"where": true, "join": true, "on": true, "left": true, "inner": true, "order": true, "group": true, "limit": true, "using": true, "cross": true, "union": true}
@@ -79,7 +101,7 @@ var notAlias = map[string]bool{"where": true, "join": true, "on": true, "left": 
 func TestHistoryScaleNoFullScanOfRunOrActivity(t *testing.T) {
 	tr := coretest.UseQueryTrace(t)
 	ws := initWorkspace(t)
-	coretest.SeedHistory(t, ws, coretest.HistoryInput{Challenges: 40, FinishedRuns: 400, ActivityRows: 800})
+	coretest.SeedHistory(t, ws, coretest.HistoryInput{Challenges: 40, FinishedRuns: 400, ActivityRows: 800, Connectors: true})
 	h := historyHandler(t, ws)
 	for _, p := range historyAPIs {
 		getHistoryAPI(t, h, p)
@@ -109,7 +131,7 @@ func TestHistoryScaleNoFullScanOfRunOrActivity(t *testing.T) {
 				continue
 			}
 			// 終わっていない実行だけの部分索引は、終わった実行の件数によらない。
-			if strings.Contains(d, "idx_run_active_") {
+			if strings.Contains(d, "idx_run_active_") || strings.Contains(d, "idx_contract_run_active_") {
 				continue
 			}
 			t.Errorf("端から端まで読む段 %q: %s", d, strings.Join(strings.Fields(q), " "))
@@ -131,9 +153,9 @@ func TestHistoryScaleResponseTime(t *testing.T) {
 	for _, runs := range []int{60001, 120001} {
 		t.Run(fmt.Sprintf("%d", runs), func(t *testing.T) {
 			big := initWorkspace(t)
-			coretest.SeedHistory(t, big, coretest.HistoryInput{Challenges: 300, FinishedRuns: runs, ActivityRows: runs, OutputBytes: 4096})
+			coretest.SeedHistory(t, big, coretest.HistoryInput{Challenges: 300, FinishedRuns: runs, ActivityRows: runs, OutputBytes: 4096, Connectors: true})
 			small := initWorkspace(t)
-			coretest.SeedHistory(t, small, coretest.HistoryInput{Challenges: 30, FinishedRuns: 300, ActivityRows: 300})
+			coretest.SeedHistory(t, small, coretest.HistoryInput{Challenges: 30, FinishedRuns: 300, ActivityRows: 300, Connectors: true})
 			h := historyHandler(t, big, core.FleetWorkspace{Name: "small", Path: small})
 			for _, p := range historyAPIs {
 				for round := 1; round <= 2; round++ {

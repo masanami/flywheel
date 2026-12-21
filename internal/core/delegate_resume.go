@@ -119,6 +119,8 @@ type launchHistory struct {
 	AnswerRuns []runRow
 	// SendBacks は、スーパーバイザーの send_back の、結果が executed の対処の記録（古い順）。
 	SendBacks []sendBackRef
+	// foreign は、窓の読みで履歴に載せなかった、別のタスクの run の ID（保留の原因の run の判定用。forTask が使う）。
+	foreign map[int64]bool
 }
 
 // forTask は履歴を、タスク taskID（"T-<n>"）の単位に絞った写しを返す。あるタスクの失敗・差し戻し・保留が、
@@ -129,6 +131,9 @@ func (h *launchHistory) forTask(taskID string) *launchHistory {
 	mine := func(r runRow) bool { return r.TaskID == nil || *r.TaskID == taskID }
 	out := &launchHistory{}
 	other := map[int64]bool{} // 別のタスクの run の ID（保留の原因の判定用）
+	for id := range h.foreign {
+		other[id] = true
+	}
 	for _, rs := range [][]runRow{h.Runs, h.Verifications, h.AnswerRuns} {
 		for _, r := range rs {
 			if !mine(r) {
@@ -173,7 +178,13 @@ type historyReads struct {
 	planVersion int64
 	// noOutputs が真なら、J5・回答の元の run も出力を読まない（履歴の run の結果・時刻・ID だけを見る呼び出し用）。
 	noOutputs bool
+	// taskID が 0 でなければ（かつ planVersion も付いていれば）、そのタスク・その計画の版の履歴だけを、新しい方から必要な分だけ読む
+	// （loadLaunchHistoryWindow）。呼び出し側は、後で forTask で同じタスクに絞る。
+	taskID int64
 }
+
+// launchHistoryChunk は、起動の履歴の窓が一度に読む委譲の run の件数。
+const launchHistoryChunk = 4
 
 // lightRunSelectColumns は runSelectColumns の output・error を NULL に置き換えたもの（列を選ばない）。
 var lightRunSelectColumns = strings.Replace(runSelectColumns, "output, error,", "NULL, NULL,", 1)
@@ -207,6 +218,9 @@ func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*lau
 }
 
 func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, reads *historyReads) (*launchHistory, error) {
+	if reads != nil && reads.taskID > 0 && reads.planVersion > 0 && !reads.noOutputs {
+		return loadLaunchHistoryWindow(ctx, tx, challengeID, reads)
+	}
 	h := &launchHistory{}
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND kind = 'delegate' ORDER BY id ASC`, challengeID)
 	if err != nil {
@@ -295,6 +309,13 @@ func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, r
 		return nil, err
 	}
 
+	h.Holds, err = loadHoldRefs(ctx, tx, challengeID)
+	return h, err
+}
+
+// loadHoldRefs は課題の保留（id 昇順）を読む。
+func loadHoldRefs(ctx context.Context, tx *sql.Tx, challengeID int64) ([]holdRef, error) {
+	var holds []holdRef
 	hrows, err := tx.QueryContext(ctx,
 		`SELECT id, question, run_id, answer, answered_at, raised_at, task_id, answered_by, answered_channel, answered_verification, `+retriedFailureLimitSQL+` FROM hold WHERE challenge_id = ? ORDER BY id ASC`,
 		string(StopKindDelegateStopped), challengeID)
@@ -337,9 +358,9 @@ func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, r
 		if ref.RaisedAt, err = parseTimestamp(raisedAtText); err != nil {
 			return nil, err
 		}
-		h.Holds = append(h.Holds, ref)
+		holds = append(holds, ref)
 	}
-	return h, hrows.Err()
+	return holds, hrows.Err()
 }
 
 // loadSendBackRefs は課題の、結果が executed の send_back の対処の記録を古い順に返す。

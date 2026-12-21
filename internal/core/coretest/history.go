@@ -3,7 +3,10 @@ package coretest
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +14,32 @@ import (
 	"github.com/masanami/flywheel/internal/core/internal/store"
 )
 
-// fixedRunsPerExhausted は、枠を使い切った進行中の課題が持つ終わった実行の数（FinishedRuns によらず固定）。
-const fixedRunsPerExhausted = 5
+// HistoryRepo・HistoryOperation は、SeedHistory が種の計画のタスクに書くリポジトリと操作（Connectors が真なら置く connectors.json と合う）。
+const (
+	HistoryRepo      = "r-repo"
+	HistoryOperation = "impl-op"
+)
+
+const historyConnectors = `{"version": 1,
+  "connectors": [{"id": "harness", "form": "plugin", "permission_mode": "acceptEdits", "operations": [
+    {"id": "impl-op", "invocation": "/h:impl {issue_number}", "interactive": false, "child_may_decide": true, "artifacts": "pr"}]}],
+  "repos": [{"name": "r-repo", "remote": "o/r", "default_branch": "main", "connector": "harness"}]}`
+
+// historySpec は、承認済みの計画の構造化した出力（タスク 1 件。検査を通る形）。implUSD・reviewUSD はタスクの枠。
+func historySpec(implUSD, reviewUSD float64) string {
+	b, _ := json.Marshal(map[string]any{
+		"verdict": "plan", "summary": "要約", "topics": []any{}, "uses_integration": false, "size": "M",
+		"done_criteria": "達成条件", "budget_impl_usd": nil, "budget_review_usd": nil, "cross_repo": false,
+		"related_repos": []string{}, "question": nil,
+		"expected":  []any{map[string]any{"kind": "cli", "scene": "場面", "before": "前", "after": "後"}},
+		"non_goals": []string{"範囲外"}, "figure": "graph TD; A-->B",
+		"tasks": []any{map[string]any{
+			"key": "t1", "title": "タスク", "body": "b", "done_criteria": "d", "non_goals": []string{}, "depends_on": []string{},
+			"repo": HistoryRepo, "operation": HistoryOperation, "budget_impl_usd": implUSD, "budget_review_usd": reviewUSD,
+		}},
+	})
+	return string(b)
+}
 
 // HistoryInput は、終わった実行と済んだ作業ログを大量に持つストアの形。
 // 課題は Challenges 件で、先頭の半分を完了（done）、残りを進行中・検証中・分類済みに分ける。
@@ -22,6 +49,9 @@ type HistoryInput struct {
 	FinishedRuns int // 終わった実行の数
 	ActivityRows int // 済んだ作業ログの数
 	OutputBytes  int // 実行 1 件の出力の大きさ（0 なら 4096）
+	// Connectors が真なら、種の計画のタスクと合う connectors.json（リポジトリ HistoryRepo・操作 HistoryOperation）を置く
+	// （サイクルの数えが、委譲の対象の選びから起動の履歴の読み取りまで通る）。
+	Connectors bool
 }
 
 // SeedHistory は、HistoryInput の形の記録を直接 SQL でストアへ足す（過去の記録の書き換えはしない。
@@ -36,6 +66,11 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 		in.OutputBytes = 4096
 	}
 	output := strings.Repeat("x", in.OutputBytes)
+	if in.Connectors {
+		if err := os.WriteFile(filepath.Join(workspace, ".flywheel", "connectors.json"), []byte(historyConnectors), 0o644); err != nil {
+			t.Fatalf("coretest: SeedHistory: %v", err)
+		}
+	}
 	db := openExisting(t, workspace)
 	defer func() { _ = db.Close() }()
 	base := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
@@ -92,10 +127,10 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 			if status == "in_progress" {
 				inProgressN++
 			}
-			spec := `{"uses_integration":false,"tasks":[{"key":"t1","title":"タスク","body":"b","done_criteria":"d","budget_impl_usd":10,"budget_review_usd":5}]}`
+			spec := historySpec(10, 5)
 			if tight {
 				exhausted = append(exhausted, cid)
-				spec = `{"uses_integration":false,"tasks":[{"key":"t1","title":"タスク","body":"b","done_criteria":"d","budget_impl_usd":0.001,"budget_review_usd":0.001}]}`
+				spec = historySpec(0.001, 0.001)
 			} else {
 				openLive = append(openLive, cid)
 			}
@@ -122,12 +157,17 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 			return err
 		}
 		defer func() { _ = stmt.Close() }()
-		total := in.FinishedRuns + len(exhausted)*fixedRunsPerExhausted
+		// 枠を使い切った進行中の課題の実行（委譲と J5）も、FinishedRuns に合わせて増やす（件数に比例する読み取りを避けない）。
+		perExhausted := 5
+		if len(exhausted) > 0 {
+			perExhausted += in.FinishedRuns / len(exhausted) / 2
+		}
+		total := in.FinishedRuns + len(exhausted)*perExhausted
 		for i := 0; i < total; i++ {
 			// 実行は完了した課題と、枠に余裕のある進行中の課題へ半々に配る。枠を使い切った課題には、先頭で固定の件数だけ置く。
 			var cid int64
 			switch {
-			case i < len(exhausted)*fixedRunsPerExhausted:
+			case i < len(exhausted)*perExhausted:
 				cid = exhausted[i%len(exhausted)]
 			case i%2 == 0 && len(doneIDs) > 0:
 				cid = doneIDs[(i/2)%len(doneIDs)]
@@ -139,7 +179,7 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 				kind, judgment = "judgment", "J5"
 			}
 			var planVersion, taskID any
-			if tid, ok := liveTask[cid]; ok && kind == "delegate" {
+			if tid, ok := liveTask[cid]; ok {
 				planVersion, taskID = 1, tid
 			}
 			bucket := "impl"
@@ -149,6 +189,9 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 			result, errText := "succeeded", any(nil)
 			if i%7 == 0 {
 				result, errText = "failed", "seed error "+strings.Repeat("e", 200)
+			}
+			if _, live := liveTask[cid]; live && kind == "judgment" {
+				result = "errored" // 進行中の課題の J5 は、差し戻しの数えが読む succeeded にならない
 			}
 			if _, err := stmt.Exec(cid, kind, judgment, planVersion, taskID, fmt.Sprintf("seed-%d", i), ts(i), ts(i), ts(i+1), result, bucket, int64(1000+i%50), output, errText); err != nil {
 				return err
