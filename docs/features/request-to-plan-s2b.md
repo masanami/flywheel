@@ -1642,6 +1642,7 @@ N は、渡した問いの件数。`spec_question` のほかの行は、S2b-2 �
 - 答えの要素（`kind` が `answer`）の `by` は、`owner` か `supervisor`。`supervisor` の要素は、`basis` に 1 件以上の根拠（`path` はワークスペースの根からの相対のパス・`locator` は節や行の手がかり）を持つ。
 - 添え書きの要素（`kind` が `note`）: `attempt`・`question`（空の文字列）・`answer`（添え書きの文）・`by`（`owner`）・`basis`（空の配列）。
 - 課題の詳細の `spec_draft` の項目の数（11）は変えない。
+- 課題の詳細（画面の詳細の口と `flywheel show --json` の `challenge`）に、`spec_draft` と別の鍵 `spec_rounds` を足す。下書きづくりの実行（`contract_run` の `kind` が `spec`）を古い順に読み、記録のある実行ごとに 1 要素: `attempt`（何回目の下書きか。実行を古い順に 1 から数えた位置）・`unasked`（問いにしなかった点。要素は `kind`〔`writing`・`implementation`・`minor`〕・`kind_label`〔書き方・実装する AI に任せる点・軽い指摘〕・`section`・`point`・`note`）・`unasked_unreadable`（`spec_unasked` の形が壊れていて読めなかったとき真）・`second_critique`（2 人目の批評の記録。`rounds`〔走った回数〕・`replaced`〔別の会社の AI が使えず代わりの批評で行った回数〕・`reasons`〔代えた理由。結果の種類の名前〕・`text`〔読む人に見せる 1 文〕。批評のステップが走らなかった実行は `null`）。2 人目の批評の記録は、AI の自己申告でなく、ステップの記録（どのステップが走り、どの結果だったか）から出す。`spec_unasked` もステップも無い実行（古い実行・`spec-draft-v2`）は要素を出さない。ストアの表・列は足さない。画面は、たたんだ節「問いにしなかった点」に出し、オーナーの待ちの一覧・件数・通知には足さない。
 
 ### 文面のファイルの形（S2b-2 の後）
 

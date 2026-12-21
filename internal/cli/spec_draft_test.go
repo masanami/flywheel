@@ -113,3 +113,57 @@ func TestShowText_SpecBaseLineEscapesControlCharacters(t *testing.T) {
 		t.Errorf("a newline in the spec base path broke the line:\n%s", got)
 	}
 }
+
+func TestWriteSpecRounds_TextShowsPointsCritiqueAndEscapesControls(t *testing.T) {
+	var b strings.Builder
+	writeSpecRounds(&b, nil)
+	if b.Len() != 0 {
+		t.Fatalf("empty rounds wrote %q", b.String())
+	}
+	writeSpecRounds(&b, []core.SpecDraftRound{
+		{Attempt: 1, Unasked: []core.SpecUnaskedPoint{{Kind: core.SpecUnaskedWriting, Section: "背景\x1b[2J", Point: "ゆれ", Note: "揃える"}},
+			SecondCritique: &core.SpecSecondCritique{Rounds: 1, Replaced: 1, Text: "2 人目の批評は Claude で行った（Codex が使えなかったため）"}},
+		{Attempt: 2, UnaskedUnreadable: true},
+	})
+	got := b.String()
+	for _, want := range []string{"1 回目の下書き", "2 人目の批評は Claude で行った（Codex が使えなかったため）", "[書き方]", "ゆれ", "補足: 揃える", "2 回目の下書き", "読めなかった"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("text lacks %q: %q", want, got)
+		}
+	}
+	if strings.Contains(got, "\x1b") {
+		t.Errorf("control character not escaped: %q", got)
+	}
+}
+
+// 実際の記録（contract_run・contract_run_step。Codex が主のフローの実行が残す形）から、flywheel show のテキストと --json まで届く。
+func TestShow_SpecRoundsFromStoredRunAndSteps(t *testing.T) {
+	t.Parallel()
+	ws := initializedWorkspace(t)
+	runJSON(t, ws, "create", "--title", "draft")
+	coretest.InsertContractRun(t, ws, 1, "tool", "ext-spec", "succeeded")
+	facts := `{"spec_questions":"[]","spec_unasked":"[{\"kind\":\"implementation\",\"note\":\"補足の文\",\"point\":\"並びの順\",\"section\":\"画面\"}]"}`
+	coretest.Exec(t, ws, `UPDATE contract_run SET kind = 'spec', flow = 'spec-draft-codex', facts = ? WHERE id = 1`, facts)
+	for i, st := range []struct{ step, outcome, engine string }{
+		{"write", "ok", "codex"}, {"consistency", "ok", "codex"}, {"implementability", "step_error", "claude"},
+		{"implementability-fallback", "ok", "codex"}, {"critique", "ok", "codex"},
+	} {
+		coretest.Exec(t, ws, `INSERT INTO contract_run_step (contract_run_id, seq, step, kind, attempt, state, outcome, started_at, engine) VALUES (1, ?, ?, 'llm', 1, 'finished', ?, '2026-01-01T00:00:00Z', ?)`,
+			i+1, st.step, st.outcome, st.engine)
+	}
+	text := showTextOf(t, ws, "C-1")
+	for _, want := range []string{"1 回目の下書き", "2 人目の批評は Codex で行った（Claude が使えなかったため）", "[実装する AI に任せる点] 画面: 並びの順", "補足: 補足の文"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("show text lacks %q:\n%s", want, text)
+		}
+	}
+	doc := runJSON(t, ws, "show", "C-1")
+	rounds, _ := doc["challenge"].(map[string]any)["spec_rounds"].([]any)
+	if len(rounds) != 1 {
+		t.Fatalf("spec_rounds = %v", rounds)
+	}
+	r := rounds[0].(map[string]any)
+	if r["second_critique"].(map[string]any)["replaced"] != float64(1) || len(r["unasked"].([]any)) != 1 {
+		t.Fatalf("round = %v", r)
+	}
+}
