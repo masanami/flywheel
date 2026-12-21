@@ -30,6 +30,7 @@ func TestQuestionTitleLegacyCompatibility(t *testing.T) {
 	}
 	for v := 65; v < holdExplanationSchemaVersion; v++ {
 		t.Run(strconv.Itoa(v), func(t *testing.T) {
+			t.Parallel()
 			ws := coretest.LegacyQuestionWorkspace(t, v)
 			db, err := store.OpenExisting(storeDBPath(ws), ms[:v])
 			if err != nil {
