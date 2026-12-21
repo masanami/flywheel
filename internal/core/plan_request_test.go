@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -110,6 +111,7 @@ func TestJ2LenientOutputSchema_DropsOnlyTheBriefAndRequestLimits(t *testing.T) {
 	diff := props["request_differences"].(map[string]any)
 	delete(diff, "maxItems")
 	delete(diff["items"].(map[string]any)["properties"].(map[string]any)["text"].(map[string]any), "maxLength")
+	delete(props["request_decision_changed"].(map[string]any), "type")
 	if !reflect.DeepEqual(strict, lenient) {
 		t.Errorf("lenient schema = %v, want %v", lenient, strict)
 	}
@@ -393,5 +395,138 @@ func TestRequestFields_ExpandDoesNotCarryThem(t *testing.T) {
 	}
 	if strings.Contains(v.Spec, "request_") {
 		t.Errorf("the addition recorded them: %s", v.Spec)
+	}
+}
+
+// ---- request_decision_changed（作り直しで要求の文書の決定を変えたか）----
+
+// decisionChangedOutput は、request_decision_changed を指定の値にした plan の出力（nil なら欄を足さない）。
+func decisionChangedOutput(v any) []byte {
+	return j2OutputFor(false, func(m map[string]any) {
+		m["tasks"] = []any{j2TestTask("t1", "harness-repo", "brief")}
+		m["summary"] = "方針の文"
+		if v != nil {
+			m["request_decision_changed"] = v
+		}
+	})
+}
+
+// latestPlanDecisionChanged は課題の最新の計画の版の記録から、真・偽・記録なし（nil）を読む。
+func latestPlanDecisionChanged(t *testing.T, f *j2Fixture, id string) *bool {
+	t.Helper()
+	var pv *PlanView
+	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+		cid, ok := parseChallengeID(id)
+		if !ok {
+			t.Fatalf("bad challenge id %q", id)
+		}
+		var err error
+		pv, err = loadPlanView(context.Background(), tx, cid, nil)
+		return err
+	}); err != nil || pv == nil {
+		t.Fatalf("loadPlanView = %v, %v", pv, err)
+	}
+	return pv.RequestDecisionChanged
+}
+
+func TestJ2OutputSchema_RequestDecisionChangedIsOptionalNullableBoolean(t *testing.T) {
+	t.Parallel()
+	var schema map[string]any
+	if err := json.Unmarshal(j2OutputSchema(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	got := schema["properties"].(map[string]any)["request_decision_changed"].(map[string]any)["type"]
+	if !reflect.DeepEqual(got, []any{"boolean", "null"}) {
+		t.Errorf("type = %v, want boolean or null", got)
+	}
+	for _, r := range schema["required"].([]any) {
+		if r == "request_decision_changed" {
+			t.Error("request_decision_changed must not be required")
+		}
+	}
+}
+
+// 真・偽は、実際の検査と登録の経路（要求の文書がある課題）を通って計画の記録に残り、読み取りが真・偽として返す。
+func TestRequestDecisionChanged_TrueAndFalseAreRecordedAndRead(t *testing.T) {
+	t.Parallel()
+	for _, want := range []bool{true, false} {
+		f := newJ2Fixture(t)
+		p := writeRequestFile(t, f.s.Workspace(), "r.md", "# 要求\n決めたこと")
+		ch, err := f.s.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "withdoc", RequestFile: &p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.ClassifyChallenge(context.Background(), ChannelCLI, ch.ID, ClassifyInput{Priority: "P1"}); err != nil {
+			t.Fatal(err)
+		}
+		_, spec := requestAfterRun(t, f, ch.ID, decisionChangedOutput(want))
+		if string(spec["request_decision_changed"]) != map[bool]string{true: "true", false: "false"}[want] {
+			t.Errorf("recorded = %s, want %v", spec["request_decision_changed"], want)
+		}
+		if got := latestPlanDecisionChanged(t, f, ch.ID); got == nil || *got != want {
+			t.Errorf("read = %v, want %v", got, want)
+		}
+	}
+}
+
+// 欄が無い・null・形が違う出力でも計画は登録され、記録なしと読める（形が違う値は記録から除く）。
+func TestRequestDecisionChanged_AbsentNullOrWrongShapeIsNoRecord(t *testing.T) {
+	t.Parallel()
+	for name, v := range map[string]any{"absent": nil, "null": json.RawMessage("null"), "string": "yes", "number": 1, "array": []any{true}, "object": map[string]any{"a": true}} {
+		f := newJ2Fixture(t)
+		p := writeRequestFile(t, f.s.Workspace(), "r.md", "# 要求")
+		ch, err := f.s.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "withdoc", RequestFile: &p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.ClassifyChallenge(context.Background(), ChannelCLI, ch.ID, ClassifyInput{Priority: "P1"}); err != nil {
+			t.Fatal(err)
+		}
+		_, spec := requestAfterRun(t, f, ch.ID, decisionChangedOutput(v))
+		if got := latestPlanDecisionChanged(t, f, ch.ID); got != nil {
+			t.Errorf("%s: read = %v, want no record", name, *got)
+		}
+		if _, ok := spec["request_decision_changed"]; ok && name != "null" {
+			t.Errorf("%s: the field stays in the recorded output: %s", name, spec["request_decision_changed"])
+		}
+	}
+	// 型の違いで出力ごと不正にならない（検査の経路）。
+	for _, v := range []any{"yes", 1, []any{true}} {
+		if _, reason := validateJ2OutputReason(decisionChangedOutput(v), j2TestContext(t, false)); reason != "" {
+			t.Errorf("value %v made the whole output invalid: %s", v, reason)
+		}
+	}
+}
+
+// 要求の文書が無い課題では、真か偽が書かれていても記録に残さず、記録なしになる。
+func TestRequestDecisionChanged_NoRequestDocumentIsNoRecord(t *testing.T) {
+	t.Parallel()
+	for _, v := range []bool{true, false} {
+		f := newJ2Fixture(t)
+		ch := f.newClassified(t, "nodoc", "P1")
+		_, spec := requestAfterRun(t, f, ch.ID, decisionChangedOutput(v))
+		if _, ok := spec["request_decision_changed"]; ok {
+			t.Errorf("%v: recorded for a challenge without a request document: %s", v, spec["request_decision_changed"])
+		}
+		if got := latestPlanDecisionChanged(t, f, ch.ID); got != nil {
+			t.Errorf("%v: read = %v, want no record", v, *got)
+		}
+	}
+}
+
+// この欄を持たない前の計画の記録は、記録なしと読める。
+func TestRequestDecisionChanged_RecordWithoutTheFieldIsNoRecord(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{`{"verdict":"plan","summary":"古い形"}`, `{"request_decision_changed":null}`} {
+		var out j2RawOutput
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			t.Fatal(err)
+		}
+		if got := parseRequestDecisionChanged(out.RequestDecisionChanged); got != nil {
+			t.Errorf("%s: read = %v, want no record", raw, *got)
+		}
+	}
+	if got := parseRequestDecisionChanged(json.RawMessage("true")); got == nil || !*got {
+		t.Error("true must read as true")
 	}
 }
