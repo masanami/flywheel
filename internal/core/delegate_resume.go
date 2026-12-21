@@ -181,6 +181,10 @@ type historyReads struct {
 	// taskID が 0 でなければ（かつ planVersion も付いていれば）、そのタスク・その計画の版の履歴だけを、新しい方から必要な分だけ読む
 	// （loadLaunchHistoryWindow）。呼び出し側は、後で forTask で同じタスクに絞る。
 	taskID int64
+	// window が真なら、taskID が 0 でも窓の読みにする（タスクの行を持たない過去の課題の単位の読み。task_id が NULL の行だけが対象）。
+	window bool
+	// reworkLimit が 0 でなければ、J5 の窓は、差し戻しの数えがこの上限に達した所で読むのをやめうる（loadJ5Window）。
+	reworkLimit int
 }
 
 // launchHistoryChunk は、起動の履歴の窓が一度に読む委譲の run の件数。
@@ -218,7 +222,7 @@ func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*lau
 }
 
 func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, reads *historyReads) (*launchHistory, error) {
-	if reads != nil && reads.taskID > 0 && reads.planVersion > 0 && !reads.noOutputs {
+	if reads != nil && (reads.taskID > 0 || reads.window) && reads.planVersion > 0 && !reads.noOutputs {
 		return loadLaunchHistoryWindow(ctx, tx, challengeID, reads)
 	}
 	h := &launchHistory{}

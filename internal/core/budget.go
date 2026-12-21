@@ -237,7 +237,7 @@ func listBudgetExhausted(ctx context.Context, tx *sql.Tx, agent *AgentDeclaratio
 		histories := map[int64]*launchHistory{}
 		lazyHistory := func(taskID int64) (*launchHistory, error) {
 			if histories[taskID] == nil {
-				h, herr := loadLaunchHistoryWith(ctx, tx, cid, &historyReads{planVersion: int64(plan.Version), taskID: taskID})
+				h, herr := loadLaunchHistoryWith(ctx, tx, cid, &historyReads{planVersion: int64(plan.Version), taskID: taskID, window: true, reworkLimit: agent.ReworkLimit})
 				if herr != nil {
 					return nil, herr
 				}

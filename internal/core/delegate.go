@@ -109,7 +109,11 @@ func (in DelegateInput) historyReads(planVersion int, taskID int64) *historyRead
 	if !in.countOnly {
 		return nil
 	}
-	return &historyReads{planVersion: int64(planVersion), taskID: taskID}
+	r := &historyReads{planVersion: int64(planVersion), taskID: taskID}
+	if in.AgentDecl != nil {
+		r.reworkLimit = in.AgentDecl.ReworkLimit
+	}
+	return r
 }
 
 // DelegateInput は Store.RunDelegation の入力。

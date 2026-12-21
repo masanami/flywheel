@@ -50,31 +50,48 @@ func loadPendingReconcileRetryWith(ctx context.Context, tx *sql.Tx, cid int64, c
 	if err != nil {
 		return nil, err
 	}
-	var reads *historyReads
-	if countOnly {
-		reads = &historyReads{noOutputs: true}
+	// 判定に要るのは、最後の委譲の run・その後の J5 の有無・保留だけ。課題のすべての実行は読まない。
+	var lastID int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND kind = 'delegate' ORDER BY id DESC LIMIT 1`, cid).Scan(&lastID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && lastID != runID.Int64) {
+		return nil, nil
 	}
-	h, err := loadLaunchHistoryWith(ctx, tx, cid, reads)
 	if err != nil {
 		return nil, err
 	}
-	if len(h.Runs) == 0 {
+	var lastp *runRow
+	if countOnly {
+		lastp, err = loadRunByIDLight(ctx, tx, lastID)
+	} else {
+		lastp, err = loadRunByID(ctx, tx, lastID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if lastp == nil {
 		return nil, nil
 	}
-	last := h.Runs[len(h.Runs)-1]
-	if runIntID(last) != runID.Int64 || last.EndedAt == nil || last.Result != RunResultSucceeded {
+	last := *lastp
+	if last.EndedAt == nil || last.Result != RunResultSucceeded {
 		return nil, nil
 	}
-	for _, v := range h.Verifications {
-		if runIntID(v) > runID.Int64 {
-			return nil, nil
-		}
+	var laterJ5 int
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM run WHERE challenge_id = ? AND kind = 'judgment' AND judgment = 'J5' AND id > ?)`,
+		cid, runID.Int64).Scan(&laterJ5); err != nil {
+		return nil, err
+	}
+	if laterJ5 != 0 {
+		return nil, nil
+	}
+	holds, err := loadHoldRefs(ctx, tx, cid)
+	if err != nil {
+		return nil, err
 	}
 	closedByMark, err := holdsClosedByAction(ctx, tx, cid, mark)
 	if err != nil {
 		return nil, err
 	}
-	for _, hd := range h.Holds {
+	for _, hd := range holds {
 		if closedByMark[hd.ID] {
 			continue
 		}

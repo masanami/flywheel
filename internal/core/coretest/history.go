@@ -41,6 +41,25 @@ func historySpec(implUSD, reviewUSD float64) string {
 	return string(b)
 }
 
+// launchHistoryChunkForSeed は、core の窓の読みが一度に読む件数（launchHistoryChunk）。種は、これを超える J5 を進行中の課題へ置く。
+const launchHistoryChunkForSeed = 4
+
+// historyJ5NotMet・historyJ5Met は、進行中の課題の J5 の run に置く、検査を通る出力。
+const (
+	historyJ5NotMet = `{"verdict":"not_met","reason":"理由","feedback":"直すこと"}`
+	historyJ5Met    = `{"verdict":"met","reason":"理由"}`
+)
+
+// historyTasklessSpec は、タスクの行を持たない過去の課題の計画の出力（課題の単位の枠を持つ）。
+func historyTasklessSpec() string {
+	b, _ := json.Marshal(map[string]any{
+		"verdict": "plan", "summary": "要約", "topics": []any{}, "uses_integration": false, "size": "M",
+		"done_criteria": "達成条件", "budget_impl_usd": 0.001, "budget_review_usd": 0.001, "cross_repo": false,
+		"related_repos": []string{}, "question": nil,
+	})
+	return string(b)
+}
+
 // HistoryInput は、終わった実行と済んだ作業ログを大量に持つストアの形。
 // 課題は Challenges 件で、先頭の半分を完了（done）、残りを進行中・検証中・分類済みに分ける。
 // 終わった実行は完了した課題と進行中の課題の両方に配る。
@@ -150,6 +169,27 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 			}
 			liveTask[cid] = tid
 		}
+		// タスクの行を持たない過去の課題（見直し前の計画。課題の単位の枠）。枠を使い切る額にして、予算の判定が課題の単位の履歴の読みへ落ちる形にする。
+		// 実行は、枠を使い切った課題と同じく FinishedRuns に合わせて増やす（task_id は NULL、計画の版は 1）。
+		tasklessSpec := historyTasklessSpec()
+		taskless := map[int64]bool{}
+		for i := 0; i < 4; i++ {
+			res, err := tx.Exec(`INSERT INTO challenge (title, status, reporter, created_at, updated_at) VALUES (?, 'in_progress', 'seed', ?, ?)`,
+				fmt.Sprintf("過去の課題 %d", i), ts(i), ts(i))
+			if err != nil {
+				return err
+			}
+			cid, _ := res.LastInsertId()
+			if _, err := tx.Exec(`INSERT INTO task_plan (challenge_id, version, body, created_at, spec) VALUES (?, 1, 'plan', ?, ?)`, cid, ts(0), tasklessSpec); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO approval (challenge_id, kind, decision, target_version, plan_version, actor, channel, verification, decided_at)
+				VALUES (?, 'plan', 'approved', (SELECT version FROM challenge WHERE id = ?), 1, 'seed', 'cli', 'tty_confirm', ?)`, cid, cid, ts(0)); err != nil {
+				return err
+			}
+			taskless[cid] = true
+			exhausted = append(exhausted, cid)
+		}
 		stmt, err := tx.Prepare(`INSERT INTO run (cycle_id, challenge_id, kind, judgment, challenge_version, plan_version, task_id, session_id,
 			pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket, cost_usd, cost_source, output, error)
 			VALUES (NULL, ?, ?, ?, 1, ?, ?, ?, 1, 'seed', ?, ?, ?, ?, 1000000, ?, ?, 'reported', ?, ?)`)
@@ -164,6 +204,7 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 		}
 		total := in.FinishedRuns + len(exhausted)*perExhausted
 		for i := 0; i < total; i++ {
+			outputText := output
 			// 実行は完了した課題と、枠に余裕のある進行中の課題へ半々に配る。枠を使い切った課題には、先頭で固定の件数だけ置く。
 			var cid int64
 			switch {
@@ -181,6 +222,8 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 			var planVersion, taskID any
 			if tid, ok := liveTask[cid]; ok {
 				planVersion, taskID = 1, tid
+			} else if taskless[cid] {
+				planVersion = 1
 			}
 			bucket := "impl"
 			if i%4 == 1 {
@@ -190,10 +233,65 @@ func SeedHistory(t *testing.T, workspace string, in HistoryInput) {
 			if i%7 == 0 {
 				result, errText = "failed", "seed error "+strings.Repeat("e", 200)
 			}
-			if _, live := liveTask[cid]; live && kind == "judgment" {
-				result = "errored" // 進行中の課題の J5 は、差し戻しの数えが読む succeeded にならない
+			_, live := liveTask[cid]
+			if (live || taskless[cid]) && kind == "judgment" {
+				// 進行中の課題の J5 は、差し戻しの数えが読む succeeded で、検査を通る出力を持つ（件数に比例する読み方を避けない）。
+				// 大半は not_met で、4 件に 1 件は met。
+				result, errText = "succeeded", nil
+				if i%4 == 3 {
+					outputText = historyJ5Met
+				} else {
+					outputText = historyJ5NotMet
+				}
 			}
-			if _, err := stmt.Exec(cid, kind, judgment, planVersion, taskID, fmt.Sprintf("seed-%d", i), ts(i), ts(i), ts(i+1), result, bucket, int64(1000+i%50), output, errText); err != nil {
+			if _, err := stmt.Exec(cid, kind, judgment, planVersion, taskID, fmt.Sprintf("seed-%d", i), ts(i), ts(i), ts(i+1), result, bucket, int64(1000+i%50), outputText, errText); err != nil {
+				return err
+			}
+		}
+		// 進行中の課題は、実行の件数が少ない小さい種でも、窓の読みが一度に読む件数（4 件）を超える J5 を持つ（件数の増え方が、
+		// 窓の大きさで頭打ちになる所から測れるように）。
+		seq := total
+		insertRun := func(cid int64, kind string, judgment any, result, out string) error {
+			var planVersion, taskID any
+			if tid, ok := liveTask[cid]; ok {
+				planVersion, taskID = 1, tid
+			} else if taskless[cid] {
+				planVersion = 1
+			}
+			seq++
+			_, err := stmt.Exec(cid, kind, judgment, planVersion, taskID, fmt.Sprintf("seed-%d", seq), ts(seq), ts(seq), ts(seq+1), result, "impl", int64(1000), out, nil)
+			return err
+		}
+		inProgressLive := append(append([]int64{}, exhausted...), openLive...)
+		for _, cid := range inProgressLive {
+			for k := 0; k < 3*launchHistoryChunkForSeed; k++ {
+				out := historyJ5NotMet
+				if k%4 == 3 {
+					out = historyJ5Met
+				}
+				if err := insertRun(cid, "judgment", "J5", "succeeded", out); err != nil {
+					return err
+				}
+			}
+		}
+		// 照合の取得の失敗を持つ進行中の課題（照合のやり直しの判定が、最後の委譲の run・その後の J5・保留を読む形）。
+		// 枠を使い切った課題・余裕のある課題・タスクの行を持たない課題のそれぞれに置く。最後の委譲の run は、その後に J5 を持たない。
+		for k, cid := range inProgressLive {
+			if k%3 != 0 {
+				continue
+			}
+			var status string
+			if err := tx.QueryRow(`SELECT status FROM challenge WHERE id = ?`, cid).Scan(&status); err != nil {
+				return err
+			}
+			if status != "in_progress" {
+				continue
+			}
+			if err := insertRun(cid, "delegate", nil, "succeeded", output); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE challenge SET reconcile_fetch_failures = 1,
+				reconcile_fetch_run_id = (SELECT MAX(id) FROM run WHERE challenge_id = ? AND kind = 'delegate') WHERE id = ?`, cid, cid); err != nil {
 				return err
 			}
 		}
