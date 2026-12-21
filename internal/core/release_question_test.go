@@ -714,7 +714,7 @@ func TestOperationQuestion_ExhaustedOptionsCarryTheWarning(t *testing.T) {
 	t.Parallel()
 	ra := ContractRequestedAction{Kind: "answer", Options: []string{"fix", "rerun", "abort"}, OwnerText: &ContractOwnerText{Options: map[string]ContractOwnerOption{
 		"fix": {Label: "直す", Effect: "e", Exhausted: exhaustedFail}}}}
-	d := draftOperationQuestion(&ra)
+	d := draftOperationQuestion(&ra, true)
 	if d.options[0].Effect != exhaustedFailEffect {
 		t.Fatalf("effect = %q, want the exhausted warning", d.options[0].Effect)
 	}

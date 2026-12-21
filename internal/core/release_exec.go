@@ -802,6 +802,9 @@ func (s *Store) judgeRelease(ctx context.Context, row *operationRow, approvedHea
 		j.route = run.route()
 	}
 	j.run = run
+	if j.result == ExecutionResultReflectStarted {
+		j.run = nil // 終わった（または取り消した）依頼の代わりに、新しい依頼を始めた
+	}
 	// 通らなかった中身と違う中身を見たら、同じ書き込みで通らなかった中身を消す（起点から見分け直した）。
 	if run != nil && run.fixEligible && run.row.FixRejectedRef != "" && j.observedHead != "" && j.observedHead != run.row.FixRejectedRef {
 		j.clearFixRejected = true
@@ -864,6 +867,12 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 	}
 	// 委譲先が終わりの状態で、成果物が反映先へ入っていない（succeeded を返したときを含む）。取り消して、承認し直しを待つ。
 	if rep != nil && rep.State.Terminal() {
+		// 完了の課題の上げる依頼が、衝突か検査の失敗を直せずに終わった: 承認を取り消さず、理由を付けた問いをオーナーに出す。
+		if run != nil && run.corresponds && run.row.Kind == contractRunKindReflect {
+			if code := reflectEndedFailureCode(rep); code != "" {
+				return s.judgeEndedOperationQuestion(ctx, row, opts, run, rep, code, observed)
+			}
+		}
 		return releaseJudgment{result: ExecutionResultDelegateEnded, observedHead: observed,
 			detail: fmt.Sprintf("the contract run %s ended as %s without landing the artifact", run.row.ExternalRunID, rep.State)}, nil
 	}
@@ -904,6 +913,15 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 	// （PR が閉じた・別の形で入った・宛先が変わった・説明のつかない中身の変更は、上で先に見ている）。
 	if answerWait != nil {
 		return s.judgeOperationQuestion(ctx, row, opts, run, answerWait, observed)
+	}
+	// 回答を付けた上げ直しの順番を待っている（終わった依頼の記録は閉じた）間は、PR のチェックが落ちたままでも、先に上げ直しを始める
+	// （チェックの失敗で待たされ続けて、承認を失わない）。
+	if run == nil {
+		if pending, _, err := s.pendingRestartQuestion(ctx, row.ID); err != nil {
+			return releaseJudgment{}, err
+		} else if pending != nil {
+			return s.startReflectRequest(ctx, row, opts, observed)
+		}
 	}
 	// 8・9
 	failed, pending := summarizeChecks(pr.Checks)

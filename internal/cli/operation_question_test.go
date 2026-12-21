@@ -111,3 +111,35 @@ func TestOperationQuestion_AnswerRefusals(t *testing.T) {
 		t.Errorf("answered questions = %v, want none recorded", out)
 	}
 }
+
+// 終わった上げる依頼の問い（回答を付けて上げ直す・やめる）は status に理由と選択肢つきで出る。「回答を付けて上げ直す」は回答の文が必須で、空なら何も記録せず断る。
+func TestOperationQuestion_ARetryQuestionListsItsOptionsAndNeedsTheAnswerText(t *testing.T) {
+	t.Parallel()
+	ws := initializedWorkspace(t)
+	coretest.InsertChallenge(t, ws, "衝突を直せなかった課題")
+	coretest.SetChallengeStatus(t, ws, 1, "done")
+	op := coretest.InsertApprovedRelease(t, ws, 1, "https://github.com/o/r/pull/1", "a1b2c3", "2026-10-22T00:00:00.000Z")
+	coretest.InsertReflectContractRun(t, ws, 1, op, "tool", "ext-1", "failed")
+	coretest.Exec(t, ws, `INSERT INTO operation_question (operation_id, contract_run_id, reason, options, raised_at, wait_key) VALUES (?, 1, ?, ?, '2026-10-22T00:01:00.000Z', 'ended:sync_conflict')`,
+		op, "上げる依頼が、main との衝突を直せずに終わりました（失敗の識別: sync_conflict）。",
+		`[{"id":"retry","label":"回答を付けて上げ直す","effect":"回答の文を必須にして、新しい上げる依頼を始める"},{"id":"abort","label":"やめる","effect":"承認待ちへ戻す"}]`)
+	_, out, _ := runCLIRaw(t, "status", "--workspace", ws)
+	for _, want := range []string{"衝突を直せなかった課題", "sync_conflict", "retry: 回答を付けて上げ直す", "abort: やめる", "flywheel answer OP-1 --option"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status text lacks %q:\n%s", want, out)
+		}
+	}
+	for _, args := range [][]string{
+		{"answer", "OP-1", "--option", "retry"},
+		{"answer", "OP-1", "--option", "retry", "--answer", "  "},
+	} {
+		code, _, _ := runCLIRaw(t, relayedArgs(ws, args...)...)
+		if code == 0 {
+			t.Errorf("%v was accepted without the answer text", args)
+		}
+	}
+	rows := coretest.QueryRows(t, ws, `SELECT COUNT(*) FROM operation_question WHERE answer_option IS NOT NULL`)
+	if len(rows) != 1 || rows[0][0].(int64) != 0 {
+		t.Errorf("answered questions = %v, want none recorded", rows)
+	}
+}
