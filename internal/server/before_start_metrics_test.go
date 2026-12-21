@@ -46,10 +46,14 @@ func TestBeforeStartMetricsShape(t *testing.T) {
 	}
 	for _, side := range []string{"before", "after"} {
 		s := m[side].(map[string]any)
-		for _, k := range []string{"count", "answered", "good", "fair", "poor", "reasons"} {
+		for _, k := range []string{"count", "answered", "good", "fair", "poor", "reasons", "reference"} {
 			if _, ok := s[k]; !ok {
 				t.Errorf("%s has no %s: %v", side, k, s)
 			}
+		}
+		// 参考の数字は 11 個の値を全部キーに持つ（記録のある課題が無い値は null）。
+		if ref, ok := s["reference"].(map[string]any); !ok || len(ref) != 11 {
+			t.Errorf("%s reference = %v, want 11 keys", side, s["reference"])
 		}
 	}
 	if m["before"].(map[string]any)["count"] != float64(1) || m["after"].(map[string]any)["count"] != float64(0) {

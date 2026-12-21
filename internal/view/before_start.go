@@ -27,6 +27,22 @@ type BeforeStartReasons struct {
 	WrongDirection int `json:"wrong_direction"`
 }
 
+// BeforeStartReference は参考の数字（docs/features/before-start-evaluation.md の「6. 参考の数字」）。
+// どの値も、記録のある課題が無いとき null。費用は USD、待機時間は時間、ほかは回・件・項目の数。割合と画面の言葉は画面が作る。
+type BeforeStartReference struct {
+	ChatCostUSD            *float64 `json:"chat_cost_usd"`
+	CriteriaCount          *float64 `json:"criteria_count"`
+	CriteriaPerRequestItem *float64 `json:"criteria_per_request_item"`
+	DecisionChanges        *float64 `json:"decision_changes"`
+	DraftAndPlanCostUSD    *float64 `json:"draft_and_plan_cost_usd"`
+	DraftAttempts          *float64 `json:"draft_attempts"`
+	DraftQuestions         *float64 `json:"draft_questions"`
+	PlanRejections         *float64 `json:"plan_rejections"`
+	Replans                *float64 `json:"replans"`
+	RequestDifferences     *float64 `json:"request_differences"`
+	WaitHours              *float64 `json:"wait_hours"`
+}
+
 // BeforeStartSide は前か後の組の集計。count は組に入った課題の数、answered はいま完了していて答えのある課題の数。
 type BeforeStartSide struct {
 	Answered int                `json:"answered"`
@@ -35,6 +51,8 @@ type BeforeStartSide struct {
 	Good     int                `json:"good"`
 	Poor     int                `json:"poor"`
 	Reasons  BeforeStartReasons `json:"reasons"`
+	// Reference は参考の数字。
+	Reference BeforeStartReference `json:"reference"`
 }
 
 // BeforeStartMetricsResponse は GET …/before-start-metrics の成功の本文。changes は新しい順。
@@ -64,6 +82,19 @@ func fromBeforeStartSide(s *core.BeforeStartSide) *BeforeStartSide {
 			NotEnough:      s.Reasons[core.SurveyReasonNotEnough],
 			TooMuch:        s.Reasons[core.SurveyReasonTooMuch],
 			WrongDirection: s.Reasons[core.SurveyReasonWrongDirection],
+		},
+		Reference: BeforeStartReference{
+			ChatCostUSD:            s.Reference[core.ReferenceChatCostUSD],
+			CriteriaCount:          s.Reference[core.ReferenceCriteriaCount],
+			CriteriaPerRequestItem: s.Reference[core.ReferenceCriteriaPerItem],
+			DecisionChanges:        s.Reference[core.ReferenceDecisionChanges],
+			DraftAndPlanCostUSD:    s.Reference[core.ReferenceDraftAndPlanCostUSD],
+			DraftAttempts:          s.Reference[core.ReferenceDraftAttempts],
+			DraftQuestions:         s.Reference[core.ReferenceDraftQuestions],
+			PlanRejections:         s.Reference[core.ReferencePlanRejections],
+			Replans:                s.Reference[core.ReferenceReplans],
+			RequestDifferences:     s.Reference[core.ReferenceRequestDifferences],
+			WaitHours:              s.Reference[core.ReferenceWaitHours],
 		},
 	}
 }
