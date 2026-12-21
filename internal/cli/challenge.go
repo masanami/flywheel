@@ -260,6 +260,29 @@ func writeSpecDraftSupervisorAnswers(b *strings.Builder, answers []core.SpecDraf
 	}
 }
 
+// writeSpecRounds は下書きづくりの実行ごとの、問いにしなかった点と 2 人目の批評の記録を書く（無ければ何も書かない）。
+func writeSpecRounds(b *strings.Builder, rounds []core.SpecDraftRound) {
+	if len(rounds) == 0 {
+		return
+	}
+	b.WriteString("問いにしなかった点と 2 人目の批評:\n")
+	for _, r := range rounds {
+		fmt.Fprintf(b, "  %d 回目の下書き:\n", r.Attempt)
+		if r.SecondCritique != nil {
+			fmt.Fprintf(b, "    %s\n", r.SecondCritique.Text)
+		}
+		if r.UnaskedUnreadable {
+			b.WriteString("    問いにしなかった点: 読めなかった（記録の形が壊れている）\n")
+		}
+		for _, p := range r.Unasked {
+			fmt.Fprintf(b, "    - [%s] %s: %s\n", escapeControl(p.Kind.Label()), escapeControl(p.Section), escapeControl(p.Point))
+			if p.Note != "" {
+				fmt.Fprintf(b, "      補足: %s\n", escapeControl(p.Note))
+			}
+		}
+	}
+}
+
 // writeRequirement は要求の記録（ID・出どころ。元の Issue なら URL）と、同じ要求の課題を書く（無ければ何も書かない）。
 func writeRequirement(b *strings.Builder, r *core.RequirementDetail) {
 	if r == nil {
@@ -414,6 +437,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 		}
 		writeSpecDraftSupervisorAnswers(&b, sd.Answers)
 	}
+	writeSpecRounds(&b, d.SpecRounds)
 	fmt.Fprintf(&b, "作成:          %s\n", FormatTimestamp(c.CreatedAt))
 	fmt.Fprintf(&b, "更新:          %s\n", FormatTimestamp(c.UpdatedAt))
 	deps := make([]string, 0, len(d.Dependencies))

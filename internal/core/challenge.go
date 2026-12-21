@@ -311,6 +311,8 @@ type ChallengeDetail struct {
 	ChatSessions []ChallengeChatSession
 	// SpecDraft は下書きづくりの記録（無ければ nil）。
 	SpecDraft *SpecDraft
+	// SpecRounds は下書きづくりの実行ごとの、問いにしなかった点と 2 人目の批評の記録（古い順。記録のある実行だけ。無ければ空のスライス。nil でない）。
+	SpecRounds []SpecDraftRound
 	// Requirement は課題が指す要求の記録、指していなければ課題を元の課題とする記録（どちらも無ければ nil）。
 	Requirement *RequirementDetail
 	// RequestDocument は課題が読む要求の文書（解決の順は loadRequestDocument。無ければ nil）。
@@ -1194,6 +1196,9 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			return err
 		}
 		if detail.SpecDraft, err = loadSpecDraft(ctx, tx, cid); err != nil {
+			return err
+		}
+		if detail.SpecRounds, err = loadSpecDraftRounds(ctx, tx, cid); err != nil {
 			return err
 		}
 		if detail.IssueLifecycle, err = loadIssueLifecycle(ctx, tx, cid, false); err != nil {

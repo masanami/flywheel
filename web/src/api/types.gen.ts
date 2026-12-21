@@ -322,6 +322,7 @@ export interface ShowChallenge {
   spec_draft: SpecDraft | null;
   spec_is_draft: boolean;
   spec_path: string | null;
+  spec_rounds: SpecDraftRound[];
   status: string;
   status_label: string;
   title: string;
@@ -388,6 +389,28 @@ export interface SpecDraftQuestion {
 
 export interface SpecDraftOption {
   label: string;
+}
+
+export interface SpecDraftRound {
+  attempt: number;
+  second_critique: SpecSecondCritique | null;
+  unasked: SpecUnaskedPoint[];
+  unasked_unreadable: boolean;
+}
+
+export interface SpecSecondCritique {
+  reasons: string[];
+  replaced: number;
+  rounds: number;
+  text: string;
+}
+
+export interface SpecUnaskedPoint {
+  kind: string;
+  kind_label: string;
+  note: string;
+  point: string;
+  section: string;
 }
 
 export interface PassedConflictFix {

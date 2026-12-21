@@ -21,6 +21,10 @@ import (
 // Other drafts, the brief and the target repository are never write targets.
 func isSpecDraftCodex(name string) bool { return name == "spec-draft-codex" }
 
+// spec-draft（Claude が主）の Codex のステップ（2 人目の批評）も読み取り専用で起動する。
+// 下書きの版の照合と保存は spec-draft-codex だけで、こちらは行わない（批評は下書きを書き換えない）。
+func isSpecDraftClaude(name string) bool { return name == "spec-draft" }
+
 type draftSnapshot struct {
 	root        *os.Root
 	name        string

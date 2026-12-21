@@ -86,3 +86,52 @@ func fromSpecDraftAnswers(as []core.SpecDraftAnswer) []SpecDraftAnswer {
 	}
 	return out
 }
+
+// SpecDraftRound は課題の詳細の spec_rounds[] の要素（下書きづくりの 1 回の実行の、問いにしなかった点と 2 人目の批評の記録）。
+type SpecDraftRound struct {
+	// Attempt は何回目の下書きか。
+	Attempt int `json:"attempt"`
+	// SecondCritique は 2 人目の批評の記録。批評が走っていなければ null。
+	SecondCritique *SpecSecondCritique `json:"second_critique"`
+	// Unasked は問いにしなかった点。UnaskedUnreadable は、記録の形が壊れていて読めなかったとき true。
+	Unasked           []SpecUnaskedPoint `json:"unasked"`
+	UnaskedUnreadable bool               `json:"unasked_unreadable"`
+}
+
+// SpecSecondCritique は 2 人目の批評をした AI の記録。
+type SpecSecondCritique struct {
+	// Reasons は代えた理由（結果の種類の名前）。代えなければ []。
+	Reasons []string `json:"reasons"`
+	// Replaced は別の会社の AI が使えず代わりの批評で行った回数、Rounds は 2 人目の批評が走った回数。
+	Replaced int `json:"replaced"`
+	Rounds   int `json:"rounds"`
+	// Text は読む人に見せる 1 文。
+	Text string `json:"text"`
+}
+
+// SpecUnaskedPoint は問いにしなかった点 1 件。
+type SpecUnaskedPoint struct {
+	Kind string `json:"kind"`
+	// KindLabel は種類の表示の語（書き方・実装する AI に任せる点・軽い指摘）。
+	KindLabel string `json:"kind_label"`
+	Note      string `json:"note"`
+	Point     string `json:"point"`
+	Section   string `json:"section"`
+}
+
+// fromSpecDraftRounds は下書きづくりの実行ごとの記録を変換する（空でも `[]`）。
+func fromSpecDraftRounds(rs []core.SpecDraftRound) []SpecDraftRound {
+	out := make([]SpecDraftRound, 0, len(rs))
+	for _, r := range rs {
+		points := make([]SpecUnaskedPoint, 0, len(r.Unasked))
+		for _, p := range r.Unasked {
+			points = append(points, SpecUnaskedPoint{Kind: string(p.Kind), KindLabel: p.Kind.Label(), Note: p.Note, Point: p.Point, Section: p.Section})
+		}
+		var sc *SpecSecondCritique
+		if r.SecondCritique != nil {
+			sc = &SpecSecondCritique{Reasons: append([]string{}, r.SecondCritique.Reasons...), Replaced: r.SecondCritique.Replaced, Rounds: r.SecondCritique.Rounds, Text: r.SecondCritique.Text}
+		}
+		out = append(out, SpecDraftRound{Attempt: r.Attempt, SecondCritique: sc, Unasked: points, UnaskedUnreadable: r.UnaskedUnreadable})
+	}
+	return out
+}

@@ -155,6 +155,7 @@ export function createMockApi(
         ...m.c,
         ...chat.challengeChat(name, id),
         spec_draft: m.specDraft ?? null,
+        spec_rounds: [],
         dependencies: (t?.dependencies ?? []).map((d) => ({
           challenge_id: d.challenge_id,
           policy_state: null,
