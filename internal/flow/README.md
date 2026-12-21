@@ -433,6 +433,8 @@ llm のステップがステップの上限（claude の結果の subtype `error
 
 ### 規則 7 の例外: 既定ブランチ宛てを拒む `land` は、直前の確かめのステップの出力から先頭を受けてよい
 
+**`land` の PR の先頭の取得と照合**: 入れる前の確かめの 1 つとして、PR の先頭のコミットを origin から取り、`gh pr view` が返す `headRefOid` と照合する。同じリポジトリの PR は PR のブランチ（`refs/heads/<headRefName>`）から取る（GitHub が `refs/pull/<番号>/head` を作らないことがあるため）。別のリポジトリからの PR は、origin の同名の別ブランチを取り違えないよう、ブランチを試さず `refs/pull/<番号>/head` から取る。ブランチ名が読めない・ブランチを取れないときも `refs/pull/<番号>/head` を使う。両方取れなければ `blocked`（理由に両方の失敗を書く）。どちらから取っても、取ったコミットが `headRefOid` と違えば `gh pr merge` を呼ばずに `mismatch` で返し、取得元・取ったコミット・`headRefOid` を理由に書く（`refs/pull` へ切り替えて入れることはしない）。入れる命令の失敗の後の確かめ直しも同じ道を通る。
+
 写した元の規則 7（`workflow/landrules.go`）は、入れるステップ（`pull-request` の `action: land`）の `with.approved_ref` を `$edge.<名前>` に限り、そのステップへ入るすべての遷移が `$gate.approved_ref`（人の待ちの解決）で渡す形だけを通す。flywheel は、これに次の例外を足す（claude-harness の runtime の規則 7 には無い）。
 
 - **`land` の任意の入力 `forbid_default_base`（真偽値）**: 真なら、PR の宛先がリポジトリの既定ブランチのとき、入れずに `blocked` を返す（`detail` に「既定ブランチ宛て」と書く。すでに入っている PR も `landed` にしない）。既定ブランチは `resolve` の出力の `default_branch`、無ければ origin の HEAD から決め、分からなければ `blocked` にする。渡さない `land` の振る舞いは変わらない。定義の `with` に真偽値のリテラルを書けるのは、この入力だけ。
