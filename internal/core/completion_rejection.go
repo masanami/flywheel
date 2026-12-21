@@ -170,12 +170,16 @@ func loadCompletionRejectionsForReplan(ctx context.Context, tx *sql.Tx, challeng
 // CompletionRejectionsForReplanSectionLabel は、完了の差し戻しの理由を J2 の入力へ入れるときの区画の名前（J2 の指示文がこの名前で区画を指す）。
 const CompletionRejectionsForReplanSectionLabel = "人間の成果物の差し戻し"
 
-// formatCompletionRejectionsForReplanSection は、計画を作り直す J2 の入力の、完了の差し戻しの理由の区画の本文（差し戻しが無ければ空）。
-func formatCompletionRejectionsForReplanSection(r completionRejectionsForReplan) string {
+// formatCompletionRejectionsForReplanSectionSince は、計画を作り直す J2 の入力の、完了の差し戻しの理由の区画の本文（差し戻しが無ければ空）。各差し戻しが前の計画の版（prev）より後かの印を添える。prev が nil なら印を付けない。
+func formatCompletionRejectionsForReplanSectionSince(r completionRejectionsForReplan, prev *time.Time) string {
 	keep := ""
 	if r.KeepsDoneTasks {
 		keep = "済みのタスクはやり直さず、足りない分のタスクだけを出す。"
 	}
-	return formatRejectionsWithHeader("人間が完了確認で差し戻した理由。次の計画が満たすべき条件である。"+keep+"古い順に並べている。"+
-		"後の差し戻しが前の差し戻しの方針を置き換えているときは、後のものに従う。", r.Items)
+	header := "人間が完了確認で差し戻した理由。次の計画が満たすべき条件である。" + keep + "古い順に並べている。" +
+		"後の差し戻しが前の差し戻しの方針を置き換えているときは、後のものに従う。"
+	if prev != nil {
+		header += "各項目の日付の後ろの印は、前の計画の版の作成より後か前かを示す。"
+	}
+	return formatRejectionsWithMarks(header, r.Items, prev)
 }

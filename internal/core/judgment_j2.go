@@ -1645,7 +1645,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	if t := formatPlanRejectionsSectionSince(planRejections, prevPlanAt); t != "" {
 		sections = append(sections, JudgmentDataSection{Label: PlanRejectionsSectionLabel, Content: t})
 	}
-	if t := formatCompletionRejectionsForReplanSection(completionRejections); t != "" {
+	if t := formatCompletionRejectionsForReplanSectionSince(completionRejections, prevPlanAt); t != "" {
 		sections = append(sections, JudgmentDataSection{Label: CompletionRejectionsForReplanSectionLabel, Content: t})
 	}
 	if planAnswersText != "" {
@@ -1655,7 +1655,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		sections = append(sections, JudgmentDataSection{Label: ReplanSectionLabel, Content: formatReplanSection(replan)})
 	}
 	if provCorrection != nil {
-		sections = append(sections, JudgmentDataSection{Label: ProvisionalCorrectionSectionLabel, Content: formatProvisionalCorrectionSection(provCorrection)})
+		sections = append(sections, JudgmentDataSection{Label: ProvisionalCorrectionSectionLabel, Content: formatProvisionalCorrectionSectionSince(provCorrection, prevPlanAt)})
 	}
 	if replan != nil && replan.Reason == string(holdReasonChallengeCheckNotMet) {
 		sections = append(sections, JudgmentDataSection{Label: ChallengeCheckFindingsSectionLabel, Content: formatChallengeCheckFindingsSection(replan)})

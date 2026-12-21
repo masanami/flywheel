@@ -150,3 +150,32 @@ func TestFormatHoldsSectionSince_MarksAnswersBeforeAndAfterPreviousPlan(t *testi
 		t.Error("first plan must carry no marks")
 	}
 }
+
+func TestFormatCompletionRejectionsForReplanSectionSince_MarksBeforeAndAfterPreviousPlan(t *testing.T) {
+	t.Parallel()
+	prev := rejDay(2026, 11, 5)
+	r := completionRejectionsForReplan{Items: []CompletionRejection{
+		{DecidedAt: rejDay(2026, 11, 4), Reason: "OLD"},
+		{DecidedAt: rejDay(2026, 11, 6), Reason: "NEW"},
+	}}
+	got := formatCompletionRejectionsForReplanSectionSince(r, &prev)
+	if !strings.Contains(got, "（前の計画の版より前）\nOLD") || !strings.Contains(got, "（前の計画の版より後）\nNEW") {
+		t.Fatalf("section = %q, want before/after marks", got)
+	}
+	if plain := formatCompletionRejectionsForReplanSectionSince(r, nil); strings.Contains(plain, "前の計画の版") {
+		t.Errorf("first plan must carry no marks: %q", plain)
+	}
+}
+
+func TestFormatProvisionalCorrectionSectionSince_MarksAfterPreviousPlan(t *testing.T) {
+	t.Parallel()
+	prev := rejDay(2026, 11, 5)
+	at := rejDay(2026, 11, 6)
+	n := &provisionalCorrectionNote{Items: []ProvisionalDecision{{ID: "P-1", Kind: "k", ConfirmedAt: &at}}}
+	if got := formatProvisionalCorrectionSectionSince(n, &prev); !strings.Contains(got, "直した時期: 前の計画の版より後") {
+		t.Fatalf("section = %q, want after-mark", got)
+	}
+	if plain := formatProvisionalCorrectionSectionSince(n, nil); strings.Contains(plain, "前の計画の版") {
+		t.Errorf("first plan must carry no marks: %q", plain)
+	}
+}

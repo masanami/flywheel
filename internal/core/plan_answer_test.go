@@ -415,6 +415,10 @@ func TestAnswerPlan_NextPlanStageGetsQuestionsAndAnswersSectionAndReplans(t *tes
 	if !strings.Contains(section, "TEXT-ANSWER-Q2") {
 		t.Errorf("section lacks the text answer: %q", section)
 	}
+	// 答えは最新の計画の版への答えなので、「前の計画の版より後」の印が付く（決め直しの記録を真・偽で書き分ける材料）。
+	if !strings.Contains(section, "の問いと答え（前の計画の版より後）:") {
+		t.Errorf("section lacks the after-mark on the latest plan version: %q", section)
+	}
 	d := f.detail(t, f.id)
 	if len(d.Plans) != versionsBefore+1 {
 		t.Errorf("plan versions = %d, want %d (AC-84)", len(d.Plans), versionsBefore+1)
