@@ -54,7 +54,13 @@ func shardEnv(t *testing.T, list string, extra ...string) (run func(args ...stri
 	}
 	run = func(args ...string) (string, error) {
 		cmd := exec.Command("bash", append([]string{filepath.Join(repoRoot(t), "scripts", "go-test-shard.sh")}, args...)...)
-		cmd.Env = append(os.Environ(), "GO="+fake, "FAKE_DIR="+dir, "TEST_JSON=")
+		var base []string
+		for _, e := range os.Environ() {
+			if !strings.HasPrefix(e, "TEST_RUN_MAX_BYTES=") { // 親の環境の値で既定値の試験が変わらないようにする
+				base = append(base, e)
+			}
+		}
+		cmd.Env = append(base, "GO="+fake, "FAKE_DIR="+dir, "TEST_JSON=")
 		for _, e := range extra {
 			if e != "LISTFAIL=1" {
 				cmd.Env = append(cmd.Env, e)
@@ -156,6 +162,44 @@ func TestShardCoreSplitsRunArgumentsAtTheByteLimit(t *testing.T) {
 	sort.Strings(got)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("names lost or duplicated by chunking")
+	}
+}
+
+func TestShardCoreSplitsRunArgumentsAtTheDefaultLimit(t *testing.T) {
+	t.Parallel()
+	const defaultLimit = 100000
+	var b strings.Builder
+	var want []string
+	for i := 0; i < 3000; i++ {
+		name := fmt.Sprintf("Test%s_%05d", strings.Repeat("LongName", 12), i)
+		want = append(want, name)
+		b.WriteString(name + "\n")
+	}
+	b.WriteString("ok  \tgithub.com/masanami/flywheel/internal/core\t0.1s\n")
+	sort.Strings(want)
+	run, dir := shardEnv(t, b.String()) // TEST_RUN_MAX_BYTES は渡さない（既定値を使う）
+	if out, err := run("core", "1", "1"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got, lens := calledNames(t, dir)
+	total := 0
+	for _, n := range want {
+		total += len(n) + 1
+	}
+	if total <= 2*defaultLimit {
+		t.Fatalf("test data too small: %d bytes", total)
+	}
+	if len(lens) < 2 {
+		t.Fatalf("expected several -run calls, got %d", len(lens))
+	}
+	for _, l := range lens {
+		if l > defaultLimit {
+			t.Errorf("-run argument is %d bytes, over the default limit %d", l, defaultLimit)
+		}
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("names lost or duplicated by chunking: got %d, want %d", len(got), len(want))
 	}
 }
 
