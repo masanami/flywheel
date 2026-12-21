@@ -53,6 +53,8 @@ type rawContractStatus struct {
 	LinuxCI json.RawMessage `json:"linux_ci"`
 	// promotion_gate は任意（フローの昇格前の検査の記録）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	PromotionGate json.RawMessage `json:"promotion_gate"`
+	// failure は任意（失敗で終わった実行の理由の詳細）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
+	Failure json.RawMessage `json:"failure"`
 	// graph は任意（フローの定義のステップと遷移。#1694）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	Graph json.RawMessage `json:"graph"`
 }
@@ -131,6 +133,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st.QualityGate = decodeQualityGate(raw.QualityGate)
 	st.LinuxCI = decodeLinuxCI(raw.LinuxCI)
 	st.PromotionGate = decodePromotionGate(raw.PromotionGate)
+	st.Failure = decodeFailure(raw.Failure)
 	st.Graph = decodeGraph(raw.Graph)
 	st.RunConditions = decodeRunConditions(raw.RunConditions)
 	if !isJSONNull(raw.CostUSD) {
@@ -223,6 +226,22 @@ func decodePromotionGate(raw json.RawMessage) *core.ContractPromotionGate {
 		return nil
 	}
 	return &g
+}
+
+// decodeFailure は failure を読む。無い・null・オブジェクトでない・reason が空でない文字列でない・ほかの欄が文字列でないときは nil。
+func decodeFailure(raw json.RawMessage) *core.ContractFailure {
+	if isJSONNull(raw) {
+		return nil
+	}
+	var f struct {
+		Reason      string `json:"reason"`
+		StepSummary string `json:"step_summary"`
+		OutputTail  string `json:"output_tail"`
+	}
+	if json.Unmarshal(raw, &f) != nil || f.Reason == "" {
+		return nil
+	}
+	return &core.ContractFailure{Reason: f.Reason, StepSummary: f.StepSummary, OutputTail: f.OutputTail}
 }
 
 // decodeGraph は graph を読む。無い・null・型が合わないときは nil（中身の確かめ〔id の重なり・遷移の行き先〕は core）。

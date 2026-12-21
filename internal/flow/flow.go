@@ -573,6 +573,9 @@ type ResumeOptions struct {
 	Note        string
 	HasNote     bool
 	ApprovedRef string
+	// AnsweredBy は、呼び出し元（core）が答えた者の記録に基づいて渡す、添え書きの出どころ（空・owner-hold・supervisor）。
+	// 空は不明で、いまと同じく non-tty として扱う。resume の経路の記録は変えない。
+	AnsweredBy string
 	// PermissionMode は、切り離した runner が起動する claude へ --permission-mode で渡すモード（空なら環境変数の値）。
 	PermissionMode string
 	// DelegatedRun は、切り離した runner が起動する claude の環境の FLYWHEEL_DELEGATED_RUN にする値（空なら環境変数の値）。
@@ -656,6 +659,7 @@ func Resume(env Env, o ResumeOptions) int {
 	req := engine.Resolution{
 		Unit: o.Unit, Input: o.Input, HasInput: o.HasInput, Note: o.Note, HasNote: o.HasNote,
 		ApprovedRef: o.ApprovedRef, Actor: "resume", User: env.Getenv("USER"), Channel: "non-tty",
+		AnsweredBy: o.AnsweredBy,
 	}
 	if _, err := eng.CheckResolution(st, req); err != nil {
 		logf(env.Stderr, "flywheel flow: %v\n", err)

@@ -16,11 +16,12 @@ steps:
     type: input
     decider: any
     requested_action: again (note optional), strict (note required) or stop
-    inputs: [again, strict, from_human, stop]
+    inputs: [again, strict, from_human, from_channel, stop]
     on:
       again: { goto: echo, with: { note: $gate.note }, note: optional }
       strict: { goto: echo, with: { note: $gate.note } }
       from_human: { goto: echo-source, with: { note: $gate.note, note_source: human }, note: optional }   # 定数の印を遷移で渡せる（レビュー対応の note_source）
+      from_channel: { goto: echo-source, with: { note: $gate.note, note_source: $gate.channel }, note: optional }   # 答えた経路を出どころとして渡せる（上げるフローの promotion-fix）
       stop: { done: stopped }
   echo:
     kind: command

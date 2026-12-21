@@ -194,7 +194,7 @@ func runFlowResume(a Args) (any, error) {
 	if cerr != nil {
 		return nil, cerr
 	}
-	o := flow.ResumeOptions{ID: a.Positional[0], Unit: a.Values["unit"], ApprovedRef: a.Values["approved-ref"], PermissionMode: mode, DelegatedRun: delegated}
+	o := flow.ResumeOptions{ID: a.Positional[0], Unit: a.Values["unit"], ApprovedRef: a.Values["approved-ref"], AnsweredBy: a.Values["answered-by"], PermissionMode: mode, DelegatedRun: delegated}
 	_, o.HasInput = a.Values["input"]
 	o.Input = a.Values["input"]
 	_, o.HasNote = a.Values["note"]
@@ -451,7 +451,8 @@ func flowCommands() []Command {
 			Path: []string{"flow", "resume"}, MinPositional: 1, MaxPositional: 1,
 			Flags: []flagDef{
 				{Name: "unit", HasValue: true}, {Name: "input", HasValue: true}, {Name: "note", HasValue: true},
-				{Name: "approved-ref", HasValue: true}, {Name: "permission-mode", HasValue: true}, {Name: "delegated-run", HasValue: true},
+				{Name: "approved-ref", HasValue: true}, {Name: "answered-by", HasValue: true},
+				{Name: "permission-mode", HasValue: true}, {Name: "delegated-run", HasValue: true},
 			},
 			Run: runFlowResume,
 		},

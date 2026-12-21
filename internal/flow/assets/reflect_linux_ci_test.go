@@ -76,7 +76,7 @@ func TestReflectFlowsRunLinuxCIOnlyForAnIntegrationBranch(t *testing.T) {
 			t.Errorf("%s: linux-ci-failed has no owner_text", id)
 		}
 		fix := w.OnFor("fix")
-		if fix == nil || fix.Kind != workflow.TGoto || fix.Target != "promotion-fix" || fix.Limit != "promotion_fix" || bindingText(fix.With) != "failure=$steps.linux-ci.failure_log_excerpt" ||
+		if fix == nil || fix.Kind != workflow.TGoto || fix.Target != "promotion-fix" || fix.Limit != "promotion_fix" || bindingText(fix.With) != "failure=$steps.linux-ci.failure_log_excerpt,note=$gate.note,note_source=$gate.channel" || !fix.NoteOptional ||
 			fix.Exhausted == nil || fix.Exhausted.Kind != workflow.TFail || fix.Exhausted.Reason != "linux_ci_red" {
 			t.Errorf("%s: linux-ci-failed.fix = %s", id, transitionText(fix))
 		}

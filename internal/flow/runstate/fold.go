@@ -188,7 +188,9 @@ type GateResolution struct {
 	Actor       string          `json:"actor"`
 	User        string          `json:"user,omitempty"`
 	Channel     string          `json:"channel"`
-	At          string          `json:"at"`
+	// AnsweredBy は resume の呼び出し元が渡した答えた者の出どころ（GateResolved.AnsweredBy。空なら不明）。
+	AnsweredBy string `json:"answered_by,omitempty"`
+	At         string `json:"at"`
 }
 
 // Round はゲートとゲートの間（§4.2）。
@@ -630,13 +632,16 @@ func Apply(s *State, ev *Event) (*State, error) {
 		if (p.Channel == ChannelOwnerHold || p.Channel == ChannelSupervisor) && p.Actor != "approve" {
 			return nil, fmt.Errorf("gate_resolved (seq %d): channel %s needs actor approve, got %q", ev.Seq, p.Channel, p.Actor)
 		}
+		if p.AnsweredBy != "" && (p.AnsweredBy != ChannelOwnerHold && p.AnsweredBy != ChannelSupervisor || p.Actor != "resume" || p.Channel != "non-tty") {
+			return nil, fmt.Errorf("gate_resolved (seq %d) has answered_by %q (want %s or %s, from a non-tty resume)", ev.Seq, p.AnsweredBy, ChannelOwnerHold, ChannelSupervisor)
+		}
 		if p.Actor == "" {
 			return nil, fmt.Errorf("gate_resolved (seq %d) has no actor", ev.Seq)
 		}
 		if u.Gate.RequiresTTY && p.Channel != "tty" && p.Channel != ChannelOwnerHold && p.Channel != ChannelSupervisor {
 			return nil, fmt.Errorf("gate_resolved (seq %d): gate %q requires a terminal but was resolved over %s", ev.Seq, p.Gate, p.Channel)
 		}
-		u.Gate.Resolution = &GateResolution{Outcome: p.Outcome, Note: p.Note, ApprovedRef: p.ApprovedRef, Observed: p.Observed, Actor: p.Actor, User: p.User, Channel: p.Channel, At: ev.TS}
+		u.Gate.Resolution = &GateResolution{Outcome: p.Outcome, Note: p.Note, ApprovedRef: p.ApprovedRef, Observed: p.Observed, Actor: p.Actor, User: p.User, Channel: p.Channel, AnsweredBy: p.AnsweredBy, At: ev.TS}
 		if !u.Gate.Builtin {
 			if u.Outcomes == nil {
 				u.Outcomes = map[string]string{}

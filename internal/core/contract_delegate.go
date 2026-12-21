@@ -156,6 +156,8 @@ type ContractStatus struct {
 	// PromotionGate は出力の promotion_gate（フローの昇格前の検査のステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.promotion_gate に残す。nil のときは記録を変えない（課題の単位の確かめが読む）。
 	PromotionGate *ContractPromotionGate
+	// Failure は出力の failure（失敗で終わった実行の理由の詳細。無い・形が合わないときは nil）。ContractRunReport.Failure へ写すだけで、記録には残さない。
+	Failure *ContractFailure
 	// Graph は出力の graph（委譲の実行が動いたフローの定義のステップと遷移。#1694。無い・形が合わないときは nil）。
 	// 中身が正しい（validContractGraph）ときだけ contract_run.definition_graph に残す。nil・壊れた値のときは記録を変えない。
 	Graph *ContractGraph
@@ -165,6 +167,14 @@ type ContractStatus struct {
 	// Steps は出力の steps。nil は「無い」（steps が無い・形が合わない）で、ステップの行に触らない。
 	// 空の非 nil は「在って 0 件」で、その委譲の実行のステップの行をすべて消す。
 	Steps []ContractStep
+}
+
+// ContractFailure は契約の出力の failure: 失敗で終わった実行の理由の詳細。Reason は失敗の識別（sync_conflict など）、
+// StepSummary は直す AI が failure を返したときの要約、OutputTail は最後に落ちた検査の出力の末尾。Reason 以外は空のことがある。
+type ContractFailure struct {
+	Reason      string
+	StepSummary string
+	OutputTail  string
 }
 
 // ContractRunConditions は契約の出力の run_conditions: 実行がどの条件で回ったか。Models・Efforts は解決したモデルと effort の変数
@@ -503,6 +513,8 @@ type ContractRunReport struct {
 	PRs []string
 	// Artifacts は読んだ状態の artifacts（waiting のレビュー待ちの成果物の取り込みに使う）。
 	Artifacts []ContractArtifact
+	// Failure は読んだ出力の failure（無ければ nil）。契約の run が失敗で終わったときの、失敗の識別と、直す AI が書いた理由と、落ちた検査の出力の末尾。
+	Failure *ContractFailure
 	// Held は、この呼び出しで課題を保留（対応待ち）にしたとき真。waiting の写し・resume の失敗・予算の中止の失敗・契約の run が failed・cancelled で
 	// 終わった、または start の最中に flywheel の run が回収されたときで、自動では委譲し直さない。
 	Held bool
@@ -767,9 +779,18 @@ const (
 // 選択肢を選ばない文だけの答えは文全体を Choice として渡し、Note は空。
 type contractAnswer struct {
 	Choice, Note string
+	// AnsweredBy は、答えた者の記録に基づく添え書きの出どころ（contractAnsweredByOwner・contractAnsweredBySupervisor。空は不明）。
+	// 空でなければ resume に `--answered-by` で渡し、フローが次のステップへ添え書きの出どころとして渡す。文の中身や自己申告では決めない。
+	AnsweredBy string
 	// HoldID は、この答えが保留（hold の行の番号）への回答から来たときの保留の番号（それ以外は 0）。
 	HoldID int64
 }
+
+// フローの resume の `--answered-by` に渡せる、答えた者の出どころ（internal/flow の runstate.ChannelOwnerHold・ChannelSupervisor と同じ値）。
+const (
+	contractAnsweredByOwner      = "owner-hold"
+	contractAnsweredBySupervisor = "supervisor"
+)
 
 // text は {answer} に差し込む文。添え書きがあれば選択肢の値の次の行に続ける。
 func (a contractAnswer) text() string {
@@ -1726,6 +1747,7 @@ func (s *Store) recordContractStatus(ctx context.Context, tx *sql.Tx, c contract
 	}
 	report.Facts = st.Facts
 	report.GateResolved = st.GateResolved
+	report.Failure = st.Failure
 	if err := s.writeContractRunRecord(ctx, tx, c, st, rk, rd, rt, rb, totalMicros, now, endedAt, report); err != nil {
 		return err
 	}

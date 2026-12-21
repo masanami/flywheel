@@ -44,7 +44,7 @@ func TestReflectFlowsStopAtAWaitWhenThePromotionGateFails(t *testing.T) {
 			}
 		}
 		fix := w.OnFor("fix")
-		if fix == nil || fix.Kind != workflow.TGoto || fix.Target != "promotion-fix" || fix.Limit != "promotion_fix" || bindingText(fix.With) != "failure=$steps.promotion-gate.failure_excerpt" ||
+		if fix == nil || fix.Kind != workflow.TGoto || fix.Target != "promotion-fix" || fix.Limit != "promotion_fix" || bindingText(fix.With) != "failure=$steps.promotion-gate.failure_excerpt,note=$gate.note,note_source=$gate.channel" || !fix.NoteOptional ||
 			fix.Exhausted == nil || fix.Exhausted.Kind != workflow.TFail || fix.Exhausted.Reason != "promotion_gate_red" {
 			t.Errorf("%s: promotion-failed.on.fix = %s, want goto promotion-fix with the excerpt, counted by promotion_fix, failing promotion_gate_red when exhausted", id, transitionText(fix))
 		}

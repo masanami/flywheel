@@ -1168,10 +1168,10 @@ func ParseRef(s string) (*Ref, error) {
 	if m := reRefEdge.FindStringSubmatch(s); m != nil {
 		return &Ref{Kind: RefEdge, Name: m[1], Raw: s}, nil
 	}
-	if s == "$gate.note" || s == "$gate.approved_ref" {
+	if s == "$gate.note" || s == "$gate.approved_ref" || s == "$gate.channel" {
 		return &Ref{Kind: RefGate, Name: strings.TrimPrefix(s, "$gate."), Raw: s}, nil
 	}
-	return nil, fmt.Errorf("%q is not a reference; the only forms are $inputs.<name>, $steps.<step>.<field>[.<field>...], $edge.<name>, $gate.note, $gate.approved_ref (no operators, concatenation, indexing or defaults, see §3.3)", s)
+	return nil, fmt.Errorf("%q is not a reference; the only forms are $inputs.<name>, $steps.<step>.<field>[.<field>...], $edge.<name>, $gate.note, $gate.approved_ref, $gate.channel (no operators, concatenation, indexing or defaults, see §3.3)", s)
 }
 
 // ownerText は関門の owner_text（situation と options）を読む。形の誤りはここで、中身の検査（inputs との突き合わせ・
