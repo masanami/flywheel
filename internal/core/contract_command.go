@@ -157,6 +157,9 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		if f.ApprovedRef != "" {
 			args = append(args, "--approved-ref", f.ApprovedRef)
 		}
+		if f.Answer.AnsweredBy != "" {
+			args = append(args, "--answered-by", f.Answer.AnsweredBy)
+		}
 		return append(args, f.RunID), nil
 	}
 	return nil, fmt.Errorf("%w: unknown contract command %q", ErrValidation, cmd)

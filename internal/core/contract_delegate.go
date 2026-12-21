@@ -779,9 +779,18 @@ const (
 // 選択肢を選ばない文だけの答えは文全体を Choice として渡し、Note は空。
 type contractAnswer struct {
 	Choice, Note string
+	// AnsweredBy は、答えた者の記録に基づく添え書きの出どころ（contractAnsweredByOwner・contractAnsweredBySupervisor。空は不明）。
+	// 空でなければ resume に `--answered-by` で渡し、フローが次のステップへ添え書きの出どころとして渡す。文の中身や自己申告では決めない。
+	AnsweredBy string
 	// HoldID は、この答えが保留（hold の行の番号）への回答から来たときの保留の番号（それ以外は 0）。
 	HoldID int64
 }
+
+// フローの resume の `--answered-by` に渡せる、答えた者の出どころ（internal/flow の runstate.ChannelOwnerHold・ChannelSupervisor と同じ値）。
+const (
+	contractAnsweredByOwner      = "owner-hold"
+	contractAnsweredBySupervisor = "supervisor"
+)
 
 // text は {answer} に差し込む文。添え書きがあれば選択肢の値の次の行に続ける。
 func (a contractAnswer) text() string {

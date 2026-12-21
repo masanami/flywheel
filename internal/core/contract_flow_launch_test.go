@@ -168,6 +168,8 @@ func TestFlowCommand_Builder(t *testing.T) {
 		}{
 			{"全部", contractFill{RunID: "run-77", Answer: contractAnswer{Choice: "land", Note: "n"}, ApprovedRef: "abc"}, []string{"--input", "land", "--note", "n", "--approved-ref", "abc"}},
 			{"選んだものだけ", contractFill{RunID: "run-77", Answer: contractAnswer{Choice: "respond"}}, []string{"--input", "respond"}},
+			{"答えた者（オーナー）", contractFill{RunID: "run-77", Answer: contractAnswer{Choice: "fix", Note: "n", AnsweredBy: contractAnsweredByOwner}}, []string{"--input", "fix", "--note", "n", "--answered-by", "owner-hold"}},
+			{"答えた者（スーパーバイザー）", contractFill{RunID: "run-77", Answer: contractAnswer{Choice: "fix", Note: "n", AnsweredBy: contractAnsweredBySupervisor}}, []string{"--input", "fix", "--note", "n", "--answered-by", "supervisor"}},
 			{"何も無い", contractFill{RunID: "run-77"}, nil},
 		} {
 			got, err := s.contractCommandArgs(c, contractCmdResume, tc.fill)

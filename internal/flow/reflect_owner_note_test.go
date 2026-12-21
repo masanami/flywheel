@@ -117,17 +117,21 @@ func TestReflectWithoutOwnerNoteKeepsThePathAndLeavesTheNoteEmpty(t *testing.T) 
 	}
 }
 
-// 失敗で終わる 5 つの理由の実行を実際のフローの処理で作ると、その契約の出力（JSON）に、失敗の識別（failure.reason）が出る。直す AI が
-// failure を返した理由（failure.step_summary）と、落ちた検査の出力の末尾（failure.output_tail）も出る。この JSON の欄の名前は、読む側と合っているかをこの試験で固定する。実出力そのものを core まで通す試験は、flow が core・invoker を import できないので置けない。読む側の試験は internal/invoker（TestDecodeContractStatusReadsTheFailureOfAFailedRun）と internal/core にある（internal/flow は core・invoker を
-// import しない向きなので、この試験からは読まない）。
-func TestFailedReflectRunsCarryTheFailureInTheContractOutput(t *testing.T) {
-	const aiReason = "版の衝突はどちらを採るか仕様で決める必要がある"
-	cases := []struct {
-		name, reason string
-		run          func(t *testing.T) (*fixture, string)
-		wantSummary  bool
-		wantTail     string
-	}{
+// failedReflectAIReason は、直す AI が failure を返した試験の理由（契約の出力の failure.step_summary に届く）。
+const failedReflectAIReason = "版の衝突はどちらを採るか仕様で決める必要がある"
+
+// failedReflectCase は、失敗で終わる実行 1 件の作り方と、その契約の出力に期待する failure。
+type failedReflectCase struct {
+	name, reason string
+	run          func(t *testing.T) (*fixture, string)
+	wantSummary  bool
+	wantTail     string
+}
+
+// failedReflectCases は、失敗で終わる 5 つの識別（promotion_gate_red は 2 通り）の実行の作り方の表。
+func failedReflectCases() []failedReflectCase {
+	const aiReason = failedReflectAIReason
+	return []failedReflectCase{
 		{"promotion_gate_red/abort", "promotion_gate_red", func(t *testing.T) (*fixture, string) {
 			p := newPromotionRun(t, false)
 			p.start()
@@ -199,6 +203,15 @@ func TestFailedReflectRunsCarryTheFailureInTheContractOutput(t *testing.T) {
 			return f, p.id
 		}, true, ""},
 	}
+}
+
+// 失敗で終わる 5 つの理由の実行を実際のフローの処理で作ると、その契約の出力（JSON）に、失敗の識別（failure.reason）が出る。直す AI が
+// failure を返した理由（failure.step_summary）と、落ちた検査の出力の末尾（failure.output_tail）も出る。この JSON の欄の名前は、読む側と合っているかをこの試験で固定する。
+// 実出力そのものを invoker の読み取りと core の記録まで通す試験は、flow が core・invoker を import できないので internal/cli に置く
+// （internal/cli/reflect_failure_chain_test.go。この試験と同じ表 failedReflectCases の実出力を internal/flow/testdata/failed_contract/ に固定した
+// ものを入力にする。固定は reflect_failure_golden_test.go）。
+func TestFailedReflectRunsCarryTheFailureInTheContractOutput(t *testing.T) {
+	cases := failedReflectCases()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f, id := c.run(t)
@@ -236,7 +249,7 @@ func TestFailedReflectRunsCarryTheFailureInTheContractOutput(t *testing.T) {
 			if doc.ContractVersion != ContractVersion || doc.Failure == nil || doc.Failure.Reason != c.reason {
 				t.Fatalf("failure = %+v (contract_version %d), want reason %s with the contract version unchanged", doc.Failure, doc.ContractVersion, c.reason)
 			}
-			if c.wantSummary != (doc.Failure.StepSummary == aiReason) {
+			if c.wantSummary != (doc.Failure.StepSummary == failedReflectAIReason) {
 				t.Errorf("step_summary = %q, want the AI's reason: %v", doc.Failure.StepSummary, c.wantSummary)
 			}
 			if !strings.Contains(doc.Failure.OutputTail, c.wantTail) {
