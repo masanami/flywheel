@@ -583,7 +583,7 @@ func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput,
 		// 数えるだけの呼び出し（countOnly）は、起動の形の判定が見ない出力・誤りを読まない。
 		var historyTask int64
 		if len(tasks) == 1 {
-			historyTask = int64(taskIntID(&tasks[0]))
+			historyTask = taskIntID(&tasks[0])
 		}
 		history, err = loadLaunchHistoryWith(ctx, tx, cid, in.historyReads(p.Version, historyTask))
 		return err

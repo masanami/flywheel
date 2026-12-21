@@ -273,7 +273,7 @@ func listBudgetExhausted(ctx context.Context, tx *sql.Tx, agent *AgentDeclaratio
 			implRem := rem.Impl
 			// 費用が取れない失敗の後の再開が許される間は、人間の増額を待たない（履歴はこのタスクの単位に絞る）。
 			if agent != nil && implRem < minImplLaunchMicros {
-				hist, err := lazyHistory(int64(tb.TaskID))
+				hist, err := lazyHistory(tb.TaskID)
 				if err != nil {
 					return nil, err
 				}
