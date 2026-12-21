@@ -62,8 +62,8 @@ export function SettingsScreen({
   live: LiveState;
   agentName: string;
 }) {
-  const { result, reload } = useScreenData(live, agentName, () =>
-    api.settings(agentName),
+  const { result, reload } = useScreenData(live, agentName, (signal) =>
+    api.settings(agentName, signal),
   );
   return (
     <section

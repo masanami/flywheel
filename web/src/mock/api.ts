@@ -18,12 +18,14 @@ import type {
   RunReportResponse,
   RunsResponse,
   ShowCardResponse,
+  SurveyResponse,
   TreeChallenge,
   TreeResponse,
   WorkspaceList,
 } from "../api/types.gen.ts";
 import { HOLD_KIND_PARENT_DIRECT } from "../labels.ts";
 import { answerMock } from "./answer.ts";
+import { beforeStartMock } from "./beforeStart.ts";
 import { benchmarkMock } from "./benchmark.ts";
 import { chatMock } from "./chat.ts";
 import type { MockContext } from "./context.ts";
@@ -198,6 +200,7 @@ export function createMockApi(
       requirement: m.requirement ?? null,
       slice_split: m.sliceSplit ?? null,
       source_children: extra.source_children ?? [],
+      survey: m.survey ?? null,
       supervisor_actions: [],
       supervisor_hands_taken: {},
       stages: m.stages,
@@ -228,6 +231,7 @@ export function createMockApi(
     ...prioritiesMock(ctx),
     ...flowsMock(ctx),
     ...flowMetricsMock(ctx),
+    ...beforeStartMock(ctx),
     ...benchmarkMock(ctx),
     async workspaces(): Promise<WorkspaceList> {
       await wait();
@@ -707,6 +711,40 @@ export function createMockApi(
           warnings: [],
         },
       };
+    },
+    // 完了の承認のアンケート。完了確認待ちと完了だけが受ける。送られた組で置き換え、課題の版は変えない。
+    async saveSurvey(name, id, answer, reason): Promise<SurveyResponse> {
+      await wait();
+      const m = itemOf(name, id);
+      if (
+        !["good", "fair", "poor"].includes(answer) ||
+        (reason !== null &&
+          ![
+            "too_much",
+            "not_enough",
+            "wrong_direction",
+            "hard_to_use",
+          ].includes(reason)) ||
+        (answer === "good" && reason !== null)
+      )
+        throw new ApiError("validation_failed", "答えか理由が正しくない", 400);
+      if (
+        m.c.status !== "awaiting_completion_approval" &&
+        m.c.status !== "done"
+      )
+        throw new ApiError(
+          "invalid_transition",
+          "その状態ではアンケートに答えられない",
+          409,
+        );
+      const at = new Date().toISOString();
+      m.survey = {
+        answer,
+        answered_at: m.survey?.answered_at ?? at,
+        reason,
+        updated_at: at,
+      };
+      return { survey: m.survey };
     },
     async cycle(name) {
       await wait();

@@ -2,6 +2,7 @@ import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { ShowCardResponse } from "../api/types.gen.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { CompletionSurveyView } from "../parts/CompletionSurvey.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { FigureView } from "../parts/FigureView.tsx";
 import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
@@ -63,7 +64,7 @@ export function ChallengeDetail({
   const { result, reload } = useScreenData(
     live,
     agentName,
-    () => api.challenge(agentName, id),
+    (signal) => api.challenge(agentName, id, signal),
     [id],
   );
   const home = hrefOf({ kind: "agent", name: agentName, screen: "waiting" });
@@ -156,6 +157,16 @@ export function ChallengeDetail({
         />
         {awaitingPlan ? null : <JudgeUsed show={show} />}
       </section>
+      {/* 完了した課題のアンケート（判断の箱のすぐ下。flywheel が自動で完了させた課題も同じ）。完了確認待ちのときは、
+          承認の画面（CompletionApproval）の中に出る。 */}
+      {show.challenge.status === "done" && (
+        <CompletionSurveyView
+          key={`survey/${agentName}/${id}`}
+          agentName={agentName}
+          id={id}
+          saved={show.survey}
+        />
+      )}
       {/* 並び: 判断の箱 → 何を・どこまで → なぜいま → 決めてほしいこと → 計画のタスク → 費用の上限（開いたまま）
           → AI が決めたこと → 期待する結果 → やらないこと → 背景 → 計画の本文（畳む）→ 残す情報 */}
       <PlanFacts

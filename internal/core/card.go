@@ -71,7 +71,7 @@ type Card struct {
 	Progress *Progress
 }
 
-// CardRuns は、課題のカードの導出に要る run（終了済みを含む）を、ストアから読んだ時点のまま持つ。
+// CardRuns は、課題のカードの導出に要る run（終わっていない run の心拍だけ。終わった run は読まない）を、ストアから読んだ時点のまま持つ。
 // ストアの読み取りと、外部（GitHub）の応答を待つ導出を、別の借りに分けずに済ませるために使う。
 type CardRuns struct {
 	runs  []*runRow
@@ -104,26 +104,31 @@ func (s *Store) loadCardRunsTx(ctx context.Context, tx *sql.Tx, challenge Challe
 	var runs []*runRow
 	var slots []string
 	if id, ok := parseChallengeID(challenge.ID); ok {
-		rows, err := tx.QueryContext(ctx, runSelectColumns+" WHERE challenge_id = ? ORDER BY started_at ASC", id)
+		// カードに要るのは、終わっていない run の心拍だけ。出力・誤りの全文を含む列は読まず、終わった run も読まない。
+		rows, err := tx.QueryContext(ctx, `SELECT heartbeat_at FROM run WHERE challenge_id = ? AND ended_at IS NULL AND (result IS NULL OR result = '') ORDER BY started_at ASC`, id)
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			r, err := scanRunRow(rows)
+			var hb string
+			if err := rows.Scan(&hb); err != nil {
+				return nil, err
+			}
+			hbAt, err := parseTimestamp(hb)
 			if err != nil {
 				return nil, err
 			}
-			runs = append(runs, r)
+			runs = append(runs, &runRow{HeartbeatAt: hbAt})
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 		// スロットごとの直近の run がこの課題の run であるスロット（同時刻は id の大きい方を新しいとする）。
-		srows, err := tx.QueryContext(ctx, `SELECT DISTINCT r.slot_id FROM run r WHERE r.challenge_id = ? AND r.slot_id IS NOT NULL
-			AND NOT EXISTS (SELECT 1 FROM run r2 WHERE r2.slot_id = r.slot_id
-				AND (r2.started_at > r.started_at OR (r2.started_at = r.started_at AND r2.id > r.id)))
-			ORDER BY r.slot_id ASC`, id)
+		// スロットから引く（スロットの数は実行の数によらない）。各スロットの最後の 1 件だけを索引（idx_run_slot_started）で読む。
+		srows, err := tx.QueryContext(ctx, `SELECT s.id FROM slot s
+			WHERE (SELECT r.challenge_id FROM run r WHERE r.slot_id = s.id ORDER BY r.started_at DESC, r.id DESC LIMIT 1) = ?
+			ORDER BY s.id ASC`, id)
 		if err != nil {
 			return nil, err
 		}

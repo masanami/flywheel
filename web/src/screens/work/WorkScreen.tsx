@@ -154,7 +154,9 @@ export function WorkScreen({
   live,
   agentName,
 }: { live: LiveState; agentName: string }) {
-  const { result } = useScreenData(live, agentName, () => api.tree(agentName));
+  const { result } = useScreenData(live, agentName, (signal) =>
+    api.tree(agentName, signal),
+  );
   const data = live.data[agentName];
   const work =
     data?.challenges && !data.error

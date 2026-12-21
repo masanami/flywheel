@@ -22,7 +22,7 @@ func TestChildQuestionMigration(t *testing.T) {
 			t.Errorf("supervisor_action.questions: present=%v notnull=%v; want present and nullable", ok, nn)
 		}
 		if len(action) != 19 {
-			t.Errorf("supervisor_action has %d columns, want 19 (the 15 of S4b-2, questions, plan_version and recommendation of 0071, and operation_id of 0087)", len(action))
+			t.Errorf("supervisor_action has %d columns, want 19 (the 15 of S4b-2, questions, plan_version and recommendation of 0071, and operation_id of 0090)", len(action))
 		}
 	})
 	t.Run("upgrade_from_35_keeps_rows_with_NULL_questions", func(t *testing.T) {

@@ -294,6 +294,7 @@ export interface ShowResponse {
   stages: Stages;
   supervisor_actions: SupervisorAction[];
   supervisor_hands_taken: Record<string, number>;
+  survey: CompletionSurvey | null;
   tasks: Task[];
 }
 
@@ -816,6 +817,13 @@ export interface SupervisorQuestion {
   question: string;
 }
 
+export interface CompletionSurvey {
+  answer: string;
+  answered_at: string;
+  reason: string | null;
+  updated_at: string;
+}
+
 export interface Task {
   activity: TaskActivity | null;
   added: TaskAdded | null;
@@ -1055,6 +1063,7 @@ export interface ShowCardResponse {
   stages: Stages;
   supervisor_actions: SupervisorAction[];
   supervisor_hands_taken: Record<string, number>;
+  survey: CompletionSurvey | null;
   tasks: Task[];
   tree: TreeChallenge;
   waiting: Waiting;
@@ -1468,6 +1477,40 @@ export interface FlowStep {
   runs: number;
 }
 
+export interface BeforeStartMetricsResponse {
+  after: BeforeStartSide | null;
+  before: BeforeStartSide | null;
+  changes: BeforeStartChange[];
+  selected: BeforeStartChange | null;
+}
+
+export interface BeforeStartSide {
+  answered: number;
+  count: number;
+  fair: number;
+  good: number;
+  poor: number;
+  reasons: BeforeStartReasons;
+}
+
+export interface BeforeStartReasons {
+  hard_to_use: number;
+  not_enough: number;
+  too_much: number;
+  wrong_direction: number;
+}
+
+export interface BeforeStartChange {
+  date: string;
+  items: BeforeStartChangeItem[];
+}
+
+export interface BeforeStartChangeItem {
+  kind: string;
+  path: string | null;
+  target: string;
+}
+
 export interface SettingsResponse {
   autonomy: SettingsAutonomy;
   auto_cycle: SettingsAutoCycle;
@@ -1830,6 +1873,15 @@ export interface PassResponse {
   approval: Approval;
   challenge: Challenge;
   notice: OperationNotice;
+}
+
+export interface SurveyRequest {
+  answer: string;
+  reason: string | null;
+}
+
+export interface SurveyResponse {
+  survey: CompletionSurvey;
 }
 
 export interface IngestAcceptedResponse {

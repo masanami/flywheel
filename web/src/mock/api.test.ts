@@ -472,3 +472,14 @@ describe("上げる途中の問い（mock）", () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 });
+
+it("偽の「着手まで」の応答: 省くといちばん新しい変更を選び、一覧に無い日付は validation_failed", async () => {
+  const first = await api.beforeStartMetrics("alpha");
+  expect(first.selected?.date).toBe(first.changes[0]?.date);
+  expect(first.before?.count).toBeGreaterThan(0);
+  const old = await api.beforeStartMetrics("alpha", "2026-12-03");
+  expect(old.selected?.date).toBe("2026-12-03");
+  await expect(
+    api.beforeStartMetrics("alpha", "2020-01-01"),
+  ).rejects.toMatchObject({ code: "validation_failed" });
+});

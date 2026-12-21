@@ -78,11 +78,18 @@ const chatSessionNameSchemaVersion = 84
 // sourceIssueCloseSchemaVersion は表 source_issue_close（取り込んだ Issue を閉じるための記録）を足したストアのスキーマ版（0085）。
 const sourceIssueCloseSchemaVersion = 85
 
-// operationQuestionSchemaVersion は表 operation_question（反映の操作に付く問い）を足したストアのスキーマ版（0086）。
-const operationQuestionSchemaVersion = 86
+// instructionRecordSchemaVersion は表 instruction_record（計画・対話の AI への指示の変更の記録）を足したストアのスキーマ版（0087）。
+const instructionRecordSchemaVersion = 87
 
-// supervisorActionOperationSchemaVersion は対処の記録（supervisor_action）に反映の操作の ID の列 operation_id を足したストアのスキーマ版（0087）。
-const supervisorActionOperationSchemaVersion = 87
+// completionSurveySchemaVersion は表 completion_survey（完了の承認のアンケートの答え）を足したストアのスキーマ版（0088）。
+const completionSurveySchemaVersion = 88
+
+// operationQuestionSchemaVersion は表 operation_question（反映の操作に付く問い）を足したストアのスキーマ版（0089）。
+const operationQuestionSchemaVersion = 89
+
+// supervisorActionOperationSchemaVersion は対処の記録（supervisor_action）に反映の操作の ID の列 operation_id を足したストアのスキーマ版（0090）。
+// importTx が前の版の書き出しを受ける「最新の版」の定数。
+const supervisorActionOperationSchemaVersion = 90
 
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string

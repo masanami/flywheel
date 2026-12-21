@@ -394,9 +394,12 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜86 の書き出しは、版 87 のストアへだけ読み込める。無い表と列は、無い状態として読む:
-	// 版 86 までは supervisor_action.operation_id（NULL。反映の操作に結び付かない記録）が無い。
-	// 版 85 までは表 operation_question（反映の操作に付く問い）が無い（問いを持たない）。
+	// 版 65〜89 の書き出しは、版 90 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 89 までは supervisor_action.operation_id（NULL。反映の操作に結び付かない記録）が無い。
+	// 版 88 までは表 operation_question（反映の操作に付く問い）が無い（問いを持たない）。
+	// 版 87 までは表 completion_survey（完了の承認のアンケートの答え）が無い（答えを持たない）。
+	// 版 86 までは表 instruction_record（計画・対話の AI への指示の変更の記録）が無い（記録を持たない）。
+	// 版 86 は索引だけを足したので、版 85 の書き出しに、版 86 で補う列は無い。
 	// 版 84 までは表 source_issue_close（取り込んだ Issue を閉じるための記録。移行の前に完了していた課題には作らない）が無い。
 	// 版 83 までは chat_session.name（空の文字列。名前の無い会話）が無い。
 	// 版 82 までは chat_message.kind（空。圧縮の行ではない発言）が無い。
@@ -433,6 +436,10 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			return legacy && p.version < provisionalDecisionSchemaVersion
 		case "chat_rate_limit":
 			return legacy && p.version < chatValueTimesSchemaVersion
+		case "instruction_record":
+			return legacy && p.version < instructionRecordSchemaVersion
+		case "completion_survey":
+			return legacy && p.version < completionSurveySchemaVersion
 		case "source_issue_close":
 			return legacy && p.version < sourceIssueCloseSchemaVersion
 		case "operation_question":

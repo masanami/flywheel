@@ -98,9 +98,11 @@ type ShowCardResponse struct {
 	// SupervisorActions・SupervisorHandsTaken は ShowResponse と同じ値。
 	SupervisorActions    []SupervisorAction `json:"supervisor_actions"`
 	SupervisorHandsTaken map[string]int     `json:"supervisor_hands_taken"`
-	Tasks                []Task             `json:"tasks"`
-	Tree                 TreeChallenge      `json:"tree"`
-	Waiting              Waiting            `json:"waiting"`
+	// Survey は完了の承認のアンケートの答え（無ければ null）。ShowResponse と同じ値。
+	Survey  *CompletionSurvey `json:"survey"`
+	Tasks   []Task            `json:"tasks"`
+	Tree    TreeChallenge     `json:"tree"`
+	Waiting Waiting           `json:"waiting"`
 }
 
 // ApprovedCardResponse は `POST …/challenges/{id}/approve` の本文（cycle を除く）。ShowCardResponse と同じキーと並びで、tree だけが
@@ -179,7 +181,7 @@ func FromChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, tree core
 		IssueLifecycle: s.IssueLifecycle,
 		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Goals: s.Goals, Holds: FromHoldsForScreen(d.Holds), ObservationGroups: s.ObservationGroups,
 		Operations: s.Operations, OperationQuestions: s.OperationQuestions, Pairs: s.Pairs, Plans: s.Plans, RequestDocument: s.RequestDocument, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
-		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken,
+		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken, Survey: s.Survey,
 		Tasks:   s.Tasks,
 		Tree:    FromTreeChallenge(tree),
 		Waiting: Waiting{Prerequisites: fromWaitingChallenges(d.Waiting.Prerequisites)},

@@ -201,7 +201,7 @@ func (s *Store) holdForJudgmentFailureLimit(ctx context.Context, ch Challenge, j
 func loadJ8LimitHit(ctx context.Context, tx *sql.Tx, limit int) (*judgmentLimitHit, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, result, rate_limited FROM run
-		 WHERE kind = 'judgment' AND judgment = ? AND challenge_id IS NULL ORDER BY id DESC`, string(JudgmentJ8))
+		 WHERE kind = 'judgment' AND judgment = ? AND challenge_id IS NULL AND rate_limited = 0 ORDER BY id DESC`, string(JudgmentJ8))
 	if err != nil {
 		return nil, err
 	}

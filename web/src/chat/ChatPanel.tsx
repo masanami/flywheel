@@ -318,12 +318,15 @@ export function ChatPanel({
   lock: () => boolean;
   unlock: () => void;
 }) {
+  // 会話を替えるたびに進める。読み取りの対象が変わり、替える前に始めた読み取りの結果は出ない。
+  const [conversation, setConversation] = useState(0);
   const { result, reload } = useScreenData(
     live,
     agentName,
-    () => api.chat(agentName),
-    [],
+    (signal) => api.chat(agentName, signal),
+    [conversation],
     waitingRevision,
+    true,
   );
   // 読み直しに失敗しても、最後に読めた値（会話の 3 つと枠）を出し続けるために、エージェントごとに持つ。
   const lastReady = useRef<{ agent: string; data: ChatResponse } | null>(null);
@@ -333,6 +336,7 @@ export function ChatPanel({
     lastReady.current = { agent: agentName, data: result.data };
   // 新しい会話・続けた会話の直後は、前の会話の値を読み直しの失敗時にも出さない（枠は残す）。
   const forgetConversation = () => {
+    setConversation((n) => n + 1);
     forgotten.current = lastReady.current?.data ?? null;
     if (lastReady.current)
       lastReady.current = {
@@ -756,7 +760,6 @@ export function ChatPanel({
           onResumed={() => {
             setListOpen(false);
             forgetConversation();
-            reload();
           }}
         />
       ) : null}

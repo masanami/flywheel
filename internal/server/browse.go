@@ -58,6 +58,22 @@ func readForCards(ctx context.Context, fleet *Fleet, name string, fn func(st *co
 	return fn(st)
 }
 
+// loadCardRunsFor は課題ごとにカードに要る実行を読む。要求が取り消されたら、残りの課題は読み始めない。
+func loadCardRunsFor(ctx context.Context, cs []core.Challenge, load func(context.Context, core.Challenge) (*core.CardRuns, error)) ([]*core.CardRuns, error) {
+	runs := make([]*core.CardRuns, 0, len(cs))
+	for _, c := range cs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		cr, err := load(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, cr)
+	}
+	return runs, nil
+}
+
 // loadCardOverview は status と同じ規則の Overview を読む。借りを持つのは基本の Overview と
 // waiting_external の候補の導出の間だけで、gh によるチェックの取得は借りを返してから行う
 // （遅い gh が状態更新の Lock を待たせないように）。
@@ -78,8 +94,16 @@ func loadCardCandidates(ctx context.Context, st *core.Store, ov *core.Overview) 
 	return &cardRead{ov: ov, cands: cands}, nil
 }
 
-func (c *cardRead) resolve(ctx context.Context, checks *checkCache) *core.Overview {
-	c.ov.WaitingExternal = core.ResolveWaitingExternal(ctx, c.cands, checks.checkSource())
+// resolve は一覧用: 持っている結果ですぐ返し、GitHub へは裏で聞く。
+func (c *cardRead) resolve(ctx context.Context, name string, checks *checkCache) *core.Overview {
+	checks.prefetch(name, c.cands)
+	c.ov.WaitingExternal = core.ResolveWaitingExternal(ctx, c.cands, checks.background(name))
+	return c.ov
+}
+
+// resolveAwait は課題の詳細用: 60 秒以内の結果か、裏の問い合わせの結果を使い、無ければ要求の中で聞く。
+func (c *cardRead) resolveAwait(ctx context.Context, name string, checks *checkCache) *core.Overview {
+	c.ov.WaitingExternal = core.ResolveWaitingExternal(ctx, c.cands, checks.request(name))
 	return c.ov
 }
 
@@ -127,12 +151,8 @@ func challengesHandler(fleet *Fleet, checks *checkCache, now func() time.Time) h
 			if cs, err = st.ListChallenges(ctx, opt); err != nil {
 				return err
 			}
-			for _, c := range cs {
-				cr, err := st.LoadCardRuns(ctx, c)
-				if err != nil {
-					return err
-				}
-				runs = append(runs, cr)
+			if runs, err = loadCardRunsFor(ctx, cs, st.LoadCardRuns); err != nil {
+				return err
 			}
 			if goals, err = st.ListChallengeGoals(ctx); err != nil {
 				return err
@@ -147,7 +167,7 @@ func challengesHandler(fleet *Fleet, checks *checkCache, now func() time.Time) h
 			writeLookupOrCoreError(w, err)
 			return
 		}
-		ov := read.resolve(ctx, checks)
+		ov := read.resolve(ctx, r.PathValue("name"), checks)
 		t := now()
 		out := view.ListCardResponse{Challenges: make([]view.ChallengeCard, 0, len(cs))}
 		for i, c := range cs {
@@ -209,7 +229,7 @@ func challengeHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig) http.H
 			writeLookupOrCoreError(w, err)
 			return
 		}
-		ov := read.resolve(ctx, checks)
+		ov := read.resolveAwait(ctx, r.PathValue("name"), checks)
 		runs.ApplyTaskActivities(d.Tasks, at)
 		writeJSON(w, http.StatusOK, view.FromChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), *tree))
 	}
@@ -274,7 +294,8 @@ func needsHumanHandler(fleet *Fleet) http.HandlerFunc {
 		if !getOnly(w, r) {
 			return
 		}
-		out, err := collectNeedsHuman(r.Context(), fleet, fleet.Statuses(r.Context()))
+		statuses := fleet.Statuses(r.Context())
+		out, err := collectNeedsHuman(r.Context(), fleet, statuses)
 		if err != nil {
 			writeCoreError(w, err)
 			return
@@ -287,9 +308,15 @@ func needsHumanHandler(fleet *Fleet) http.HandlerFunc {
 // 要求が取り消されていればエラーにし、そうでなければ除いて名前を添える。
 func collectNeedsHuman(ctx context.Context, fleet *Fleet, statuses []WorkspaceStatus) (view.NeedsHumanResponse, error) {
 	out := view.NeedsHumanResponse{Workspaces: []view.WorkspaceNeedsHuman{}, UnreadableWorkspaces: []string{}}
+	if err := ctx.Err(); err != nil {
+		return view.NeedsHumanResponse{}, err // 状態の確認の途中で取り消された（statuses は途中まで）
+	}
 	for _, ws := range statuses {
 		if ws.State != StateOK {
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return view.NeedsHumanResponse{}, err // 要求の取り消し。残りのワークスペースは読まない
 		}
 		st, release, le := fleet.Acquire(ctx, ws.Name)
 		if le != nil { // 判定の後に状態が変わった。除いて名前を添える
@@ -321,7 +348,8 @@ func questionsHandler(fleet *Fleet) http.HandlerFunc {
 		if !getOnly(w, r) {
 			return
 		}
-		out, err := collectQuestions(r.Context(), fleet, fleet.Statuses(r.Context()))
+		statuses := fleet.Statuses(r.Context())
+		out, err := collectQuestions(r.Context(), fleet, statuses)
 		if err != nil {
 			writeCoreError(w, err)
 			return
@@ -334,9 +362,15 @@ func questionsHandler(fleet *Fleet) http.HandlerFunc {
 func collectQuestions(ctx context.Context, fleet *Fleet, statuses []WorkspaceStatus) (view.QuestionsResponse, error) {
 	qs := []view.Question{}
 	unreadable := []string{}
+	if err := ctx.Err(); err != nil {
+		return view.QuestionsResponse{}, err
+	}
 	for _, ws := range statuses {
 		if ws.State != StateOK {
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return view.QuestionsResponse{}, err // 要求の取り消し。残りのワークスペースは読まない
 		}
 		st, release, le := fleet.Acquire(ctx, ws.Name)
 		if le != nil {

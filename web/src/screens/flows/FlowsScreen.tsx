@@ -6,6 +6,7 @@ import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import type { Query, Route } from "../../shell/route.ts";
 import { type ScreenData, useTargetLoad } from "../../shell/useScreenData.ts";
+import { BeforeStartTab } from "./BeforeStartTab.tsx";
 import { BenchTab } from "./BenchTab.tsx";
 import { CompareTab } from "./CompareTab.tsx";
 import { FlowDetailTab } from "./FlowDetailTab.tsx";
@@ -15,6 +16,10 @@ import { type CopyControl, CopyNoticeView, useFlowCopy } from "./copy.tsx";
 import { groupFlows } from "./model.ts";
 import {
   DETAIL_EMPTY_TEXT,
+  EVAL_KINDS,
+  EVAL_LABELS,
+  EVAL_QUERY_KEY,
+  type EvalKind,
   FLOWS_LEAD,
   FLOWS_TITLE,
   FLOW_TABS,
@@ -31,6 +36,63 @@ function tabOf(flow: string | undefined, query: Query | undefined): FlowTab {
   if (flow !== undefined) return "detail";
   const t = query?.tab;
   return t === "detail" || t === "compare" || t === "bench" ? t : "list";
+}
+
+// 「実績」の中の切り替え。「着手まで」のときだけ問い合わせに残す（知らない値・無いときは「実装」）。
+function evalKindOf(query: Query | undefined): EvalKind {
+  return query?.[EVAL_QUERY_KEY] === "before-start"
+    ? "before-start"
+    : "implement";
+}
+
+// 上のタブ「実績」の中身。「着手まで」「実装」の切り替えと、選んだほうの画面。「実装」は実装のフローの実績の表（CompareTab）をそのまま出す。
+function EvalPanel({
+  agentName,
+  flows,
+  kind,
+  go,
+}: {
+  agentName: string;
+  flows: ScreenData<FlowListResponse>;
+  kind: EvalKind;
+  go: (r: Route, opts?: { replace?: boolean }) => void;
+}) {
+  const choose = (next: EvalKind) => {
+    if (next === kind) return;
+    go(
+      {
+        kind: "agent",
+        name: agentName,
+        screen: "flows",
+        query: {
+          tab: "compare",
+          ...(next === "before-start" ? { [EVAL_QUERY_KEY]: next } : {}),
+        },
+      },
+      { replace: true },
+    );
+  };
+  return (
+    <>
+      <div className="flow-seg" data-testid="eval-switch">
+        {EVAL_KINDS.map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={kind === k}
+            onClick={() => choose(k)}
+          >
+            {EVAL_LABELS[k]}
+          </button>
+        ))}
+      </div>
+      {kind === "before-start" ? (
+        <BeforeStartTab agentName={agentName} />
+      ) : (
+        <CompareTab agentName={agentName} flows={flows} />
+      )}
+    </>
+  );
 }
 
 // フローの画面。タブは「一覧 / 詳細 / 実績 / ベンチマーク」。フローを選ぶドロップダウンは置かない（一覧か系統樹の名前を押して詳細へ入る）。
@@ -55,7 +117,7 @@ export function FlowsScreen({
   const result = useTargetLoad(
     agentName,
     String(reloads),
-    () => api.flows(agentName),
+    (signal) => api.flows(agentName, signal),
     true,
   );
   const { control, notice } = useFlowCopy(agentName, () =>
@@ -159,7 +221,14 @@ function FlowsPanel({
   go: (r: Route, opts?: { replace?: boolean }) => void;
 }) {
   if (tab === "compare")
-    return <CompareTab agentName={agentName} flows={result} />;
+    return (
+      <EvalPanel
+        agentName={agentName}
+        flows={result}
+        kind={evalKindOf(query)}
+        go={go}
+      />
+    );
   if (tab === "bench") return <BenchTab agentName={agentName} flows={result} />;
   if (tab === "detail" && flow === undefined)
     return <p data-testid="flow-detail-empty">{DETAIL_EMPTY_TEXT}</p>;
