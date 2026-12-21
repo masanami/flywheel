@@ -81,6 +81,9 @@ const sourceIssueCloseSchemaVersion = 85
 // operationQuestionSchemaVersion は表 operation_question（反映の操作に付く問い）を足したストアのスキーマ版（0086）。
 const operationQuestionSchemaVersion = 86
 
+// supervisorActionOperationSchemaVersion は対処の記録（supervisor_action）に反映の操作の ID の列 operation_id を足したストアのスキーマ版（0087）。
+const supervisorActionOperationSchemaVersion = 87
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 
