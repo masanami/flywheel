@@ -405,6 +405,10 @@ const ActivityActionCompletionBriefDiscarded = "completion_brief_discarded"
 // ときに残す。before は {"ref": 通す前の中身}、after は {"ref", "files", "run_id"}。
 const ActivityActionConflictFixPassed = "conflict_fix_passed"
 
+// ActivityActionConflictFixRejected は作業ログ（entity=operation）の action。反映先宛ての確かめが「満たしていない」「判断できない」とした、または
+// 連続の失敗の上限に達したときに残す。after は {"ref", "kind", "verdict", "reason", "run_id"}。反映の段が、承認待ちへ戻す試行の記録へ理由を写すために読む。
+const ActivityActionConflictFixRejected = "conflict_fix_rejected"
+
 // 作業ログ（entity=challenge）の action。親子（challenge_parent）を付けた（付け替えを含む。
 // before に前の親）・外したときに残す。課題の版は上げない。
 const (

@@ -29,6 +29,10 @@ const (
 	labelFixPendingSection = "確かめ待ちの中身"
 	labelFixDiffSection    = "コンフリクトの解消の差分"
 	labelFixCheckoutNotice = "作業ディレクトリの注記"
+	// 検査の失敗の直しの確かめ（反映先宛てで、最後の承認より後に「直す」と答えた記録があるとき）の入力の区画。
+	labelFixCheckDiffSection = "直しの差分"
+	labelFixFailureSection   = "落ちた検査の出力の末尾"
+	labelFixAnswerSection    = "直しを頼んだ回答"
 )
 
 // j5FixModeNote は区画「コンフリクトの解消の確かめ」の本文。
@@ -72,6 +76,8 @@ type j5FixScope struct {
 	// DiffTruncated は、確かめの入力の「コンフリクトの解消の差分」が上限（maxPullRequestDiffBytes）で切られたとき真。判断点は、確かめ待ちの中身の作業ツリーしか読めず、
 	// 落ちた分の差分を作り直せないので、真のときは「満たした」を通さない（finalizeJ5FixOutput）。
 	DiffTruncated bool
+	// FixRecords は、反映先宛てで、この確かめを検査の失敗の直しへ広げた根拠の「直す」の答えの記録（最後の承認より後。古い順）。無ければ空（衝突の解消だけの確かめ）。
+	FixRecords []OperationFixAnswer
 	// UnreadableFiles は、確かめの入力に差分が入らなかったファイル（上流が差分を返さなかったもの。ConflictFixFile.PatchUnavailable が真）の名前（現れた順・重複なし）。判断点は、確かめ待ちの中身の
 	// 作業ツリーに落ちた差分を作り直せないので、1 つでもあれば「満たした」を通さない（finalizeJ5FixOutput）。
 	UnreadableFiles []string
@@ -108,6 +114,24 @@ func unreadableConflictFiles(fixes []ConflictFix) []string {
 	seen := map[string]bool{}
 	for _, fx := range fixes {
 		for _, f := range fx.Files {
+			if f.PatchUnavailable && !seen[f.Filename] {
+				seen[f.Filename] = true
+				out = append(out, f.Filename)
+			}
+		}
+	}
+	return out
+}
+
+// unreadableFixFiles は、確かめる差分（衝突の解消と直しのコミット）のうち、上流が差分を返さなかったファイルの名前を、現れた順に重複なく返す。
+func unreadableFixFiles(ch HeadChange) []string {
+	out := unreadableConflictFiles(ch.ConflictFixes)
+	seen := map[string]bool{}
+	for _, n := range out {
+		seen[n] = true
+	}
+	for _, c := range ch.FixCommits {
+		for _, f := range c.Files {
 			if f.PatchUnavailable && !seen[f.Filename] {
 				seen[f.Filename] = true
 				out = append(out, f.Filename)
@@ -471,6 +495,20 @@ func formatExpectedScenes(ch Challenge, plan approvedPlan) string {
 // formatConflictFixes は区画「コンフリクトの解消の差分」の本文。取り込みのマージのコミットごとに、両方の親と違う形になったファイルの名前と、通した中身の側の
 // 親からの差分を書く。差分を上流が返さなかったファイルは、名前と、差分を読めなかった旨を書く。上限を超えた分は切り、切ったことを書き、truncated を真にして返す。
 func formatConflictFixes(fixes []ConflictFix) (content string, truncated bool) {
+	return limitFixDiff(conflictFixBlocks(fixes))
+}
+
+// limitFixDiff は差分のブロックを区画の本文へまとめ、上限（maxPullRequestDiffBytes。ちょうどは切らない）で切る。切ったときは注記を足して truncated を真にする。
+func limitFixDiff(blocks []string) (content string, truncated bool) {
+	content, omitted := formatPullRequestDiffs(blocks)
+	if omitted > 0 {
+		content += fmt.Sprintf("\n\n（差分は合計 %d バイトあり、先頭の %d バイトまでを入れて残りを省略した）", omitted, maxPullRequestDiffBytes)
+	}
+	return content, omitted > 0
+}
+
+// conflictFixBlocks は取り込みのマージのコミットごとの差分のブロック（直したファイルが無いマージは出さない）。
+func conflictFixBlocks(fixes []ConflictFix) []string {
 	var blocks []string
 	for _, fx := range fixes {
 		if len(fx.Files) == 0 {
@@ -487,11 +525,7 @@ func formatConflictFixes(fixes []ConflictFix) (content string, truncated bool) {
 		}
 		blocks = append(blocks, b.String())
 	}
-	content, omitted := formatPullRequestDiffs(blocks)
-	if omitted > 0 {
-		content += fmt.Sprintf("\n\n（差分は合計 %d バイトあり、先頭の %d バイトまでを入れて残りを省略した）", omitted, maxPullRequestDiffBytes)
-	}
-	return content, omitted > 0
+	return blocks
 }
 
 // fixCheckSections は確かめの入力（データの区画）を組み立てる。diff は区画「コンフリクトの解消の差分」の本文（formatConflictFixes）。checkoutNote は作業ディレクトリの注記。
@@ -509,6 +543,14 @@ func fixCheckSections(sc *j5FixScope, diff, checkoutNote string, memoryIndex []J
 		criteria, origin = sc.Task.DoneCriteria, "タスクの完了条件"
 	} else {
 		criteria, origin = formatExpectedScenes(ch, sc.Plan), "計画の「完了したら見えるもの」"
+		if list, err := loadPlanAcceptanceCriteria(sc.Plan.Spec); err == nil && list != nil {
+			var b strings.Builder
+			b.WriteString(criteria + "\n\n計画の受入基準:")
+			for _, it := range list.Items {
+				fmt.Fprintf(&b, "\n- %s: %s", it.ID, it.Text)
+			}
+			criteria, origin = b.String(), "計画の「完了したら見えるもの」と受入基準"
+		}
 	}
 	sections := []JudgmentDataSection{
 		{Label: "課題", Content: fmt.Sprintf("タイトル: %s\n\n説明:\n%s\n\n緊急度: %s\n優先度: %s\n起票者: %s",
@@ -516,17 +558,28 @@ func fixCheckSections(sc *j5FixScope, diff, checkoutNote string, memoryIndex []J
 		{Label: "達成条件", Content: criteria + "\n\n（出所: " + origin + "）"},
 		{Label: labelFixModeSection, Content: j5FixModeNote},
 	}
+	checkFix := sc.Change.Kind == HeadChangeFixCommits
+	if checkFix {
+		sections[2].Content = j5FixCheckModeNote
+	}
 	if sc.Task != nil {
 		sections = append(sections, JudgmentDataSection{Label: labelTaskSection, Content: formatTaskSection(*sc.Task)})
 	}
 	if sc.Source != nil {
 		sections = append(sections, JudgmentDataSection{Label: labelTaskSourceSection, Content: formatTaskSourceSection(*sc.Source)})
 	}
+	diffLabel := labelFixDiffSection
+	if checkFix {
+		diffLabel = labelFixCheckDiffSection
+	}
 	sections = append(sections,
 		JudgmentDataSection{Label: labelFixPassedSection, Content: sc.PassedRef},
 		JudgmentDataSection{Label: labelFixPendingSection, Content: sc.PendingRef},
-		JudgmentDataSection{Label: labelFixDiffSection, Content: diff},
+		JudgmentDataSection{Label: diffLabel, Content: diff},
 	)
+	if checkFix {
+		sections = append(sections, fixRecordSections(sc.FixRecords)...)
+	}
 	if checkoutNote != "" {
 		sections = append(sections, JudgmentDataSection{Label: labelFixCheckoutNotice, Content: checkoutNote})
 	}
@@ -563,8 +616,19 @@ func (s *Store) verifyFixTarget(ctx context.Context, in J5AutoInput, jc *Judgmen
 	if in.Compare == nil {
 		return nil, nil, nil
 	}
-	scope.Change = ClassifyHeadChange(context.WithoutCancel(ctx), in.Compare, scope.Repo, scope.Base, scope.PassedRef, scope.PendingRef)
-	if classifyContentMove(scope.Change) != contentMoveConflictFix {
+	// 反映先宛てで、最後の承認より後に「直す」と答えた記録があるときは、普通のコミット（検査の失敗の直し）も確かめる。
+	classify := ClassifyHeadChange
+	if tg.Dest == j5FixDestReflect && tg.OperationID != nil {
+		records, err := s.releaseFixRecords(ctx, *tg.OperationID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(records) > 0 {
+			classify, scope.FixRecords = ClassifyHeadChangeWithFixes, records
+		}
+	}
+	scope.Change = classify(context.WithoutCancel(ctx), in.Compare, scope.Repo, scope.Base, scope.PassedRef, scope.PendingRef)
+	if move := classifyContentMove(scope.Change); move != contentMoveConflictFix && move != contentMoveCheckFix {
 		return nil, nil, nil
 	}
 
@@ -609,9 +673,15 @@ func (s *Store) verifyFixTarget(ctx context.Context, in J5AutoInput, jc *Judgmen
 	defer head.remove(ctx)
 	note := fmt.Sprintf("作業ディレクトリは、確かめ待ちの中身（%s）を取り出した作業ツリーである。", scope.PendingRef)
 
-	diff, truncated := formatConflictFixes(scope.Change.ConflictFixes)
+	var diff string
+	var truncated bool
+	if scope.Change.Kind == HeadChangeFixCommits {
+		diff, truncated = formatCheckFixDiff(scope.Change)
+	} else {
+		diff, truncated = formatConflictFixes(scope.Change.ConflictFixes)
+	}
 	scope.DiffTruncated = truncated
-	scope.UnreadableFiles = unreadableConflictFiles(scope.Change.ConflictFixes)
+	scope.UnreadableFiles = unreadableFixFiles(scope.Change)
 
 	planVersion := int64(scope.Plan.Version)
 	runIn := RunJudgmentInput{

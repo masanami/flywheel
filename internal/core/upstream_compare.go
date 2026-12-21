@@ -67,6 +67,9 @@ const (
 	HeadChangeContentChanged HeadChangeKind = "content_changed"
 	// HeadChangeUndeterminable は、force-push・打ち切り・取得の失敗などで判定できないこと。
 	HeadChangeUndeterminable HeadChangeKind = "undeterminable"
+	// HeadChangeFixCommits は、取り込み・衝突の解消のほかに、PR 側の普通のコミット（検査の失敗の直し）が入ったこと。
+	// ClassifyHeadChangeWithFixes だけが返す（ClassifyHeadChange は同じ入力に HeadChangeContentChanged を返す）。
+	HeadChangeFixCommits HeadChangeKind = "fix_commits"
 )
 
 // CommitRole は、検証の後に入ったコミット 1 件の役割。
@@ -103,6 +106,13 @@ type ConflictFix struct {
 	Files       []ConflictFixFile
 }
 
+// FixCommit は、PR 側に足された普通のコミット 1 件と、そのコミットだけの差分（親からの差分）。
+type FixCommit struct {
+	SHA     string
+	Subject string
+	Files   []ConflictFixFile
+}
+
 // HeadChange は ClassifyHeadChange の結果。
 type HeadChange struct {
 	Kind HeadChangeKind
@@ -113,6 +123,8 @@ type HeadChange struct {
 	Commits []HeadChangeCommit
 	// ConflictFixes は merge_in_only のときだけ、取り込みのマージごとに直した差分を持つ。
 	ConflictFixes []ConflictFix
+	// FixCommits は HeadChangeFixCommits のときだけ、PR 側の普通のコミットごとの差分を持つ（古い順）。ConflictFixes は、混ざった取り込みの分。
+	FixCommits []FixCommit
 	// HistoryRewritten は、今の head が検証の head の先にない（force-push・rebase 等で履歴が書き換わった）と、
 	// 上流が確かに返したこと。取得の失敗・打ち切りでは立てない。
 	HistoryRewritten bool
@@ -162,6 +174,17 @@ func commitSubject(message string) string {
 // すべてが取り込みなら、マージごとに「両方の親と異なるファイル」と PR 側の親からの差分を取って返す。
 // それが取れなければ判定できない（直した差分を要約に出せない取り込みは承認の対象にしない）。
 func ClassifyHeadChange(ctx context.Context, src UpstreamCompareSource, repo, prBase, verifiedHead, currentHead string) HeadChange {
+	return classifyHeadChange(ctx, src, repo, prBase, verifiedHead, currentHead, false)
+}
+
+// ClassifyHeadChangeWithFixes は ClassifyHeadChange と同じ見分けで、PR 側の普通のコミットを「検査の失敗の直し」として読む点だけが違う。
+// 呼び出し側が、直すと答えた記録があると確かめたときだけ使う。普通のコミットだけで（取り込み・衝突の解消が混ざってよい）、親が 1 つで、
+// 差分を取れたときに HeadChangeFixCommits を返す。履歴の書き換え・親が 2 つ以上の普通のコミット・差分を取れない・打ち切りは判定できない。
+func ClassifyHeadChangeWithFixes(ctx context.Context, src UpstreamCompareSource, repo, prBase, verifiedHead, currentHead string) HeadChange {
+	return classifyHeadChange(ctx, src, repo, prBase, verifiedHead, currentHead, true)
+}
+
+func classifyHeadChange(ctx context.Context, src UpstreamCompareSource, repo, prBase, verifiedHead, currentHead string, allowFixes bool) HeadChange {
 	if src == nil {
 		return undeterminable("no compare source")
 	}
@@ -196,7 +219,7 @@ func ClassifyHeadChange(ctx context.Context, src UpstreamCompareSource, repo, pr
 	}
 
 	out := HeadChange{Kind: HeadChangeMergeInOnly}
-	var mergeIns []UpstreamCommit
+	var mergeIns, plain []UpstreamCommit
 	firstOffender := ""
 	for _, c := range r.Commits {
 		hc := HeadChangeCommit{SHA: c.SHA, Subject: commitSubject(c.Message)}
@@ -208,13 +231,14 @@ func ClassifyHeadChange(ctx context.Context, src UpstreamCompareSource, repo, pr
 			mergeIns = append(mergeIns, c)
 		default:
 			hc.Role = CommitRolePRChange
+			plain = append(plain, c)
 			if firstOffender == "" {
 				firstOffender = c.SHA
 			}
 		}
 		out.Commits = append(out.Commits, hc)
 	}
-	if firstOffender != "" {
+	if firstOffender != "" && !allowFixes {
 		out.Kind = HeadChangeContentChanged
 		out.Detail = "commit " + firstOffender + " is not a merge of the default branch"
 		return out
@@ -229,7 +253,40 @@ func ClassifyHeadChange(ctx context.Context, src UpstreamCompareSource, repo, pr
 		}
 		out.ConflictFixes = append(out.ConflictFixes, fix)
 	}
+	if firstOffender != "" {
+		out.Kind = HeadChangeFixCommits
+		for _, c := range plain {
+			fc, why, human := fixCommitDiff(ctx, src, repo, c)
+			if why != "" {
+				if human {
+					return undeterminableForHuman("%s", why)
+				}
+				return undeterminable("%s", why)
+			}
+			out.FixCommits = append(out.FixCommits, fc)
+		}
+	}
 	return out
+}
+
+// fixCommitDiff は PR 側の普通のコミット c だけの差分（親からの差分）を返す。取れなければ why に理由を返す
+// （ファイルの一覧が打ち切られているかもしれない・親が 1 つでないのは、取り直しても変わらないので human）。
+func fixCommitDiff(ctx context.Context, src UpstreamCompareSource, repo string, c UpstreamCommit) (fc FixCommit, why string, human bool) {
+	if len(c.Parents) != 1 {
+		return FixCommit{}, fmt.Sprintf("the commit %s is not a merge of the default branch and has %d parents", shortSHA(c.SHA), len(c.Parents)), true
+	}
+	r, err := src.CompareCommits(ctx, repo, c.Parents[0], c.SHA)
+	if err != nil {
+		return FixCommit{}, fmt.Sprintf("compare %s...%s: %v", shortSHA(c.Parents[0]), shortSHA(c.SHA), err), false
+	}
+	if r.FilesTruncated {
+		return FixCommit{}, fmt.Sprintf("the changed files of the commit %s may be truncated", shortSHA(c.SHA)), true
+	}
+	fc = FixCommit{SHA: c.SHA, Subject: commitSubject(c.Message)}
+	for _, f := range r.Files {
+		fc.Files = append(fc.Files, ConflictFixFile{Filename: f.Filename, Patch: f.Patch, PatchUnavailable: f.Patch == ""})
+	}
+	return fc, "", false
 }
 
 // isDefaultBranchMerge は、P のコミット c が、親が 2 つ以上で、そのうち 1 つ以上が P に無い
@@ -386,6 +443,8 @@ const (
 	contentMoveConflictFix
 	// contentMoveContentChanged は、取り込み以外の変更が入ったこと。
 	contentMoveContentChanged
+	// contentMoveCheckFix は、普通のコミット（検査の失敗の直し）が足されたこと（ClassifyHeadChangeWithFixes だけが返す）。
+	contentMoveCheckFix
 )
 
 // classifyContentMove は ch を contentMove に分ける。差分を人が見ない道なので、コンフリクトを解消するために直したファイルがある取り込みは、
@@ -401,6 +460,8 @@ func classifyContentMove(ch HeadChange) contentMove {
 		return contentMoveMergeInOnly
 	case HeadChangeContentChanged:
 		return contentMoveContentChanged
+	case HeadChangeFixCommits:
+		return contentMoveCheckFix
 	}
 	return contentMoveUndeterminable
 }
