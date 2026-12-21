@@ -50,7 +50,15 @@ func newSVReleaseFixture(t *testing.T, gate string, outs ...string) *svReleaseFi
 		jo = append(jo, svJSON(o))
 	}
 	f.router = &svRouter{svOut: jo}
+	// 問いの時刻（opts.Now）とストアの時計を、同じ進む時計にそろえる（読むたびに 1 ミリ秒進む。対処の記録の時刻は、その後に立てる問いの時刻より前になる）。
+	f.s.now = f.tick
 	return f
+}
+
+// tick は、読むたびに 1 ミリ秒進む時計。
+func (f *svReleaseFixture) tick() time.Time {
+	f.now = f.now.Add(time.Millisecond)
+	return f.now
 }
 
 // execSV は判断の応答つきで反映の段を 1 回回す。
@@ -58,6 +66,7 @@ func (f *svReleaseFixture) execSV(t *testing.T) {
 	t.Helper()
 	o := f.opts()
 	o.Judgment = f.router
+	o.Now = f.tick
 	if f.probe != nil {
 		o.Judgment = f.probe
 	}
@@ -161,14 +170,16 @@ func TestReleaseSupervisor_WhenItCannotAnswerAQuestionIsRaised(t *testing.T) {
 	cases := map[string]struct {
 		out        string
 		cautious   bool
+		resumeFail bool
 		wantReason string
 		wantCalls  int
 	}{
-		"escalate":    {out: svEscalateJSON(), wantReason: "FINDINGS-MARKER", wantCalls: 1},
-		"abort":       {out: svAnswerJSON("abort", "n"), wantReason: "不備", wantCalls: 1},
-		"land":        {out: svAnswerJSON("land", "n"), wantReason: "不備", wantCalls: 1},
-		"bad output":  {out: `{"hand":"answer"}`, wantCalls: 1},
-		"not enabled": {out: svAnswerJSON("fix", "n"), cautious: true, wantCalls: 0},
+		"escalate":      {out: svEscalateJSON(), wantReason: "FINDINGS-MARKER", wantCalls: 1},
+		"abort":         {out: svAnswerJSON("abort", "n"), wantReason: "不備", wantCalls: 1},
+		"land":          {out: svAnswerJSON("land", "n"), wantReason: "不備", wantCalls: 1},
+		"bad output":    {out: `{"hand":"answer"}`, wantCalls: 1},
+		"not enabled":   {out: svAnswerJSON("fix", "n"), cautious: true, wantCalls: 0},
+		"resume failed": {out: svAnswerJSON("fix", "n"), resumeFail: true, wantReason: "上げる依頼へ返せなかった", wantCalls: 1},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -177,9 +188,14 @@ func TestReleaseSupervisor_WhenItCannotAnswerAQuestionIsRaised(t *testing.T) {
 			if tc.cautious {
 				f.agent.Autonomy = AutonomyCautious
 			}
+			wantResumes := 0
+			if tc.resumeFail {
+				f.client.resumeOut = ContractLaunchOutput{Result: RunResultErrored, ErrorSummary: "boom"}
+				wantResumes = 1
+			}
 			f.execSV(t)
-			if len(f.client.resumes) != 0 || len(f.router.svSeen) != tc.wantCalls {
-				t.Fatalf("resumes = %v, SV calls = %d, want none and %d", f.client.resumes, len(f.router.svSeen), tc.wantCalls)
+			if len(f.client.resumes) != wantResumes || len(f.router.svSeen) != tc.wantCalls {
+				t.Fatalf("resumes = %v, SV calls = %d, want %d and %d", f.client.resumes, len(f.router.svSeen), wantResumes, tc.wantCalls)
 			}
 			f.wantApprovedAndDone(t)
 			var reason string
@@ -189,10 +205,12 @@ func TestReleaseSupervisor_WhenItCannotAnswerAQuestionIsRaised(t *testing.T) {
 			if !strings.Contains(reason, "--- FAIL: TestSomething") || !strings.Contains(reason, tc.wantReason) {
 				t.Errorf("reason = %q, want the failed output and %q", reason, tc.wantReason)
 			}
-			// 立てた問いは、オーナーが答えるまで待つ（判断の応答を呼び直さない）。
-			f.execSV(t)
-			if len(f.router.svSeen) != tc.wantCalls {
-				t.Errorf("SV calls after a second stage = %d, want still %d", len(f.router.svSeen), tc.wantCalls)
+			// 立てた問いは、オーナーが答えるまで待つ（判断の応答を呼び直さず、再開もしない）。
+			for i := 0; i < 3; i++ {
+				f.execSV(t)
+			}
+			if len(f.router.svSeen) != tc.wantCalls || len(f.client.resumes) != wantResumes {
+				t.Errorf("after more stages: SV calls = %d, resumes = %v, want still %d and %d", len(f.router.svSeen), f.client.resumes, tc.wantCalls, wantResumes)
 			}
 			if c := f.counts(t); c != (questionCounts{total: 1, open: 1}) {
 				t.Errorf("questions = %+v, want 1 open and unanswered", c)
@@ -357,5 +375,91 @@ func TestReleaseSupervisor_ALaterCycleAnswersAQuestionRaisedWithoutJudgment(t *t
 	f.execSV(t)
 	if len(f.client.resumes) != 1 || f.counts(t).open != 0 {
 		t.Fatalf("resumes = %v, questions = %+v, want the supervisor to answer and close the question", f.client.resumes, f.counts(t))
+	}
+}
+
+// 前の別の待ちへの対処の記録を、いまの待ちを判断した記録と取り違えない。判断の機会が無いまま（op exec）立てた問いは、後の周で先に答えてよい。
+func TestReleaseSupervisor_AnEarlierWaitsRecordDoesNotCountForALaterQuestion(t *testing.T) {
+	t.Parallel()
+	f := newSVReleaseFixture(t, "promotion-failed", svAnswerJSON("fix", "n"))
+	f.execSV(t) // 待ち A に「直す」と答えた。
+	if len(f.client.resumes) != 1 || len(f.router.svSeen) != 1 {
+		t.Fatalf("resumes = %v, SV calls = %d, want 1 and 1", f.client.resumes, len(f.router.svSeen))
+	}
+	// 上げる依頼が別の待ち B に進み、判断を呼べない経路（op exec）で問いが立つ。
+	f.client.last = failedGateWait("promotion-failed", "fix", "rerun", "abort")
+	f.client.last.Status.RequestedAction.Text = "別の検査が落ちた [gate promotion-failed, unit main]"
+	o := f.opts()
+	o.Now = f.tick
+	if _, err := f.s.ExecuteReleases(context.Background(), []string{f.opID()}, o); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.counts(t); c != (questionCounts{total: 1, open: 1}) {
+		t.Fatalf("questions = %+v, want 1 open", c)
+	}
+	f.router.svOut = []JudgmentLaunchOutput{svJSON(svEscalateJSON())}
+	f.execSV(t) // 判断を呼べる周: 先に判断する（待ち A の記録に惑わされない）。
+	if len(f.router.svSeen) != 2 {
+		t.Fatalf("SV calls = %d, want the supervisor to judge wait B once", len(f.router.svSeen))
+	}
+	f.execSV(t)
+	f.execSV(t)
+	if len(f.router.svSeen) != 2 || len(f.client.resumes) != 1 {
+		t.Fatalf("SV calls = %d, resumes = %v, want 2 and 1 (no judgment after wait B was judged)", len(f.router.svSeen), f.client.resumes)
+	}
+}
+
+// 手順 8: 先に立った問いをスーパーバイザーが判断している間にオーナーが答えたら、スーパーバイザーの答えを捨て、オーナーの回答をそのとおりに処理する。
+func TestReleaseSupervisor_OwnerAnswerDuringJudgmentWinsOverTheSupervisor(t *testing.T) {
+	t.Parallel()
+	for _, option := range []string{"fix", "abort"} {
+		t.Run(option, func(t *testing.T) {
+			t.Parallel()
+			f := newSVReleaseFixture(t, "promotion-failed", svAnswerJSON("rerun", ""))
+			o := f.opts()
+			o.Now = f.tick
+			if _, err := f.s.ExecuteReleases(context.Background(), []string{f.opID()}, o); err != nil { // 判断を呼べない経路で問いが立つ。
+				t.Fatal(err)
+			}
+			if c := f.counts(t); c != (questionCounts{total: 1, open: 1}) {
+				t.Fatalf("questions = %+v, want 1 open", c)
+			}
+			f.probe = &callbackJudgment{inner: f.router, onSV: func() {
+				execForTest(t, f.s, `UPDATE operation_question SET answer_option = ?, answer_text = '', answered_at = ?, answered_by = 'alice', answered_channel = 'cli', answered_verification = 'tty' WHERE closed_at IS NULL`,
+					option, formatTimestamp(f.now))
+			}}
+			f.execSV(t)
+			acts := f.actions(t)
+			if len(acts) != 1 || acts[0].result != "rejected" {
+				t.Fatalf("actions = %+v, want the supervisor's answer rejected", acts)
+			}
+			joined := f.resumeText()
+			if strings.Contains(joined, "rerun") {
+				t.Fatalf("resumes = %q, the supervisor's answer must not be sent", joined)
+			}
+			if option == "fix" {
+				if len(f.client.resumes) != 1 || !strings.Contains(joined, "--choice fix") {
+					t.Fatalf("resumes = %q, want the owner's answer fix sent once", joined)
+				}
+				var reason string
+				readForTest(t, f.s, func(tx *sql.Tx) error {
+					return tx.QueryRow(`SELECT closed_reason FROM operation_question`).Scan(&reason)
+				})
+				if reason != OperationQuestionClosedHanded {
+					t.Errorf("closed_reason = %q, want %q", reason, OperationQuestionClosedHanded)
+				}
+				return
+			}
+			if len(f.client.resumes) != 0 {
+				t.Fatalf("resumes = %q, want none for abort", joined)
+			}
+			var closed string
+			readForTest(t, f.s, func(tx *sql.Tx) error {
+				return tx.QueryRow(`SELECT COALESCE(closed_reason, '') FROM operation_question`).Scan(&closed)
+			})
+			if closed == OperationQuestionClosedAdvanced {
+				t.Errorf("closed_reason = %q, the owner's abort must not be closed as advanced", closed)
+			}
+		})
 	}
 }

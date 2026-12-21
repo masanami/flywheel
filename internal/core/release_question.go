@@ -450,14 +450,22 @@ func (s *Store) judgeOperationQuestion(ctx context.Context, row *operationRow, o
 	return releaseJudgment{}, fmt.Errorf("core: operation question %d has an unknown answer %q", q.ID, q.Answer.Option)
 }
 
+// operationWaitLogKey は、対処の記録の作業ログ（supervise）の after に、判断した待ちの見分けを残すキー。
+const operationWaitLogKey = "operation_wait"
+
+// operationWaitToken は、反映の操作 opID の、上げる依頼 contractRunID の待ち key を 1 つに決める印。
+func operationWaitToken(opID, contractRunID int64, key string) string {
+	return fmt.Sprintf("%d:%d:%s", opID, contractRunID, key)
+}
+
 // openOperationQuestionState は、反映の操作 opID に、上げる依頼 contractRunID の待ち key の開いている問いがあるか（exists）と、
-// それが未回答で、立てた後にスーパーバイザーの対処の記録（この操作の）がまだ無いか（unconsidered）を返す（読み取りだけ）。
+// それが未回答で、この待ちをスーパーバイザーがまだ判断していないか（unconsidered）を返す（読み取りだけ）。
+// 判断したかは、この待ちの印を持つ対処の記録の作業ログがあるかで見る（時刻の前後には頼らない。前の別の待ちの記録は印が違う）。
 func (s *Store) openOperationQuestionState(ctx context.Context, opID, contractRunID int64, key string) (exists, unconsidered bool, err error) {
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		var raised string
 		var answered sql.NullString
-		e := tx.QueryRowContext(ctx, `SELECT raised_at, answer_option FROM operation_question WHERE operation_id = ? AND closed_at IS NULL AND contract_run_id = ? AND wait_key = ?`,
-			opID, contractRunID, key).Scan(&raised, &answered)
+		e := tx.QueryRowContext(ctx, `SELECT answer_option FROM operation_question WHERE operation_id = ? AND closed_at IS NULL AND contract_run_id = ? AND wait_key = ?`,
+			opID, contractRunID, key).Scan(&answered)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
 		}
@@ -468,8 +476,13 @@ func (s *Store) openOperationQuestionState(ctx context.Context, opID, contractRu
 		if answered.Valid {
 			return nil
 		}
+		frag, e := json.Marshal(operationWaitToken(opID, contractRunID, key))
+		if e != nil {
+			return e
+		}
 		var n int
-		if e := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM supervisor_action WHERE operation_id = ? AND created_at >= ?`, opID, raised).Scan(&n); e != nil {
+		if e := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM activity WHERE action = ? AND instr(after, ?) > 0`,
+			ActivityActionSupervise, `"`+operationWaitLogKey+`":`+string(frag)).Scan(&n); e != nil {
 			return e
 		}
 		unconsidered = n == 0

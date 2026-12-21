@@ -60,10 +60,11 @@ func (s *Store) superviseOperationWait(ctx context.Context, row *operationRow, o
 	route, err := s.routeChildQuestions(ctx, childRouteParams{
 		Decl: opts.Agent, Judgment: opts.Judgment, CycleID: opts.CycleID, Cycle: opts.JudgmentCycle,
 		ChallengeID: row.ChallengeID, Question: question,
-		Questions:    []ChildQuestion{{Question: text, Options: choices}},
-		RunRecordDir: contractWaitRunRecordDir(connector, ra, run.row.ExternalRunID),
-		Operation:    row.ID,
-		TargetBase:   targetBaseOfWorkDir(s.workspace, opts.Connectors, run.row.WorkDir),
+		Questions:     []ChildQuestion{{Question: text, Options: choices}},
+		RunRecordDir:  contractWaitRunRecordDir(connector, ra, run.row.ExternalRunID),
+		Operation:     row.ID,
+		OperationWait: operationWaitToken(row.ID, run.row.ID, key),
+		TargetBase:    targetBaseOfWorkDir(s.workspace, opts.Connectors, run.row.WorkDir),
 	})
 	if err != nil {
 		return false, "", j, err
@@ -100,6 +101,17 @@ func (s *Store) superviseOperationWait(ctx context.Context, row *operationRow, o
 		base.detail = "discarded the supervisor's answer " + answer + ": the approval was withdrawn or the wait moved on while it was judged"
 		return true, "", base, nil
 	}
+	// 判断の間にオーナーが問いに答えていたら、スーパーバイザーの答えを捨てる（再開せず、問いも閉じない。オーナーの回答は次の送りが処理する）。
+	discardForOwner := func() (bool, error) {
+		answered, err := s.operationQuestionAnswered(ctx, row.ID)
+		if err != nil || !answered {
+			return false, err
+		}
+		return true, finish(ActionRejected, RejectStateChanged)
+	}
+	if discarded, err := discardForOwner(); err != nil || discarded {
+		return false, "", j, err
+	}
 	// 再開の前に、上げる依頼の待ちを読み直し、判断した待ちのままか（選択肢・前に答えた回数まで同じか）を確かめる。
 	if cur, _, serr := s.releaseContractCommand(ctx, opts, run, "status", contractFill{}, true); serr != nil {
 		return false, "", j, serr
@@ -110,6 +122,9 @@ func (s *Store) superviseOperationWait(ctx context.Context, row *operationRow, o
 		base.result = ExecutionResultWaitingDelegate
 		base.detail = "discarded the supervisor's answer " + answer + ": the wait moved on while it was judged"
 		return true, "", base, nil
+	}
+	if discarded, err := discardForOwner(); err != nil || discarded {
+		return false, "", j, err
 	}
 	note := ""
 	if route.Note != "" && hasOption(ra.NoteOptions, answer) {
@@ -161,6 +176,15 @@ func supervisorEscalationReason(route childRoute) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// operationQuestionAnswered は、反映の操作 opID の開いている問いに、オーナーの回答が入っているか（読み取りだけ）。
+func (s *Store) operationQuestionAnswered(ctx context.Context, opID int64) (bool, error) {
+	var n int
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operation_question WHERE operation_id = ? AND closed_at IS NULL AND answer_option IS NOT NULL`, opID).Scan(&n)
+	})
+	return n > 0, classifyReadWriteErr(err)
 }
 
 // releaseWaitStillOpen は、反映の操作 opID がまだ承認済みで課題が完了のままで、上げる依頼（契約の実行 contractRunID）が、判断した待ち ra のまま

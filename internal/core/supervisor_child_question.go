@@ -70,6 +70,9 @@ type childRouteParams struct {
 	// 完了の課題でも入口を通し（進めてよいかは、その操作が承認済みで課題が完了のままか）、答えは pending で書き、対処の記録と作業ログに操作の ID を付ける。
 	// 答えは、呼び出し元が上げる依頼へ返した結果で executed か rejected か failed に書き換える。
 	Operation int64
+	// OperationWait は、Operation の待ちの見分け（operationWaitToken）。空でなければ、対処の記録の作業ログ（supervise）の after へ
+	// operation_wait として残し、この待ちを判断した事実を、時刻の前後に頼らずに読めるようにする。
+	OperationWait string
 }
 
 // childExplainParams は、説明の対象の待ちの材料。
@@ -160,6 +163,9 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 		return childRoute{Reason: supervisorNotCalledText(NotStartedRateLimited)}, nil
 	}
 	req := supervisorHandRequest{CycleID: p.CycleID, Target: t, RunID: call.Run.RunID, Decl: p.Decl, Operation: p.Operation}
+	if p.Operation != 0 && p.OperationWait != "" {
+		req.LogExtra = map[string]any{operationWaitLogKey: p.OperationWait}
+	}
 	var out *SVOutput
 	var bad string
 	places := childBasisPlaces{RunRecordDir: p.RunRecordDir, TargetBase: p.TargetBase}
