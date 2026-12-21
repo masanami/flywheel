@@ -46,8 +46,8 @@ func TestFromChat_MessagesViewingActivityAndState(t *testing.T) {
 	}
 	got := chatJSON(t, view.FromChat(chat, nil))
 	want := `{"additions":[],"cost_usd":1.5,"messages":[` +
-		`{"activity":[],"body":"q","cost_usd":0,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":1,"prompts":[],"role":"owner","state":"done","viewing":{"challenge_id":"C-1","task_id":null,"title":"題"}},` +
-		`{"activity":[{"id":"toolu_1","state":"error","target":"flywheel status","tool":"Bash"}],"body":"a","cost_usd":1.5,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":2,"prompts":[],"role":"orchestrator","state":"replying","viewing":null}` +
+		`{"activity":[],"body":"q","cost_usd":0,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":1,"kind":"","prompts":[],"role":"owner","state":"done","viewing":{"challenge_id":"C-1","task_id":null,"title":"題"}},` +
+		`{"activity":[{"id":"toolu_1","state":"error","target":"flywheel status","tool":"Bash"}],"body":"a","cost_usd":1.5,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":2,"kind":"","prompts":[],"role":"orchestrator","state":"replying","viewing":null}` +
 		`],"rate_limits":[],"session_id":"uuid-1","started_at":"2026-11-22T01:02:03.000Z","state":"replying"}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -122,10 +122,10 @@ func TestChatSessionsAndTranscriptShapes(t *testing.T) {
 	}
 	got := chatJSON(t, view.FromChatSessions([]core.ChatSessionSummary{
 		{EngineSession: "u1", StartedAt: at, FirstMessage: "m", CostUSD: 0.5, Open: true},
-		{EngineSession: "u2", StartedAt: at, ClosedAt: &at, TranscriptAvailable: true, Challenges: []core.ChatSessionChallenge{{ChallengeID: "C-1", Title: "題"}}},
+		{EngineSession: "u2", StartedAt: at, ClosedAt: &at, LastMessageAt: &at, TranscriptAvailable: true, Challenges: []core.ChatSessionChallenge{{ChallengeID: "C-1", Title: "題", Status: "in_progress"}}},
 	}))
-	want := `{"sessions":[{"challenges":[],"closed_at":null,"cost_usd":0.5,"first_message":"m","id":"u1","open":true,"started_at":` + ts + `,"transcript_available":false},` +
-		`{"challenges":[{"challenge_id":"C-1","title":"題"}],"closed_at":` + ts + `,"cost_usd":0,"first_message":"","id":"u2","open":false,"started_at":` + ts + `,"transcript_available":true}]}`
+	want := `{"sessions":[{"challenges":[],"closed_at":null,"cost_usd":0.5,"first_message":"m","id":"u1","last_message_at":null,"name":"","open":true,"started_at":` + ts + `,"transcript_available":false},` +
+		`{"challenges":[{"challenge_id":"C-1","status":"in_progress","title":"題"}],"closed_at":` + ts + `,"cost_usd":0,"first_message":"","id":"u2","last_message_at":` + ts + `,"name":"","open":false,"started_at":` + ts + `,"transcript_available":true}]}`
 	if got != want {
 		t.Errorf("sessions =\n%s\nwant\n%s", got, want)
 	}

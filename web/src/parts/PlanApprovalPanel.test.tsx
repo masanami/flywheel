@@ -50,6 +50,8 @@ const plan = (over: Partial<ApprovalPlan> = {}): ApprovalPlan => ({
   budget_limit_usd: 30,
   budget_usd: 30,
   has_source_binding: false,
+  request_differences: null,
+  request_summary: null,
   source_issue_scope: null,
   summary: "方針の本文",
   tasks: [
@@ -133,6 +135,8 @@ const task = (key: string, flow: string | null = "impl") => ({
 
 const richPlan = (over: Partial<ApprovalPlan> = {}) =>
   plan({
+    request_summary: "依頼の要約の文",
+    request_differences: [],
     tasks: [task("a"), task("b"), task("c")],
     budget_limit_usd: 122.5,
     budget_limit_reason: "上限の理由の文",
@@ -190,7 +194,9 @@ it("AC-1463e7bf・AC-a2c301d4: あなた待ちの要約は、1 行の文・決�
   );
   const panel = await screen.findByTestId("plan-panel");
   const order = [
-    "plan-panel-start-line",
+    "plan-panel-request-summary",
+    "plan-panel-differences",
+    "plan-panel-scale-line",
     "plan-panel-topics",
     "plan-panel-approve",
     "plan-panel-detail-link",
@@ -199,10 +205,11 @@ it("AC-1463e7bf・AC-a2c301d4: あなた待ちの要約は、1 行の文・決�
     expect(
       order[i - 1]?.compareDocumentPosition(order[i] as Node) ?? 0,
     ).toBeGreaterThanOrEqual(Node.DOCUMENT_POSITION_FOLLOWING);
-  expect(order[0]).toHaveTextContent(
-    "承認すると、3 件の作業（すべて標準の実装）を、上限 122.5 USD で始めます。",
+  expect(order[2]).toHaveTextContent(
+    "3 件の作業・すべて標準の実装・上限 122.5 USD",
   );
-  expect(order[3]).toHaveAttribute("href", "#/detail");
+  expect(within(panel).queryByTestId("plan-panel-start-line")).toBeNull();
+  expect(order[5]).toHaveAttribute("href", "#/detail");
   expect(panel).not.toHaveTextContent("通知の再送");
   for (const t of [
     "plan-panel-tasks",
@@ -280,7 +287,9 @@ it("AC-3ea6253b・AC-6894af8c: 答えの無い問いだけが選択肢・おす�
 
 it("AC-3ea6253b・AC-6894af8c: 答えが要る問いが無いと「答えが要る問いはありません。」と「承認」だけで、「対話の欄で答える」も案内も出ない", async () => {
   open(summary({ plan: richPlan({ topics: [] }) }));
-  expect(await screen.findByTestId("open-questions-none")).toHaveTextContent(
+  await screen.findByTestId("plan-panel-scale-line");
+  expect(screen.queryByTestId("open-questions-none")).toBeNull();
+  expect(screen.getByTestId("plan-panel")).not.toHaveTextContent(
     "答えが要る問いはありません。",
   );
   expect(screen.getByTestId("plan-panel-approve")).toHaveTextContent(/^承認$/);
@@ -308,7 +317,9 @@ it("全部答え済みの計画は、答え済みの問いの文を出さず「�
   const { requests } = open(summary({ plan: answered }), {
     [APPROVE]: { cycle: { reason: "started", started: true } },
   });
-  expect(await screen.findByTestId("open-questions-none")).toHaveTextContent(
+  await screen.findByTestId("plan-panel-scale-line");
+  expect(screen.queryByTestId("open-questions-none")).toBeNull();
+  expect(screen.getByTestId("plan-panel")).not.toHaveTextContent(
     "答えが要る問いはありません。",
   );
   const panel = screen.getByTestId("plan-panel");
@@ -336,7 +347,9 @@ it("決定済みの論点だけの計画は、論点の題名と決めたこと�
       }),
     }),
   );
-  expect(await screen.findByTestId("open-questions-none")).toHaveTextContent(
+  await screen.findByTestId("plan-panel-scale-line");
+  expect(screen.queryByTestId("open-questions-none")).toBeNull();
+  expect(screen.getByTestId("plan-panel")).not.toHaveTextContent(
     "答えが要る問いはありません。",
   );
   const panel = screen.getByTestId("plan-panel");
@@ -601,4 +614,225 @@ it("承認の要約が読めないとき、要約の行は詳細ページへの�
     "href",
     "#/detail",
   );
+});
+
+// AC-41815a2f・AC-231971d7・AC-fb1b499e・AC-639132f3・AC-531accb5: 違う点の 3 つの場合（0 件・1 件以上・書かれていない）の文・件数・札・囲みの色。
+const DIFFS = [
+  { kind: "missing", text: "CI の失敗の通知は入らない" },
+  { kind: "added", text: "設定の移行が増えた" },
+  { kind: "ai_decided", text: "再送は 5 回までにした" },
+  { kind: "hard_to_undo", text: "列の型を変える" },
+];
+
+async function openDiff(over: Partial<ApprovalPlan>) {
+  installFakes({ [APPROVAL]: summary({ plan: richPlan(over) }) });
+  render(
+    <PlanApprovalPanel
+      live={{ revision: { alpha: 1 } } as never}
+      agentName="alpha"
+      id="C-1"
+      proposal={false}
+      rejectable
+    />,
+  );
+  return screen.findByTestId("plan-panel-differences");
+}
+
+it("AC-51f8e944: 詳細ページの判断の箱（box）は、要約・違う点が書かれた計画でも、要約・違う点の囲み・規模の 1 行を出さない（問いあり・問いなし）", async () => {
+  for (const topics of [undefined, [] as PlanTopic[]]) {
+    installFakes({
+      [APPROVAL]: summary({
+        plan: richPlan({
+          request_differences: DIFFS,
+          ...(topics ? { topics } : {}),
+        }),
+      }),
+    });
+    render(
+      <PlanApprovalPanel
+        live={{ revision: { alpha: 1 } } as never}
+        agentName="alpha"
+        id="C-1"
+        variant="box"
+        proposal={false}
+        rejectable
+      />,
+    );
+    const count = await screen.findByTestId("plan-panel-question-count");
+    if (topics) {
+      expect(count).toHaveTextContent("答えが要る問いはありません。");
+    } else {
+      expect(count).toHaveTextContent("決めてほしいこと 2 件");
+    }
+    expect(screen.queryByTestId("plan-panel-request-summary")).toBeNull();
+    expect(screen.queryByTestId("plan-panel-differences")).toBeNull();
+    expect(screen.queryByTestId("plan-panel-scale-line")).toBeNull();
+    const panel = screen.getByTestId("plan-panel");
+    expect(panel).not.toHaveTextContent("依頼の要約の文");
+    expect(panel).not.toHaveTextContent("依頼と違う点が");
+    expect(panel).not.toHaveTextContent("設定の移行が増えた");
+    cleanup();
+  }
+});
+
+it("AC-231971d7・AC-531accb5: 違う点が 0 件なら「依頼どおりの計画です」を落ち着いた色で出す", async () => {
+  const box = await openDiff({ request_differences: [] });
+  expect(box).toHaveTextContent("依頼どおりの計画です");
+  expect(box).toHaveClass("plan-differences-calm");
+  expect(box).not.toHaveClass("plan-differences-attention");
+  expect(box).not.toHaveTextContent("確かめられていません");
+});
+
+it("AC-fb1b499e・AC-531accb5: 違う点が 1 件以上なら、件数と全部の札つきの行を書かれた順に、目立つ色で出す", async () => {
+  const box = await openDiff({ request_differences: DIFFS });
+  expect(box).toHaveTextContent("依頼と違う点が 4 件あります");
+  expect(box).toHaveClass("plan-differences-attention");
+  expect(box).not.toHaveTextContent("依頼どおりの計画です");
+  const rows = within(box).getAllByTestId("plan-panel-difference");
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "入らない: CI の失敗の通知は入らない",
+    "増えた: 設定の移行が増えた",
+    "AI が決めた: 再送は 5 回までにした",
+    "戻しにくい: 列の型を変える",
+  ]);
+});
+
+it("AC-639132f3・AC-531accb5: 違う点が書かれていない（null）なら、確かめられていない旨を目立つ色で出し、「依頼どおり」とは出さない", async () => {
+  const box = await openDiff({ request_differences: null });
+  expect(box).toHaveTextContent(
+    "依頼との違いは確かめられていません。詳細ページを見てください。",
+  );
+  expect(box).toHaveClass("plan-differences-attention");
+  expect(box).not.toHaveTextContent("依頼どおりの計画です");
+  expect(box).not.toHaveTextContent("件あります");
+});
+
+it("AC-451079a4: 依頼の要約が null なら、要約の所に何も出ず、要旨や本文で代えない", async () => {
+  await openDiff({
+    request_summary: null,
+    brief: { what: "何を", why: "なぜ" },
+  });
+  expect(screen.queryByTestId("plan-panel-request-summary")).toBeNull();
+  const panel = screen.getByTestId("plan-panel");
+  expect(panel).not.toHaveTextContent("方針の本文");
+  expect(panel).not.toHaveTextContent("何を");
+});
+
+it("AC-3059e0eb: 要約と違う点の文の Markdown・HTML の記号は文字のまま出る", async () => {
+  const box = await openDiff({
+    request_summary: "**太字** <b>タグ</b> `code`",
+    request_differences: [
+      { kind: "added", text: "# 見出し <i>斜体</i> [a](b)" },
+    ],
+  });
+  expect(screen.getByTestId("plan-panel-request-summary").textContent).toBe(
+    "**太字** <b>タグ</b> `code`",
+  );
+  expect(box.querySelector("b, i, a, code, h1")?.tagName).toBe("B");
+  expect(box.querySelectorAll("i, a, h1")).toHaveLength(0);
+  expect(within(box).getByTestId("plan-panel-difference").textContent).toBe(
+    "増えた: # 見出し <i>斜体</i> [a](b)",
+  );
+});
+
+it("AC-ab13e592: 答えが要る問いが無い計画では、見出しも「答えが要る問いはありません。」も出ない", async () => {
+  await openDiff({ topics: [] });
+  const panel = screen.getByTestId("plan-panel");
+  expect(panel).not.toHaveTextContent("決めてほしいこと");
+  expect(panel).not.toHaveTextContent("答えが要る問いはありません。");
+  expect(screen.queryByTestId("plan-panel-topics")).toBeNull();
+});
+
+it.each([
+  ["null", null],
+  ["0 件", []],
+  ["1 件以上", DIFFS],
+])(
+  "AC-72860965・AC-741f8655: 違う点が %s でも、ボタンの言葉と送る内容（承認・却下・対話の欄の下書き）は変わらない",
+  async (_n, diffs) => {
+    const REJECT = "POST /api/v1/workspaces/alpha/challenges/C-1/reject";
+    for (const topics of [[], richPlan().topics]) {
+      for (const action of ["approve", "reject", "chat"] as const) {
+        if (action === "chat" && topics.length === 0) continue;
+        const openAndFocus = vi.fn();
+        const f = installFakes({
+          [APPROVAL]: summary({
+            plan: richPlan({ request_differences: diffs, topics }),
+          }),
+          [APPROVE]: json(200, { ok: true }),
+          [REJECT]: json(200, { ok: true }),
+        });
+        render(
+          <ChatContext.Provider value={{ openAndFocus, reportTask: () => {} }}>
+            <PlanApprovalPanel
+              live={{ revision: { alpha: 1 } } as never}
+              agentName="alpha"
+              id="C-1"
+              proposal={false}
+              rejectable
+            />
+          </ChatContext.Provider>,
+        );
+        const btn = await screen.findByTestId("plan-panel-approve");
+        expect(btn).toHaveTextContent(
+          topics.length === 0 ? /^承認$/ : /^おすすめのまま承認$/,
+        );
+        const chat = screen.queryByTestId("answer-in-chat");
+        expect(chat !== null).toBe(topics.length > 0);
+        if (chat) expect(chat).toHaveTextContent(/^対話の欄で答える$/);
+        const rejectBtn = within(
+          screen.getByTestId("reject-control"),
+        ).getByRole("button", { name: "却下" });
+        if (action === "approve") {
+          fireEvent.click(btn);
+          await waitFor(() => expect(posts(f.requests)).toHaveLength(1));
+          expect(JSON.parse(posts(f.requests)[0] ?? "{}")).toEqual({
+            version: 7,
+          });
+        } else if (action === "reject") {
+          fireEvent.change(screen.getByLabelText("却下の理由"), {
+            target: { value: "理由の文" },
+          });
+          fireEvent.click(rejectBtn);
+          await waitFor(() => expect(posts(f.requests)).toHaveLength(1));
+          expect(f.requests.find((r) => r.method === "POST")?.url).toMatch(
+            /\/reject$/,
+          );
+          expect(JSON.parse(posts(f.requests)[0] ?? "{}")).toEqual({
+            reason: "理由の文",
+            version: 7,
+          });
+        } else {
+          fireEvent.click(chat as HTMLElement);
+          expect(openAndFocus).toHaveBeenCalledWith(
+            planQuestionDraft("通知の再送", "C-1"),
+          );
+          expect(posts(f.requests)).toHaveLength(0);
+        }
+        cleanup();
+      }
+    }
+  },
+);
+
+it("AC-5c974af7: 提案の行には、違う点が書かれた計画でも、要約・違う点の囲み・規模の 1 行が出ない", async () => {
+  installFakes({
+    [APPROVAL]: summary({ plan: richPlan({ request_differences: DIFFS }) }),
+  });
+  render(
+    <PlanApprovalPanel
+      live={{ revision: { alpha: 1 } } as never}
+      agentName="alpha"
+      id="C-1"
+      proposal
+      rejectable
+    />,
+  );
+  await screen.findByTestId("plan-panel-start-line");
+  for (const t of [
+    "plan-panel-request-summary",
+    "plan-panel-differences",
+    "plan-panel-scale-line",
+  ])
+    expect(screen.queryByTestId(t)).toBeNull();
 });

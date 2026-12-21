@@ -68,14 +68,24 @@ type ApprovalPlan struct {
 	BudgetUSD         *float64 `json:"budget_usd"`
 	// HasSourceBinding は課題に取り込み元の対応（source binding）があるか。画面は、あるときだけ取り込み元の Issue の範囲（source_issue_scope）を出す。
 	// SourceIssueScope は計画が書いた取り込み元の範囲（"partial"・"whole"。書かなかった計画は null で、全部と同じ扱い）。
-	HasSourceBinding bool               `json:"has_source_binding"`
-	IssueRepo        *string            `json:"issue_repo,omitempty"`
-	SourceIssueScope *string            `json:"source_issue_scope"`
-	Summary          *string            `json:"summary"`
-	Tasks            []ApprovalPlanTask `json:"tasks"`
-	Topics           []PlanTopic        `json:"topics"`
-	UsesIntegration  *bool              `json:"uses_integration"`
-	Version          int                `json:"version"`
+	HasSourceBinding bool    `json:"has_source_binding"`
+	IssueRepo        *string `json:"issue_repo,omitempty"`
+	// RequestSummary は依頼の要約、RequestDifferences は依頼と違う点の一覧（承認を待つ最新の版の値。提案の計画でも同じ）。
+	// 違う点が無いと書かれていれば []、書かれていない（過去の計画・使えない値を捨てた計画）なら request_summary・request_differences とも null。
+	RequestDifferences []ApprovalRequestDifference `json:"request_differences" ts:"nullable"`
+	RequestSummary     *string                     `json:"request_summary"`
+	SourceIssueScope   *string                     `json:"source_issue_scope"`
+	Summary            *string                     `json:"summary"`
+	Tasks              []ApprovalPlanTask          `json:"tasks"`
+	Topics             []PlanTopic                 `json:"topics"`
+	UsesIntegration    *bool                       `json:"uses_integration"`
+	Version            int                         `json:"version"`
+}
+
+// ApprovalRequestDifference は依頼と違う点 1 件（kind は missing・added・ai_decided・hard_to_undo のどれか。表示の言葉は画面が持つ）。
+type ApprovalRequestDifference struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
 }
 
 // ApprovalPlanBrief は計画の承認の本文（what は何を・どこまでやるか、why はなぜいまやるか）。
@@ -246,6 +256,14 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 			tasks = append(tasks, ApprovalPlanTask{BudgetImplUSD: t.BudgetImplUSD, BudgetReviewUSD: t.BudgetReviewUSD, DependsOn: append([]string{}, t.DependsOn...), FlowReason: strOrNil(t.FlowReason), Key: t.Key, Phase: phase, PlannedFlow: strOrNil(t.PlannedFlow), Source: strOrNil(t.Source), Title: t.Title})
 		}
 		s.Plan = &ApprovalPlan{IssueRepo: p.PlanIssueRepo, Body: p.PlanBody, BudgetLimitReason: p.PlanBudgetLimitReason, BudgetLimitUSD: p.PlanBudgetLimitUSD, BudgetUSD: p.PlanBudgetUSD, HasSourceBinding: p.HasSourceBinding, SourceIssueScope: p.PlanSourceIssueScope, Summary: p.PlanSummary, Tasks: tasks, Topics: FromPlanTopics(p.PlanTopics), UsesIntegration: p.PlanUsesIntegration, Version: p.PlanVersion}
+		s.Plan.RequestSummary = p.PlanRequestSummary
+		// nil（書かれていない）は null、空の一覧（違う点が無い）は [] で返す。
+		if p.PlanRequestDifferences != nil {
+			s.Plan.RequestDifferences = make([]ApprovalRequestDifference, 0, len(p.PlanRequestDifferences))
+			for _, d := range p.PlanRequestDifferences {
+				s.Plan.RequestDifferences = append(s.Plan.RequestDifferences, ApprovalRequestDifference{Kind: d.Kind, Text: d.Text})
+			}
+		}
 		if b := p.PlanBrief; b != nil {
 			s.Plan.Brief = &ApprovalPlanBrief{What: b.What, Why: b.Why}
 		}

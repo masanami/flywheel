@@ -168,7 +168,12 @@ export const TEN_TASKS: SceneTask[] = [
 
 type Rich = Omit<ApprovalPlan, "version">;
 
-const NO_BINDING = { has_source_binding: false, source_issue_scope: null };
+const NO_BINDING = {
+  has_source_binding: false,
+  request_differences: null,
+  request_summary: null,
+  source_issue_scope: null,
+};
 
 const rich = (p: Partial<Rich> & Pick<Rich, "body" | "tasks">): Rich => ({
   brief: null,
@@ -209,6 +214,20 @@ export const SCENE_TOPICS_LONG: PlanTopic[] = [
 
 export const SCENE_PLANS: Record<string, Rich> = {
   "alpha/C-35": rich({
+    request_summary:
+      "検索の索引を作り直し、画面の検索が新しい索引を使うようにする。古い索引は移してから退ける。",
+    request_differences: [
+      { kind: "missing", text: "古い索引を使う外部連携の書き換えは入らない" },
+      {
+        kind: "added",
+        text: "索引を移す間だけ使う、一時の突き合わせの作業が増えた",
+      },
+      {
+        kind: "ai_decided",
+        text: "日本語の分かち書きに、既存の辞書を使うことにした",
+      },
+      { kind: "hard_to_undo", text: "古い索引の表を、移し終えた後に削除する" },
+    ],
     body: "1. 索引の形を決める\n2. 索引を作るバッチを書く\n3. 古い索引を移す\n4. 画面の検索に新しい索引を使う",
     brief: {
       what: "検索の索引を新しい形に作り直し、画面の検索がそれを使うようにします。古い索引は移してから退けます。",
@@ -229,6 +248,8 @@ export const SCENE_PLANS: Record<string, Rich> = {
     uses_integration: true,
   }),
   "alpha/C-36": rich({
+    request_summary: "設定画面の文言を直す。",
+    request_differences: [],
     body: "設定画面の文言を直す。",
     budget_limit_usd: 12,
     budget_usd: 12,
@@ -236,6 +257,14 @@ export const SCENE_PLANS: Record<string, Rich> = {
     uses_integration: false,
   }),
   "alpha/C-37": rich({
+    request_summary:
+      "丸めの計算を直し、直したことを請求書との全件の突き合わせで確かめる。回答どおり、小数第 2 位で丸める。",
+    request_differences: [
+      {
+        kind: "added",
+        text: "突き合わせの結果を残すファイルの置き場を決める作業が増えた",
+      },
+    ],
     body: "丸めの計算を直し、突合のコマンドを足し、請求書と全件を突き合わせる。",
     brief: {
       what: "前の計画に、請求書との全件の突き合わせを足します。丸めの計算と突合のコマンドは前のとおりです。",
@@ -247,6 +276,10 @@ export const SCENE_PLANS: Record<string, Rich> = {
     uses_integration: true,
   }),
   "alpha/C-38": rich({
+    request_summary: "デプロイの手順書を 1 本にまとめる。",
+    request_differences: [
+      { kind: "added", text: "手作業の箇所を表にする作業が増えた" },
+    ],
     body: "手順書を 1 本にまとめ、手作業の箇所を表にする。",
     brief: {
       what: "手作業の残るデプロイの手順を、手順書 1 本にまとめます。手作業の箇所は表にします。",
@@ -265,6 +298,26 @@ export const SCENE_PLANS: Record<string, Rich> = {
     uses_integration: true,
   }),
   "alpha/C-40": rich({
+    // 完了条件の境界の長さ: 要約は 200 字、違う点の文は 120 字を 20 件（切れ目の無い語を含む）。
+    request_summary:
+      `請求・返金・督促・分割払いの 4 つの画面を新しい共通の部品へ移し、入力の検証と読み上げもそろえる。**記号**や <b>タグ</b> も文字のまま出る。${"あ".repeat(200)}`.slice(
+        0,
+        200,
+      ),
+    request_differences: [
+      "missing",
+      "added",
+      "ai_decided",
+      "hard_to_undo",
+    ].flatMap((kind, k) =>
+      [0, 1, 2, 3, 4].map((n) => ({
+        kind,
+        text: `${k * 5 + n + 1} 件目の違う点。長い文でも折り返して読める。${"い".repeat(30)} ${"x".repeat(120)}`.slice(
+          0,
+          120,
+        ),
+      })),
+    ),
     body: "4 つの画面を共通の部品へ移し、入力の検証と読み上げを直す。",
     brief: {
       what: "請求・返金・督促・分割払いの 4 つの画面を、新しい共通の部品へ移します。あわせて、入力の検証と画面の読み上げも直します。",

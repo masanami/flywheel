@@ -25,16 +25,19 @@ import { ActivityList } from "./ActivityList.tsx";
 import { ChatRuntimeControls, useChatRuntime } from "./ChatRuntimeControls.tsx";
 import { AnswerBubble, PromptView } from "./PromptView.tsx";
 import { SessionList } from "./SessionList.tsx";
-import { errorText } from "./errorText.ts";
+import { COMPACT_COMMAND, parseCompact } from "./compact.ts";
+import { compactErrorText, errorText } from "./errorText.ts";
 import { decisionsHref } from "./flywheelHref.ts";
 import { type ReplyPart, splitReply } from "./segments.ts";
 import {
   CHAT_ADDITIONS_LABEL,
   CHAT_ADDITION_HINT,
   CHAT_ADDITION_STATE_TEXTS,
+  CHAT_COMPACT_UNSUPPORTED_TEXT,
   CHAT_DELIVERY_TEXTS,
   CHAT_REPLYING_TEXT,
   CHAT_STATE_TEXTS,
+  chatCompactResultText,
 } from "./texts.ts";
 
 // いま見ているもの（開いている課題かタスク）。どちらも開いていなければ呼び出し側が null にする。
@@ -45,10 +48,18 @@ export interface Viewing {
 }
 
 /** 送信ショートカットの修飾キーが Cmd（macOS 系）か Ctrl か。 */
-// 対話の欄の入力欄で候補に出すコマンド。実測（Claude Code 2.1.336）で、欄の発言は見出しに包まれて
-// 先頭が「/」にならないため /compact は効かず、候補は /clear だけ。
+// 対話の欄の入力欄で候補に出すコマンド。欄の発言は見出しに包まれて先頭が「/」にならないので、
+// /clear は「新しい会話」へ、/compact は専用の口（POST …/chat/compact）へ写す。ほかの「/」の文は普通の発言。
+// /compact は Claude Code の会話だけで使える（Codex の会話では候補に出さない）。
 const CLEAR_COMMAND = "/clear";
-const COMMANDS = [{ name: CLEAR_COMMAND, hint: "会話を消して新しく始める" }];
+const COMMANDS = [
+  { name: CLEAR_COMMAND, hint: "会話を消して新しく始める", claudeOnly: false },
+  {
+    name: COMPACT_COMMAND,
+    hint: "会話を要約して続ける（続けて残してほしいことを書けます）",
+    claudeOnly: true,
+  },
+];
 
 export function isMacLike(): boolean {
   const nav = globalThis.navigator;
@@ -172,6 +183,31 @@ function MessageView({
   agentName: string;
   onAnswered: () => void;
 }) {
+  if (m.role === "orchestrator" && m.kind === "compact") {
+    // 圧縮の結果の行。普通の返事の文（返事を待っています・止めました など）は重ねない。
+    return (
+      <li
+        className="chat-message chat-orchestrator"
+        data-testid="chat-compact-result"
+      >
+        <p
+          className="chat-state"
+          data-state={m.state}
+          data-testid="chat-compact-state"
+        >
+          {chatCompactResultText(m.state, m.body)}
+        </p>
+        {m.prompts.map((p) => (
+          <PromptView
+            key={p.id}
+            agentName={agentName}
+            prompt={p}
+            onAnswered={onAnswered}
+          />
+        ))}
+      </li>
+    );
+  }
   if (m.role === "orchestrator") {
     // 返事は問いの所で区切って、出た順に並べる（返事の行は 1 つのまま）
     return (
@@ -419,8 +455,8 @@ export function ChatPanel({
           )
       : null;
   const session = result.state === "ready" ? result.data.session_id : null;
-  // 最初の発言より先に flywheel の知らせが会話を作ったら、選択済みの設定をその会話に結び付ける。
-  // 別の会話へ移ったときは、以前の会話の設定を引き継がない。
+  // 最初の発言より先に、flywheel の知らせか名前の保存が会話を作ったら（発言が 0 件か、すべて flywheel の文）、
+  // 選択済みの設定をその会話に結び付ける。オーナーの発言がある別の会話へ移ったときは、以前の会話の設定を引き継がない。
   useLayoutEffect(() => {
     if (result.state !== "ready") return;
     const { messages } = result.data;
@@ -428,7 +464,7 @@ export function ChatPanel({
       if (!draft || draft.session === session) return draft;
       if (
         draft.session === null &&
-        messages.length > 0 &&
+        session !== null &&
         messages.every((m) => m.role === "flywheel")
       )
         return { session, value: draft.value };
@@ -536,13 +572,16 @@ export function ChatPanel({
   // 同じに扱う（/clear・設定の変更・新しい会話は受けない）。
   const engaged = replying || (chat?.additions?.length ?? 0) > 0;
 
-  const run = async (f: () => Promise<unknown>) => {
+  const run = async (
+    f: () => Promise<unknown>,
+    toText: (e: unknown) => string = errorText,
+  ) => {
     if (!lock()) return;
     setError(null);
     try {
       await f();
     } catch (e) {
-      setError(errorText(e));
+      setError(toText(e));
     } finally {
       unlock();
       reload();
@@ -550,8 +589,15 @@ export function ChatPanel({
   };
 
   // 入力欄の先頭が「/」で、空白を含まず候補の頭と合うときだけ候補を出す。
+  // Codex の会話（会話が無いときも engine に従う）では /compact を出さない。
+  const codex = valueSource?.engine === "codex";
   const commands = /^\/\S*$/.test(text)
-    ? COMMANDS.filter((c) => c.name !== text && c.name.startsWith(text))
+    ? COMMANDS.filter(
+        (c) =>
+          !(c.claudeOnly && codex) &&
+          c.name !== text &&
+          c.name.startsWith(text),
+      )
     : [];
 
   const send = () => {
@@ -560,6 +606,26 @@ export function ChatPanel({
       return;
     // 返事の途中の /clear は、会話を閉じられない（サーバが 409 で断る）ので送らない。
     if (t === CLEAR_COMMAND && engaged) return;
+    const compact = parseCompact(t);
+    // 圧縮も、返事か圧縮の進行中と、まだ読まれていない追加の指示がある間は送れない（追加の指示にもしない）。
+    if (compact !== null && engaged) return;
+    if (compact !== null) {
+      // engine がまだ読めていないときは決めつけず、口へ送ってサーバの判定に従う。
+      if (codex) {
+        setError(CHAT_COMPACT_UNSUPPORTED_TEXT);
+        return;
+      }
+      follow.current = true;
+      setListOpen(false);
+      void run(async () => {
+        await api.chatCompact(agentName, {
+          instructions: compact.instructions,
+        });
+        // 送っている間に打ち足した分は消さない。選びかけのモデルと effort は次の発言まで持ち越す。
+        updateText((cur) => (cur.trim() === t ? "" : cur));
+      }, compactErrorText);
+      return;
+    }
     if (t === CLEAR_COMMAND) {
       // /clear は発言として送らず「新しい会話」に写す（会話の識別をストアが持つため）。
       setListOpen(false);
@@ -581,9 +647,11 @@ export function ChatPanel({
     void run(async () => {
       await api.chatSend(agentName, req);
       // 送信中に会話の識別が付いても、送信済みの変更だけを消す。
-      setSettingsDraft((current) =>
-        current?.value === settingsDraft?.value ? null : current,
-      );
+      // 設定を付けなかった発言（追加の指示）では消さず、次の発言へ持ち越す。
+      if (req.settings !== undefined)
+        setSettingsDraft((current) =>
+          current?.value === settingsDraft?.value ? null : current,
+        );
       // 送っている間に打ち足した分は消さない
       updateText((cur) => (cur.trim() === t ? "" : cur));
     });
@@ -684,6 +752,7 @@ export function ChatPanel({
           live={live}
           agentName={agentName}
           resumeDisabled={busy || engaged}
+          onNamedNewSession={reload}
           onResumed={() => {
             setListOpen(false);
             forgetConversation();
@@ -869,7 +938,8 @@ export function ChatPanel({
               busy ||
               text.trim() === "" ||
               result.state === "loading" ||
-              (engaged && text.trim() === CLEAR_COMMAND)
+              (engaged &&
+                (text.trim() === CLEAR_COMMAND || parseCompact(text) !== null))
             }
           >
             送る

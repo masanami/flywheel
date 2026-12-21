@@ -404,7 +404,7 @@ func TestChat_SessionsListsClosedSessionsNewestFirst(t *testing.T) {
 	}
 	closed := got[1]
 	if closed.Open || closed.ClosedAt == nil || closed.StartedAt == "" || closed.FirstMessage != "最初の相談" || closed.CostUSD != 0.25 ||
-		closed.TranscriptAvailable || !reflect.DeepEqual(closed.Challenges, []view.ChatSessionChallenge{{ChallengeID: "C-1", Title: "紐づいた課題"}}) {
+		closed.TranscriptAvailable || !reflect.DeepEqual(closed.Challenges, []view.ChatSessionChallenge{{ChallengeID: "C-1", Status: string(core.StatusUnclassified), Title: "紐づいた課題"}}) {
 		t.Errorf("closed = %+v", closed)
 	}
 	// 全文のファイルは、そのエージェントのワークスペースを作業フォルダにして探す。
@@ -577,6 +577,36 @@ func TestChat_TranscriptUnavailableOrUnknownIs404(t *testing.T) {
 	e.inv.setTranscript(foreign, core.ChatTranscriptEntry{Kind: core.ChatTranscriptOwner, Text: "ほかの場所の会話"})
 	if code, body := getTranscript(t, e.port, foreign); code != 404 || errCode(t, body) != CodeNotFound || strings.Contains(body, "ほかの場所") {
 		t.Errorf("unknown session = %d %s", code, body)
+	}
+}
+
+// AC-15247011: オーナーの発言が無い閉じた会話は一覧に出ないが、全文の口は「その会話は無い」（404 not_found）にせず、
+// 全文のファイルが無ければ transcript_unavailable を返す。
+func TestChat_HiddenSessionKeepsTranscriptUnavailableNotNotFound(t *testing.T) {
+	ws := initWorkspace(t)
+	st, err := core.OpenWorkspace(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordChatFlywheelMessage(context.Background(), "待ちの知らせ", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := st.ReadChat(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := chat.Session.EngineSession
+	err = st.CloseChat(context.Background())
+	_ = st.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port := startChatServer(t, nil, eventsConfig{}, core.FleetWorkspace{Name: "w", Path: ws})
+	if got := getSessions(t, port); len(got) != 0 {
+		t.Fatalf("sessions = %+v, want the hidden session left out", got)
+	}
+	if code, body := getTranscript(t, port, id); code != 404 || chatErrCode(t, body) != CodeTranscriptUnavailable {
+		t.Errorf("transcript = %d %s, want transcript_unavailable", code, body)
 	}
 }
 

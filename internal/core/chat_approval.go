@@ -152,7 +152,7 @@ func resolveChatMark(ctx context.Context, tx *sql.Tx, session string) (resolvedC
 		ownerID int64
 		body    string
 	)
-	err = tx.QueryRowContext(ctx, `SELECT id, body FROM chat_message WHERE session_id = ? AND role = ? AND delivery IN (?, ?) ORDER BY id DESC LIMIT 1`,
+	err = tx.QueryRowContext(ctx, `SELECT id, body FROM chat_message WHERE session_id = ? AND role = ? AND kind = '' AND delivery IN (?, ?) ORDER BY id DESC LIMIT 1`,
 		out.sessionID, string(ChatRoleOwner), string(ChatDeliveryNone), string(ChatDeliveryNext)).Scan(&ownerID, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, chatMarkError{reason: "印の会話にオーナーの発言がありません"}
@@ -160,7 +160,7 @@ func resolveChatMark(ctx context.Context, tx *sql.Tx, session string) (resolvedC
 	if err != nil {
 		return none, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM chat_message WHERE session_id = ? AND id > ? AND role = ? ORDER BY id LIMIT 1`,
+	err = tx.QueryRowContext(ctx, `SELECT id FROM chat_message WHERE session_id = ? AND id > ? AND role = ? AND kind = '' ORDER BY id LIMIT 1`,
 		out.sessionID, ownerID, string(ChatRoleOrchestrator)).Scan(&out.replyMessageID)
 	if err == nil {
 		var state string

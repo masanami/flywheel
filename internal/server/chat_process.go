@@ -100,6 +100,10 @@ type chatProcess struct {
 	utterance core.ChatUtterance
 	inv       core.ChatConversationInvoker
 	workDir   string
+	// compacting は、進行中の replyID が圧縮（/compact）の結果の行か（chat_compact.go）。compactKeep は、その圧縮の
+	// 残してほしいこと（送り直しに使う）。圧縮の間は、道具の行・発言・確認を結果の行へ結び付けない。
+	compacting  bool
+	compactKeep string
 	// stopping は、サーバが自分で止めているか（返事の途中なら stopped にする）。
 	stopping bool
 	// exited は、プロセスが終わったか。
@@ -185,6 +189,7 @@ func (c *chatRunner) deliver(a *chatAgent, name, workDir string, inv core.ChatCo
 		p.disarmIdleLocked()
 		p.replyID, p.lastReplyID = turn.ReplyMessageID, turn.ReplyMessageID
 		p.reused, p.gotOutput, p.utterance, p.inv, p.workDir = true, false, u, inv, workDir
+		p.compacting, p.compactKeep = false, ""
 		a.mu.Unlock()
 		go sendUtterance(p.conv, u)
 		return nil
@@ -198,7 +203,7 @@ func (c *chatRunner) deliver(a *chatAgent, name, workDir string, inv core.ChatCo
 			return err
 		}
 	}
-	p, err := c.start(a, name, workDir, inv, turn)
+	p, err := c.start(a, name, workDir, inv, turn, false, "")
 	if err != nil {
 		return err
 	}
@@ -227,6 +232,7 @@ func (c *chatRunner) redeliver(a *chatAgent, p *chatProcess, replyID int64) {
 	a.mu.Lock()
 	live := a.proc == p && !p.stopping
 	u, inv, workDir, settings := p.utterance, p.inv, p.workDir, p.settings
+	compact, keep := p.compacting, p.compactKeep
 	a.mu.Unlock()
 	finish := func(state core.ChatMessageState) {
 		c.finishReply(a, p.name, replyID, state, nil)
@@ -253,20 +259,32 @@ func (c *chatRunner) redeliver(a *chatAgent, p *chatProcess, replyID int64) {
 	next, err := c.start(a, p.name, workDir, inv, &core.ChatTurn{
 		SessionID: p.sessionID, EngineSession: p.engineSession, Engine: chat.Session.Engine,
 		Resume: chat.Session.EngineStarted, Settings: settings, ReplyMessageID: replyID,
-	})
+	}, compact, keep)
 	if err != nil {
 		state := core.ChatStateFailed
 		if errors.Is(err, core.ErrChatTranscriptUnavailable) {
 			state = core.ChatStateSessionLost
 		}
+		if compact {
+			reason := err.Error()
+			if state == core.ChatStateSessionLost {
+				reason = ""
+			}
+			c.finishCompact(a, p.name, replyID, state, nil, reason)
+			return
+		}
 		c.finishReply(a, p.name, replyID, state, nil)
+		return
+	}
+	if compact {
+		go sendCompact(next.conv, keep)
 		return
 	}
 	go sendUtterance(next.conv, u)
 }
 
 // start は会話のプロセスを起動する。呼び出し元は a.op を持ち、動いているプロセスは無い。
-func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConversationInvoker, turn *core.ChatTurn) (*chatProcess, error) {
+func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConversationInvoker, turn *core.ChatTurn, compacting bool, keep string) (*chatProcess, error) {
 	binDir, cleanup, err := c.prepareChatBin()
 	if err != nil {
 		return nil, err
@@ -274,6 +292,7 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 	p := &chatProcess{
 		name: name, sessionID: turn.SessionID, engineSession: turn.EngineSession, settings: turn.Settings,
 		ready: make(chan struct{}), cleanup: cleanup, replyID: turn.ReplyMessageID, lastReplyID: turn.ReplyMessageID,
+		compacting: compacting, compactKeep: keep,
 	}
 	// 途中の分は起動が戻る前にも届きうるので、先に登録する。
 	a.mu.Lock()
@@ -337,10 +356,10 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 	write := func(fn func(st *core.Store, replyID int64) error) {
 		a.mu.Lock()
 		p.gotOutput = true
-		replyID := p.replyID
+		replyID, compacting := p.replyID, p.compacting
 		a.mu.Unlock()
-		if replyID == 0 {
-			return
+		if replyID == 0 || compacting {
+			return // 圧縮の結果の行へは、発言・道具の行を結び付けない
 		}
 		_ = c.writeWithRetry(p.name, func(st *core.Store) error { return fn(st, replyID) })
 	}
@@ -364,10 +383,13 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 		},
 		PromptCancelled: func(requestID string) { c.promptCancelled(a, p, requestID) },
 		ReplyEnded: func(end core.ChatReplyEnd) {
+			if c.compactNeverRead(a, p, end) {
+				return // 圧縮の文が読まれる前に終わった。続く Exited が、起動し直して送り直す
+			}
 			heard()
 			c.replyEnded(a, p, end)
 		},
-		Exited: func(core.ChatExit) { c.exited(a, p) },
+		Exited: func(exit core.ChatExit) { c.exited(a, p, exit) },
 		AdditionRead: func(ref string, intoReply bool) {
 			heard()
 			c.additionRead(a, p, ref, intoReply)
@@ -381,9 +403,12 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 // そちらには付けない）。
 func (c *chatRunner) prompt(a *chatAgent, p *chatProcess, req core.ChatPromptRequest) {
 	a.mu.Lock()
-	replyID, lastReplyID := p.replyID, p.lastReplyID
+	replyID, lastReplyID, compacting := p.replyID, p.lastReplyID, p.compacting
 	a.mu.Unlock()
-	if replyID != 0 {
+	if compacting && replyID != 0 {
+		// 圧縮の間は答えを待たせない（要約が終わると答えられない）。返事の合間と同じ文で断り、結果の行に付ける。
+		lastReplyID = replyID
+	} else if replyID != 0 {
 		err := c.writeWithRetry(p.name, func(st *core.Store) error {
 			_, err := st.RecordChatPrompt(context.Background(), replyID, req)
 			return err
@@ -417,9 +442,9 @@ func (c *chatRunner) prompt(a *chatAgent, p *chatProcess, req core.ChatPromptReq
 // 返事の合間に届いた確認は断って記録済みなので、何も変えない。
 func (c *chatRunner) promptCancelled(a *chatAgent, p *chatProcess, requestID string) {
 	a.mu.Lock()
-	replyID := p.replyID
+	replyID, compacting := p.replyID, p.compacting
 	a.mu.Unlock()
-	if replyID == 0 {
+	if replyID == 0 || compacting {
 		return
 	}
 	_ = c.writeWithRetry(p.name, func(st *core.Store) error {
@@ -516,7 +541,7 @@ func (c *chatRunner) writeWithRetry(name string, fn func(st *core.Store) error) 
 // replyEnded は返事の終わりを記録し、休ませるための時計を始める。
 func (c *chatRunner) replyEnded(a *chatAgent, p *chatProcess, end core.ChatReplyEnd) {
 	a.mu.Lock()
-	replyID, stopping := p.replyID, p.stopping
+	replyID, stopping, compacting := p.replyID, p.stopping, p.compacting
 	a.mu.Unlock()
 	if replyID == 0 {
 		return
@@ -533,7 +558,16 @@ func (c *chatRunner) replyEnded(a *chatAgent, p *chatProcess, end core.ChatReply
 	if total != nil && *total < 0 {
 		total = nil
 	}
-	c.finishReplyWithUsage(a, p.name, replyID, state, total, end.Usage)
+	if compacting {
+		// 止めた圧縮の費用は 0。失敗・利用上限の理由は結果の行の本文に残す。実測値は記録しない。
+		reason := end.ErrorSummary
+		if state == core.ChatStateStopped {
+			total, reason = nil, ""
+		}
+		c.finishCompact(a, p.name, replyID, state, total, reason)
+	} else {
+		c.finishReplyWithUsage(a, p.name, replyID, state, total, end.Usage)
+	}
 
 	if state == core.ChatStateDone {
 		// flywheel が持っている追加の指示があれば、次の発言として送る（op を取るので別に呼ぶ）。
@@ -545,7 +579,7 @@ func (c *chatRunner) replyEnded(a *chatAgent, p *chatProcess, end core.ChatReply
 	if p.replyID != replyID {
 		return // 次の発言をもう受けた
 	}
-	p.replyID = 0
+	p.replyID, p.compacting, p.compactKeep = 0, false, ""
 	if p.stopping || p.exited {
 		return
 	}
@@ -562,10 +596,10 @@ func (c *chatRunner) replyEnded(a *chatAgent, p *chatProcess, end core.ChatReply
 // exited はプロセスの終わり。返事の途中なら failed（サーバが止めた分は stopped）にする。返事の合間の終わりは
 // 何も記録しない。ただし、前の返事を終えたプロセスへ発言を送った後、途中の分が何も届かないまま終わったときは、
 // 発言が読まれる前に終わりかけていたとみなし、返事を失敗にせず新しいプロセスへ送り直す。
-func (c *chatRunner) exited(a *chatAgent, p *chatProcess) {
+func (c *chatRunner) exited(a *chatAgent, p *chatProcess, exit core.ChatExit) {
 	closing := c.isClosing()
 	a.mu.Lock()
-	replyID, stopping := p.replyID, p.stopping
+	replyID, stopping, compacting := p.replyID, p.stopping, p.compacting
 	p.exited = true
 	p.disarmIdleLocked()
 	resend := replyID != 0 && !stopping && !closing && p.reused && !p.gotOutput
@@ -581,7 +615,18 @@ func (c *chatRunner) exited(a *chatAgent, p *chatProcess) {
 		if stopping {
 			state = core.ChatStateStopped
 		}
-		c.finishReply(a, p.name, replyID, state, nil)
+		if compacting {
+			reason := ""
+			if state == core.ChatStateFailed {
+				reason = exit.ErrorSummary
+				if strings.TrimSpace(reason) == "" {
+					reason = chatCompactExitedReason
+				}
+			}
+			c.finishCompact(a, p.name, replyID, state, nil, reason)
+		} else {
+			c.finishReply(a, p.name, replyID, state, nil)
+		}
 	} else if !closing {
 		// 返事の合間に終わった。渡して、まだ読まれていない追加の指示は、もう読まれないので、読まれたか分からない
 		// 発言にする。flywheel が持っている分は、次の発言として送る。
@@ -593,7 +638,7 @@ func (c *chatRunner) exited(a *chatAgent, p *chatProcess) {
 	// 外した後は、次の発言が新しいプロセスを起動する）。
 	a.mu.Lock()
 	if p.replyID == replyID {
-		p.replyID = 0
+		p.replyID, p.compacting, p.compactKeep = 0, false, ""
 	}
 	if a.proc == p {
 		a.proc = nil
@@ -629,6 +674,33 @@ func (c *chatRunner) finishReplyWithUsage(a *chatAgent, name string, replyID int
 		done := false
 		c.withStore(name, func(st *core.Store) {
 			err := st.FinishChatReplyWithUsage(context.Background(), replyID, state, total, usage)
+			done = err == nil || errors.Is(err, core.ErrValidation) || errors.Is(err, core.ErrNotFound)
+		})
+		if done {
+			return
+		}
+		time.Sleep(chatWriteRetryWait)
+	}
+}
+
+// compactNeverRead は、前の返事を終えたプロセスへ頼んだ圧縮が、出力を 1 行も返さないまま失敗で終わった（文が読まれる前に
+// プロセスが終わった。実行エンジンは Exited より先にこの終わりを渡す）かを返す。真なら、終わりを記録せず Exited の送り直しへ任せる。
+func (c *chatRunner) compactNeverRead(a *chatAgent, p *chatProcess, end core.ChatReplyEnd) bool {
+	closing := c.isClosing()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return p.compacting && p.replyID != 0 && p.reused && !p.gotOutput && !p.stopping && !p.exited &&
+		end.State == core.ChatStateFailed && !closing
+}
+
+// finishCompact は圧縮の結果の行の終わりを記録する（finishReplyWithUsage と同じやり直し）。reason は結果の行の本文。
+func (c *chatRunner) finishCompact(a *chatAgent, name string, resultID int64, state core.ChatMessageState, total *float64, reason string) {
+	a.settle.Lock()
+	defer a.settle.Unlock()
+	for attempt := 0; attempt < chatWriteAttempts; attempt++ {
+		done := false
+		c.withStore(name, func(st *core.Store) {
+			err := st.FinishChatCompact(context.Background(), resultID, state, total, reason)
 			done = err == nil || errors.Is(err, core.ErrValidation) || errors.Is(err, core.ErrNotFound)
 		})
 		if done {

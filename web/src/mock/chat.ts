@@ -18,6 +18,8 @@ import type { MockContext } from "./context.ts";
 export const MOCK_PERMISSION_WORD = "許可の確認";
 export const MOCK_QUESTION_WORD = "選択肢の問い";
 export const MOCK_PERMISSION_COMMAND = `gh issue create --title "通知の再送を直す" --body "${"再送の間隔と回数の上限を決める。".repeat(20)}末尾の印"`;
+export const MOCK_COMPACT_FAIL_WORD = "要約の失敗";
+export const MOCK_COMPACT_FAIL_REASON = "実行エンジンが要約を断りました。";
 export const MOCK_QUESTION_TEXT = "仕様はどこまで含めますか？";
 
 const REPLY_COST = 0.12;
@@ -35,6 +37,8 @@ interface MockSession {
   additions?: ChatAddition[];
   links: MockLink[];
   transcript_available: boolean;
+  // オーナーが付けた会話の名前。無ければ空の文字列。
+  name?: string;
 }
 
 const message = (
@@ -47,6 +51,7 @@ const message = (
   cost_usd: 0,
   created_at: at,
   delivery: "",
+  kind: "",
   id,
   prompts: [],
   role: "orchestrator",
@@ -97,6 +102,7 @@ const seedSessions = (name: string): MockSession[] =>
             links: [
               {
                 challenge_id: "C-3",
+                status: "in_progress",
                 title: "通知メールの再送制御",
                 cost_usd: 0.42,
               },
@@ -328,6 +334,38 @@ export function chatMock(ctx: MockContext) {
       );
       return { id };
     },
+    async chatCompact(name, req) {
+      await ctx.wait();
+      const s = openOf(name);
+      if (s && (isReplying(s) || s.additions?.length))
+        throw conflict("返事が進行中です");
+      // 要約するのは、会話の始まりの行（flywheel の文だけではない発言）がある会話だけ。
+      if (!s || !s.messages.some((m) => m.role === "owner"))
+        throw new ApiError(
+          "chat_nothing_to_compact",
+          "要約する会話がまだありません",
+          409,
+        );
+      const now = new Date().toISOString();
+      const instructions = req.instructions.trim();
+      const failed = instructions.includes(MOCK_COMPACT_FAIL_WORD);
+      s.messages.push(
+        message(++nextId, now, {
+          role: "owner",
+          kind: "compact",
+          body: instructions === "" ? "/compact" : `/compact ${instructions}`,
+        }),
+      );
+      const id = ++nextId;
+      s.messages.push(
+        message(id, now, {
+          kind: "compact",
+          state: failed ? "failed" : "done",
+          body: failed ? MOCK_COMPACT_FAIL_REASON : "",
+        }),
+      );
+      return { id };
+    },
     async chatCancelAddition(name, additionId) {
       await ctx.wait();
       const s = openOf(name);
@@ -430,22 +468,40 @@ export function chatMock(ctx: MockContext) {
     },
     async chatSessions(name) {
       await ctx.wait();
+      const lastOwnerAt = (s: MockSession) =>
+        s.messages.filter((m) => m.role === "owner").at(-1)?.created_at ?? null;
+      const closedState = (st: string) => st === "done" || st === "withdrawn";
+      const listed = sessionsOf(name).filter(
+        (s) => s.closed_at === null || lastOwnerAt(s) !== null,
+      );
+      const open = listed.filter((s) => s.closed_at === null);
+      const rest = listed
+        .filter((s) => s.closed_at !== null)
+        .sort(
+          (a, b) =>
+            Date.parse(lastOwnerAt(b) ?? "") - Date.parse(lastOwnerAt(a) ?? ""),
+        );
       return {
-        sessions: [...sessionsOf(name)]
-          .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
-          .map((s) => ({
-            challenges: s.links.map(({ challenge_id, title }) => ({
-              challenge_id,
-              title,
-            })),
-            closed_at: s.closed_at,
-            cost_usd: costOf(s),
-            first_message: s.messages[0]?.body.slice(0, 80) ?? "",
-            id: s.id,
-            open: s.closed_at === null,
-            started_at: s.started_at,
-            transcript_available: s.transcript_available,
+        sessions: [...open, ...rest].map((s) => ({
+          challenges: [
+            ...s.links.filter((l) => !closedState(l.status)),
+            ...s.links.filter((l) => closedState(l.status)),
+          ].map(({ challenge_id, status, title }) => ({
+            challenge_id,
+            status,
+            title,
           })),
+          closed_at: s.closed_at,
+          cost_usd: costOf(s),
+          first_message:
+            s.messages.find((m) => m.role === "owner")?.body.slice(0, 80) ?? "",
+          id: s.id,
+          last_message_at: lastOwnerAt(s),
+          name: s.name ?? "",
+          open: s.closed_at === null,
+          started_at: s.started_at,
+          transcript_available: s.transcript_available,
+        })),
       };
     },
     async chatResume(name, sessionId) {
@@ -459,6 +515,35 @@ export function chatMock(ctx: MockContext) {
       }
       if (current) current.closed_at = new Date().toISOString();
       s.closed_at = null;
+      return {};
+    },
+    async chatSessionName(name, sessionId, sessionName) {
+      await ctx.wait();
+      const s = sessionOf(name, sessionId);
+      const trimmed = sessionName.trim();
+      if (
+        /[\r\n\u0085\u2028\u2029]/.test(trimmed) ||
+        [...trimmed].length > 60
+      ) {
+        throw new ApiError("validation_failed", "名前の形が違います", 400);
+      }
+      s.name = trimmed;
+      return {};
+    },
+    async chatNewSessionName(name, sessionName) {
+      await ctx.wait();
+      const trimmed = sessionName.trim();
+      if (
+        /[\r\n\u0085\u2028\u2029]/.test(trimmed) ||
+        [...trimmed].length > 60
+      ) {
+        throw new ApiError("validation_failed", "名前の形が違います", 400);
+      }
+      if (trimmed === "") return {};
+      if (openOf(name)) throw conflict("開いている会話があります");
+      const s = createSession(name, new Date().toISOString());
+      s.name = trimmed;
+      s.transcript_available = false;
       return {};
     },
     async chatTranscript(name, sessionId) {
