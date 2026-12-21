@@ -296,3 +296,41 @@ func TestSpecAttemptLimit_AnswersAreGivenAgainWhenThePlanIsRedone(t *testing.T) 
 		t.Errorf("an answer before the limit was added:\n%s", record)
 	}
 }
+
+// 上限の保留に answer で答えた後は、ID を指定しない対象選び（サイクルが使う）が計画づくりの対象にその課題を選び、
+// 下書きづくりを始める側（specDraftWork）は選ばない。答える前は、計画づくりの対象にならない。
+func TestSpecAttemptLimit_AnswerMakesTheChallengeAPlanTargetOfTheCycle(t *testing.T) {
+	t.Parallel()
+	f, id, _ := slLimitFixture(t, saDraftWithCriterion)
+	cid, _ := parseChallengeID(id)
+	draftStartable := func() bool {
+		var startable bool
+		if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) (err error) {
+			startable, _, err = specDraftWork(context.Background(), tx, cid)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return startable
+	}
+	contains := func() bool {
+		for _, got := range f.autoTargets(t) {
+			if got == id {
+				return true
+			}
+		}
+		return false
+	}
+	if contains() {
+		t.Fatalf("%s is a plan target before the answer: %v", id, f.autoTargets(t))
+	}
+	if _, err := saAnswer(t, f, id, "answer", saChoice(1, 1), saChoice(2, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if !contains() {
+		t.Errorf("%s is not a plan target of the cycle after the answer: %v", id, f.autoTargets(t))
+	}
+	if draftStartable() {
+		t.Errorf("%s is a target of starting a draft run after the answer", id)
+	}
+}

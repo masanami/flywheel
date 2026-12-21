@@ -553,7 +553,7 @@ it("回数の上限の後の保留（書き直さず計画へ進む）は、答�
   const state = stateStub();
   const base = hold();
   const limitEffect =
-    "下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます";
+    "問いに、選んだ答え（選ばなければおすすめ）のとおり答えます。下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます";
   const h = {
     ...base,
     explanation: {
@@ -578,7 +578,16 @@ it("回数の上限の後の保留（書き直さず計画へ進む）は、答�
   }
   render(<LimitHarness />);
   const buttons = screen.getByTestId("spec-answer-buttons");
-  expect(within(buttons).getAllByText(new RegExp(limitEffect))).toHaveLength(2);
+  const after =
+    "下書きは書き直さず、いまの下書きと答えを合わせて計画へ進みます";
+  expect(
+    [...buttons.querySelectorAll(".hold-option-note")].map(
+      (n) => n.textContent,
+    ),
+  ).toEqual([
+    `どの問いもおすすめで答えます。${after}`,
+    `問いごとに選んだ答えで答えます。${after}`,
+  ]);
   fireEvent.click(screen.getAllByTestId("spec-hold-choice")[0] as HTMLElement);
   fireEvent.click(screen.getByTestId("spec-answer-selected"));
   fireEvent.click(screen.getByTestId("hold-confirm-send"));
