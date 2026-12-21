@@ -104,11 +104,16 @@ type DelegationInvoker interface {
 }
 
 // historyReads は起動の履歴を読む範囲。数えるだけ（countOnly）なら出力を絞り、そうでなければ nil（全部読む）。
-func (in DelegateInput) historyReads(planVersion int) *historyReads {
+// 起動するタスクが 1 つに決まっているときは（taskID が 0 でないとき）、そのタスクの履歴だけを必要な分読む。
+func (in DelegateInput) historyReads(planVersion int, taskID int64) *historyReads {
 	if !in.countOnly {
 		return nil
 	}
-	return &historyReads{planVersion: int64(planVersion)}
+	r := &historyReads{planVersion: int64(planVersion), taskID: taskID}
+	if in.AgentDecl != nil {
+		r.reworkLimit = in.AgentDecl.ReworkLimit
+	}
+	return r
 }
 
 // DelegateInput は Store.RunDelegation の入力。
@@ -580,7 +585,11 @@ func (s *Store) loadDelegationContextWith(ctx context.Context, in DelegateInput,
 			}
 		}
 		// 数えるだけの呼び出し（countOnly）は、起動の形の判定が見ない出力・誤りを読まない。
-		history, err = loadLaunchHistoryWith(ctx, tx, cid, in.historyReads(p.Version))
+		var historyTask int64
+		if len(tasks) == 1 {
+			historyTask = taskIntID(&tasks[0])
+		}
+		history, err = loadLaunchHistoryWith(ctx, tx, cid, in.historyReads(p.Version, historyTask))
 		return err
 	})
 	if err = classifyReadWriteErr(err); err != nil {

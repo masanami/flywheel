@@ -225,7 +225,7 @@ func MigrateExisting(path string, migrations []Migration) error {
 // busy_timeout を短縮したテスト（internal/core/internal/store/busy_test.go）が
 // 本番の DSN 組み立て（dsnFor）をそのまま通すために使う。
 func openWithOptions(path string, migrations []Migration, opts openOptions) (*DB, error) {
-	sqlDB, err := sql.Open("sqlite", dsnFor(path, opts))
+	sqlDB, err := sql.Open(driverName(), dsnFor(path, opts))
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, classifyErr(err))
 	}
@@ -276,7 +276,7 @@ func openWithOptions(path string, migrations []Migration, opts openOptions) (*DB
 	}
 
 	// 読み取りの接続は、マイグレーションと版の判定（上）が済んだ後に開く。
-	readDB, err := sql.Open("sqlite", dsnFor(path, openOptions{
+	readDB, err := sql.Open(driverName(), dsnFor(path, openOptions{
 		mode:              modeExistingOnly,
 		busyTimeoutMillis: opts.busyTimeoutMillis,
 		readOnly:          true,

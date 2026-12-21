@@ -104,8 +104,10 @@ type sendBackRef struct {
 
 // retriedFailureLimitSQL は hold の行について、連続失敗の上限の保留を、スーパーバイザーの retry（結果 executed）が閉じたかを返す SQL の式。
 // stopKind は保留の止まり方。
-const retriedFailureLimitSQL = `COALESCE(stop_kind = ? AND run_id IN (SELECT id FROM run WHERE kind = 'delegate') AND supervisor_action_id IN
-	(SELECT id FROM supervisor_action WHERE hand = 'retry' AND result = 'executed'), 0)`
+//
+// 行ごとに主キーで引く（IN の副問い合わせは、run・supervisor_action の表を端から端まで読むので使わない）。
+const retriedFailureLimitSQL = `COALESCE(stop_kind = ? AND EXISTS (SELECT 1 FROM run WHERE run.id = hold.run_id AND run.kind = 'delegate') AND EXISTS
+	(SELECT 1 FROM supervisor_action sa WHERE sa.id = hold.supervisor_action_id AND sa.hand = 'retry' AND sa.result = 'executed'), 0)`
 
 // launchHistory は課題の委譲の run（id 昇順。全部の計画の版）と保留（id 昇順）。
 type launchHistory struct {
@@ -117,6 +119,8 @@ type launchHistory struct {
 	AnswerRuns []runRow
 	// SendBacks は、スーパーバイザーの send_back の、結果が executed の対処の記録（古い順）。
 	SendBacks []sendBackRef
+	// foreign は、窓の読みで履歴に載せなかった、別のタスクの run の ID（保留の原因の run の判定用。forTask が使う）。
+	foreign map[int64]bool
 }
 
 // forTask は履歴を、タスク taskID（"T-<n>"）の単位に絞った写しを返す。あるタスクの失敗・差し戻し・保留が、
@@ -127,6 +131,9 @@ func (h *launchHistory) forTask(taskID string) *launchHistory {
 	mine := func(r runRow) bool { return r.TaskID == nil || *r.TaskID == taskID }
 	out := &launchHistory{}
 	other := map[int64]bool{} // 別のタスクの run の ID（保留の原因の判定用）
+	for id := range h.foreign {
+		other[id] = true
+	}
 	for _, rs := range [][]runRow{h.Runs, h.Verifications, h.AnswerRuns} {
 		for _, r := range rs {
 			if !mine(r) {
@@ -171,7 +178,17 @@ type historyReads struct {
 	planVersion int64
 	// noOutputs が真なら、J5・回答の元の run も出力を読まない（履歴の run の結果・時刻・ID だけを見る呼び出し用）。
 	noOutputs bool
+	// taskID が 0 でなければ（かつ planVersion も付いていれば）、そのタスク・その計画の版の履歴だけを、新しい方から必要な分だけ読む
+	// （loadLaunchHistoryWindow）。呼び出し側は、後で forTask で同じタスクに絞る。
+	taskID int64
+	// window が真なら、taskID が 0 でも窓の読みにする（タスクの行を持たない過去の課題の単位の読み。task_id が NULL の行だけが対象）。
+	window bool
+	// reworkLimit が 0 でなければ、J5 の窓は、差し戻しの数えがこの上限に達した所で読むのをやめうる（loadJ5Window）。
+	reworkLimit int
 }
+
+// launchHistoryChunk は、起動の履歴の窓が一度に読む委譲の run の件数。
+const launchHistoryChunk = 4
 
 // lightRunSelectColumns は runSelectColumns の output・error を NULL に置き換えたもの（列を選ばない）。
 var lightRunSelectColumns = strings.Replace(runSelectColumns, "output, error,", "NULL, NULL,", 1)
@@ -205,6 +222,9 @@ func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*lau
 }
 
 func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, reads *historyReads) (*launchHistory, error) {
+	if reads != nil && (reads.taskID > 0 || reads.window) && reads.planVersion > 0 && !reads.noOutputs {
+		return loadLaunchHistoryWindow(ctx, tx, challengeID, reads)
+	}
 	h := &launchHistory{}
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND kind = 'delegate' ORDER BY id ASC`, challengeID)
 	if err != nil {
@@ -293,6 +313,13 @@ func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, r
 		return nil, err
 	}
 
+	h.Holds, err = loadHoldRefs(ctx, tx, challengeID)
+	return h, err
+}
+
+// loadHoldRefs は課題の保留（id 昇順）を読む。
+func loadHoldRefs(ctx context.Context, tx *sql.Tx, challengeID int64) ([]holdRef, error) {
+	var holds []holdRef
 	hrows, err := tx.QueryContext(ctx,
 		`SELECT id, question, run_id, answer, answered_at, raised_at, task_id, answered_by, answered_channel, answered_verification, `+retriedFailureLimitSQL+` FROM hold WHERE challenge_id = ? ORDER BY id ASC`,
 		string(StopKindDelegateStopped), challengeID)
@@ -335,9 +362,9 @@ func loadLaunchHistoryWith(ctx context.Context, tx *sql.Tx, challengeID int64, r
 		if ref.RaisedAt, err = parseTimestamp(raisedAtText); err != nil {
 			return nil, err
 		}
-		h.Holds = append(h.Holds, ref)
+		holds = append(holds, ref)
 	}
-	return h, hrows.Err()
+	return holds, hrows.Err()
 }
 
 // loadSendBackRefs は課題の、結果が executed の send_back の対処の記録を古い順に返す。

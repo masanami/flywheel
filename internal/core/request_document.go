@@ -72,6 +72,10 @@ const provisionalReviewClassSchemaVersion = 82
 // chatMessageKindSchemaVersion は chat_message.kind（圧縮の行の種類）を足したストアのスキーマ版（0083）。
 const chatMessageKindSchemaVersion = 83
 
+// historyIndexesSchemaVersion は、一覧・状況・あなた待ちの読み取りのために索引だけを足したストアのスキーマ版（0084）。
+// 表と列は変えないので、版 83 の書き出しもそのまま読み込める（書き出しの中身は版 83 と同じ）。
+const historyIndexesSchemaVersion = 84
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 
