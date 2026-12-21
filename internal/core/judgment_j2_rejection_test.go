@@ -69,8 +69,9 @@ func TestPlanAutoJ2_PlanRejections_ReasonsAreDatedOldestFirst(t *testing.T) {
 	}
 	f.rejectPlanForTest(t, ch.ID, "REASON-SECOND", rejDay(2026, 11, 6), relayedAtt)
 	got := f.j2SectionsAfter(t, ch.ID)
-	i1 := strings.Index(got, "1. 2026-11-04\nREASON-FIRST")
-	i2 := strings.Index(got, "2. 2026-11-06\nREASON-SECOND")
+	// 最新の計画（11-06 に作って差し戻された版）より、1 件目は前、2 件目は後。作り直しの AI が真・偽を書き分けられる。
+	i1 := strings.Index(got, "1. 2026-11-04（前の計画の版より前）\nREASON-FIRST")
+	i2 := strings.Index(got, "2. 2026-11-06（前の計画の版より後）\nREASON-SECOND")
 	if i1 < 0 || i2 < 0 || i1 > i2 {
 		t.Fatalf("section = %q, want dated reasons oldest first", got)
 	}
@@ -109,5 +110,43 @@ func TestPlanAutoJ2_PlanRejections_IgnoresCompletionRejectionsBlankAndOtherChall
 	ins(oid, "plan", "rejected", "OTHER-CHALLENGE")
 	if got := f.j2SectionsAfter(t, ch.ID); got != "" {
 		t.Fatalf("section = %q, want none", got)
+	}
+}
+
+func TestFormatPlanRejectionsSectionSince_MarksBeforeAndAfterPreviousPlan(t *testing.T) {
+	t.Parallel()
+	prev := rejDay(2026, 11, 5)
+	rs := []CompletionRejection{
+		{DecidedAt: rejDay(2026, 11, 4), Reason: "OLD"},
+		{DecidedAt: rejDay(2026, 11, 6), Reason: "NEW"},
+	}
+	got := formatPlanRejectionsSectionSince(rs, &prev)
+	if !strings.Contains(got, "（前の計画の版より前）\nOLD") || !strings.Contains(got, "（前の計画の版より後）\nNEW") {
+		t.Fatalf("section = %q, want before/after marks", got)
+	}
+	if plain := formatPlanRejectionsSectionSince(rs, nil); strings.Contains(plain, "前の計画の版") {
+		t.Errorf("first plan must carry no marks: %q", plain)
+	}
+}
+
+func TestFormatHoldsSectionSince_MarksAnswersBeforeAndAfterPreviousPlan(t *testing.T) {
+	t.Parallel()
+	prev := rejDay(2026, 11, 5)
+	old, newer := "A-OLD", "A-NEW"
+	oldAt, newAt := rejDay(2026, 11, 4), rejDay(2026, 11, 6)
+	holds := []Hold{
+		{Question: "Q1", Answer: &old, AnsweredAt: &oldAt},
+		{Question: "Q2", Answer: &newer, AnsweredAt: &newAt},
+		{Question: "Q3"},
+	}
+	got := formatHoldsSectionSince(holds, &prev)
+	if !strings.Contains(got, "A-OLD\n回答の時期: 前の計画の版より前") || !strings.Contains(got, "A-NEW\n回答の時期: 前の計画の版より後") {
+		t.Fatalf("section = %q, want marks on answered holds", got)
+	}
+	if strings.Count(got, "回答の時期") != 2 {
+		t.Errorf("unanswered hold must carry no mark: %q", got)
+	}
+	if strings.Contains(formatHoldsSectionSince(holds, nil), "回答の時期") {
+		t.Error("first plan must carry no marks")
 	}
 }

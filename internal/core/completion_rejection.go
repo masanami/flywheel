@@ -67,18 +67,54 @@ func formatCompletionRejectionsSection(rs []CompletionRejection) string {
 // formatPlanRejectionsSection は計画の差し戻しの理由を、日付つきで古い順のテキストへ整形する。
 // 差し戻しが無ければ空文字列を返す（呼び出し側はこの場合に区画を作らない）。
 func formatPlanRejectionsSection(rs []CompletionRejection) string {
-	return formatRejectionsWithHeader("人間が計画を確認して差し戻した理由。次の計画が満たすべき条件である。古い順に並べている。"+
-		"後の差し戻しが前の差し戻しの方針を置き換えているときは、後のものに従う。", rs)
+	return formatPlanRejectionsSectionSince(rs, nil)
+}
+
+// 前の計画の版との前後の印（J2 が決め直しの記録を真・偽で書き分けるための入力）。
+const (
+	afterPrevPlanMark  = "前の計画の版より後"
+	beforePrevPlanMark = "前の計画の版より前"
+)
+
+// prevPlanMark は at が前の計画の版の作成日時より後か前かの印を返す。前の版が無い（prev が nil）ときは空。
+func prevPlanMark(at, prev *time.Time) string {
+	if prev == nil || at == nil {
+		return ""
+	}
+	// 同時刻は後に数える（差し戻しは、その計画の作成より前にはならない）。
+	if !at.Before(*prev) {
+		return afterPrevPlanMark
+	}
+	return beforePrevPlanMark
+}
+
+// formatPlanRejectionsSectionSince は formatPlanRejectionsSection に、各差し戻しが前の計画の版（prev）より後かの印を添える。
+// prev が nil（最初の計画）なら印を付けない。
+func formatPlanRejectionsSectionSince(rs []CompletionRejection, prev *time.Time) string {
+	header := "人間が計画を確認して差し戻した理由。次の計画が満たすべき条件である。古い順に並べている。" +
+		"後の差し戻しが前の差し戻しの方針を置き換えているときは、後のものに従う。"
+	if prev != nil {
+		header += "各項目の日付の後ろの印は、前の計画の版の作成より後か前かを示す。"
+	}
+	return formatRejectionsWithMarks(header, rs, prev)
 }
 
 func formatRejectionsWithHeader(header string, rs []CompletionRejection) string {
+	return formatRejectionsWithMarks(header, rs, nil)
+}
+
+func formatRejectionsWithMarks(header string, rs []CompletionRejection, prev *time.Time) string {
 	if len(rs) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(header)
 	for i, r := range rs {
-		fmt.Fprintf(&b, "\n\n%d. %s\n%s", i+1, r.DecidedAt.UTC().Format("2006-01-02"), r.Reason)
+		mark := ""
+		if m := prevPlanMark(&r.DecidedAt, prev); m != "" {
+			mark = "（" + m + "）"
+		}
+		fmt.Fprintf(&b, "\n\n%d. %s%s\n%s", i+1, r.DecidedAt.UTC().Format("2006-01-02"), mark, r.Reason)
 	}
 	return b.String()
 }

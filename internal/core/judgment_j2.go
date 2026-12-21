@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -1464,7 +1465,14 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	var specDraft *SpecDraft
 	var specBaseSHA256 string
 	var requestDoc *RequestDocument
+	var prevPlanAt *time.Time
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		if plans, err := loadPlans(ctx, tx, cid); err != nil {
+			return err
+		} else if len(plans) > 0 {
+			at := plans[len(plans)-1].CreatedAt
+			prevPlanAt = &at
+		}
 		all, err := listTasks(ctx, tx, cid)
 		if err != nil {
 			return err
@@ -1623,7 +1631,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	}
 	// 要求の文書がある課題は、区画「課題」の次に区画「要求の文書」を足す。無い課題は区画を作らない。
 	sections = withRequestDocumentSection(sections, requestDoc, requestDocumentBodyAtJ2)
-	holdsText := formatHoldsSection(holds)
+	holdsText := formatHoldsSectionSince(holds, prevPlanAt)
 	// 回数の上限に達した後のオーナーの答えは、下書きにまだ反映されていないので、保留の記録の末尾へ添える。
 	if t := formatSpecDraftLimitAnswers(specDraft); t != "" {
 		if holdsText != "" {
@@ -1634,7 +1642,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	if holdsText != "" {
 		sections = append(sections, JudgmentDataSection{Label: labelHoldRecord, Content: holdsText})
 	}
-	if t := formatPlanRejectionsSection(planRejections); t != "" {
+	if t := formatPlanRejectionsSectionSince(planRejections, prevPlanAt); t != "" {
 		sections = append(sections, JudgmentDataSection{Label: PlanRejectionsSectionLabel, Content: t})
 	}
 	if t := formatCompletionRejectionsForReplanSection(completionRejections); t != "" {
