@@ -84,6 +84,9 @@ func runOperationAnswer(a Args, id string) (any, error) {
 		return nil, NewError(CodeUsageError, "操作の問いへの回答には --replan・--hold・--choice・--text は指定できません")
 	}
 	text := a.Values["answer"]
+	if option == core.OperationQuestionRetry && strings.TrimSpace(text) == "" {
+		return nil, NewError(CodeUsageError, "「回答を付けて上げ直す」（--option retry）には --answer で回答の文が必要です。回答の文は直す AI に渡ります")
+	}
 	verifier, err := verifierFor(a)
 	if err != nil {
 		return nil, err

@@ -697,6 +697,9 @@ type contractFill struct {
 	// PrimaryEngine は form: flow の start・reflect・spec の `--primary-engine` の値（サイクルの始めに読んだ主の AI）。
 	// 子のコマンドは宣言を読めないときだけ使う。空なら引数を足さない。
 	PrimaryEngine string
+	// OwnerNote は form: flow の reflect の `--input owner_note=` の値（この課題の上げる途中の問いとオーナーの回答の組。ownerNoteFor が組み立てる）。
+	// 空なら引数を足さない（宣言しない定義でも始められる）。form: cli の宣言には差し込む口が無く、渡らない。
+	OwnerNote string
 }
 
 // fillContractArgs は契約のコマンドの引数の差し込みを、取り込み元が無いときに空の文字列で埋めない形で埋める
@@ -1355,6 +1358,10 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			result = RunResultInvalidOutput
 			if errSummary == "" {
 				errSummary = "invalid contract output: " + reason
+				// 始められずに失敗で返した出力（run_id が null・state が failed）は、フローが書いた失敗の理由（要約）を残す。
+				if status != nil && status.RunID == "" && status.State == ContractStateFailed && strings.TrimSpace(status.Summary) != "" {
+					errSummary += ": " + strings.TrimSpace(status.Summary)
+				}
 			}
 		}
 	}
