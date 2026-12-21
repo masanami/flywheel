@@ -17,6 +17,11 @@ import (
 
 // realFailedGateWait は、上げるフローが gate（promotion-failed・linux-ci-failed）の待ちに実際に出した契約の出力。
 func realFailedGateWait(t *testing.T, gate string) ContractLaunchOutput {
+	return realFailedGateWaitKey(t, gate)
+}
+
+// realFailedGateWaitKey は golden の key（gate 名、または回数を使い切った待ちの名前）の待ち。
+func realFailedGateWaitKey(t *testing.T, gate string) ContractLaunchOutput {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "flow", "testdata", "release-failed-waits.json"))
 	if err != nil {
@@ -32,8 +37,9 @@ func realFailedGateWait(t *testing.T, gate string) ContractLaunchOutput {
 		OwnerText      *struct {
 			Situation string `json:"situation"`
 			Options   map[string]struct {
-				Label  string `json:"label"`
-				Effect string `json:"effect"`
+				Label     string `json:"label"`
+				Effect    string `json:"effect"`
+				Exhausted string `json:"exhausted"`
 			} `json:"options"`
 		} `json:"owner_text"`
 	}
@@ -47,7 +53,7 @@ func realFailedGateWait(t *testing.T, gate string) ContractLaunchOutput {
 	ra := &ContractRequestedAction{Kind: a.Kind, Decider: a.Decider, Text: a.Text, Options: a.Options, RunRecordBasis: a.RunRecordBasis, NoteOptions: a.NoteOptions,
 		OwnerText: &ContractOwnerText{Situation: a.OwnerText.Situation, Options: map[string]ContractOwnerOption{}}}
 	for k, o := range a.OwnerText.Options {
-		ra.OwnerText.Options[k] = ContractOwnerOption{Label: o.Label, Effect: o.Effect}
+		ra.OwnerText.Options[k] = ContractOwnerOption{Label: o.Label, Effect: o.Effect, Exhausted: o.Exhausted}
 	}
 	return contractOut(ContractStateWaiting, nil, func(st *ContractStatus) { st.RequestedAction = ra })
 }

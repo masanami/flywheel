@@ -15,9 +15,13 @@ export type DecisionOp =
   | "completion_approve"
   | "completion_hold"
   | "completion_reject"
-  | "answer";
+  | "answer"
+  | "operation_answer";
 
-const ACCEPTED_TEXTS: Record<Exclude<DecisionOp, "answer">, string> = {
+const ACCEPTED_TEXTS: Record<
+  Exclude<DecisionOp, "answer" | "operation_answer">,
+  string
+> = {
   plan_approve: "✓ 承認しました",
   plan_reject: "✓ 却下しました",
   proposal_adopt: "✓ 採用しました",
@@ -29,7 +33,9 @@ const ACCEPTED_TEXTS: Record<Exclude<DecisionOp, "answer">, string> = {
 
 // 「Y」は選んだ選択肢の語。
 export const acceptedText = (op: DecisionOp, choice = ""): string =>
-  op === "answer" ? `✓ 「${choice}」で答えました` : ACCEPTED_TEXTS[op];
+  op === "answer" || op === "operation_answer"
+    ? `✓ 「${choice}」で答えました`
+    : ACCEPTED_TEXTS[op];
 
 const FAILED_TEXTS: Record<DecisionOp, (title: string) => string> = {
   plan_approve: (t) => `「${t}」の計画を承認できませんでした。`,
@@ -40,6 +46,7 @@ const FAILED_TEXTS: Record<DecisionOp, (title: string) => string> = {
   completion_hold: (t) => `「${t}」の完了を承認できませんでした。`,
   completion_reject: (t) => `「${t}」の完了を差し戻せませんでした。`,
   answer: (t) => `「${t}」の問いに答えられませんでした。`,
+  operation_answer: (t) => `「${t}」の上げる途中の問いに答えられませんでした。`,
 };
 
 // 押した場所が画面に無いときに右下へ出す失敗の文。理由は押した場所に出すときと同じ出し分けの文。

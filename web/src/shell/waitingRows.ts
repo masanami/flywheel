@@ -1,6 +1,7 @@
 import type {
   Challenge,
   ChallengeImpact,
+  OperationQuestion,
   Question,
   StatusNeedsHuman,
   Workspace,
@@ -34,6 +35,8 @@ export interface WaitingRow {
   slotId?: string;
   // 課題に結び付いた行。スロットの片付けには無い。
   challengeId?: string;
+  // 上げる途中の問いの行だけ持つ（core が返した問いそのもの。理由・選択肢・番号は画面で書き換えない）。
+  operationQuestion?: OperationQuestion;
   // 問いの行だけ持つ。title / hint と別に各問いの情報を残す。
   questions?: readonly WaitingQuestion[];
   challengeTitle?: string;
@@ -170,6 +173,18 @@ export function buildWaitingRows(
         ? { mark: LIMIT_REACHED_MARK }
         : {}),
       ...waitOf(o),
+    })),
+    operation_question: entries.operation_question.map((q) => ({
+      kind: "operation_question",
+      key: `operation_question:${q.operation_id}:${q.id}`,
+      // 題名は問いが持つ値（完了の課題は needs_human の課題に無く、titleOf は ID を返すことがある）。
+      title: q.challenge_title || titleOf(q.challenge_id),
+      challengeId: q.challenge_id,
+      href: challengeHref(name, q.challenge_id),
+      operationQuestion: q,
+      // 待ち始めた時刻は、問いを出した時刻。停滞中の判定は core が課題ごとに持つ値が無いので出さない。
+      waitStartedAt: q.raised_at,
+      stalled: false,
     })),
     answer: entries.answer.map((c): WaitingRow => {
       const qs = questions

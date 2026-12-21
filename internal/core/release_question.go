@@ -577,12 +577,35 @@ func (s *Store) PrepareOperationAnswer(ctx context.Context, operationID, option 
 // 記録する: 本人確認（att）の経路が CLI か UI でなければ（スーパーバイザー・判断点の応答・対話の印は）断る。
 // 回答は land・承認にならない（選択肢は問いが持つ fix・rerun・abort だけ）。送りに失敗しても記録は失わない（DeliveryError に理由を返し、次の段が送り直す）。
 func (s *Store) ExecuteOperationAnswer(ctx context.Context, req OperationAnswerRequest, att Attestation, opts ReleaseExecOptions) (*OperationAnswerResult, error) {
+	qid, err := s.recordOperationAnswer(ctx, req, att, opts.Connectors)
+	if err != nil {
+		return nil, err
+	}
+	return s.deliverOperationAnswer(ctx, req.OperationID, qid, opts)
+}
+
+// RecordOperationAnswer は操作の問いへの回答を記録するだけで、反映の段は回さない（画面の口が使う。上げる依頼への送りは、
+// 回答の後に起動する反映の段〔op exec〕が行う）。判定と記録は ExecuteOperationAnswer と同じ（本人確認の経路が CLI か UI でなければ断る・
+// 知らない選択肢・答え済み・必須の文が空は ErrValidation、問いの番号の食い違いは ErrConflict）。conn は cli の接続の判定に使う（nil 可）。
+func (s *Store) RecordOperationAnswer(ctx context.Context, req OperationAnswerRequest, att Attestation, conn *ConnectorsDeclaration) (*OperationAnswerResult, error) {
+	qid, err := s.recordOperationAnswer(ctx, req, att, conn)
+	if err != nil {
+		return nil, err
+	}
+	out := &OperationAnswerResult{}
+	if err := s.readOperationAnswerResult(ctx, qid, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Store) recordOperationAnswer(ctx context.Context, req OperationAnswerRequest, att Attestation, conn *ConnectorsDeclaration) (int64, error) {
 	if att.Channel() != ChannelCLI && att.Channel() != ChannelUI {
-		return nil, ErrVerificationRejected
+		return 0, ErrVerificationRejected
 	}
 	opID, ok := parseOperationID(req.OperationID)
 	if !ok {
-		return nil, ErrNotFound
+		return 0, ErrNotFound
 	}
 	var qid int64
 	err := s.mutateAs(ctx, att.Actor(), att.Channel(), att.Verification(), func(tx *sql.Tx, rec *activityRecorder) error {
@@ -604,7 +627,7 @@ func (s *Store) ExecuteOperationAnswer(ctx context.Context, req OperationAnswerR
 			if err := tx.QueryRowContext(ctx, `SELECT connector_id FROM contract_run WHERE id = ?`, q.ContractRunID).Scan(&connID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if connectorIsCLIForm(opts.Connectors, connID) {
+			if connectorIsCLIForm(conn, connID) {
 				return fmt.Errorf("%w: the connector of %s is form: cli, so the answer text would not reach the AI that fixes the problem (nothing was recorded); answer %q without text, or answer in a way that needs no text", ErrValidation, req.OperationID, req.Option)
 			}
 		}
@@ -627,25 +650,35 @@ func (s *Store) ExecuteOperationAnswer(ctx context.Context, req OperationAnswerR
 		return rec.record("operation_question", q.ID, "operation_question_answer", nil, after)
 	})
 	if err = classifyReadWriteErr(err); err != nil {
-		return nil, err
+		return 0, err
 	}
+	return qid, nil
+}
+
+// deliverOperationAnswer は記録の直後に反映の段を 1 回回して上げる依頼へ送り、問いを読み直して返す。
+func (s *Store) deliverOperationAnswer(ctx context.Context, operationID string, qid int64, opts ReleaseExecOptions) (*OperationAnswerResult, error) {
 	out := &OperationAnswerResult{}
-	rel, relErr := s.ExecuteReleases(ctx, []string{req.OperationID}, opts)
+	rel, relErr := s.ExecuteReleases(ctx, []string{operationID}, opts)
 	out.Release = rel
 	if relErr != nil {
 		out.DeliveryError = relErr.Error()
 	}
-	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+	if err := s.readOperationAnswerResult(ctx, qid, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Store) readOperationAnswerResult(ctx context.Context, qid int64, out *OperationAnswerResult) error {
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		q, err := scanOperationQuestion(tx.QueryRowContext(ctx, `SELECT `+operationQuestionColumns+operationQuestionFrom+` WHERE q.id = ?`, qid))
 		if err != nil {
 			return err
 		}
 		out.Question = *q
 		return nil
-	}); classifyReadWriteErr(err) != nil {
-		return nil, classifyReadWriteErr(err)
-	}
-	return out, nil
+	})
+	return classifyReadWriteErr(err)
 }
 
 // OperationFixAnswer は「直す」と答えた記録 1 件（後のタスクが、直しのコミットを AI の確かめに回す条件に使う）。

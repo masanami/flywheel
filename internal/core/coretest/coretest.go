@@ -1924,3 +1924,58 @@ func SetHoldExplanation(t *testing.T, workspace string, challengeID int, explana
 		t.Fatalf("coretest: SetHoldExplanation: %v", err)
 	}
 }
+
+// InsertOperationQuestion はテスト専用のフィクスチャとして、課題 challengeID（既に作ってある）を完了にし、承認済みの反映の操作 1 件
+// （操作の番号は返す）と、その上げる依頼の契約の実行・回答待ちの操作の問い 1 件（reason・optionsJSON〔空なら 直す・やり直す・やめる〕）を挿入する。
+func InsertOperationQuestion(t *testing.T, workspace string, challengeID int, reason, optionsJSON string) (operationID string) {
+	t.Helper()
+	const at = "2026-12-01T00:00:00.000Z"
+	if optionsJSON == "" {
+		optionsJSON = `[{"id":"fix","label":"直す","effect":"落ちた検査を直してから上げ直す"},{"id":"rerun","label":"やり直す","effect":"直さずにもう一度検査する"},{"id":"abort","label":"やめる","effect":"main に入れるのを中止する"}]`
+	}
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	var opID int64
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE challenge SET status = 'done' WHERE id = ?`, challengeID); err != nil {
+			return err
+		}
+		res, err := tx.Exec(`INSERT INTO operation (challenge_id, kind, summary, ref, state, version, created_at) VALUES (?, 'release', 'release', 'o/r#2', 'approved', 2, ?)`, challengeID, at)
+		if err != nil {
+			return err
+		}
+		if opID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		cyc, err := tx.Exec(`INSERT INTO cycle (trigger, started_at, budget_usd, spent_usd) VALUES ('manual', ?, 100000000, 0)`, at)
+		if err != nil {
+			return err
+		}
+		cycID, err := cyc.LastInsertId()
+		if err != nil {
+			return err
+		}
+		run, err := tx.Exec(`INSERT INTO run (cycle_id, kind, challenge_id, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket)
+			VALUES (?, 'delegation', ?, 1, 's1', 1, 'testhost', ?, ?, ?, 'succeeded', 50000000, 'impl')`, cycID, challengeID, at, at, at)
+		if err != nil {
+			return err
+		}
+		runID, err := run.LastInsertId()
+		if err != nil {
+			return err
+		}
+		cr, err := tx.Exec(`INSERT INTO contract_run (challenge_id, connector_id, external_run_id, start_run_id, state, summary, cost_usd, max_budget_usd, started_at, observed_at) VALUES (?, 'tool', 'ext-1', ?, 'waiting', 's', 0, 5000000, ?, ?)`, challengeID, runID, at, at)
+		if err != nil {
+			return err
+		}
+		crID, err := cr.LastInsertId()
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO operation_question (operation_id, contract_run_id, reason, options, raised_at) VALUES (?, ?, ?, ?, ?)`, opID, crID, reason, optionsJSON, at)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: InsertOperationQuestion: %v", err)
+	}
+	return fmt.Sprintf("OP-%d", opID)
+}

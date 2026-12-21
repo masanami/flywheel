@@ -19,6 +19,7 @@ import {
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { ImpactTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
+import { OperationQuestionPanel } from "../../parts/OperationQuestionPanel.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { SpecDraftHoldBody } from "../../parts/SpecDraftHoldBody.tsx";
 import { Tag } from "../../parts/Tag.tsx";
@@ -459,6 +460,16 @@ function WaitingItem({
           ) : null}
           {row.kind === "slot" ? (
             <ChatTellButton draft={slotDraft(row.title)} testId="slot-tell" />
+          ) : null}
+          {row.kind === "operation_question" && row.operationQuestion ? (
+            <OperationQuestionPanel
+              agentName={agentName}
+              question={row.operationQuestion}
+              title={challengeTitle ?? row.title}
+              onFeedbackActive={feedbackActive}
+              onAccepted={accepted}
+              reload={() => void live.reloadFleet()}
+            />
           ) : null}
           {row.kind === "completion_approval" && row.challengeId ? (
             <CompletionApproval

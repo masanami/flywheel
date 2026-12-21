@@ -434,3 +434,41 @@ describe("親が直接行う保留（#452）", () => {
     expect(r2.notice?.next).toBe("サイクルを始めました。");
   });
 });
+
+describe("上げる途中の問い（mock）", () => {
+  it("あなた待ちの種に問いが 2 件あり、回答すると状況から消える。必須の文が空・答え済み・違う問いの番号は断る", async () => {
+    const { createMockApi } = await import("./api.ts");
+    const { MockStore } = await import("./store.ts");
+    const { seed } = await import("./store.ts");
+    const { operationQuestionSeed } = await import(
+      "./seed/operation-question.ts"
+    );
+    const api = createMockApi(new MockStore(operationQuestionSeed(seed())), {
+      latencyMs: 0,
+    });
+    const ids = async () =>
+      (await api.status("alpha")).needs_human.operation_questions?.map(
+        (x) => x.operation_id,
+      );
+    expect(await ids()).toEqual(["OP-1", "OP-4"]);
+    await expect(
+      api.answerOperation("alpha", "OP-4", {
+        option: "retry",
+        question_id: 4,
+        text: " ",
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      api.answerOperation("alpha", "OP-1", { option: "fix", question_id: 99 }),
+    ).rejects.toMatchObject({ status: 409 });
+    const res = await api.answerOperation("alpha", "OP-1", {
+      option: "fix",
+      question_id: 1,
+    });
+    expect(res.question.answer?.option).toBe("fix");
+    expect(await ids()).toEqual(["OP-4"]);
+    await expect(
+      api.answerOperation("alpha", "OP-1", { option: "fix", question_id: 1 }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+});

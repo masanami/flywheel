@@ -38,6 +38,18 @@ func TestReleaseFailedWaitsGolden(t *testing.T) {
 	p.failedWait()
 	got["promotion-failed"] = p.f.requestedActionRaw(p.id)
 
+	// やり直す回数（上限 2）を 2 回使い切った後の待ち。「もう一度検査する」の効果が「選ぶと失敗で終わる」旨の印（exhausted）つきで出る。
+	r := newPromotionRun(t, false)
+	r.start()
+	for i := 1; i <= 2; i++ {
+		r.failedWait()
+		r.answer("rerun")
+		r.f.waitState(r.id, "waiting")
+		r.f.waitRunnerExit(r.id)
+	}
+	r.failedWait()
+	got["promotion-failed-rerun-exhausted"] = r.f.requestedActionRaw(r.id)
+
 	q := newLinuxCIPromotionRun(t, false)
 	q.passGate()
 	q.fixer(1, false)

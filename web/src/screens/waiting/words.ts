@@ -82,6 +82,7 @@ export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
   answer: "question",
   plan_approval: "plan",
   operation: "other",
+  operation_question: "other",
   discrepancy: "other",
   budget: "other",
   triage: "other",
@@ -110,6 +111,7 @@ export const CATEGORY_LABELS: Record<WaitingCategory, string> = {
 
 export const OTHER_LABELS: Partial<Record<WaitingKind, string>> = {
   operation: "不可逆な操作",
+  operation_question: "上げる途中の問い",
   discrepancy: "取り込み元の食い違い",
   budget: "予算の増額",
   triage: "分類",
