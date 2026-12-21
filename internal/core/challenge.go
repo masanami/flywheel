@@ -243,6 +243,8 @@ type ChallengeDetail struct {
 	IssueLifecycle *IssueLifecycle
 	Challenge
 	Plans []Plan
+	// Survey は完了の承認のアンケートの答え（無ければ nil。docs/features/before-start-evaluation.md「1. アンケート」）。
+	Survey *CompletionSurvey
 	// PlanTopics は計画の版ごとの論点に回答の記録（plan_answer）を付けたもの（Plan.Spec は J2 の出力そのままで回答を含まない）。
 	// 構造化していない計画・論点が無い計画の版は載せない。
 	PlanTopics map[int][]PlanTopicView
@@ -1088,6 +1090,10 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			if len(topics) > 0 {
 				detail.PlanTopics[p.Version] = topics
 			}
+		}
+
+		if detail.Survey, err = loadCompletionSurvey(ctx, tx, cid); err != nil {
+			return err
 		}
 
 		approvals, err := loadApprovals(ctx, tx, cid)

@@ -100,6 +100,9 @@ const ALPHA_ORDER = [
   "C-38",
   "C-39",
   "C-40",
+  "C-91",
+  "C-92",
+  "C-93",
 ];
 
 // workspace alpha の課題。課題の種類ごとのファイル（./seed/*.ts）から集め、ALPHA_ORDER の並びにそろえる。

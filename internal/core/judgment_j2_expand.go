@@ -693,6 +693,8 @@ func (s *Store) runJ2ExpandOnce(ctx context.Context, in J2AutoInput, jc *Judgmen
 		OutputSchema: j2ExpandOutputSchema(),
 		Invoker:      in.Invoker,
 		TaskLess:     true,
+		// 同じ指示文を使うので flywheel の分は記録する。担当範囲の文書はこの呼び出しが読んで渡していないので記録しない。
+		BeforeInvoke: func(ctx context.Context) { _ = s.recordPlannerInstructions(ctx, in.Invoker, nil) },
 	})
 	if err != nil || ns != nil {
 		return nil, ns, err

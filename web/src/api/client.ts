@@ -1,6 +1,7 @@
 import { ApiError } from "./error.ts";
 import type {
   ApprovalSummaryResponse,
+  BeforeStartMetricsResponse,
   BenchmarkResultsResponse,
   BenchmarkSetListResponse,
   BenchmarkStatusResponse,
@@ -61,6 +62,8 @@ import type {
   SettingsUpdateResponse,
   ShowCardResponse,
   StatusResponse,
+  SurveyRequest,
+  SurveyResponse,
   TreeResponse,
   WorkspaceChanged,
   WorkspaceList,
@@ -308,6 +311,12 @@ export interface ReadApi {
     filter?: FlowMetricsFilter,
     signal?: AbortSignal,
   ): Promise<FlowMetricsResponse>;
+  // 「着手まで」の前と後の比べ（読み取りだけ）。change は一覧にある変更の日付（YYYY-MM-DD）。省けばいちばん新しい変更。
+  beforeStartMetrics(
+    name: string,
+    change?: string,
+    signal?: AbortSignal,
+  ): Promise<BeforeStartMetricsResponse>;
   // ベンチマーク（読み取りだけ）。題材の組・進み具合（作った順）・成績。成績の set は default か full、run は実行の識別（題材ごとの結果も返す）、flow は内部の名前（その行だけ）。
   benchmarkSets(
     name: string,
@@ -399,6 +408,13 @@ export interface ApprovalApi {
     version: number,
     reason: string,
   ): Promise<PassResponse>;
+  // 完了の承認のアンケートの答え。送った組（答えと理由。理由なしは null）で置き換える。完了確認待ちと完了のほかの状態では拒まれる。
+  saveSurvey(
+    name: string,
+    id: string,
+    answer: string,
+    reason: string | null,
+  ): Promise<SurveyResponse>;
 }
 
 // 「サイクルを回す」のボタンが呼ぶサイクルの起動。成功は {"started": true}。
@@ -603,6 +619,13 @@ const readApi: ReadApi = {
       `${ws(name)}/flow-metrics${flowMetricsQuery(filter)}`,
       signal,
     ),
+  beforeStartMetrics: (name, change, signal) =>
+    get<BeforeStartMetricsResponse>(
+      `${ws(name)}/before-start-metrics${
+        change === undefined ? "" : `?change=${encodeURIComponent(change)}`
+      }`,
+      signal,
+    ),
   benchmarkSets: (name, signal) =>
     get<BenchmarkSetListResponse>(`${ws(name)}/benchmark/sets`, signal),
   benchmarkRuns: (name, signal) =>
@@ -641,6 +664,11 @@ const approvalApi: ApprovalApi = {
     post<PassResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/pass`,
       { version, reason } satisfies PassRequest,
+    ),
+  saveSurvey: (name, id, answer, reason) =>
+    post<SurveyResponse>(
+      `${ws(name)}/challenges/${encodeURIComponent(id)}/survey`,
+      { answer, reason } satisfies SurveyRequest,
     ),
 };
 
@@ -775,6 +803,7 @@ export const api: ApiClient = {
   flows: (n, s) => impl.flows(n, s),
   flowDetail: (n, f, s) => impl.flowDetail(n, f, s),
   flowMetrics: (n, f, s) => impl.flowMetrics(n, f, s),
+  beforeStartMetrics: (n, c, s) => impl.beforeStartMetrics(n, c, s),
   benchmarkSets: (n, s) => impl.benchmarkSets(n, s),
   benchmarkRuns: (n, s) => impl.benchmarkRuns(n, s),
   benchmarkResults: (n, q, s) => impl.benchmarkResults(n, q, s),
@@ -782,6 +811,7 @@ export const api: ApiClient = {
   approve: (n, id, v, h, hold, p) => impl.approve(n, id, v, h, hold, p),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),
   pass: (n, id, v, r) => impl.pass(n, id, v, r),
+  saveSurvey: (n, id, a, r) => impl.saveSurvey(n, id, a, r),
   startCycle: (n) => impl.startCycle(n),
   setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
   chat: (n, s) => impl.chat(n, s),

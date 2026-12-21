@@ -21,7 +21,7 @@ import (
 
 // docs/features/m5-tom-migration-and-switchover.md S1（AC-1〜AC-16）。実ストアで書き出しと再構築を検証する。
 
-var allTablesForExportTest = []string{"activity", "approval", "benchmark_run", "benchmark_trial", "benchmark_trial_step", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_addition", "chat_link", "chat_message", "chat_prompt", "chat_provisional_prompt", "chat_rate_limit", "chat_session", "chat_waiting_notified", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "lock",
+var allTablesForExportTest = []string{"activity", "approval", "benchmark_run", "benchmark_trial", "benchmark_trial_step", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_addition", "chat_link", "chat_message", "chat_prompt", "chat_provisional_prompt", "chat_rate_limit", "chat_session", "chat_waiting_notified", "completion_survey", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "instruction_record", "lock",
 	"occurrence", "operation", "operation_execution", "plan_answer", "provisional_decision", "request_document", "requirement", "requirement_issue", "run", "run_artifact", "slice_split", "slot", "source_binding", "source_child", "source_issue_close", "spec_draft", "supervisor_action", "task", "task_addition", "task_dependency", "task_plan"}
 
 func newWorkspaceStore(t *testing.T) (*Store, string) {
@@ -1317,8 +1317,8 @@ func TestImportRequiresChatWaitingTablesAndReferences(t *testing.T) {
 	}
 }
 
-// 版 86 は索引だけを足した（表と列は版 85 と同じ）。版 85 の書き出しは、補う列も無く、そのまま版 86 のストアへ読み込める。
-func TestImport_AVersion85ExportIsReadAsItIsByTheIndexOnlyVersion86(t *testing.T) {
+// 版 86 は索引だけを足した（表と列は版 85 と同じ）。版 85 の書き出しは、版 87・88 で足した表が無いだけで、そのままいまのストアへ読み込める。
+func TestImport_AVersion85ExportIsReadIntoTheCurrentStore(t *testing.T) {
 	t.Parallel()
 	src, _ := newWorkspaceStore(t)
 	if _, err := src.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "t", DoneCriteria: "d"}); err != nil {
@@ -1326,6 +1326,8 @@ func TestImport_AVersion85ExportIsReadAsItIsByTheIndexOnlyVersion86(t *testing.T
 	}
 	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
 		d["schema_version"] = json.Number("85")
+		delete(d["tables"].(map[string]any), "instruction_record")
+		delete(d["tables"].(map[string]any), "completion_survey")
 	})
 	dst, _ := newWorkspaceStore(t)
 	if _, err := dst.Import(context.Background(), doc); err != nil {

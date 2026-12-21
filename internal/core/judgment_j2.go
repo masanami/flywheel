@@ -1377,6 +1377,8 @@ const (
 
 // j2Prepared は J2 の 1 回の起動の準備（入力の区画と、写像で使う事実）。
 type j2Prepared struct {
+	// Position は入力へ渡した担当範囲の文書（パスと、渡したものと同じバイト列）。指示の変更の記録が、読み直さずに使う。
+	Position *j2Position
 	// CorrectionSig は区画「仮決めの直し」に入れた直しの ID の並び。計画の保存の時点で増えていたら保存しない。
 	CorrectionSig string
 	Sections      []JudgmentDataSection
@@ -1419,6 +1421,12 @@ func parseExternalKey(key string) (repo string, number int, ok bool) {
 		return "", 0, false
 	}
 	return key[:i], n, true
+}
+
+// j2Position は計画の AI の入力へ渡した担当範囲の文書。
+type j2Position struct {
+	Path    string
+	Content []byte
 }
 
 // prepareJ2 は ch の J2 の入力を組み立てる。仕様の文書の場所を持つ課題では文書の受入基準を読み、読めなければ
@@ -1557,7 +1565,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		}
 	}
 
-	prepared := &j2Prepared{HasSource: sb != nil, SplitAnswered: splitAnswered, HasDoneTasks: len(doneTasks) > 0, KeptBudgets: keptBudgets, Criteria: criteria, DoneCovers: doneTaskCovers(doneTasks), DoneSpecLanding: doneSpecLanding}
+	prepared := &j2Prepared{HasSource: sb != nil, SplitAnswered: splitAnswered, HasDoneTasks: len(doneTasks) > 0, KeptBudgets: keptBudgets, Criteria: criteria, DoneCovers: doneTaskCovers(doneTasks), DoneSpecLanding: doneSpecLanding, Position: &j2Position{Path: in.AgentDecl.PositionFile, Content: posContent}}
 	seenDoneRepo := map[string]bool{}
 	for _, t := range doneTasks {
 		if !seenDoneRepo[t.Repo] {
@@ -2465,6 +2473,8 @@ func (s *Store) runJ2Once(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 
 		LenientOutputSchema: j2LenientOutputSchema(),
 		Invoker:             in.Invoker,
+		// 判断点を実際に起動する直前に、指示の変更を記録する（失敗しても起動は止めない）。
+		BeforeInvoke: func(ctx context.Context) { _ = s.recordPlannerInstructions(ctx, in.Invoker, prepared.Position) },
 	}
 	var res *RunJudgmentResult
 	var notStarted *NotStarted

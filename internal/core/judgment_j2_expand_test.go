@@ -592,3 +592,38 @@ func TestPrepareJ2Expand_UnknownEstimateIsSkippedNotAnError(t *testing.T) {
 		t.Errorf("secs=%v ok=%v err=%v, want skipped without an error", secs, ok, err)
 	}
 }
+
+// 指示の変更の記録: 足す形の呼び出しも同じ指示文を使うので flywheel の分は記録する。担当範囲の文書は、この呼び出しが読んで渡さないので記録しない。
+type hashingExpandRecorder struct {
+	*expandRecorder
+	sha string
+}
+
+func (h *hashingExpandRecorder) JudgmentInstructionSHA256(JudgmentPoint) (string, error) {
+	return h.sha, nil
+}
+
+func TestExpand_RecordsOnlyTheFlywheelInstruction(t *testing.T) {
+	t.Parallel()
+	f := newExpandFixture(t)
+	f.setTaskStatus(t, "a", TaskStatusDone)
+	count := func(kind string) (n int) {
+		readForTest(t, f.s, func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT COUNT(*) FROM instruction_record WHERE target = 'planner' AND kind = ?`, kind).Scan(&n)
+		})
+		return n
+	}
+	// 準備の計画づくり（ハッシュの口を持たない偽）が、担当範囲の文書の記録を 1 件作っている。
+	docsBefore, flywheelBefore := count("user_document"), count("flywheel")
+	inv := &hashingExpandRecorder{expandRecorder: &expandRecorder{out: []byte(expandAskOutput)}, sha: hashA}
+	f.expand(t, inv)
+	if inv.count() != 1 {
+		t.Fatalf("J2 calls = %d, want 1", inv.count())
+	}
+	if got := count("flywheel"); got != flywheelBefore+1 {
+		t.Errorf("flywheel rows = %d, want %d", got, flywheelBefore+1)
+	}
+	if got := count("user_document"); got != docsBefore {
+		t.Errorf("user document rows = %d, want %d (the expand call does not read the position document)", got, docsBefore)
+	}
+}

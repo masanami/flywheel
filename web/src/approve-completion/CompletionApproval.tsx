@@ -8,6 +8,7 @@ import type {
 } from "../api/types.gen.ts";
 import { OPERATION_KIND_LABELS, VERDICT_LABELS, label } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { CompletionSurveyView } from "../parts/CompletionSurvey.tsx";
 import { ConflictFixesView } from "../parts/ConflictFixesView.tsx";
 import { DirectCompletionView } from "../parts/DirectCompletionView.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
@@ -359,6 +360,7 @@ export function CompletionApproval({
         </div>
       )}
       {box.node}
+      <CompletionSurveyView agentName={agentName} id={id} saved={show.survey} />
       <CompletionApproveControl
         approval={approval}
         provisionalIds={box.shownIds}
