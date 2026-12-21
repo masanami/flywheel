@@ -616,6 +616,7 @@ func (e *Engine) afterGate(st *runstate.State, u *runstate.Unit, outcome string,
 		cur.note = &note
 	}
 	cur.approvedRef = req.ApprovedRef
+	cur.channel = req.Channel
 	evs, err := e.transitionEvents(st, u, step, outcome, false, cur)
 	if err != nil {
 		return nil, err

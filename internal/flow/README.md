@@ -330,6 +330,16 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 - 足さないもの: 検査の時間切れ・結果を返さずに止まったとき（`step_timeout`・`step_error`）の待ち。PR の URL を受けた道の `quality` への直す道。
 - ワークスペースの定義: システムの `reflect` を写した定義は自動では変わらない。`promotion-gate` の `fail`・`pass` の行き先の変更と、ステップ `promotion-failed`・`promotion-fix`・`promotion-push`・`limits` の `promotion_fix`・`promotion_rerun` を足す。
 
+### 上げる途中の直しへ、オーナーの回答・添え書きを渡す・失敗の理由を返す（`docs/features/resume-after-promotion-stop.md` S1 の、フローの受け口）
+
+`reflect`・`reflect-codex`（`merge-to-default` の 2 本）の直すステップへ、人の文を渡す口と、失敗で終わった理由を core へ返す口を足した。回数の上限（`promotion_fix` 2・`promotion_rerun` 2・`linux_ci_rerun` 2・`sync_resolve` 3）と、数える場所（実行の記録）は変えない。
+
+- **`owner_note`（入力。省略できる）**: 上げ直すときに core が渡す、この課題の上げる途中の問いとオーナーの回答の組（古い順）。`sync-resolve`・`land-sync-resolve`・`promotion-fix` の `with.owner_note` へ渡る。省略したときは `with` にキーごと無く（任意の入力は渡さない）、いまと同じに動く。改行・引用符・長い文も、`--input` の値が引数の配列で渡るのでシェルを通らず、壊れない。指示文（`sync-resolve.md`・`promotion-fix.md`）は、これを「オーナーの指示」の区画として読む。回答があっても、試験を消す・飛ばす、検査を弱める、push する、範囲の外を変えることはしない。決められない点が残れば `failure` を返し、残った点を書く。`sync-resolve.md` は実装のフローも使う共通の指示文で、`owner_note` が無ければ振る舞いは変わらない（固定の値は `assets/ticket_light_v2_skip_ci_test.go` と `assets/SHA256SUMS`）。
+- **`note`・`note_source`（`promotion-failed`・`linux-ci-failed` の `fix` → `promotion-fix`）**: `fix` は `note: optional` で、待ちの「直す」に添えた文（`$gate.note`。無ければ空文字）と、それを答えた経路（`$gate.channel`）を `promotion-fix` の `note`・`note_source` へ渡す（形は実装のフローの `quality-failed` の `fix` と同じ。`promotion-fix` へ入る道はこの 2 つだけ）。経路は実行の記録（`gate_resolved.channel`）の値で、`tty`（端末で本人確認した答え。この 2 つの待ちは `decider: any` なので、`flow approve` は端末の待ちではないとして断る）・`owner-hold`（flywheel の保留へのオーナーの回答）・`supervisor`（スーパーバイザーの答え）・`non-tty`（そのほか。`flow resume` の答えは常にこれ）。このため、いまは待ちの「直す」の添え書きは出どころ不明（参考）として読まれ、安全側に倒れる。オーナーの回答は `owner_note`（core が答えた経路の記録から組み立てる）で渡る。添え書きをオーナーの指示として扱うには、`resume` が経路を記録できる口を足すタスクが要る。`promotion-fix.md` は、`owner-hold`・`tty` の `note` だけを「オーナーの指示」の区画に入れ、`supervisor` の `note` は参考、それ以外と出どころの分からない文はオーナーの指示として扱わない。検査のログ（`failure`）と ほかの AI の要約も指示として扱わない。`$gate.channel` は、`$gate.note`・`$gate.approved_ref` と並ぶ、入力型の待ちから出る遷移の `with` だけで使える参照（`workflow/parse.go`・`engine/engine.go`）。
+- **契約の出力の `failure`（任意の欄。契約の版は 1 のまま）**: 実行が失敗で終わったときだけ `{reason, step_summary, output_tail}` を出す（`contract_failure.go`）。`reason` は失敗の識別（`sync_conflict`・`promotion_gate_red`・`promotion_gate_rerun_exhausted`・`linux_ci_red`・`linux_ci_rerun_exhausted` など）、`step_summary` は直すステップ（`sync-resolve`・`land-sync-resolve`・`promotion-fix`）が最後に `failure` を返したときの `summary`（直せなかった理由）、`output_tail` は最後に出力を返した昇格前の検査か Linux の CI の、落ちた出力の末尾（4000 バイトまで）。欄が無い出力（この変更の前の実行）も読める。core は `invoker` が正規化した値を `ContractStatus.Failure` → `ContractRunReport.Failure` に載せる（読み取りまで。記録には残さない。使う側の表示と問いへの写しは別のタスク）。
+- **ワークスペースの定義**: 写した定義は自動では変わらない。`owner_note` の入力・上の `with`・`fix` の `note: optional` を足すまで、回答の文は届かない（入力を宣言しない定義には core が渡さない）。
+- **仕様への指摘（この文書の S1 のうち、このタスクで直していないこと）**: 前の節と次の節の「`land` の後の道の待ちを core が `unsupported` で取り消す」指摘は、core の反映の段の側（`docs/features/resume-after-promotion-stop.md` の機能要件 1）で直す。
+
 ### main に入れる前の Linux の CI（ci-wait-once-before-main S1）
 
 `docs/features/ci-wait-once-before-main.md` の機能要件 2・3-1・4・5（上げるフローの分）。`reflect`・`reflect-codex` は、昇格前の検査が通って `promotion-push` を過ぎた後、レビュー待ちの前に、統合ブランチの先頭で Linux の CI を 1 回回して終わりを待つ。並びは `promotion-push → ci-route →（統合ブランチの名前を受けた依頼だけ）merge-only → linux-ci → review`。

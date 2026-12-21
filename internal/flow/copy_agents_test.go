@@ -142,15 +142,16 @@ func TestContentHashOfAFallenBackAgentEqualsTheSharedOneOfTheSameContent(t *test
 // 値は、定義が指す資材（スクリプトを含む）が変わると変わる。flywheel#1974 で、6 本が共有する scripts/linux-ci.sh に任意の引数 --always を
 // 足したので、その時点の値へ置き換えた（6 本の定義・指示文は変えていない。--always を渡すのは ticket-light-v2 だけ）。
 // #2083 で同じ 6 本が参照する共通の競合解消の指示文を変更したため、再計算した。
+// resume-after-promotion-stop S1 で、6 本が共有する取り込みの衝突の指示文（prompts/sync-resolve.md）に、オーナーの回答（with.owner_note。渡っているときだけ）の節を足したため、再計算した（6 本の定義は変えていない。回答が渡らなければ振る舞いは変わらない）。
 // ci-wait-once-before-main（S1）で、scripts/linux-ci.sh に任意の引数 --branch を足したため（6 本の定義・指示文は変えていない。渡さない呼び出しの結果は変わらない）、再計算した。
 func TestContentHashOfDefinitionsWithoutMentionsIsUnchanged(t *testing.T) {
 	want := map[string]string{
-		"ticket":                           "f0e0b6cbeb2f3c9ae6abd31ea67d5f09a70395af33234b377c2fea87a1dec1dc",
-		"ticket-light":                     "a233af12ee1ce639ef9f2b2fcafd8f8fab40a8c37fbe9c94fad4e8b4cda197c6",
-		"ticket-codex":                     "09004848ec592b38a5038e36f24abe4d85f5fb3aafa582e414c87cda9f29e4a9",
-		"ticket-codex-claude-review":       "3b71387c3f1c412bca4543b3cb3c6bc0b5067a01719a71c7c21504abbfccf923",
-		"ticket-light-codex":               "df5b57072858e495968a3dd5db0d6c682f0d0154faa5ba4b1e5dbdc95633ca85",
-		"ticket-light-codex-claude-review": "050344070200e8c876d9bc99a1a9e200425a8399d4f5189a7bde17fc7e56fc7b",
+		"ticket":                           "a423dde998ff757a0a9f5fe5111393da1c76de9b4c851df934ae3a5454e0b086",
+		"ticket-light":                     "4dc796670e351ac93593bc3d7f7041a6861601ff13349a02c0bd7ae82ba74cf6",
+		"ticket-codex":                     "20f64c40f1700871eec0ad7ffd2efdae07c9ad99b22d92a0c1b31c6f49b04e1c",
+		"ticket-codex-claude-review":       "3b0721835a76cc0553e3777dcfc0c7e7f0f8ae6f5727d7482ee3f5fe8967bcb7",
+		"ticket-light-codex":               "e9abee70acf42362cf8291fd27fa92c3b0bfde0899accabce4940c49fd7413e2",
+		"ticket-light-codex-claude-review": "f22645620bd6545363966b8b586268836e4099069d5636fbdfac1bc72f386ebc",
 	}
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()

@@ -68,6 +68,8 @@ type contractDoc struct {
 	// PromotionGate は昇格前の検査のステップ（id promotion-gate）の、最後に出力を返した実行の機械の記録（任意の欄）。
 	// そのステップがまだ出力を返していないときは出さない。
 	PromotionGate *contractPromotionGate `json:"promotion_gate,omitempty"`
+	// Failure は run が失敗で終わったときの理由の詳細（任意の欄）。失敗の識別・直す AI が返した失敗の要約・落ちた検査の出力の末尾。失敗で終わっていないときは出さない。
+	Failure *contractFailure `json:"failure,omitempty"`
 	// Graph は run が動いた定義のステップと遷移（任意の欄。#1694）。定義を読めない・開始時と違うときは出さない。
 	Graph *contractGraph `json:"graph,omitempty"`
 	// RunConditions は run がどの条件で回ったか。pull-request のステップの前で止める指定の run だけが出す。
@@ -512,6 +514,7 @@ func contractFromView(v *runView, note string) contractDoc {
 	d.QualityGate = qualityGateOf(st)
 	d.LinuxCI = linuxCIOf(st)
 	d.PromotionGate = promotionGateOf(st)
+	d.Failure = failureOf(st)
 	d.Graph = graphOf(v.WF)
 	d.RunConditions = runConditionsOf(st)
 	return d
