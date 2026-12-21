@@ -2,9 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"sync"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -106,6 +106,76 @@ func chatResumeHandler(c *chatRunner) http.HandlerFunc {
 	}
 }
 
+// decodeChatNameBody は名前を変える口の本文 {"name": <文字列>} を読む。形が誤っていれば 400 を書いて false を返す。
+// 構造体への復号はキーの大文字小文字を区別しないので、キーは map で受けて "name" だけを厳密に確かめる。
+func decodeChatNameBody(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var req map[string]json.RawMessage
+	var name string
+	if ok := decodeChatBody(r, &req); !ok || len(req) != 1 || json.Unmarshal(req["name"], &name) != nil || req["name"] == nil || string(req["name"]) == "null" {
+		writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"name": <文字列>} だけを受け付ける`)
+		return "", false
+	}
+	return name, true
+}
+
+// chatNameHandler は `POST …/chat/name`。まだ記録が無いいまの会話に名前を付ける（開いている会話が無ければ記録を作る。
+// 実行エンジンは起動しない。発言の行も作らない）。開いている会話がすでにあれば 409（conflict）。本文と名前の検査は
+// chatSessionNameHandler と同じ。宣言が読めないときは発言の口と同じ誤りで断り、会話を作らない。
+func chatNameHandler(c *chatRunner) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		name, ok := decodeChatNameBody(w, r)
+		if !ok {
+			return
+		}
+		st, release, le := c.fleet.Acquire(r.Context(), r.PathValue("name"))
+		if le != nil {
+			writeError(w, le.Status, le.Code, le.Message)
+			return
+		}
+		defer release()
+		decl, err := core.LoadAgentDeclaration(st.Workspace())
+		if err != nil {
+			writeCoreError(w, err)
+			return
+		}
+		if err := st.NameNewChatSession(r.Context(), name, decl.Engine()); err != nil {
+			writeCoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// chatSessionNameHandler は `POST …/chat/sessions/{id}/name`。本文は {"name": <文字列>} だけ（無い・文字列でない・知らない
+// キーは 400）。名前の検査は core が持つ。プロセスにも返事にも触らないので、返事が進行中でも受ける。
+func chatSessionNameHandler(c *chatRunner) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		name, ok := decodeChatNameBody(w, r)
+		if !ok {
+			return
+		}
+		st, release, le := c.fleet.Acquire(r.Context(), r.PathValue("name"))
+		if le != nil {
+			writeError(w, le.Status, le.Code, le.Message)
+			return
+		}
+		defer release()
+		if err := st.SetChatSessionName(r.Context(), r.PathValue("id"), name); err != nil {
+			writeCoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // chatTranscriptHandler は `GET …/chat/sessions/{id}/transcript`。読むのは、このエージェントのストアに
 // ある会話だけ（実行エンジンは会話の識別でファイルを探すので、ほかの場所の会話を指させない）。
 func chatTranscriptHandler(c *chatRunner) http.HandlerFunc {
@@ -123,13 +193,13 @@ func chatTranscriptHandler(c *chatRunner) http.HandlerFunc {
 		release = sync.OnceFunc(release)
 		defer release()
 		workDir := st.Workspace()
-		sessions, err := st.ListChatSessions(r.Context(), nil)
+		exists, err := st.ChatSessionExists(r.Context(), engineSession)
 		if err != nil {
 			writeCoreError(w, err)
 			return
 		}
 		release() // ファイルを読む間は、ストアを借りない
-		if !slices.ContainsFunc(sessions, func(s core.ChatSessionSummary) bool { return s.EngineSession == engineSession }) {
+		if !exists {
 			writeError(w, http.StatusNotFound, CodeNotFound, "その会話は無い")
 			return
 		}

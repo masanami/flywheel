@@ -24,6 +24,11 @@ const chatSteerWait = 10 * time.Second
 // 識別を返す。返事が進行中でなく、まだ読まれていない追加の指示も無ければ core.ErrChatNotReplying（ふつうの発言と
 // して送る）。
 func (c *chatRunner) addition(ctx context.Context, a *chatAgent, name, text string, viewing *core.ChatViewing) (int64, error) {
+	// 圧縮の間は渡さない（a.op を持つので、圧縮はこの間に新しく始まらない。記録の前に見て、記録の後に圧縮が終わっても、
+	// 渡さずに drain が次の発言として送る）。
+	a.mu.Lock()
+	compacting := a.proc != nil && a.proc.compacting
+	a.mu.Unlock()
 	var ticket *core.ChatAdditionTicket
 	var err error
 	c.withStore(name, func(st *core.Store) { ticket, err = st.AddChatAddition(ctx, text, viewing) })
@@ -36,7 +41,7 @@ func (c *chatRunner) addition(ctx context.Context, a *chatAgent, name, text stri
 	// 先に持っている分があれば、順を守るため渡さずに後ろへ並べる（drain が古い順に送る）。
 	queued := 0
 	c.withStore(name, func(st *core.Store) { queued, _, _ = st.PendingChatAdditions(ctx) })
-	if queued <= 1 {
+	if queued <= 1 && !compacting {
 		c.steer(a, name, ticket.Ref, ticket.EngineSession, core.ChatAddition{Ref: ticket.Ref, Text: text, Viewing: ticket.Viewing})
 	}
 	// 渡せず、返事も進行中でなければ（プロセスが返事の合間に終わった等）、待たせずにここで次の発言として送る。
@@ -49,7 +54,7 @@ func (c *chatRunner) addition(ctx context.Context, a *chatAgent, name, text stri
 func (c *chatRunner) steer(a *chatAgent, name, ref, engineSession string, add core.ChatAddition) {
 	a.mu.Lock()
 	p := a.proc
-	live := p != nil && p.engineSession == engineSession && !p.stopping && !p.exited
+	live := p != nil && p.engineSession == engineSession && !p.stopping && !p.exited && !p.compacting // 圧縮の間は渡さない（終わった後に送る）
 	a.mu.Unlock()
 	if !live {
 		return
@@ -172,7 +177,7 @@ func (c *chatRunner) drainLocked(a *chatAgent, name string) {
 	if err != nil || turn == nil {
 		return
 	}
-	u := core.ChatUtterance{Text: turn.Text, Viewing: turn.Viewing, Settings: turn.Settings}
+	u := core.ChatUtterance{Text: turn.Text, Viewing: turn.Viewing, Settings: turn.Settings, FlywheelTexts: turn.FlywheelTexts}
 	if err := c.deliver(a, name, workDir, inv, turn, u); err != nil {
 		state := core.ChatStateFailed
 		if errors.Is(err, core.ErrChatTranscriptUnavailable) {

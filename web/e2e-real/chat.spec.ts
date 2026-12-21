@@ -110,7 +110,7 @@ test("#1562: 入力欄の「/」で候補が出て、/clear を送ると発言�
   await box.fill("/");
   const candidates = panel.getByRole("list", { name: "コマンドの候補" });
   await expect(candidates).toContainText("/clear");
-  await expect(candidates).not.toContainText("/compact");
+  await expect(candidates).toContainText("/compact");
   await candidates.getByRole("button", { name: /\/clear/ }).click();
   await expect(box).toHaveValue("/clear");
   await panel.getByRole("button", { name: "送る" }).click();
@@ -121,6 +121,47 @@ test("#1562: 入力欄の「/」で候補が出て、/clear を送ると発言�
   const next = await engineLine(page, 0);
   expect(next).toMatchObject({ mode: "--session-id", received: 1 });
   expect(next.start).toBeGreaterThan(first.start);
+  await idle(page);
+});
+
+test("S5: 入力欄から /compact を送ると、完了の文が出て前のやり取りが残り、次の発言は同じプロセスへ続く。完了のしるしが無いと失敗の文になる", async ({
+  page,
+}) => {
+  const panel = await openFresh(page);
+  await send(page, "圧縮の前の発言");
+  const first = await engineLine(page, 0);
+  await idle(page);
+  const state = panel.getByTestId("chat-compact-state");
+
+  await send(page, "/compact 決めたことは必ず残して");
+  await expect(state).toHaveCount(1);
+  await expect(state).toContainText(
+    "会話を要約しました。このまま同じ会話を続けられます。",
+  );
+  await idle(page);
+  // 圧縮の行は発言として出て、前の発言と返事が同じ順で残る。
+  await expect(panel.getByTestId("chat-message-owner")).toHaveText([
+    "圧縮の前の発言",
+    "/compact 決めたことは必ず残して",
+  ]);
+  await expect(replies(page)).toHaveCount(1);
+  // 読み直しても同じ所に同じ文で出る。
+  await page.reload();
+  await expect(
+    page.getByTestId("chat-panel").getByTestId("chat-compact-state"),
+  ).toContainText("会話を要約しました。");
+
+  // 圧縮の後の発言は、同じ会話の続きとして同じプロセスへ送られる（見出し付きの普通の発言）。
+  await send(page, "圧縮の後の発言");
+  const after = await engineLine(page, 1);
+  expect(after.start).toBe(first.start);
+  await idle(page);
+
+  // 完了のしるしが無いまま終わりの行が成功の形で届いても、失敗の文を出す。
+  await send(page, "/compact 完了のしるしを出さない");
+  await expect(state).toHaveCount(2);
+  await expect(state.nth(1)).toContainText("会話を要約できませんでした。");
+  await expect(state.nth(1)).not.toContainText("会話を要約しました。");
   await idle(page);
 });
 
@@ -389,7 +430,7 @@ test("#1290: 会話の一覧から閉じた会話を続けると、前のプロ�
   expect(alive(otherPid)).toBe(true);
 
   await openSessionList(page);
-  // 新しい順。開いている会話には「続ける」が無い。
+  // 開いている会話が先頭（枠の色が違う）。開いている会話には「続ける」が無い。
   await expect(sessionRows(page).nth(0)).toContainText("別の相談");
   await expect(
     sessionRows(page).nth(0).getByRole("button", { name: "続ける" }),

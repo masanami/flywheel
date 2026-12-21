@@ -66,6 +66,8 @@ const plan = {
   budget_limit_usd: 30,
   budget_usd: 30,
   has_source_binding: false,
+  request_differences: null,
+  request_summary: null,
   source_issue_scope: null,
   summary: "方針",
   tasks: [],

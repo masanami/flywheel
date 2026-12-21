@@ -61,11 +61,80 @@ test("#1562: 入力欄の先頭の「/」でコマンドの候補が出て、/cl
   await box.fill("/");
   const candidates = panel.getByRole("list", { name: "コマンドの候補" });
   await expect(candidates).toContainText("会話を消して新しく始める");
+  await expect(candidates).toContainText("会話を要約して続ける");
   await candidates.getByRole("button", { name: /\/clear/ }).click();
   await expect(box).toHaveValue("/clear");
   await panel.getByRole("button", { name: "送る" }).click();
   await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
   await expect(box).toHaveValue("");
+});
+
+test("AC-7faff60a・AC-9a45eb68・AC-620be91b: /compact を送ると、要約の結果の文が出て、前のやり取りが残り、入力欄が空になる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await send(page, "前の会話");
+  await expect(panel.getByTestId("chat-message-orchestrator")).toBeVisible();
+  const box = panel.getByRole("textbox", { name: "オーケストレーターへの文" });
+  await box.fill("/co");
+  await panel
+    .getByRole("list", { name: "コマンドの候補" })
+    .getByRole("button", { name: /\/compact/ })
+    .click();
+  await expect(box).toHaveValue("/compact");
+  await box.fill("/compact 決めたことは必ず残して");
+  await panel.getByRole("button", { name: "送る" }).click();
+  await expect(box).toHaveValue("");
+  await expect(panel.getByTestId("chat-compact-state")).toContainText(
+    "会話を要約しました。このまま同じ会話を続けられます。",
+  );
+  const owners = panel.getByTestId("chat-message-owner");
+  await expect(owners).toHaveText([
+    "前の会話",
+    "/compact 決めたことは必ず残して",
+  ]);
+  await expect(panel.getByTestId("chat-message-orchestrator")).toContainText(
+    "確認しました",
+  );
+});
+
+test("AC-f584acd7・AC-12cf534d: 要約が失敗すると、失敗の文と実行エンジンの理由が出る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await send(page, "前の会話");
+  await expect(panel.getByTestId("chat-message-orchestrator")).toBeVisible();
+  await send(page, "/compact 要約の失敗");
+  await expect(panel.getByTestId("chat-compact-state")).toContainText(
+    "会話を要約できませんでした。理由: 実行エンジンが要約を断りました。",
+  );
+});
+
+test("AC-f225b2f3・AC-02edee94: 会話の無い欄で /compact を送ると、要約する会話が無い旨が出て、文が残る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  const sessions = panel.getByTestId("chat-session");
+  await (await menuItem(panel, "会話の一覧")).click();
+  await expect(sessions.first()).toBeVisible();
+  const before = await sessions.count();
+  await send(page, "/compact");
+  await expect(panel.getByTestId("chat-error")).toContainText(
+    "要約する会話がまだありません。",
+  );
+  // 断られた後も、会話の一覧は増えていない（開き直して数える）
+  const close = panel.getByRole("button", { name: "会話の一覧を閉じる" });
+  if (await close.isVisible()) await close.click();
+  await (await menuItem(panel, "会話の一覧", true)).click();
+  await expect(sessions.first()).toBeVisible();
+  await expect(sessions).toHaveCount(before);
+  await expect(
+    panel.getByRole("textbox", { name: "オーケストレーターへの文" }),
+  ).toHaveValue("/compact");
+  await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
 });
 
 test("許可の確認で「許可する」を押すと、確認への答えの口へ decision: allow が送られる", async ({
@@ -406,9 +475,10 @@ test("会話の一覧で、閉じた会話の全文を開き、続けられる�
   await (await menuItem(panel, "会話の一覧")).click();
   const rows = panel.getByTestId("chat-session");
   await expect(rows).toHaveCount(3);
-  await expect(rows.filter({ hasText: "あなた待ち" })).toContainText(
-    "いまの会話",
-  );
+  // flywheel の文だけの会話は、名前の無いいまの会話として、一番上に出る。
+  await expect(rows.nth(0)).toContainText("新しい会話(まだ発言なし)");
+  await expect(rows.nth(0)).toContainText("いまの会話");
+  await expect(rows.nth(0)).toContainText("始めたばかり");
   const gone = rows.filter({ hasText: "古い相談の続き" });
   await expect(gone).toContainText("全文はもう無い");
   await expect(gone.getByRole("link", { name: "全文" })).toHaveCount(0);
@@ -429,6 +499,281 @@ test("会話の一覧で、閉じた会話の全文を開き、続けられる�
   await (await menuItem(panel, "会話の一覧")).click();
   await expect(kept).toContainText("いまの会話");
   await expect(kept.getByRole("button", { name: "続ける" })).toHaveCount(0);
+});
+
+test("会話の一覧: 1 つの会話は 2 行の枠で、課題はたたまれ、キーボードだけで開け閉めできる。狭い幅では 2 行目だけが折り返す", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await expect(panel.getByTestId("chat-message-flywheel")).toContainText(
+    "あなた待ち",
+  );
+  await (await menuItem(panel, "会話の一覧")).click();
+  const kept = panel
+    .getByTestId("chat-session")
+    .filter({ hasText: "通知メールの再送の仕様を作りたい" });
+  // 始めた日時は出ず、最後の発言の日時だけが 1 つ出る。
+  await expect(kept).toContainText("最後の発言");
+  await expect(kept.locator("time")).toHaveCount(1);
+  await expect(kept.getByRole("button", { name: "続ける" })).toBeVisible();
+  await expect(kept.getByRole("link", { name: "全文" })).toBeVisible();
+  // 1 つの枠で、2 行に収まる（課題はたたまれている）。
+  const lines = kept.locator(".chat-session-line");
+  await expect(lines).toHaveCount(2);
+  const heights = await lines.evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect().height),
+  );
+  const lineHeight = await kept.evaluate(
+    (el) => Number.parseFloat(getComputedStyle(el).lineHeight) || 24,
+  );
+  for (const h of heights) expect(h).toBeLessThan(lineHeight * 1.8);
+  // いまの会話の枠は、ほかの枠と色が違う。
+  const color = (loc: typeof kept) =>
+    loc.evaluate((el) => getComputedStyle(el).borderTopColor);
+  expect(await color(panel.getByTestId("chat-session").first())).not.toBe(
+    await color(kept),
+  );
+
+  // 課題はキーボードだけで開け閉めできる。
+  const toggle = kept.getByRole("button", { name: /^課題 1 件/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(kept.getByText("通知メールの再送制御")).toHaveCount(0);
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    kept.getByRole("link", { name: "通知メールの再送制御" }),
+  ).toBeVisible();
+  await expect(kept).toContainText("C-3");
+  await expect(kept).toContainText("進行中");
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+  // 狭い幅でも枠から横にはみ出さず、1 行目は折り返さない。
+  await page.setViewportSize({ width: 360, height: 800 });
+  const box = await kept.boundingBox();
+  const pbox = await panel.boundingBox();
+  expect(box && pbox && box.x + box.width <= pbox.x + pbox.width + 1).toBe(
+    true,
+  );
+  const first = kept.locator(".chat-session-line").first();
+  const firstHeight = await first.evaluate(
+    (el) => el.getBoundingClientRect().height,
+  );
+  expect(firstHeight).toBeLessThan(lineHeight * 1.8);
+});
+
+test("会話の一覧: 名前の変更は、Tab・Enter・Space のキーだけで「名前を変える」から「保存」まで・「やめる」までできる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await (await menuItem(panel, "会話の一覧")).click();
+  // 名前を変えると文字での絞り込みが外れるので、行の位置で固定する。
+  const rows = panel.getByTestId("chat-session");
+  await expect(
+    rows.filter({ hasText: "通知メールの再送の仕様を作りたい" }),
+  ).toBeVisible();
+  const index = await rows.evaluateAll((els) =>
+    els.findIndex((el) =>
+      el.textContent?.includes("通知メールの再送の仕様を作りたい"),
+    ),
+  );
+  expect(index).toBeGreaterThanOrEqual(0);
+  const kept = rows.nth(index);
+  const firstLine = kept.locator(".chat-session-line").first();
+  const original = (
+    await firstLine.locator(".chat-session-name").innerText()
+  ).trim();
+
+  for (const [key, newName] of [
+    ["Enter", "キーで付けた名前 Enter"],
+    ["Space", "キーで付けた名前 Space"],
+  ] as const) {
+    // 保存まで: キーでフォーカスを移し、キーで押す。
+    const start = kept.getByRole("button", { name: "名前を変える" });
+    await start.focus();
+    await expect(start).toBeFocused();
+    await page.keyboard.press(key);
+    const input = kept.getByRole("textbox", { name: "会話の名前" });
+    await expect(input).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(newName);
+    await page.keyboard.press("Tab");
+    const save = kept.getByRole("button", { name: "保存" });
+    await expect(save).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(input).toHaveCount(0);
+    await expect(firstLine.locator(".chat-session-name")).toHaveText(newName);
+
+    // やめるまで: 文字を打っても、「やめる」を押せば名前は変わらない。
+    await kept.getByRole("button", { name: "名前を変える" }).focus();
+    await page.keyboard.press(key);
+    await expect(input).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("捨てる名前");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    const cancel = kept.getByRole("button", { name: "やめる" });
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(input).toHaveCount(0);
+    await expect(firstLine.locator(".chat-session-name")).toHaveText(newName);
+  }
+  expect(original).not.toBe("");
+});
+
+test("会話の一覧: 名前 60 文字・課題 33 件・一部不明の費用でも、たたんだ枠は 2 行のまま、1 行目は「…」で切れ、最小幅 280px でも枠から出ない", async ({
+  page,
+}) => {
+  const longName = "長".repeat(60);
+  await page.route("**/api/v1/workspaces/alpha/chat", (route) =>
+    route.fulfill({
+      json: {
+        additions: [],
+        cost_usd: 0,
+        messages: [],
+        session_id: null,
+        started_at: null,
+        state: "idle",
+      },
+    }),
+  );
+  await page.route("**/api/v1/workspaces/*/chat/waiting", (route) =>
+    route.fulfill({ body: "null", contentType: "application/json" }),
+  );
+  await page.route("**/api/v1/workspaces/alpha/chat/sessions", (route) =>
+    route.fulfill({
+      json: {
+        sessions: [
+          {
+            challenges: Array.from({ length: 33 }, (_, i) => ({
+              challenge_id: `C-${i + 1}`,
+              status: i % 2 === 0 ? "in_progress" : "done",
+              title: `課題 ${i + 1}`,
+            })),
+            closed_at: "2026-12-18T10:00:00.000Z",
+            cost_unknown: true,
+            cost_usd: 12.34,
+            first_message: longName,
+            id: "long-session",
+            name: longName,
+            last_message_at: "2026-12-18T09:12:00.000Z",
+            open: false,
+            started_at: "2026-12-18T08:00:00.000Z",
+            transcript_available: true,
+          },
+        ],
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?mock=chat-http");
+  const panel = page.getByTestId("chat-panel");
+  await (await menuItem(panel, "会話の一覧")).click();
+  const row = panel.getByTestId("chat-session").filter({ hasText: longName });
+  await expect(row).toContainText("課題 33 件");
+  await expect(row).toContainText("一部不明");
+  const line = row.locator(".chat-session-line");
+  const lineHeight = await row.evaluate(
+    (el) => Number.parseFloat(getComputedStyle(el).lineHeight) || 24,
+  );
+  // 既定の幅: 2 行のまま。1 行目の名前は 1 行で、はみ出した分が「…」になる。
+  const nameEl = row.locator(".chat-session-name");
+  await expect(line).toHaveCount(2);
+  await expect(nameEl).toHaveCSS("text-overflow", "ellipsis");
+  await expect(nameEl).toHaveCSS("white-space", "nowrap");
+  const wide = await row.evaluate((el) => el.getBoundingClientRect().height);
+  // 枠の高さは、行ごとの高さ（ボタンの高さを含む）の和と枠の余白だけ。各行が 1 行に収まる（行の高さが行間の 2 倍未満）ことで 2 行を確かめる。
+  for (const h of await line.evaluateAll((els) =>
+    els.map((e) => e.getBoundingClientRect().height),
+  )) {
+    expect(h).toBeLessThan(lineHeight * 2);
+  }
+  expect(wide).toBeLessThan(lineHeight * 5);
+
+  // 欄の最小幅（280px）: 名前は切れて「…」になり、2 行目だけが折り返して、枠から横にはみ出さない。
+  await panel.evaluate((el) =>
+    (el as HTMLElement).style.setProperty("--chat-width", "280px"),
+  );
+  await expect
+    .poll(async () => (await panel.boundingBox())?.width)
+    .toBeLessThanOrEqual(281);
+  const overflowing = await nameEl.evaluate(
+    (el) => el.scrollWidth > el.clientWidth,
+  );
+  expect(overflowing).toBe(true);
+  const first = line.first();
+  expect(
+    await first.evaluate((el) => el.getBoundingClientRect().height),
+  ).toBeLessThan(lineHeight * 1.8);
+  const rowBox = await row.boundingBox();
+  const panelBox = await panel.boundingBox();
+  expect(
+    rowBox &&
+      panelBox &&
+      rowBox.x + rowBox.width <= panelBox.x + panelBox.width + 1,
+  ).toBe(true);
+  const meta = await row.locator(".chat-session-meta").evaluate((el) => ({
+    sw: el.scrollWidth,
+    cw: el.clientWidth,
+  }));
+  expect(meta.sw).toBeLessThanOrEqual(meta.cw + 1);
+  const rightmost = await row.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return Array.from(el.querySelectorAll("*")).every(
+      (c) => c.getBoundingClientRect().right <= r.right + 1,
+    );
+  });
+  expect(rightmost).toBe(true);
+});
+
+test("会話の一覧: 閉じて開き直すと課題はたたまれた状態に戻る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await expect(panel.getByTestId("chat-message-flywheel")).toContainText(
+    "あなた待ち",
+  );
+  await (await menuItem(panel, "会話の一覧")).click();
+  const toggle = panel.getByRole("button", { name: /^課題 1 件/ });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await panel.getByRole("button", { name: "会話の一覧を閉じる" }).click();
+  await (await menuItem(panel, "会話の一覧")).click();
+  await expect(
+    panel.getByRole("button", { name: /^課題 1 件/ }),
+  ).toHaveAttribute("aria-expanded", "false");
+});
+
+test("会話の一覧: 「新しい会話」を押した直後は、記録の無いいまの会話の枠が一番上に出て、最初の発言の後は 1 つだけになる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await expect(panel.getByTestId("chat-message-flywheel")).toContainText(
+    "あなた待ち",
+  );
+  await (await menuItem(panel, "新しい会話")).click();
+  await (await menuItem(panel, "会話の一覧")).click();
+  const placeholder = panel.getByTestId("chat-session-placeholder");
+  await expect(placeholder).toContainText("新しい会話(まだ発言なし)");
+  await expect(placeholder).toContainText("いまの会話");
+  await expect(placeholder).toContainText("始めたばかり");
+  await expect(placeholder).not.toContainText("全文");
+  await expect(panel.getByText("会話はまだありません。")).toHaveCount(0);
+  await panel.getByRole("button", { name: "会話の一覧を閉じる" }).click();
+
+  const sent = await send(page, "最初の発言");
+  await expect(sent.getByTestId("chat-message-owner")).toHaveText("最初の発言");
+  await (await menuItem(panel, "会話の一覧")).click();
+  await expect(panel.getByTestId("chat-session-placeholder")).toHaveCount(0);
+  await expect(
+    panel.getByTestId("chat-session").filter({ hasText: "いまの会話" }),
+  ).toHaveCount(1);
 });
 
 test("許可の確認は理由の欄つきの「許可する」「断る」を出し、理由を添えて断ると結果だけになる", async ({

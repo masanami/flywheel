@@ -41,7 +41,7 @@ func TestClosedValues_SingleSource_964(t *testing.T) {
 		if err := json.Unmarshal(j2OutputSchema(), &schema); err != nil {
 			t.Fatal(err)
 		}
-		if got := findEnumForKind(schema); !reflect.DeepEqual(got, enum) {
+		if got := findEnumForKind(schema["properties"].(map[string]any)["expected"]); !reflect.DeepEqual(got, enum) {
 			t.Errorf("J2 の出力の型の expected.kind の enum = %v, want %v", got, enum)
 		}
 	})
@@ -60,7 +60,7 @@ func TestClosedValues_SingleSource_964(t *testing.T) {
 	})
 }
 
-// findEnumForKind は J2 の出力の型の中から、properties.kind.enum（予想の例の種別）を探して返す。
+// findEnumForKind は J2 の出力の型の中から、properties.kind.enum（予想の例の種別）を探して返す（呼び出し側が expected の枝だけを渡す。違う点の kind と取り違えない）。
 func findEnumForKind(v any) []string {
 	switch x := v.(type) {
 	case map[string]any:

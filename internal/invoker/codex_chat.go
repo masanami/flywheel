@@ -272,6 +272,10 @@ func (c *codexChat) Send(ctx context.Context, u core.ChatUtterance) error {
 	return nil
 }
 
+// Compact は core.ChatConversation の実装。Codex の会話は圧縮に対応しない（サーバが先に断る）ので、何も渡さずに
+// core.ErrChatCompactUnsupported を返す。
+func (c *codexChat) Compact(context.Context, string) error { return core.ErrChatCompactUnsupported }
+
 // Steer は core.ChatConversation の実装。進行中のターンへ turn/steer で追加の指示を渡す（ターンの識別を前提に
 // 付けるので、別のターンへは入らない）。ターンが無い・識別がまだ分からない・app-server が断った（終わった・別の
 // ターン・追加を受けない種類のターン）ときは core.ErrChatSteerUnavailable。通信の失敗・時間切れは、渡ったかが

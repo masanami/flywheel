@@ -291,16 +291,22 @@ func TestSourceIssueClose_ExportImportRoundTrip(t *testing.T) {
 	}
 }
 
-// AC-d67f42ac: 版 82 のストアで完了していた課題は、移行の後も記録が無く、取り込んだ Issue を閉じない。版 82 の書き出しも読み込める。
+// AC-d67f42ac: 移行の前の版（82 と直前の版）のストアで完了していた課題は、移行の後も記録が無く、取り込んだ Issue を閉じない。その版の書き出しも読み込める。
 func TestSourceIssueClose_StoreBeforeMigrationDoesNotCloseCompletedChallenges(t *testing.T) {
+	for _, from := range []int{82, sourceIssueCloseSchemaVersion - 1} {
+		t.Run(fmt.Sprintf("version %d", from), func(t *testing.T) { testSourceIssueCloseBeforeMigration(t, from) })
+	}
+}
+
+func testSourceIssueCloseBeforeMigration(t *testing.T, from int) {
 	ctx := context.Background()
 	ms, err := store.Migrations()
 	if err != nil {
 		t.Fatal(err)
 	}
 	ws := t.TempDir()
-	coretest.CreateStoreAtSchema(t, ws, 82)
-	db, err := store.OpenExisting(storeDBPath(ws), ms[:82])
+	coretest.CreateStoreAtSchema(t, ws, from)
+	db, err := store.OpenExisting(storeDBPath(ws), ms[:from])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +340,7 @@ func TestSourceIssueClose_StoreBeforeMigrationDoesNotCloseCompletedChallenges(t 
 	}
 	t.Run("migrate", func(t *testing.T) {
 		r, err := MigrateWorkspace(ctx, ws)
-		if err != nil || r.FromVersion != 82 || r.ToVersion < sourceIssueCloseSchemaVersion {
+		if err != nil || r.FromVersion != from || r.ToVersion < sourceIssueCloseSchemaVersion {
 			t.Fatalf("migration %+v: %v", r, err)
 		}
 		s, err := OpenWorkspace(ws)
@@ -344,7 +350,7 @@ func TestSourceIssueClose_StoreBeforeMigrationDoesNotCloseCompletedChallenges(t 
 	})
 	t.Run("import", func(t *testing.T) {
 		dst, _ := newWorkspaceStore(t)
-		if got, err := dst.Import(ctx, data); err != nil || got != 82 {
+		if got, err := dst.Import(ctx, data); err != nil || got != from {
 			t.Fatalf("import: version %d, err %v", got, err)
 		}
 		check(t, dst)
