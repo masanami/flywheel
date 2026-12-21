@@ -33,7 +33,7 @@ export const FAKE_LOG_ENV = "FAKE_CLAUDE_LOG";
 export const WORKSPACE_ENV = "FLYWHEEL_E2E_REAL_WORKSPACE";
 const SEED_ENV = "FLYWHEEL_E2E_SEED_WORKSPACE";
 
-function waitForListening(serve: ChildProcess): Promise<string> {
+export function waitForListening(serve: ChildProcess): Promise<string> {
   return new Promise((ok, fail) => {
     let err = "";
     const done = (f: () => void) => {
@@ -76,7 +76,7 @@ function waitForListening(serve: ChildProcess): Promise<string> {
 }
 
 // serve を止める。既に終わっていれば何もしない。止まらなければ 10 秒で SIGKILL を送る
-async function stopServe(serve: ChildProcess): Promise<void> {
+export async function stopServe(serve: ChildProcess): Promise<void> {
   // 起動できなかった（pid が無い）・既に終わっているときは、exit を待たない
   if (
     serve.pid === undefined ||
