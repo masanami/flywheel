@@ -78,6 +78,10 @@ type ReleaseExecOptions struct {
 	// PID・Host は試行に記録する値。0・空ならこのプロセスの値。
 	PID  int64
 	Host string
+	// Judgment が非 nil で、Agent の supervisor が真なら、上げる依頼が検査の失敗の待ち（fix・rerun を選べる待ち）に居るとき、操作の問いを立てる前に
+	// スーパーバイザーが先に答える（release_supervisor.go）。CycleID が空のときは呼ばない（対処の記録は周に結び付く）。JudgmentCycle は周の判断の束（無ければ nil）。
+	Judgment      JudgmentInvoker
+	JudgmentCycle *JudgmentCycle
 }
 
 // ReleaseExecItem は実行を試みた release 1 件の結果。
@@ -278,6 +282,10 @@ func (s *Store) ExecuteReleases(ctx context.Context, ids []string, opts ReleaseE
 		return nil, classifyReadWriteErr(err)
 	}
 
+	// 承認が取り消された・課題が完了から戻された・取り下げられた反映の操作の、開いている問いを閉じる。
+	if err := s.closeStaleOperationQuestions(ctx, s.currentTime()); err != nil {
+		return nil, err
+	}
 	res := &ReleaseExecResult{Items: []ReleaseExecItem{}, NotStarted: []NotStarted{}, Tidied: []ReleaseTidyItem{}}
 	// 承認待ちの release の片付けは、実行より先に行う（実行で取り消した・置き換えた release を同じ呼び出しで読み直さない）。
 	if sweepPending {
@@ -745,6 +753,17 @@ func (s *Store) judgeRelease(ctx context.Context, row *operationRow, approvedHea
 	if err != nil {
 		return releaseJudgment{}, err
 	}
+	// オーナーが「やめる」と答えた問いがあれば、待ちの進みや上流の読めなさによらず、上げる依頼を取り消して承認待ちへ戻す。
+	if aborted, err := s.hasAbortedOperationQuestion(ctx, row.ID); err != nil {
+		return releaseJudgment{}, err
+	} else if aborted {
+		j := releaseJudgment{result: ExecutionResultDelegateEnded, route: run.route(), run: run,
+			detail: "the owner chose to abort the release at the question of " + formatOperationID(row.ID)}
+		if cancelsCorrespondingRun(run, j.result) {
+			j.detail = appendDetail(j.detail, s.cancelReleaseRunNote(ctx, opts, run, nil))
+		}
+		return j, nil
+	}
 	// 対応する契約の実行があれば、先に commands.status で読む（「入れてよい」を返したか・最後に読んだ状態が何かによらない）。
 	// ただし終わりを持ち越している実行（state が終わりで ended_at が空）は status を呼ばず、記録した状態・要約から判定する。
 	var rep *ContractRunReport
@@ -755,6 +774,12 @@ func (s *Store) judgeRelease(ctx context.Context, row *operationRow, approvedHea
 			rep = &ContractRunReport{Result: RunResultSucceeded, State: run.row.State, Summary: run.row.Summary, ExternalRunID: run.row.ExternalRunID}
 		} else if rep, early, err = s.readReleaseRun(ctx, opts, run, true); err != nil {
 			return releaseJudgment{}, err
+		}
+		// 開いている操作の問いが、いまの待ちと合っているか（待ちが外から進んでいれば閉じる。状態を読めなかったときは閉じない）。
+		if rep != nil {
+			if err := s.reconcileOperationQuestion(ctx, row, run, rep, s.currentTime()); err != nil {
+				return releaseJudgment{}, err
+			}
 		}
 		if early != nil {
 			early.route = run.route()
@@ -781,6 +806,9 @@ func (s *Store) judgeRelease(ctx context.Context, row *operationRow, approvedHea
 		j.route = run.route()
 	}
 	j.run = run
+	if j.result == ExecutionResultReflectStarted {
+		j.run = nil // 終わった（または取り消した）依頼の代わりに、新しい依頼を始めた
+	}
 	// 通らなかった中身と違う中身を見たら、同じ書き込みで通らなかった中身を消す（起点から見分け直した）。
 	if run != nil && run.fixEligible && run.row.FixRejectedRef != "" && j.observedHead != "" && j.observedHead != run.row.FixRejectedRef {
 		j.clearFixRejected = true
@@ -843,6 +871,12 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 	}
 	// 委譲先が終わりの状態で、成果物が反映先へ入っていない（succeeded を返したときを含む）。取り消して、承認し直しを待つ。
 	if rep != nil && rep.State.Terminal() {
+		// 完了の課題の上げる依頼が、衝突か検査の失敗を直せずに終わった: 承認を取り消さず、理由を付けた問いをオーナーに出す。
+		if run != nil && run.corresponds && run.row.Kind == contractRunKindReflect {
+			if code := reflectEndedFailureCode(rep); code != "" {
+				return s.judgeEndedOperationQuestion(ctx, row, opts, run, rep, code, observed)
+			}
+		}
 		return releaseJudgment{result: ExecutionResultDelegateEnded, observedHead: observed,
 			detail: fmt.Sprintf("the contract run %s ended as %s without landing the artifact", run.row.ExternalRunID, rep.State)}, nil
 	}
@@ -855,25 +889,63 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 		return releaseJudgment{result: ExecutionResultBaseChanged, observedHead: observed, detail: pr.Base}, nil
 	}
 	// 7
+	answerWait := releaseAnswerWait(run, rep)
 	moved := pr.HeadSHA != approvedHead
 	origin := approvedHead // 取り込みだけで動いたとき、取り込む前に確かめた中身（コンフリクトの解消の確かめを通した中身があればそれ）
 	var fix releaseFixMove
 	if run != nil && run.fixEligible {
 		// 対応する契約の実行があり、コンフリクトの解消の確かめの道に入ってよい（fixEligible）: 見分けの起点は、通した中身（あれば）か承認した中身。コンフリクトの解消ありは、承認を取り消さず確かめを待つ。
-		fix = s.classifyFixMove(ctx, opts, run, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA)
+		var fixRecords []OperationFixAnswer
+		if moved {
+			if fixRecords, err = s.releaseFixRecords(ctx, row.ID); err != nil {
+				return releaseJudgment{}, err
+			}
+		}
+		fix = s.classifyFixMove(ctx, opts, run, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA, len(fixRecords) > 0)
 		switch fix.outcome {
 		case fixMoveRejected:
-			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed, detail: fixRejectedDetail(pr.HeadSHA)}, nil
+			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed,
+				detail: fixRejectedDetail(pr.HeadSHA, s.lastFixRejectedReason(ctx, row.ID, pr.HeadSHA))}, nil
 		case fixMoveContentChanged:
-			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed}, nil
+			return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed, detail: fix.detail}, nil
 		case fixMoveConflictFix:
-			return releaseJudgment{result: ExecutionResultWaitingFixCheck, observedHead: observed, route: run.route(),
-				fixPendingRef: pr.HeadSHA}, nil
+			// 上げる依頼が検査の失敗の待ちに居る間は、確かめ待ちにせず、待ちへの答えに進む（下の操作の問い）。
+			if answerWait == nil {
+				return releaseJudgment{result: ExecutionResultWaitingFixCheck, observedHead: observed, route: run.route(),
+					fixPendingRef: pr.HeadSHA}, nil
+			}
 		}
 		staleFixPending = run.row.FixPendingRef != ""
 		origin = fix.origin
 	} else if moved && !movedByMergeInOnly(ctx, opts.Compare, repo, decl.DefaultBranch, approvedHead, pr.HeadSHA) {
+		// 回答を付けた上げ直しの順番を待っている（古い依頼の記録は閉じた。起動が延期された）間は、前の依頼で直して push 済みのコミットが
+		// あっても承認を取り消さず、上げ直しを始める（始めた後の依頼が、次の段で直しを確かめる）。
+		if run == nil {
+			if pending, _, err := s.pendingRestartQuestion(ctx, row.ID); err != nil {
+				return releaseJudgment{}, err
+			} else if pending != nil {
+				if recs, err := s.releaseFixRecords(ctx, row.ID); err != nil {
+					return releaseJudgment{}, err
+				} else if len(recs) > 0 {
+					return s.startReflectRequest(ctx, row, opts, observed)
+				}
+			}
+		}
 		return releaseJudgment{result: ExecutionResultHeadChanged, observedHead: observed}, nil
+	}
+	// 上げる依頼が検査の失敗の待ち（fix・rerun を選べる待ち）に居る間は、PR のチェックの失敗・未完了・0 件より前に、待ちへの答えに進む
+	// （PR が閉じた・別の形で入った・宛先が変わった・説明のつかない中身の変更は、上で先に見ている）。
+	if answerWait != nil {
+		return s.judgeOperationQuestion(ctx, row, opts, run, answerWait, observed)
+	}
+	// 回答を付けた上げ直しの順番を待っている（終わった依頼の記録は閉じた）間は、PR のチェックが落ちたままでも、先に上げ直しを始める
+	// （チェックの失敗で待たされ続けて、承認を失わない）。
+	if run == nil {
+		if pending, _, err := s.pendingRestartQuestion(ctx, row.ID); err != nil {
+			return releaseJudgment{}, err
+		} else if pending != nil {
+			return s.startReflectRequest(ctx, row, opts, observed)
+		}
 	}
 	// 8・9
 	failed, pending := summarizeChecks(pr.Checks)

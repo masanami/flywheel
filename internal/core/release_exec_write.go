@@ -126,6 +126,12 @@ func (s *Store) cancelReleaseInTx(ctx context.Context, tx *sql.Tx, rec *activity
 	if err := updateOperationForExecution(ctx, tx, w, newState, nil, nil); err != nil {
 		return err
 	}
+	// 承認を取り消した操作の開いている問いは、答えを待たせない。
+	if _, err := tx.ExecContext(ctx, `UPDATE operation_question SET closed_at = ?, closed_reason = CASE WHEN answer_option = ? THEN ? ELSE ? END
+		WHERE operation_id = ? AND closed_at IS NULL`, formatTimestamp(w.at), OperationQuestionAbort, OperationQuestionClosedAborted,
+		OperationQuestionClosedApprovalGone, w.opID); err != nil {
+		return err
+	}
 	if newState == OperationStateClosed {
 		if _, err := tx.ExecContext(ctx, `UPDATE operation SET closed_reason = ?, closed_at = ? WHERE id = ?`,
 			string(ClosedReasonMergedUnapproved), nowStr, w.opID); err != nil {

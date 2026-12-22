@@ -123,7 +123,7 @@ func overviewText(ov *core.Overview) string {
 		cycleWork = ov.CycleWork.Total
 	}
 	// 画面の「何も無い」判定と揃える: 対応が進行中・確認用の通知・外を待っているものがあれば、何も無いとは言わない。
-	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures)+len(blockedOps)+len(notices)+len(ov.WaitingExternal) == 0 {
+	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures)+len(blockedOps)+len(notices)+len(ov.WaitingExternal)+len(ov.OperationQuestions) == 0 {
 		fmt.Fprintf(&b, "いま進められるものはありません\n")
 	}
 
@@ -154,6 +154,14 @@ func overviewText(ov *core.Overview) string {
 	}
 	challengeSection("あなたの承認を待っているもの", approvals)
 	challengeSection("あなたの回答を待っているもの", answers)
+	if len(ov.OperationQuestions) > 0 {
+		// 承認済みの反映の操作の上げる依頼が、検査の失敗で止まって答えを待っている（承認の行とは別。課題は完了のまま）。
+		fmt.Fprintf(&b, "あなたの回答を待っている、上げる途中の問い:\n")
+		for _, q := range ov.OperationQuestions {
+			fmt.Fprintf(&b, "  %s\t%s\n", q.ChallengeID, escapeControl(q.ChallengeTitle))
+			writeOperationQuestion(&b, q, "    ")
+		}
+	}
 	fmt.Fprintf(&b, "スーパーバイザーが確認中: %d 件\n", len(ov.SupervisorCheckingChallenges))
 	for _, c := range ov.SupervisorCheckingChallenges {
 		label, _ := c.Status.Label()

@@ -56,6 +56,38 @@ function addedAfter(...reads: ReturnType<typeof read>[]) {
 const ids = (added: ReturnType<typeof addedAfter>) =>
   added.map((a) => `${a.agent}/${a.kind}/${a.challengeId}`);
 
+const opQuestion = (id: number, over: Record<string, unknown> = {}) => ({
+  answer: null,
+  challenge_id: "C-9",
+  challenge_title: "完了の課題",
+  closed_at: null,
+  id,
+  operation_id: `OP-${id}`,
+  options: [],
+  raised_at: "2026-12-01T00:00:00Z",
+  reason: "検査が落ちた",
+  ...over,
+});
+
+describe("上げる途中の問いの通知", () => {
+  it("新しく回答待ちの問いが出たときだけ知らせ、答え済みは知らせない。題名は問いの値を使う", () => {
+    const added = addedAfter(
+      read({ alpha: {} }),
+      read({
+        alpha: {
+          operation_questions: [
+            opQuestion(7),
+            opQuestion(8, { answer: { option: "fix" } }),
+          ],
+        },
+      }),
+    );
+    expect(ids(added)).toEqual(["alpha/operation_question/C-9"]);
+    expect(added[0]?.kindWord).toBe("上げる途中の問い");
+    expect(added[0]?.challengeTitle).toBe("完了の課題");
+  });
+});
+
 describe("compareWaiting", () => {
   it("最初に読めた値は基準にするだけで、増えた待ちは無い", () => {
     expect(addedAfter(read({ alpha: { challenges: [plan("C-1")] } }))).toEqual(

@@ -53,6 +53,8 @@ type rawContractStatus struct {
 	LinuxCI json.RawMessage `json:"linux_ci"`
 	// promotion_gate は任意（フローの昇格前の検査の記録）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	PromotionGate json.RawMessage `json:"promotion_gate"`
+	// failure は任意（失敗で終わった実行の理由の詳細）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
+	Failure json.RawMessage `json:"failure"`
 	// graph は任意（フローの定義のステップと遷移。#1694）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	Graph json.RawMessage `json:"graph"`
 }
@@ -95,6 +97,8 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 			// owner_text・prior_answers は任意。形が合わないときは、その欄の全体だけを無いものとして読む（契約の読みの成否・もう一方の欄には影響しない）。
 			OwnerText    json.RawMessage `json:"owner_text"`
 			PriorAnswers json.RawMessage `json:"prior_answers"`
+			// note_options は任意の文字列の並び（選ぶと添え書きが次のステップへ渡る選択肢）。形が合わないときは、欄が無いもの（どれも受けると確かめられない）として読む。
+			NoteOptions json.RawMessage `json:"note_options"`
 		}
 		if err := json.Unmarshal(raw.RequestedAction, &ra); err != nil {
 			return nil, false
@@ -105,7 +109,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 		} // 文字列以外は省略扱い
 		st.RequestedAction = &core.ContractRequestedAction{QuestionTitle: title, Kind: ra.Kind, Decider: ra.Decider, Text: ra.Text, Options: ra.Options,
 			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget, RunRecordBasis: ra.RunRecordBasis, DelegateInputs: ra.DelegateInputs, GateOpenedAt: ra.GateOpenedAt,
-			OwnerText: decodeOwnerText(ra.OwnerText, ra.Options), PriorAnswers: decodePriorAnswers(ra.PriorAnswers)}
+			OwnerText: decodeOwnerText(ra.OwnerText, ra.Options), PriorAnswers: decodePriorAnswers(ra.PriorAnswers), NoteOptions: decodeNoteOptions(ra.NoteOptions)}
 	}
 	for _, a := range raw.Artifacts {
 		art := core.ContractArtifact{Kind: a.Kind, Ref: a.Ref}
@@ -131,6 +135,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st.QualityGate = decodeQualityGate(raw.QualityGate)
 	st.LinuxCI = decodeLinuxCI(raw.LinuxCI)
 	st.PromotionGate = decodePromotionGate(raw.PromotionGate)
+	st.Failure = decodeFailure(raw.Failure)
 	st.Graph = decodeGraph(raw.Graph)
 	st.RunConditions = decodeRunConditions(raw.RunConditions)
 	if !isJSONNull(raw.CostUSD) {
@@ -223,6 +228,22 @@ func decodePromotionGate(raw json.RawMessage) *core.ContractPromotionGate {
 		return nil
 	}
 	return &g
+}
+
+// decodeFailure は failure を読む。無い・null・オブジェクトでない・reason が空でない文字列でない・ほかの欄が文字列でないときは nil。
+func decodeFailure(raw json.RawMessage) *core.ContractFailure {
+	if isJSONNull(raw) {
+		return nil
+	}
+	var f struct {
+		Reason      string `json:"reason"`
+		StepSummary string `json:"step_summary"`
+		OutputTail  string `json:"output_tail"`
+	}
+	if json.Unmarshal(raw, &f) != nil || f.Reason == "" {
+		return nil
+	}
+	return &core.ContractFailure{Reason: f.Reason, StepSummary: f.StepSummary, OutputTail: f.OutputTail}
 }
 
 // decodeGraph は graph を読む。無い・null・型が合わないときは nil（中身の確かめ〔id の重なり・遷移の行き先〕は core）。
@@ -523,6 +544,15 @@ func decodeOwnerText(raw json.RawMessage, options []string) *core.ContractOwnerT
 		if _, ok := out.Options[o]; !ok {
 			return nil
 		}
+	}
+	return out
+}
+
+// decodeNoteOptions は requested_action.note_options を読む。文字列の並び以外は nil（欄が無いものとして扱う）。
+func decodeNoteOptions(raw json.RawMessage) []string {
+	var out []string
+	if len(raw) == 0 || json.Unmarshal(raw, &out) != nil {
+		return nil
 	}
 	return out
 }

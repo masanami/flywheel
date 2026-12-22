@@ -86,6 +86,9 @@ type ContractRequestedAction struct {
 	// PriorAnswers は、契約の requested_action.prior_answers（任意。同じ実行・同じ関門に前に答えた値ごとの回数。1 以上）。
 	// 欄が無い・形が合わないときは nil。
 	PriorAnswers map[string]int
+	// NoteOptions は、契約の requested_action.note_options（任意。options のうち、選ぶと添え書きが次のステップへ渡るもの）。
+	// 欄が無い・形が合わないときは nil（どの選択肢も、添え書きを受けると確かめられない）。
+	NoteOptions []string
 }
 
 // ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と
@@ -156,6 +159,8 @@ type ContractStatus struct {
 	// PromotionGate は出力の promotion_gate（フローの昇格前の検査のステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.promotion_gate に残す。nil のときは記録を変えない（課題の単位の確かめが読む）。
 	PromotionGate *ContractPromotionGate
+	// Failure は出力の failure（失敗で終わった実行の理由の詳細。無い・形が合わないときは nil）。ContractRunReport.Failure へ写すだけで、記録には残さない。
+	Failure *ContractFailure
 	// Graph は出力の graph（委譲の実行が動いたフローの定義のステップと遷移。#1694。無い・形が合わないときは nil）。
 	// 中身が正しい（validContractGraph）ときだけ contract_run.definition_graph に残す。nil・壊れた値のときは記録を変えない。
 	Graph *ContractGraph
@@ -165,6 +170,14 @@ type ContractStatus struct {
 	// Steps は出力の steps。nil は「無い」（steps が無い・形が合わない）で、ステップの行に触らない。
 	// 空の非 nil は「在って 0 件」で、その委譲の実行のステップの行をすべて消す。
 	Steps []ContractStep
+}
+
+// ContractFailure は契約の出力の failure: 失敗で終わった実行の理由の詳細。Reason は失敗の識別（sync_conflict など）、
+// StepSummary は直す AI が failure を返したときの要約、OutputTail は最後に落ちた検査の出力の末尾。Reason 以外は空のことがある。
+type ContractFailure struct {
+	Reason      string
+	StepSummary string
+	OutputTail  string
 }
 
 // ContractRunConditions は契約の出力の run_conditions: 実行がどの条件で回ったか。Models・Efforts は解決したモデルと effort の変数
@@ -503,6 +516,8 @@ type ContractRunReport struct {
 	PRs []string
 	// Artifacts は読んだ状態の artifacts（waiting のレビュー待ちの成果物の取り込みに使う）。
 	Artifacts []ContractArtifact
+	// Failure は読んだ出力の failure（無ければ nil）。契約の run が失敗で終わったときの、失敗の識別と、直す AI が書いた理由と、落ちた検査の出力の末尾。
+	Failure *ContractFailure
 	// Held は、この呼び出しで課題を保留（対応待ち）にしたとき真。waiting の写し・resume の失敗・予算の中止の失敗・契約の run が failed・cancelled で
 	// 終わった、または start の最中に flywheel の run が回収されたときで、自動では委譲し直さない。
 	Held bool
@@ -510,6 +525,8 @@ type ContractRunReport struct {
 	Facts map[string]string
 	// GateResolved は読んだ出力の gate_resolved（無ければ nil。flow approve --supervisor-action の応答だけが持つ）。
 	GateResolved *bool
+	// NoteDelivered は読んだ出力の note_delivered（resume が添え書きを受けたときだけ。偽は文がどのステップにも届かなかったこと。無ければ nil）。
+	NoteDelivered *bool
 	// FactsCounted は、この読みで満たさなかった回数（contract_run.facts_unmet_count）を数えたとき真（状態の確認で、課題が
 	// 進行中のレビュー待ちが中身の確認を通ったとき）。FactsUnmetCount は数えた後の回数。
 	FactsCounted    bool
@@ -680,6 +697,9 @@ type contractFill struct {
 	// PrimaryEngine は form: flow の start・reflect・spec の `--primary-engine` の値（サイクルの始めに読んだ主の AI）。
 	// 子のコマンドは宣言を読めないときだけ使う。空なら引数を足さない。
 	PrimaryEngine string
+	// OwnerNote は form: flow の reflect の `--input owner_note=` の値（この課題の上げる途中の問いとオーナーの回答の組。ownerNoteFor が組み立てる）。
+	// 空なら引数を足さない（宣言しない定義でも始められる）。form: cli の宣言には差し込む口が無く、渡らない。
+	OwnerNote string
 }
 
 // fillContractArgs は契約のコマンドの引数の差し込みを、取り込み元が無いときに空の文字列で埋めない形で埋める
@@ -767,9 +787,18 @@ const (
 // 選択肢を選ばない文だけの答えは文全体を Choice として渡し、Note は空。
 type contractAnswer struct {
 	Choice, Note string
+	// AnsweredBy は、答えた者の記録に基づく添え書きの出どころ（contractAnsweredByOwner・contractAnsweredBySupervisor。空は不明）。
+	// 空でなければ resume に `--answered-by` で渡し、フローが次のステップへ添え書きの出どころとして渡す。文の中身や自己申告では決めない。
+	AnsweredBy string
 	// HoldID は、この答えが保留（hold の行の番号）への回答から来たときの保留の番号（それ以外は 0）。
 	HoldID int64
 }
+
+// フローの resume の `--answered-by` に渡せる、答えた者の出どころ（internal/flow の runstate.ChannelOwnerHold・ChannelSupervisor と同じ値）。
+const (
+	contractAnsweredByOwner      = "owner-hold"
+	contractAnsweredBySupervisor = "supervisor"
+)
 
 // text は {answer} に差し込む文。添え書きがあれば選択肢の値の次の行に続ける。
 func (a contractAnswer) text() string {
@@ -1329,6 +1358,10 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			result = RunResultInvalidOutput
 			if errSummary == "" {
 				errSummary = "invalid contract output: " + reason
+				// 始められずに失敗で返した出力（run_id が null・state が failed）は、フローが書いた失敗の理由（要約）を残す。
+				if status != nil && status.RunID == "" && status.State == ContractStateFailed && strings.TrimSpace(status.Summary) != "" {
+					errSummary += ": " + strings.TrimSpace(status.Summary)
+				}
 			}
 		}
 	}
@@ -1726,6 +1759,8 @@ func (s *Store) recordContractStatus(ctx context.Context, tx *sql.Tx, c contract
 	}
 	report.Facts = st.Facts
 	report.GateResolved = st.GateResolved
+	report.NoteDelivered = st.NoteDelivered
+	report.Failure = st.Failure
 	if err := s.writeContractRunRecord(ctx, tx, c, st, rk, rd, rt, rb, totalMicros, now, endedAt, report); err != nil {
 		return err
 	}

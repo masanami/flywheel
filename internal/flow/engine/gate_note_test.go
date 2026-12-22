@@ -119,3 +119,27 @@ func TestNoteDeliveredFollowsTheTransition(t *testing.T) {
 		t.Fatalf("status = %s, want succeeded", st.Status)
 	}
 }
+
+// $gate.channel は、待ちを解決した経路（記録の gate_resolved.channel）を、添え書きの出どころとして次の段へ渡す。添え書きが無くても渡る。
+func TestGateChannelPassesTheResolvingChannelAsTheNoteSource(t *testing.T) {
+	for _, channel := range []string{"tty", "non-tty", runstate.ChannelOwnerHold, runstate.ChannelSupervisor} {
+		t.Run(channel, func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "log")
+			_, e := start(t, "gate-note", map[string]any{"log": log})
+			actor := "resume"
+			if channel == runstate.ChannelOwnerHold || channel == runstate.ChannelSupervisor {
+				actor = "approve" // この 2 つの経路は approve の役だけが使う
+			}
+			mustResolve(t, e, Resolution{Actor: actor, Input: "from_channel", HasInput: true, Note: "line1\n\"quoted\" 'q'", HasNote: true, Channel: channel})
+			edge := lastEdgeFrom(t, e, "ask")
+			if edge["note_source"] != `"`+channel+`"` || edge["note"] != `"line1\n\"quoted\" 'q'"` {
+				t.Fatalf("edge = %v", edge)
+			}
+			mustResolve(t, e, Resolution{Actor: actor, Input: "from_channel", HasInput: true, Channel: channel})
+			edge = lastEdgeFrom(t, e, "ask")
+			if edge["note"] != `""` || edge["note_source"] != `"`+channel+`"` {
+				t.Fatalf("edge without a note = %v", edge)
+			}
+		})
+	}
+}

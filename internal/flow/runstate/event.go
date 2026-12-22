@@ -403,6 +403,10 @@ type GateResolved struct {
 	Actor       string          `json:"actor"`
 	User        string          `json:"user,omitempty"`
 	Channel     string          `json:"channel"`
+	// AnsweredBy は、resume の呼び出し元（core）が、答えた者の記録に基づいて渡した出どころ（ChannelOwnerHold か ChannelSupervisor）。
+	// resume の経路（Channel）は non-tty のまま変えず、添え書きの出どころ（$gate.channel）だけがこの値になる。空なら渡されていない
+	// （不明）。端末の本人確認（tty）は、この欄では名乗れない。
+	AnsweredBy string `json:"answered_by,omitempty"`
 }
 
 // ChannelOwnerHold は、flywheel の保留へのオーナーの回答で解決したことを表す経路（approve の役だけが使う）。

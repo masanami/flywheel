@@ -1,0 +1,233 @@
+[
+  {
+    "ID": 1,
+    "OperationID": "OP-1",
+    "ChallengeID": "C-1",
+    "ChallengeTitle": "promotion-failed",
+    "ContractRunID": 0,
+    "Reason": "main に入れる前の検査が落ちたため、取り込みを止めています。\n\n昇格前の検査が落ちた（落ちた出力の末尾は、この待ちの詳細）。main の取り込みで試験が食い違った、など変更の中身が原因なら fix（落ちた出力を付けて、統合ブランチの作業ツリーを直すステップへ回す。直したコミットは検査が通った後にだけ push する。回数の上限 2）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（昇格前の検査だけを回し直す。回数の上限 2）。やめるなら abort（失敗で終える） Detail: promotion-red-output [gate promotion-failed, unit main; choices: fix|rerun|abort]",
+    "Options": [
+      {
+        "id": "fix",
+        "label": "試験を直す",
+        "effect": "直してから検査をやり直す",
+        "accepts_note": true
+      },
+      {
+        "id": "rerun",
+        "label": "もう一度検査する",
+        "effect": "直さずに回し直す"
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "main に入れるのを中止する"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  },
+  {
+    "ID": 2,
+    "OperationID": "OP-2",
+    "ChallengeID": "C-2",
+    "ChallengeTitle": "promotion-failed-rerun-exhausted",
+    "ContractRunID": 0,
+    "Reason": "main に入れる前の検査が落ちたため、取り込みを止めています。\n\n昇格前の検査が落ちた（落ちた出力の末尾は、この待ちの詳細）。main の取り込みで試験が食い違った、など変更の中身が原因なら fix（落ちた出力を付けて、統合ブランチの作業ツリーを直すステップへ回す。直したコミットは検査が通った後にだけ push する。回数の上限 2）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（昇格前の検査だけを回し直す。回数の上限 2）。やめるなら abort（失敗で終える） Detail: promotion-red-output [gate promotion-failed, unit main; choices: fix|rerun|abort]",
+    "Options": [
+      {
+        "id": "fix",
+        "label": "試験を直す",
+        "effect": "直してから検査をやり直す",
+        "accepts_note": true
+      },
+      {
+        "id": "rerun",
+        "label": "もう一度検査する",
+        "effect": "やり直せる回数を使い切っているため、選ぶとこの作業は失敗で終わります"
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "main に入れるのを中止する"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  },
+  {
+    "ID": 3,
+    "OperationID": "OP-3",
+    "ChallengeID": "C-3",
+    "ChallengeTitle": "linux-ci-failed",
+    "ContractRunID": 0,
+    "Reason": "main に入れる前の Linux の CI が落ちたため、取り込みを止めています。\n\nLinux の CI が落ちた（run の URL と失敗したログの末尾は、この待ちの詳細）。変更の中身が原因なら fix（失敗したログを付けて、統合ブランチの作業ツリーを直すステップへ回す。直した後は昇格前の検査・push・Linux の CI をもう一度通る。回数の上限 2。昇格前の検査の直しと合計）。変更と関係しない原因（機械が混んでいた・不安定な試験）と読めるなら rerun（Linux の CI を新しく起動して回し直す。回数の上限 2）。やめるなら abort（main へ入れずに失敗で終える） Detail: Linux の CI（https://github.com/o/r/actions/runs/11）が失敗した。失敗したジョブのログの末尾:\n--- FAIL: TestPtyWidth\nwidth 80 != 79 [gate linux-ci-failed, unit main; choices: fix|rerun|abort]",
+    "Options": [
+      {
+        "id": "fix",
+        "label": "試験を直す",
+        "effect": "直してから検査と Linux の CI をやり直す",
+        "accepts_note": true
+      },
+      {
+        "id": "rerun",
+        "label": "もう一度 CI を回す",
+        "effect": "直さずに Linux の CI を新しく回し直す"
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "main に入れるのを中止する"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  },
+  {
+    "ID": 4,
+    "OperationID": "OP-4",
+    "ChallengeID": "C-4",
+    "ChallengeTitle": "sync_conflict",
+    "ContractRunID": 0,
+    "Reason": "上げる依頼が、main との衝突を直せずに終わりました（失敗の識別: sync_conflict）。\n\n直せなかった理由（直す AI の要約）:\n版の衝突はどちらを採るか仕様で決める必要がある",
+    "Options": [
+      {
+        "id": "retry",
+        "label": "回答を付けて上げ直す",
+        "effect": "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は、この問いと一緒に直す AI へ渡る。",
+        "accepts_note": true
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "上げる依頼を取り消し、main へのマージの操作を承認待ちへ戻す。課題は完了のまま。"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  },
+  {
+    "ID": 5,
+    "OperationID": "OP-5",
+    "ChallengeID": "C-5",
+    "ChallengeTitle": "promotion_gate_red",
+    "ContractRunID": 0,
+    "Reason": "上げる依頼が、main に入れる前の検査が落ちたまま終わりました（失敗の識別: promotion_gate_red）。\n\n直せなかった理由（直す AI の要約）:\n版の衝突はどちらを採るか仕様で決める必要がある\n\n落ちた検査の出力の末尾:\npromotion-red-output",
+    "Options": [
+      {
+        "id": "retry",
+        "label": "回答を付けて上げ直す",
+        "effect": "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は、この問いと一緒に直す AI へ渡る。",
+        "accepts_note": true
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "上げる依頼を取り消し、main へのマージの操作を承認待ちへ戻す。課題は完了のまま。"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  },
+  {
+    "ID": 6,
+    "OperationID": "OP-6",
+    "ChallengeID": "C-6",
+    "ChallengeTitle": "promotion_gate_rerun_exhausted",
+    "ContractRunID": 0,
+    "Reason": "上げる依頼が、main に入れる前の検査のやり直しの回数を使い切って終わりました（失敗の識別: promotion_gate_rerun_exhausted）。\n\n落ちた検査の出力の末尾:\npromotion-red-output",
+    "Options": [
+      {
+        "id": "retry",
+        "label": "回答を付けて上げ直す",
+        "effect": "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は、この問いと一緒に直す AI へ渡る。",
+        "accepts_note": true
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "上げる依頼を取り消し、main へのマージの操作を承認待ちへ戻す。課題は完了のまま。"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  },
+  {
+    "ID": 7,
+    "OperationID": "OP-7",
+    "ChallengeID": "C-7",
+    "ChallengeTitle": "linux_ci_red",
+    "ContractRunID": 0,
+    "Reason": "上げる依頼が、main に入れる前の Linux の CI が落ちたまま終わりました（失敗の識別: linux_ci_red）。\n\n落ちた検査の出力の末尾:\nLinux の CI（https://github.com/o/r/actions/runs/11）が失敗した。失敗したジョブのログの末尾:\n--- FAIL: TestPtyWidth\nwidth 80 != 79",
+    "Options": [
+      {
+        "id": "retry",
+        "label": "回答を付けて上げ直す",
+        "effect": "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は、この問いと一緒に直す AI へ渡る。",
+        "accepts_note": true
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "上げる依頼を取り消し、main へのマージの操作を承認待ちへ戻す。課題は完了のまま。"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  },
+  {
+    "ID": 8,
+    "OperationID": "OP-8",
+    "ChallengeID": "C-8",
+    "ChallengeTitle": "linux_ci_rerun_exhausted",
+    "ContractRunID": 0,
+    "Reason": "上げる依頼が、main に入れる前の Linux の CI のやり直しの回数を使い切って終わりました（失敗の識別: linux_ci_rerun_exhausted）。\n\n落ちた検査の出力の末尾:\nLinux の CI（https://github.com/o/r/actions/runs/13）が失敗した。失敗したジョブのログの末尾:\n--- FAIL: TestPtyWidth\nwidth 80 != 79",
+    "Options": [
+      {
+        "id": "retry",
+        "label": "回答を付けて上げ直す",
+        "effect": "回答の文を必須にして、承認を保ったまま、新しい上げる依頼を始める。回答の文は、この問いと一緒に直す AI へ渡る。",
+        "accepts_note": true
+      },
+      {
+        "id": "abort",
+        "label": "やめる",
+        "effect": "上げる依頼を取り消し、main へのマージの操作を承認待ちへ戻す。課題は完了のまま。"
+      }
+    ],
+    "RaisedAt": "2026-12-01T00:00:00Z",
+    "Answer": null,
+    "HandedAt": null,
+    "ClosedAt": null,
+    "ClosedReason": "",
+    "NoteUndelivered": false
+  }
+]

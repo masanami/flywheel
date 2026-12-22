@@ -15,6 +15,8 @@ type OperationDetail struct {
 	Operation      IrreversibleOperation
 	ChallengeTitle string
 	Target         OperationTarget
+	// Questions は反映の操作に付いた問い（閉じたものも含む。問いの番号の昇順。無ければ空のスライス）。
+	Questions []OperationQuestion
 }
 
 // OperationTarget は不可逆操作の対象。分からない値は nil。
@@ -46,6 +48,9 @@ func (s *Store) GetOperation(ctx context.Context, id string, connectors *Connect
 			return err
 		}
 		out.ChallengeTitle = challenge.Title
+		if out.Questions, err = listOperationQuestionsOfOperation(ctx, tx, oid); err != nil {
+			return err
+		}
 		ops, err := loadOperations(ctx, tx, row.ChallengeID)
 		if err != nil {
 			return err

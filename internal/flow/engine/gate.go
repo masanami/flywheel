@@ -345,6 +345,9 @@ type Resolution struct {
 	Actor       string // resume | approve
 	User        string
 	Channel     string // tty | non-tty | runstate.ChannelOwnerHold | runstate.ChannelSupervisor
+	// AnsweredBy は resume の呼び出し元が渡した、答えた者の出どころ（空・runstate.ChannelOwnerHold・runstate.ChannelSupervisor）。
+	// resume だけが使える。経路の記録（Channel）は変えず、$gate.channel だけをこの値にする。
+	AnsweredBy string
 	// GateOpenedAt は、確認を求めたときに見ていたゲートの開いた時刻（approve）。解決の時点で同じゲートが開き直して
 	// いれば（別の解決で進んでまた同じゲートに来た）、人が見ていない文脈を解決しないように拒否する。
 	GateOpenedAt string
@@ -386,6 +389,9 @@ func PickUnit(st *runstate.State, key string) (*runstate.Unit, error) {
 func (e *Engine) CheckResolution(st *runstate.State, req Resolution) (*runstate.Unit, error) {
 	if runstate.Terminal(st.Status) {
 		return nil, refused("run %s already ended as %s", st.RunID, st.Status)
+	}
+	if req.AnsweredBy != "" && (req.Actor != "resume" || (req.AnsweredBy != runstate.ChannelOwnerHold && req.AnsweredBy != runstate.ChannelSupervisor)) {
+		return nil, refused("--answered-by takes %s or %s and only on resume", runstate.ChannelOwnerHold, runstate.ChannelSupervisor)
 	}
 	u, err := PickUnit(st, req.Unit)
 	if err != nil {
@@ -453,6 +459,9 @@ func (e *Engine) NoteDelivered(u *runstate.Unit, input string) bool {
 	}
 	return passesNote(step.OnFor(input))
 }
+
+// PassesNote は、遷移 t が添え書き（$gate.note）を次のステップへ渡すか（使い切ったときの行き先を含む）。t が nil なら偽。
+func PassesNote(t *workflow.Transition) bool { return passesNote(t) }
 
 func passesNote(t *workflow.Transition) bool {
 	if t == nil {
@@ -554,7 +563,7 @@ func (e *Engine) ResolveGate(ctx context.Context, req Resolution) (*runstate.Sta
 			outcome = observedOutcome
 		}
 		res := &runstate.GateResolved{Unit: u.Key, Gate: cu.Gate.Gate, Outcome: outcome, Observed: observed,
-			Actor: req.Actor, User: req.User, Channel: req.Channel}
+			Actor: req.Actor, User: req.User, Channel: req.Channel, AnsweredBy: req.AnsweredBy}
 		if req.HasNote {
 			res.Note = req.Note
 		}
@@ -616,6 +625,10 @@ func (e *Engine) afterGate(st *runstate.State, u *runstate.Unit, outcome string,
 		cur.note = &note
 	}
 	cur.approvedRef = req.ApprovedRef
+	cur.channel = req.Channel
+	if req.AnsweredBy != "" {
+		cur.channel = req.AnsweredBy
+	}
 	evs, err := e.transitionEvents(st, u, step, outcome, false, cur)
 	if err != nil {
 		return nil, err

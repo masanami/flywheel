@@ -1,0 +1,153 @@
+{
+  "artifacts": [
+    {
+      "kind": "pr",
+      "ref": "https://github.com/o/r/pull/7"
+    },
+    {
+      "kind": "branch",
+      "ref": "integration/c-1"
+    },
+    {
+      "kind": "commit",
+      "ref": "HASH"
+    }
+  ],
+  "contract_version": 1,
+  "cost_usd": 0,
+  "definition": {
+    "content_sha256": "HASH",
+    "sha256": "HASH",
+    "source": "builtin"
+  },
+  "failure": {
+    "output_tail": "promotion-red-output",
+    "reason": "promotion_gate_red",
+    "step_summary": "版の衝突はどちらを採るか仕様で決める必要がある"
+  },
+  "flow": "merge-to-default",
+  "promotion_gate": {
+    "attempt": 1,
+    "commit_sha": "HASH",
+    "detail": "promotion gate failed with exit code 1",
+    "result": "fail"
+  },
+  "requested_action": null,
+  "run_id": "RUN-ID",
+  "state": "failed",
+  "steps": [
+    {
+      "attempt": 1,
+      "cost_unknown": false,
+      "cost_usd": null,
+      "effort": null,
+      "ended_at": "TIME",
+      "findings_count": null,
+      "kind": "pull-request",
+      "model": null,
+      "models_used": [],
+      "outcome": "adopted",
+      "seq": 0,
+      "started_at": "TIME",
+      "state": "finished",
+      "step": "adopt"
+    },
+    {
+      "attempt": 1,
+      "cost_unknown": false,
+      "cost_usd": null,
+      "effort": null,
+      "ended_at": "TIME",
+      "findings_count": null,
+      "kind": "workspace",
+      "model": null,
+      "models_used": [],
+      "outcome": "created",
+      "seq": 0,
+      "started_at": "TIME",
+      "state": "finished",
+      "step": "workspace"
+    },
+    {
+      "attempt": 1,
+      "cost_unknown": false,
+      "cost_usd": null,
+      "effort": null,
+      "ended_at": "TIME",
+      "findings_count": null,
+      "kind": "pull-request",
+      "model": null,
+      "models_used": [],
+      "outcome": "current",
+      "seq": 0,
+      "started_at": "TIME",
+      "state": "finished",
+      "step": "sync"
+    },
+    {
+      "attempt": 1,
+      "cost_unknown": false,
+      "cost_usd": null,
+      "effort": null,
+      "ended_at": "TIME",
+      "findings_count": null,
+      "kind": "select",
+      "model": null,
+      "models_used": [],
+      "outcome": "integration",
+      "seq": 0,
+      "started_at": "TIME",
+      "state": "finished",
+      "step": "quality-route"
+    },
+    {
+      "attempt": 1,
+      "cost_unknown": false,
+      "cost_usd": null,
+      "effort": null,
+      "ended_at": "TIME",
+      "findings_count": null,
+      "kind": "pull-request",
+      "model": null,
+      "models_used": [],
+      "outcome": "unchanged",
+      "seq": 0,
+      "started_at": "TIME",
+      "state": "finished",
+      "step": "push"
+    },
+    {
+      "attempt": 1,
+      "cost_unknown": false,
+      "cost_usd": null,
+      "effort": null,
+      "ended_at": "TIME",
+      "findings_count": null,
+      "kind": "command",
+      "model": null,
+      "models_used": [],
+      "outcome": "fail",
+      "seq": 0,
+      "started_at": "TIME",
+      "state": "finished",
+      "step": "promotion-gate"
+    },
+    {
+      "attempt": 1,
+      "cost_unknown": false,
+      "cost_usd": 0,
+      "effort": "xhigh",
+      "ended_at": "TIME",
+      "findings_count": null,
+      "kind": "llm",
+      "model": "opus",
+      "models_used": [],
+      "outcome": "failure",
+      "seq": 0,
+      "started_at": "TIME",
+      "state": "finished",
+      "step": "promotion-fix"
+    }
+  ],
+  "summary": "workflow merge-to-default: failed (promotion_gate_red)"
+}

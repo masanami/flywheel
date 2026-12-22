@@ -559,6 +559,12 @@ export function statusOf(w: MockWorkspace): StatusResponse {
             ]
           : [],
       ),
+      // 回答を待っている上げる途中の問い（本物は core が出す。承認の行とは別に出す）。
+      operation_questions: items.flatMap((m) =>
+        m.operationQuestions.filter(
+          (q) => q.answer === null && q.closed_at === null,
+        ),
+      ),
       operations: items.flatMap((m) =>
         m.operations
           .filter((o) => o.state === "pending")

@@ -32,6 +32,10 @@ export type WaitingBaseline = ReadonlyMap<string, ReadonlySet<string>>;
 function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
   const entries = waitingEntries(nh);
   const titles = new Map(nh.challenges.map((c) => [c.id, c.title]));
+  // 上げる途中の問いの課題は完了なので、needs_human の課題には無い。問いが持つ題名を使う。
+  for (const q of entries.operation_question)
+    if (!titles.has(q.challenge_id))
+      titles.set(q.challenge_id, q.challenge_title);
   const item = (
     kind: WaitingKind,
     id: string,
@@ -54,6 +58,14 @@ function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
     ),
     ...entries.operation.map((o) =>
       item("operation", o.id, o.challenge_id, operationWord(o.kind)),
+    ),
+    // 同じ操作が別の問いを出したときは別の待ち（問いの番号を鍵に入れる）。
+    ...entries.operation_question.map((q) =>
+      item(
+        "operation_question",
+        `${q.operation_id}\u0000${q.id}`,
+        q.challenge_id,
+      ),
     ),
     ...entries.answer.map((c) => item("answer", c.id, c.id)),
     ...entries.discrepancy.map((d) =>

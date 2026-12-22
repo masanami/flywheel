@@ -68,6 +68,8 @@ type contractDoc struct {
 	// PromotionGate は昇格前の検査のステップ（id promotion-gate）の、最後に出力を返した実行の機械の記録（任意の欄）。
 	// そのステップがまだ出力を返していないときは出さない。
 	PromotionGate *contractPromotionGate `json:"promotion_gate,omitempty"`
+	// Failure は run が失敗で終わったときの理由の詳細（任意の欄）。失敗の識別・直す AI が返した失敗の要約・落ちた検査の出力の末尾。失敗で終わっていないときは出さない。
+	Failure *contractFailure `json:"failure,omitempty"`
 	// Graph は run が動いた定義のステップと遷移（任意の欄。#1694）。定義を読めない・開始時と違うときは出さない。
 	Graph *contractGraph `json:"graph,omitempty"`
 	// RunConditions は run がどの条件で回ったか。pull-request のステップの前で止める指定の run だけが出す。
@@ -295,6 +297,9 @@ type requestedAction struct {
 	OwnerText *contractOwnerText `json:"owner_text,omitempty"`
 	// PriorAnswers は、同じ実行・同じ unit の同じ関門に前に答えた値ごとの回数（監督役と人は区別しない）。0 件なら欄ごと出さない。
 	PriorAnswers map[string]int `json:"prior_answers,omitempty"`
+	// NoteOptions は、入力型の関門の待ちの選択肢のうち、添え書き（resume の --note）を次のステップへ渡すもの（options の部分集合）。
+	// 1 つも無い・定義を読めない待ちでは欄ごと出さない（欄が無いときは、どの選択肢も添え書きを受けると確かめられない）。
+	NoteOptions []string `json:"note_options,omitempty"`
 }
 
 // contractOwnerText は requested_action.owner_text。options のキーは渡す値。
@@ -362,6 +367,8 @@ type waitingView struct {
 	OwnerText    *runstate.OwnerText
 	Exhausted    map[string]string
 	PriorAnswers map[string]int
+	// NoteOptions は、選ぶと添え書きが次のステップへ渡る選択肢（定義を読めなければ無い）。
+	NoteOptions []string
 }
 
 // runView は契約へ写す元: 畳み込んだ状態に、待っているゲートと runner の生死を添える。
@@ -389,7 +396,7 @@ func newView(st *runstate.State) *runView {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
 					RequestedAction: g.RequestedAction, QuestionTitle: string(g.QuestionTitle), Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs, OpenedAt: g.OpenedAt, Detail: g.Detail, Budget: g.Budget,
-					OwnerText: validOwnerText(g.OwnerText, g.Inputs), Exhausted: exhaustedOptions(st, u, g, wf), PriorAnswers: u.ResolvedCounts(g.Gate)})
+					OwnerText: validOwnerText(g.OwnerText, g.Inputs), Exhausted: exhaustedOptions(st, u, g, wf), PriorAnswers: u.ResolvedCounts(g.Gate), NoteOptions: noteOptions(g, wf)})
 			}
 		}
 	}
@@ -402,6 +409,25 @@ func validOwnerText(ot *runstate.OwnerText, inputs []string) *runstate.OwnerText
 		return nil
 	}
 	return ot
+}
+
+// noteOptions は、待っているゲートの選択肢のうち、選ぶと添え書きが次のステップへ渡るものを返す（渡し方の判定は engine.NoteDelivered と同じ）。
+// 入力型でない・定義を読めない・組み込みの関門・渡すものが無いときは nil。
+func noteOptions(g *runstate.Gate, wf *workflow.Workflow) []string {
+	if wf == nil || g.Type != workflow.GateInput || g.Builtin {
+		return nil
+	}
+	step := wf.Step(g.Gate)
+	if step == nil {
+		return nil
+	}
+	var out []string
+	for _, in := range g.Inputs {
+		if engine.PassesNote(step.OnFor(in)) {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 // exhaustedOptions は、待っているゲートの選択肢のうち、選ぶと回数を使い切っていて失敗か別のゲートへ進むものを返す
@@ -512,6 +538,7 @@ func contractFromView(v *runView, note string) contractDoc {
 	d.QualityGate = qualityGateOf(st)
 	d.LinuxCI = linuxCIOf(st)
 	d.PromotionGate = promotionGateOf(st)
+	d.Failure = failureOf(st)
 	d.Graph = graphOf(v.WF)
 	d.RunConditions = runConditionsOf(st)
 	return d
@@ -757,6 +784,7 @@ func gateAction(runID string, w waitingView) *requestedAction {
 		// 予算の関門には足さない。owner_text・prior_answers は、定義の関門と処理の中断の関門の入力型の待ちだけ。
 		act.OwnerText = contractOwnerTextOf(w)
 		act.PriorAnswers = w.PriorAnswers
+		act.NoteOptions = w.NoteOptions
 	}
 	return act
 }

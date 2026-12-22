@@ -23,6 +23,7 @@ import { type ChallengeView, hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { DetailAnswers, DetailExpected } from "./DetailStages.tsx";
 import { JudgeStatus, JudgeUsed, SourceInfo } from "./Items.tsx";
+import { OperationQuestionHistory } from "./OperationQuestionHistory.tsx";
 import {
   AiDecisions,
   CostSection,
@@ -245,6 +246,7 @@ export function ChallengeDetail({
           )}
         </section>
       ) : null}
+      <OperationQuestionHistory questions={show.operation_questions ?? []} />
       <Relation
         show={show}
         agentName={agentName}

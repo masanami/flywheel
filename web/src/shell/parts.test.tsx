@@ -54,11 +54,12 @@ const nh = (p: Partial<StatusNeedsHuman>): StatusNeedsHuman => ({
   ...p,
 });
 
-it("#803: あなたを待っているものの種類は 10 種で、全部に語があり、並びが決まっている", () => {
+it("#803: あなたを待っているものの種類は 11 種で、全部に語があり、並びが決まっている", () => {
   expect(WAITING_KINDS.map((k) => WAITING_LABELS[k])).toEqual([
     "計画の承認",
     "完了確認",
     "不可逆操作の承認",
+    "上げる途中の問い",
     "回答",
     "取り込み元の確認",
     "予算の増額",
@@ -74,6 +75,7 @@ it("#803: 承認の 3 種（計画・完了・不可逆操作）は同じまと�
     ["plan_approval", "approval"],
     ["completion_approval", "approval"],
     ["operation", "approval"],
+    ["operation_question", undefined],
     ["answer", undefined],
     ["discrepancy", undefined],
     ["budget", undefined],

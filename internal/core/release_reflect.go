@@ -43,10 +43,10 @@ func releaseRepoFor(opts ReleaseExecOptions, row *operationRow) *ConnectorRepo {
 	return nil
 }
 
-// startReflectRequest は、課題に終わっていない契約の実行が無い反映の操作の道を選ぶ。成果物のリポジトリに反映の依頼の口があれば
+// beginReflectRequest は、課題に終わっていない契約の実行が無い反映の操作の道を選ぶ（問いの扱いは startReflectRequest が持つ）。成果物のリポジトリに反映の依頼の口があれば
 // 反映の依頼を始め（commands.reflect）、無ければ何も呼ばず flywheel の外での反映を待つ。
 // 返すエラーは、ストアを読めなかったとき・始めなかった理由（*releaseNotStartedError）・実行の記録を作れないとき（errReleaseContractBusy）。
-func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts ReleaseExecOptions, observed string) (releaseJudgment, error) {
+func (s *Store) beginReflectRequest(ctx context.Context, row *operationRow, opts ReleaseExecOptions, observed string) (releaseJudgment, error) {
 	outside := releaseJudgment{result: ExecutionResultWaitingOutside, observedHead: observed, route: ReleaseRouteOutside}
 	decl := releaseRepoFor(opts, row)
 	if decl == nil {
@@ -99,8 +99,20 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 		}
 		artifactRef = integRef.String
 	}
+	// 上げる途中の問いとオーナーの回答の組。form: cli の宣言には差し込む口が無いので、集めない（渡らない）。
+	ownerNote := ""
+	if connector.Form == ConnectorFormFlow {
+		var nerr error
+		if ownerNote, nerr = s.ownerNoteFor(ctx, cid); nerr != nil {
+			if errors.Is(nerr, ErrStoreError) {
+				return releaseJudgment{}, nerr
+			}
+			j.result, j.detail = ExecutionResultUnsupported, "could not build the owner_note of the reflect request: "+nerr.Error()
+			return j, nil
+		}
+	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue, KeepOpenIssue: keepOpenIssue, PrimaryEngine: primaryEngineArg(opts.Agent)})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue, KeepOpenIssue: keepOpenIssue, PrimaryEngine: primaryEngineArg(opts.Agent), OwnerNote: ownerNote})
 	if err != nil {
 		j.result, j.detail = ExecutionResultUnsupported, "could not fill the reflect command: "+err.Error()
 		return j, nil

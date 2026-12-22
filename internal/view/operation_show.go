@@ -20,7 +20,9 @@ type OperationTarget struct {
 type OperationShowResponse struct {
 	Challenge OperationShowChallenge `json:"challenge"`
 	Operation Operation              `json:"operation"`
-	Target    OperationTarget        `json:"target"`
+	// Questions は反映の操作に付いた問い（閉じたものも含む。無ければキーごと出さない）。
+	Questions []OperationQuestion `json:"questions,omitempty"`
+	Target    OperationTarget     `json:"target"`
 }
 
 // FromOperationDetail は core.OperationDetail を OperationShowResponse へ変換する。
@@ -28,6 +30,7 @@ func FromOperationDetail(d *core.OperationDetail) OperationShowResponse {
 	return OperationShowResponse{
 		Challenge: OperationShowChallenge{ID: d.Operation.ChallengeID, Title: d.ChallengeTitle},
 		Operation: FromOperation(d.Operation),
+		Questions: omitEmptyQuestions(FromOperationQuestions(d.Questions)),
 		Target: OperationTarget{
 			BaseBranch: d.Target.BaseBranch,
 			PRNumber:   d.Target.PullRequestNumber,

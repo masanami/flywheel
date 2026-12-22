@@ -489,6 +489,8 @@ type Transition struct {
 const (
 	GateNote        = "note"
 	GateApprovedRef = "approved_ref"
+	// GateChannel は、ゲートを解決した経路（tty / non-tty / owner-hold / supervisor。記録の GateResolved.Channel）。添え書きの出どころを次のステップへ渡す。
+	GateChannel = "channel"
 )
 
 // NoteOptionalValue は遷移の note に書ける唯一の値。
