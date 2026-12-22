@@ -125,21 +125,43 @@ func calledNames(t *testing.T, dir string) (names []string, runLens []int) {
 	return names, runLens
 }
 
-func TestShardCoreSplitsEveryNameExactlyOnceAcrossShards(t *testing.T) {
+// 分けるパッケージと、CI の台の数。
+var splitShards = []struct {
+	name  string
+	total int
+}{{"core", 3}, {"cli", 2}, {"flow", 2}}
+
+func TestShardSplitsEveryNameExactlyOnceAcrossShards(t *testing.T) {
 	t.Parallel()
-	list, want := realisticList(60)
-	var all []string
-	for i := 1; i <= 3; i++ {
-		run, dir := shardEnv(t, list)
-		if out, err := run("core", fmt.Sprint(i), "3"); err != nil {
-			t.Fatalf("shard %d: %v\n%s", i, err, out)
-		}
-		got, _ := calledNames(t, dir)
-		all = append(all, got...)
-	}
-	sort.Strings(all)
-	if strings.Join(all, ",") != strings.Join(want, ",") {
-		t.Errorf("union of shards != original list (benchmarks and ok lines must be excluded, no overlap)\n got %d names, want %d", len(all), len(want))
+	for _, s := range splitShards {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			list, want := realisticList(60)
+			pkg := "github.com/masanami/flywheel/internal/" + s.name
+			list = strings.Replace(list, "github.com/masanami/flywheel/internal/core", pkg, 1)
+			var all []string
+			for i := 1; i <= s.total; i++ {
+				run, dir := shardEnv(t, list)
+				if out, err := run(s.name, fmt.Sprint(i), fmt.Sprint(s.total)); err != nil {
+					t.Fatalf("shard %d: %v\n%s", i, err, out)
+				}
+				got, _ := calledNames(t, dir)
+				all = append(all, got...)
+				calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, line := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
+					if !strings.HasSuffix(line, " "+pkg) {
+						t.Errorf("shard %d must run only %s: %.200q", i, pkg, line)
+					}
+				}
+			}
+			sort.Strings(all)
+			if strings.Join(all, ",") != strings.Join(want, ",") {
+				t.Errorf("union of shards != original list (benchmarks and ok lines must be excluded, no overlap)\n got %d names, want %d", len(all), len(want))
+			}
+		})
 	}
 }
 
@@ -203,34 +225,47 @@ func TestShardCoreSplitsRunArgumentsAtTheDefaultLimit(t *testing.T) {
 	}
 }
 
-func TestShardCoreContinuesAfterAFailedChunkAndExitsNonZero(t *testing.T) {
+func TestShardContinuesAfterAFailedChunkAndExitsNonZero(t *testing.T) {
 	t.Parallel()
-	list, want := realisticList(60)
-	run, dir := shardEnv(t, list, "TEST_RUN_MAX_BYTES=200", "FAKE_FAIL_AT=1")
-	if _, err := run("core", "1", "1"); err == nil {
-		t.Fatal("a failed chunk must make the script exit non-zero")
-	}
-	got, _ := calledNames(t, dir)
-	if len(got) != len(want) {
-		t.Errorf("remaining chunks must still run: ran %d of %d names", len(got), len(want))
+	for _, s := range splitShards {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			list, want := realisticList(60)
+			run, dir := shardEnv(t, list, "TEST_RUN_MAX_BYTES=200", "FAKE_FAIL_AT=1")
+			if _, err := run(s.name, "1", "1"); err == nil {
+				t.Fatal("a failed chunk must make the script exit non-zero")
+			}
+			got, _ := calledNames(t, dir)
+			if len(got) != len(want) {
+				t.Errorf("remaining chunks must still run: ran %d of %d names", len(got), len(want))
+			}
+		})
 	}
 }
 
-func TestShardCoreFailsWhenListingFailsOrIsEmptyOrOutOfRange(t *testing.T) {
+func TestShardFailsWhenListingFailsOrIsEmptyOrOutOfRange(t *testing.T) {
 	t.Parallel()
 	list, _ := realisticList(5)
-	cases := map[string]struct {
+	type badCase struct {
 		list  string
 		extra []string
 		args  []string
-	}{
-		"list fails":      {list, []string{"LISTFAIL=1"}, []string{"core", "1", "3"}},
-		"empty list":      {"ok  \tgithub.com/masanami/flywheel/internal/core\t0.1s\n", nil, []string{"core", "1", "3"}},
-		"empty share":     {"TestOnly\n", nil, []string{"core", "3", "3"}},
-		"index too large": {list, nil, []string{"core", "4", "3"}},
-		"index zero":      {list, nil, []string{"core", "0", "3"}},
-		"not a number":    {list, nil, []string{"core", "x", "3"}},
-		"no mode":         {list, nil, nil},
+	}
+	cases := map[string]badCase{
+		"no mode":                  {list, nil, nil},
+		"not a split package":      {list, nil, []string{"engine", "1", "2"}},
+		"sub package":              {list, nil, []string{"flow/engine", "1", "2"}},
+		"two names in one operand": {list, nil, []string{"core cli", "1", "2"}},
+	}
+	for _, s := range splitShards {
+		name, n := s.name, fmt.Sprint(s.total)
+		cases[name+" list fails"] = badCase{list, []string{"LISTFAIL=1"}, []string{name, "1", n}}
+		cases[name+" empty list"] = badCase{"ok  \tgithub.com/masanami/flywheel/internal/" + name + "\t0.1s\n", nil, []string{name, "1", n}}
+		cases[name+" empty share"] = badCase{"TestOnly\n", nil, []string{name, n, n}}
+		cases[name+" index too large"] = badCase{list, nil, []string{name, fmt.Sprint(s.total + 1), n}}
+		cases[name+" index zero"] = badCase{list, nil, []string{name, "0", n}}
+		cases[name+" index not a number"] = badCase{list, nil, []string{name, "x", n}}
+		cases[name+" total missing"] = badCase{list, nil, []string{name, "1"}}
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -246,9 +281,13 @@ func TestShardCoreFailsWhenListingFailsOrIsEmptyOrOutOfRange(t *testing.T) {
 	}
 }
 
-func TestShardRestRunsEveryPackageExceptCoreItself(t *testing.T) {
-	t.Parallel()
+// restPackages は、go list ./... が pkgs を返すときに rest の台が go test へ渡すパッケージを返す。
+func restPackages(t *testing.T, pkgs string) map[string]bool {
+	t.Helper()
 	run, dir := shardEnv(t, "")
+	if err := os.WriteFile(filepath.Join(dir, "pkgs"), []byte(pkgs), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := run("rest"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -256,19 +295,37 @@ func TestShardRestRunsEveryPackageExceptCoreItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields := strings.Fields(string(data))
 	got := map[string]bool{}
-	for _, f := range fields {
-		got[f] = true
+	for _, f := range strings.Fields(string(data)) {
+		if strings.HasPrefix(f, "github.com/") {
+			got[f] = true
+		}
 	}
+	return got
+}
+
+func TestShardRestExcludesOnlyTheSplitPackagesThemselves(t *testing.T) {
+	t.Parallel()
 	const prefix = "github.com/masanami/flywheel/"
-	if got[prefix+"internal/core"] {
-		t.Error("rest must not run internal/core itself")
+	split := []string{"internal/cli", "internal/core", "internal/flow"}
+	kept := []string{"cmd/flywheel", "internal/core/coretest", "internal/core/internal/store", "internal/flow/assets", "internal/flow/engine", "internal/flow/runstate", "internal/flow/workflow", "internal/newpackage"}
+	var pkgs strings.Builder
+	for _, p := range append(append([]string(nil), split...), kept...) {
+		pkgs.WriteString(prefix + p + "\n")
 	}
-	for _, p := range []string{"internal/cli", "internal/core/coretest", "internal/core/internal/store"} {
+	got := restPackages(t, pkgs.String())
+	for _, p := range split {
+		if got[prefix+p] {
+			t.Errorf("rest must not run %s itself", p)
+		}
+	}
+	for _, p := range kept {
 		if !got[prefix+p] {
 			t.Errorf("rest must run %s", p)
 		}
+	}
+	if len(got) != len(kept) {
+		t.Errorf("rest ran %d packages, want %d: %v", len(got), len(kept), got)
 	}
 }
 

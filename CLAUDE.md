@@ -74,7 +74,7 @@ UI のゲートと make e2e は web/ の差分があるときだけ。宛先は�
 CI（ubuntu-latest だけ。macOS はローカルの make check で確かめる）は PR の push では走らず、main への push（マージの後）と手動の起動（`workflow_dispatch`）だけで走る。main の保護の必須チェックは置かない。
 main への push は軽い範囲（make check-light＝make check から Go の全試験 make test を除いたもの・make e2e・make e2e-real）。フル（make check・make e2e・make e2e-real）は手動の起動の既定（gh workflow run ci.yml --ref <ブランチ>。軽い範囲は -f scope=light）。
 軽い run は PR の作業ブランチで起動せず、同じコミットを指す別のブランチで起動する（linux-ci は作業ブランチの先頭の手動の run を範囲を見ずに使うので、Go の試験なしの run が Linux の確認の成功になる）。
-フルの Go の全試験は、ジョブ go-test-part が 4 台（internal/core を 3 台・ほかを 1 台。scripts/go-test-shard.sh）に分けて回し、名前 go-test のジョブがまとめる（落ちた試験は落ちた台のログを見る）。
+フルの Go の全試験は、ジョブ go-test-part が 8 台（internal/core を 3 台・internal/cli と internal/flow を 2 台ずつ・ほかを 1 台。scripts/go-test-shard.sh）に分けて回し、名前 go-test のジョブがまとめる（落ちた試験は落ちた台のログを見る）。
 リリースの準備（release.yml）は、対象のコミットでフルが成功している（ジョブ go-test が success の run がある）ことが条件。フルが落ちたときの原因のマージの絞り方は docs/ci-full-run.md。
 Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）は、システムの impl 系フローの `linux-ci` ステップが、レビュー待ちの前に PR の先頭で CI を手動起動して結果を記録に残す（規則は `internal/flow/README.md`。宛先の `.claude-harness/linux-ci.json` で上書き）。
 出力の型の実物の確かめは make schema-real（claude・Codex の認証と費用が要るので、make check・make gate には入れない）。出力の型（core の OutputSchemas() とフローの schemas/）・

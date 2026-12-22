@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# go-test-shard.sh core <i> <n> | rest
+# go-test-shard.sh core <i> <n> | cli <i> <n> | flow <i> <n> | rest
 #
 # CI のフルの Go の全試験を台に分けて回す（ci.yml のジョブ go-test-part）。手元の make test は変えない。
-#   core <i> <n>: internal/core の最上位の試験（Test・Example・Fuzz）の名前を並べ替え、順番に n 個へ振り分けた
-#                 i 番目（1 始まり）だけを -run の完全一致で回す。1 本の -run は TEST_RUN_MAX_BYTES（既定 100000）
-#                 以下に区切り、超える分は同じ台の中で続けて回す。
-#   rest:         go list ./... から internal/core のパッケージ 1 つだけを除いた全部を回す。
+# 時間の長いパッケージ（split_names の internal/<名前>。そのパッケージ 1 つだけで、配下は含まない）は試験の名前で分ける。
+#   <名前> <i> <n>: internal/<名前> の最上位の試験（Test・Example・Fuzz）の名前を並べ替え、順番に n 個へ振り分けた
+#                   i 番目（1 始まり）だけを -run の完全一致で回す。1 本の -run は TEST_RUN_MAX_BYTES（既定 100000）
+#                   以下に区切り、超える分は同じ台の中で続けて回す。
+#   rest:           go list ./... から分けるパッケージだけを完全一致で除いた全部を回す。
 # 環境変数: GO（go の実行ファイル。既定 go）・TEST_JSON（あれば go test -json の出力をそこへ追記し、最後に
 #   scripts/test-report.sh を 1 回だけ呼ぶ）・TEST_RUN_MAX_BYTES。-race と -timeout 40m は make test と同じ。
 # 途中の 1 回が落ちても残りを回し、1 回でも落ちたら最後に非 0 で終わる。一覧の取得の失敗・空の一覧・
@@ -13,7 +14,9 @@
 set -u
 
 GO="${GO:-go}"
-core_pkg="github.com/masanami/flywheel/internal/core"
+# 試験の名前で分けるパッケージ（internal/ の直下の名前）。増やすときはここと ci.yml の matrix を揃える。
+split_names="core cli flow"
+pkg_prefix="github.com/masanami/flywheel/internal/"
 max_bytes="${TEST_RUN_MAX_BYTES:-100000}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 status=0
@@ -37,27 +40,27 @@ report() {
 	fi
 }
 
-mode="${1:-}"
-case "$mode" in
-core)
-	idx="${2:-}"
-	total="${3:-}"
-	case "$idx" in '' | *[!0-9]*) die "core の番号が数でない: '$idx'" ;; esac
-	case "$total" in '' | *[!0-9]*) die "core の台の数が数でない: '$total'" ;; esac
+usage="usage: go-test-shard.sh <$(printf '%s' "$split_names" | tr ' ' '|')> <i> <n> | rest"
+
+run_shard() { # <名前> <i> <n>
+	local name_of_pkg="$1" idx="$2" total="$3" pkg list names mine chunk name next
+	pkg="$pkg_prefix$name_of_pkg"
+	case "$idx" in '' | *[!0-9]*) die "$name_of_pkg の番号が数でない: '$idx'" ;; esac
+	case "$total" in '' | *[!0-9]*) die "$name_of_pkg の台の数が数でない: '$total'" ;; esac
 	if [ "$total" -lt 1 ] || [ "$idx" -lt 1 ] || [ "$idx" -gt "$total" ]; then
 		die "番号が範囲の外: $idx / $total"
 	fi
-	list="$("$GO" test -race -list '.*' "$core_pkg")" || die "試験の名前の一覧を取れなかった"
+	list="$("$GO" test -race -list '.*' "$pkg")" || die "試験の名前の一覧を取れなかった"
 	names="$(printf '%s\n' "$list" | grep -E '^(Test|Example|Fuzz)[^[:space:]]*$' | LC_ALL=C sort -u)"
 	[ -n "$names" ] || die "試験の名前の一覧が空"
 	mine="$(printf '%s\n' "$names" | awk -v i="$idx" -v n="$total" '(NR - 1) % n == i - 1')"
-	[ -n "$mine" ] || die "台 $idx / $total の割り当てが空"
+	[ -n "$mine" ] || die "$name_of_pkg の台 $idx / $total の割り当てが空"
 
 	[ -z "${TEST_JSON:-}" ] || : >"$TEST_JSON"
 	chunk=""
 	flush() {
 		[ -n "$chunk" ] || return 0
-		run_go_test -run "^($chunk)\$" "$core_pkg" || status=1
+		run_go_test -run "^($chunk)\$" "$pkg" || status=1
 		chunk=""
 	}
 	while IFS= read -r name; do
@@ -78,17 +81,31 @@ core)
 $mine
 EOF2
 	flush
-	;;
+}
+
+mode="${1:-}"
+case "$mode" in
 rest)
 	pkgs="$("$GO" list ./...)" || die "パッケージの一覧を取れなかった"
-	rest="$(printf '%s\n' "$pkgs" | grep -v -x -F "$core_pkg")"
-	[ -n "$rest" ] || die "internal/core 以外のパッケージが無い"
+	excluded=""
+	for split in $split_names; do
+		excluded="$excluded${excluded:+
+}$pkg_prefix$split"
+	done
+	# 改行で区切った各行が 1 つの固定文字列になり、行の全体が一致するものだけを除く（配下は残る）。
+	rest="$(printf '%s\n' "$pkgs" | grep -v -x -F "$excluded")"
+	[ -n "$rest" ] || die "分けるパッケージ以外のパッケージが無い"
 	[ -z "${TEST_JSON:-}" ] || : >"$TEST_JSON"
 	# shellcheck disable=SC2086
 	run_go_test $rest || status=1
 	;;
 *)
-	die "usage: go-test-shard.sh core <i> <n> | rest"
+	found=""
+	for split in $split_names; do
+		[ "$split" != "$mode" ] || found=1
+	done
+	[ -n "$found" ] || die "$usage"
+	run_shard "$mode" "${2:-}" "${3:-}"
 	;;
 esac
 
