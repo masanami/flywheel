@@ -86,6 +86,7 @@ func TestProvisionalReviewClass_LegacyExportsStillImport(t *testing.T) {
 	kinds := []string{"approve_plan", "answer", "proceed", "split_followup", "replan"}
 	for v := provisionalDecisionSchemaVersion; v < provisionalReviewClassSchemaVersion; v++ {
 		t.Run(strconv.Itoa(v), func(t *testing.T) {
+			t.Parallel()
 			ws := t.TempDir()
 			coretest.CreateStoreAtSchema(t, ws, v)
 			db, err := store.OpenExisting(storeDBPath(ws), ms[:v])

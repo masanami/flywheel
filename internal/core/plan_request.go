@@ -24,6 +24,9 @@ const (
 const (
 	requestSummaryKey     = "request_summary"
 	requestDifferencesKey = "request_differences"
+	// requestDecisionChangedKey は、計画の作り直しで、前の計画の版より後のオーナーの回答・差し戻しが、要求の文書で決めていたことを
+	// 変えたか（真・偽）を書く欄。無い・null・形が違う・要求の文書が無い課題の値は「記録なし」。
+	requestDecisionChangedKey = "request_decision_changed"
 )
 
 // 違う点の札（kind）。順に「入らない」「増えた」「AI が決めた」「戻しにくい」。日本語の言葉は画面が持つ。
@@ -65,10 +68,16 @@ func requestDifferencesSchema() map[string]any {
 	}
 }
 
-// relaxRequestLimits は出力の型の doc から、2 つの欄の字数と件数の上限だけを外す
-// （超過は出力ごと不正にせず、parseRequest* が欄だけを捨てる）。型と kind の一覧は変えない。
+// requestDecisionChangedSchema は出力の型の request_decision_changed。
+func requestDecisionChangedSchema() map[string]any {
+	return map[string]any{"type": []string{"boolean", "null"}}
+}
+
+// relaxRequestLimits は出力の型の doc から、2 つの欄の字数と件数の上限と、request_decision_changed の型を外す
+// （超過・形の違いは出力ごと不正にせず、parseRequest* が欄だけを捨てる）。2 つの欄の型と kind の一覧は変えない。
 func relaxRequestLimits(doc map[string]any) {
 	props := doc["properties"].(map[string]any)
+	delete(props[requestDecisionChangedKey].(map[string]any), "type")
 	delete(props[requestSummaryKey].(map[string]any), "maxLength")
 	diffs := props[requestDifferencesKey].(map[string]any)
 	delete(diffs, "maxItems")
@@ -122,14 +131,31 @@ func parseRequestDifferences(raw json.RawMessage) []RequestDifference {
 	return out
 }
 
+// parseRequestDecisionChanged は出力の request_decision_changed を読む。真・偽ならその値、
+// 無い・null・真偽でない（形が違う）なら nil（記録なし）。
+func parseRequestDecisionChanged(raw json.RawMessage) *bool {
+	var b bool
+	// null は json.Unmarshal が何もせず成功するので、偽と取り違えないよう先に除く。
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || json.Unmarshal(raw, &b) != nil {
+		return nil
+	}
+	return &b
+}
+
 // dropUnusableRequestFields は、使えない依頼の要約・違う点の欄を、出力の JSON の最上位から除く。ほかの欄は並びも値もそのまま残す。
 // 欄が無い・null の欄は「書かれていない」で、記録にも残さない。
-func dropUnusableRequestFields(spec []byte, summary, differences json.RawMessage) []byte {
+//
+// decisionChanged は、使えない値に加えて、要求の文書が無い課題（hasRequestDocument が偽）で書かれた真偽も除く
+// （区画「要求の文書」を入力に足すかと同じ判定。文書の無い課題には、変えたかを比べる元が無い）。
+func dropUnusableRequestFields(spec []byte, summary, differences, decisionChanged json.RawMessage, hasRequestDocument bool) []byte {
 	if summary != nil && parseRequestSummary(summary) == nil {
 		spec = dropRootKey(spec, requestSummaryKey)
 	}
 	if differences != nil && parseRequestDifferences(differences) == nil {
 		spec = dropRootKey(spec, requestDifferencesKey)
+	}
+	if decisionChanged != nil && (!hasRequestDocument || parseRequestDecisionChanged(decisionChanged) == nil) {
+		spec = dropRootKey(spec, requestDecisionChangedKey)
 	}
 	return spec
 }

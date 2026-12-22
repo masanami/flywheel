@@ -96,7 +96,7 @@ func TestInstructions_J2DescribesTheSpecDraftAnswersSection(t *testing.T) {
 	line := promptLine(t, promptSection(t, j2Instructions(t), "## 読むもの"), "- 「下書きづくりの答え」:")
 	requirePhrases(t, "the section bullet", line, "問い・答え・答えた者（オーナーかスーパーバイザー）", "オーナーの添え書き")
 	requirePhrases(t, "the comparison rule", j2ComparisonLine(t), "「下書きづくりの答え」のオーナー分")
-	requirePhrases(t, "the expand section", promptSection(t, j2Instructions(t), "## 足す形の呼び出し"), "request_summary・request_differences は書かない")
+	requirePhrases(t, "the expand section", promptSection(t, j2Instructions(t), "## 足す形の呼び出し"), "request_summary・request_differences・request_decision_changed は書かない")
 }
 
 // 分量の調整で縮めた文が、判断の規則を落としていない（成果の検証で同じ head の差分と根拠を参照できるようにする旨）。

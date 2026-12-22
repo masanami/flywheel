@@ -13,6 +13,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"time"
 )
 
 // priorityRank は優先度の並び順（P0→P1→P2→未設定→P3→P4）を表す整数を返す
@@ -381,6 +382,12 @@ func formatSourceBindingSection(sb *sourceBinding) string {
 // （loadHolds が id 昇順で返す）。空なら空文字列を返す（呼び出し側はこの
 // 場合データの区画を作らない＝空の区画を渡さない）。
 func formatHoldsSection(holds []Hold) string {
+	return formatHoldsSectionSince(holds, nil)
+}
+
+// formatHoldsSectionSince は formatHoldsSection に、回答が前の計画の版（prev）より後かの印を添える（J2 の計画の作り直し用）。
+// prev が nil（最初の計画）か、未回答・回答の日時が無い保留には印を付けない。
+func formatHoldsSectionSince(holds []Hold, prev *time.Time) string {
 	if len(holds) == 0 {
 		return ""
 	}
@@ -399,6 +406,9 @@ func formatHoldsSection(holds []Hold) string {
 		switch {
 		case h.Answer != nil:
 			b.WriteString(*h.Answer)
+			if m := prevPlanMark(h.AnsweredAt, prev); m != "" {
+				b.WriteString("\n回答の時期: " + m)
+			}
 			if isSupervisorAnswered(h) {
 				b.WriteString("\n回答者: スーパーバイザー（オーナーの回答ではない）")
 			}
