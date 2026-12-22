@@ -50,7 +50,7 @@ func (s *Store) recordSupervisorAnswerAs(ctx context.Context, req supervisorHand
 		if err != nil {
 			return err
 		}
-		executed, err = childQuestionTargetMayProceed(ctx, tx, ch, req.Target.TaskID)
+		executed, err = req.mayProceed(ctx, tx, ch)
 		if err != nil {
 			return err
 		}

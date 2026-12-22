@@ -87,17 +87,31 @@ const all = {
   operations: [
     { id: "O-1", challenge_id: "C-4", summary: "出す", approvable: true },
   ],
+  operation_questions: [
+    {
+      id: 7,
+      operation_id: "OP-7",
+      challenge_id: "C-9",
+      challenge_title: "完了の課題",
+      reason: "検査が落ちた",
+      raised_at: "2026-11-01T00:00:00Z",
+      answer: null,
+      closed_at: null,
+      options: [],
+    },
+  ],
   slots: [{ slot_id: "S-1", repo: "o/r" }],
   triage: [{ challenge_id: "C-7", run_id: "R-1", reason: "分類できない" }],
   stuck: [{ reason: "verifying", challenge_id: "C-8" }],
   halted_cycles: [{ cycle_id: "Y-8", end_reason: "error" }],
 };
 
-it("AC-132〜AC-143 #805: 10 種類は決まった順に並び、課題に結び付く行は課題の詳細を指す。食い違いは課題ごとに 1 行", () => {
+it("AC-132〜AC-143 #805: 11 種類は決まった順に並び、課題に結び付く行は課題の詳細を指す。食い違いは課題ごとに 1 行", () => {
   const r = rows(all);
   expect(r.map((x) => x.kind)).toEqual([...WAITING_KINDS]);
   expect(Object.fromEntries(r.map((x) => [x.kind, x.href]))).toMatchObject({
     operation: "#/a/alpha/challenges/C-4",
+    operation_question: "#/a/alpha/challenges/C-9",
     discrepancy: "#/a/alpha/challenges/C-5",
     budget: "#/a/alpha/challenges/C-6",
     triage: "#/a/alpha/challenges/C-7",
@@ -106,6 +120,33 @@ it("AC-132〜AC-143 #805: 10 種類は決まった順に並び、課題に結び
     stuck: "#/a/alpha/challenges/C-8",
   });
   expect(r.find((x) => x.kind === "slot")?.title).toBe("S-1");
+});
+
+it("上げる途中の問いは承認の行とは別の種類の 1 行で、承認の行に二重に出ない。答え済み・閉じた問いは行にしない", () => {
+  const q = (id: number, over: Record<string, unknown> = {}) => ({
+    id,
+    operation_id: `OP-${id}`,
+    challenge_id: "C-9",
+    challenge_title: "完了の課題",
+    reason: "検査が落ちた",
+    raised_at: "2026-11-01T00:00:00Z",
+    answer: null,
+    closed_at: null,
+    options: [],
+    ...over,
+  });
+  const r = rows({
+    operation_questions: [
+      q(7),
+      q(8, { answer: { option: "fix" } }),
+      q(9, { closed_at: "2026-11-02T00:00:00Z" }),
+    ],
+    operations: [],
+  });
+  expect(r.map((x) => [x.kind, x.key, x.title])).toEqual([
+    ["operation_question", "operation_question:OP-7:7", "完了の課題"],
+  ]);
+  expect(r[0]?.operationQuestion?.reason).toBe("検査が落ちた");
 });
 
 it("#1484: 更新日時だけが変わった取り込み元と、いま承認できない不可逆操作は、待ちの行にしない", () => {

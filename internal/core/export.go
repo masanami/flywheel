@@ -394,7 +394,9 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜87 の書き出しは、版 88 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜89 の書き出しは、版 90 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 89 までは supervisor_action.operation_id（NULL。反映の操作に結び付かない記録）が無い。
+	// 版 88 までは表 operation_question（反映の操作に付く問い）が無い（問いを持たない）。
 	// 版 87 までは表 completion_survey（完了の承認のアンケートの答え）が無い（答えを持たない）。
 	// 版 86 までは表 instruction_record（計画・対話の AI への指示の変更の記録）が無い（記録を持たない）。
 	// 版 86 は索引だけを足したので、版 85 の書き出しに、版 86 で補う列は無い。
@@ -417,7 +419,7 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == completionSurveySchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
+	legacy := storeVersion == supervisorActionOperationSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
@@ -440,6 +442,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			return legacy && p.version < completionSurveySchemaVersion
 		case "source_issue_close":
 			return legacy && p.version < sourceIssueCloseSchemaVersion
+		case "operation_question":
+			return legacy && p.version < operationQuestionSchemaVersion
 		}
 		return false
 	}
@@ -628,6 +632,16 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 				if _, ok := row[col]; !ok {
 					row[col] = nil
 				}
+			}
+		}
+	}
+	if legacy && p.version < supervisorActionOperationSchemaVersion {
+		for _, row := range p.tables["supervisor_action"] {
+			if row == nil {
+				continue
+			}
+			if _, ok := row["operation_id"]; !ok {
+				row["operation_id"] = nil
 			}
 		}
 	}

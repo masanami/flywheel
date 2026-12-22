@@ -635,6 +635,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 			}
 		}
 	}
+	writeOperationQuestions(&b, d.OperationQuestions)
 	fmt.Fprintf(&b, "不可逆操作:    %d 件\n", len(d.Operations))
 	for _, op := range d.Operations {
 		fmt.Fprintf(&b, "  %s %s %s [%s]", op.ID, op.Kind, op.Summary, op.State)

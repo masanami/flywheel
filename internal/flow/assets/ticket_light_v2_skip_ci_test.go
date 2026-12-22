@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// flywheel#2010（skip_ci_on_push）の範囲は標準の実装の両方の版（impl・impl-codex）と重い実装。ほかのフローの定義と、コミット・取り込みの衝突を解く指示文は変えない。
+// flywheel#2010（skip_ci_on_push）の範囲は標準の実装の両方の版（impl・impl-codex）と重い実装。ほかのフローの定義と、コミット・取り込みの衝突を解く指示文は、オーナーの回答（with.owner_note）の節を足した固定の中身から変えない。
 func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing.T) {
 	// 関門の見出しが変わっても、ほかの定義に skip_ci を渡さないことを確かめる。
 	for _, name := range []string{"impl-minimal.yaml", "merge-to-default-codex.yaml", "merge-to-default.yaml"} {
@@ -22,7 +22,7 @@ func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing
 	for name, want := range map[string]string{
 		"spec-draft-v2.yaml":       "f02dc5657bf6e9d45ef749b44356022d15d7eab1c53d6aa0047f9505389b1030",
 		"prompts/ticket-commit.md": "17f6f6b04503d1af6e98de45845e865acd6f63875b9d7ef3182fbc670fcae68e",
-		"prompts/sync-resolve.md":  "860bdffb6bddd6fb4ce398830d38ed5c91e0da65986991df207cbb07839b603a",
+		"prompts/sync-resolve.md":  "b20b84effbb870326fc71ac9c3933f9be1ba92b94eb06641e4baa6aa97f11aa4",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))
 		if got := hex.EncodeToString(sum[:]); got != want {

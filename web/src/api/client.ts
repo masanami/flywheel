@@ -42,6 +42,8 @@ import type {
   ListCardResponse,
   NeedsHumanResponse,
   NoticesResponse,
+  OperationAnswerUIRequest,
+  OperationAnswerUIResponse,
   OperationNotice,
   PassRequest,
   PassResponse,
@@ -482,6 +484,12 @@ export interface ScreenWriteApi {
     holdId: string,
     req: HoldAnswerRequest,
   ): Promise<HoldAnswerResponse>;
+  // 上げる途中の問い（操作の問い）への回答。操作は OP-<n> で指す。
+  answerOperation(
+    name: string,
+    operationId: string,
+    req: OperationAnswerUIRequest,
+  ): Promise<OperationAnswerUIResponse>;
   ingest(name: string, req: IngestRequest): Promise<IngestAcceptedResponse>;
   // side を渡せばその側だけ、渡さなければ走っているすべての側を止める。
   cycleStop(name: string, side?: CycleSideCode): Promise<CycleStopResponse>;
@@ -726,6 +734,11 @@ const screenWriteApi: ScreenWriteApi = {
       `${ws(name)}/challenges/${encodeURIComponent(challengeId)}/holds/${encodeURIComponent(holdId)}/answer`,
       req,
     ),
+  answerOperation: (name, operationId, req) =>
+    post<OperationAnswerUIResponse>(
+      `${ws(name)}/operations/${encodeURIComponent(operationId)}/answer`,
+      req,
+    ),
   ingest: (name, req) =>
     post<IngestAcceptedResponse>(`${ws(name)}/ingest`, req),
   cycleStop: (name, side) =>
@@ -830,6 +843,7 @@ export const api: ApiClient = {
   chatTranscript: (n, id, s) => impl.chatTranscript(n, id, s),
   closeIssue: (n, t) => impl.closeIssue(n, t),
   answerHold: (n, c, h, r) => impl.answerHold(n, c, h, r),
+  answerOperation: (n, o, r) => impl.answerOperation(n, o, r),
   ingest: (n, r) => impl.ingest(n, r),
   cycleStop: (n, s) => impl.cycleStop(n, s),
   settingsUpdate: (n, r) => impl.settingsUpdate(n, r),

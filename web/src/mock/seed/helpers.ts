@@ -11,6 +11,7 @@ import type {
   DirectCompletion,
   Hold,
   Operation,
+  OperationQuestion,
   PlanDetail,
   Progress,
   Requirement,
@@ -75,6 +76,8 @@ export interface MockChallenge {
   // 完了確認待ちを出る遷移で偽に戻る。
   completionDirect: boolean;
   operations: Operation[];
+  // 反映の操作に付いた問いと回答の履歴（上げる途中の問い。無ければ空）
+  operationQuestions: OperationQuestion[];
   plans: PlanDetail[];
   approvals: Approval[];
   runs: Run[];
@@ -134,6 +137,7 @@ export function mk(
     completionBrief,
     completionDirect,
     operations,
+    operationQuestions,
     plans,
     approvals,
     runs,
@@ -174,6 +178,7 @@ export function mk(
     completionBrief,
     completionDirect: completionDirect ?? false,
     operations: operations ?? [],
+    operationQuestions: operationQuestions ?? [],
     plans: plans ?? [],
     approvals: approvals ?? [],
     runs: runs ?? [],

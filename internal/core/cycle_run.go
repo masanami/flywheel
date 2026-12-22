@@ -529,6 +529,9 @@ func (s *Store) runAdvancePhase(ctx context.Context, p CyclePhase, in CycleRunIn
 				Contract:   in.Contract,
 				Trigger:    ReleaseExecTriggerCycle,
 				CycleID:    cycleID,
+				// 検査の失敗の待ちには、操作の問いを立てる前にスーパーバイザーが先に答える。
+				Judgment:      in.Invoker,
+				JudgmentCycle: jc,
 			})
 			if err != nil {
 				if r != nil && len(r.Items) > 0 {

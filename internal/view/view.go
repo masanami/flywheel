@@ -869,9 +869,11 @@ type ShowResponse struct {
 	IssueLifecycle *core.IssueLifecycle `json:"issue_lifecycle,omitempty"`
 	// ObservationGroups は変化の無かった状態確認を委譲ごとに束ねたもの（新しい順。無ければ []）。印付きの run は runs に入れない。
 	ObservationGroups []RunObservationGroup `json:"observation_groups"`
-	Operations        []Operation           `json:"operations"`
-	Pairs             []StagePair           `json:"pairs"`
-	Plans             []PlanDetail          `json:"plans"`
+	// OperationQuestions は課題の反映の操作に付いた問い（閉じたものも含む。問いの番号の昇順。無ければキーごと出さない）。
+	OperationQuestions []OperationQuestion `json:"operation_questions,omitempty"`
+	Operations         []Operation         `json:"operations"`
+	Pairs              []StagePair         `json:"pairs"`
+	Plans              []PlanDetail        `json:"plans"`
 	// ReleaseHeadChanges は承認待ちの release のうち、PR の head が J5 の検証の head から動いたものの評価
 	// （CLI の show だけが足す。GitHub を読めなかった release・head が動いていない release は載せない。無ければ出さない）。
 	ReleaseHeadChanges []ReleaseHeadChange `json:"release_head_changes,omitempty"`
@@ -909,6 +911,7 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		Holds:                FromHolds(d.Holds),
 		ObservationGroups:    FromRunObservationGroups(d.ObservationGroups),
 		Operations:           FromOperations(d.Operations),
+		OperationQuestions:   omitEmptyQuestions(FromOperationQuestions(d.OperationQuestions)),
 		Pairs:                FromPairs(core.Pairs(d.Expected, d.Actual)),
 		Plans:                FromPlans(d.Plans, d.PlanTopics, d.PlanBriefs, d.PlanTasks),
 		RequestDocument:      FromRequestDocument(d.RequestDocument),
@@ -980,4 +983,12 @@ func FromRunObservationGroups(gs []core.RunObservationGroup) []RunObservationGro
 		})
 	}
 	return out
+}
+
+// omitEmptyQuestions は問いが無いときに nil を返す（omitempty でキーごと省くため）。
+func omitEmptyQuestions(qs []OperationQuestion) []OperationQuestion {
+	if len(qs) == 0 {
+		return nil
+	}
+	return qs
 }

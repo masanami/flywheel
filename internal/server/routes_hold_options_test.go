@@ -16,6 +16,10 @@ const holdAnswerRoute = "/api/v1/workspaces/{name}/challenges/{id}/holds/{hold}/
 // 保留の回答の API を呼ばないことは、下のソースの検査が確かめる）。
 const chatPromptAnswerRoute = "/api/v1/workspaces/{name}/chat/prompts/{id}/answer"
 
+// operationAnswerRoute は、上げる途中の問い（操作の問い。保留ではない）への画面からの回答の口。判定は core の RecordOperationAnswer が行い、
+// 呼ぶのは operation_answer.go だけ（下の検査が確かめる）。
+const operationAnswerRoute = "/api/v1/workspaces/{name}/operations/{id}/answer"
+
 // coreAnswerRefs は保留の回答の API の参照。AnswerRequest は識別子の全体で照合する（view.ChatPromptAnswerRequest は別の型）。
 var coreAnswerRefs = []*regexp.Regexp{regexp.MustCompile(`ExecuteAnswer`), regexp.MustCompile(`PrepareAnswerHold`), regexp.MustCompile(`\bAnswerRequest\b`)}
 
@@ -28,13 +32,17 @@ func TestRoutesHaveNoWayToAnswerHoldByOption(t *testing.T) {
 	if len(routes) == 0 {
 		t.Fatal("経路の一覧を server.go から読めない（検査が空振りしている）")
 	}
-	found := false
+	found, opFound := false, false
 	for _, m := range routes {
 		if m[1] == holdAnswerRoute {
 			found = true
 			continue
 		}
 		if m[1] == chatPromptAnswerRoute {
+			continue
+		}
+		if m[1] == operationAnswerRoute {
+			opFound = true
 			continue
 		}
 		p := strings.ToLower(m[1])
@@ -46,6 +54,9 @@ func TestRoutesHaveNoWayToAnswerHoldByOption(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("経路 %q が server.go に無い", holdAnswerRoute)
+	}
+	if !opFound {
+		t.Errorf("経路 %q が server.go に無い", operationAnswerRoute)
 	}
 }
 
@@ -63,6 +74,10 @@ func TestServerSourcesDoNotCallCoreAnswer(t *testing.T) {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// 上げる途中の問いの回答の API を呼べるのは operation_answer.go だけ。
+		if f != "operation_answer.go" && regexp.MustCompile(`(Execute|Record|Prepare)OperationAnswer`).Match(b) {
+			t.Errorf("%s が操作の問いの回答の API を参照している。呼ぶのは operation_answer.go だけ", f)
 		}
 		if f == "hold_answer.go" {
 			continue // 画面のボタンで選ぶだけの回答の口だけが、core の回答を呼ぶ

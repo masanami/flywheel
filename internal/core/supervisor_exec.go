@@ -89,12 +89,41 @@ type supervisorHandRequest struct {
 	Decl   *AgentDeclaration
 	// LogExtra は作業ログ supervise の after に足す項目（無ければ nil）。
 	LogExtra map[string]any
+	// Operation が 0 でなければ、対処は完了の課題の、承認済みの反映の操作（その内部の番号）の上げる依頼の検査の失敗の待ちへの答え。
+	// 対処の記録と作業ログに反映の操作の ID を付け、判断の間に状態が変わっていないかは、その反映の操作が承認済みで課題が完了のままかで見る。
+	Operation int64
+}
+
+// mayProceed は、判断の間に状態が変わっていないか確かめて、手を実行してよいか。反映の操作の待ちは、その操作が承認済みで課題が完了のままのとき。
+// それ以外は、子の問い（保留を作る前）と同じ（childQuestionTargetMayProceed）。
+func (r supervisorHandRequest) mayProceed(ctx context.Context, tx *sql.Tx, ch *Challenge) (bool, error) {
+	if r.Operation != 0 {
+		return releaseWaitMayProceed(ctx, tx, ch, r.Operation)
+	}
+	return childQuestionTargetMayProceed(ctx, tx, ch, r.Target.TaskID)
+}
+
+// releaseWaitMayProceed は、完了の課題 ch の、承認済みの反映の操作 opID の検査の失敗の待ちへの手を実行してよいか
+// （課題が完了のままで、操作がその課題の承認済みの反映）。
+func releaseWaitMayProceed(ctx context.Context, tx *sql.Tx, ch *Challenge, opID int64) (bool, error) {
+	if ch.Status != StatusDone {
+		return false, nil
+	}
+	row, err := loadOperationRow(ctx, tx, opID)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return row.Kind == string(OperationKindRelease) && row.State == OperationStateApproved && formatChallengeID(row.ChallengeID) == ch.ID, nil
 }
 
 func (r supervisorHandRequest) actionInput(hand SupervisorHand, findings, note string, basis []SupervisorBasis, result SupervisorActionResult, reject SupervisorRejectReason) SupervisorActionInput {
 	in := SupervisorActionInput{
 		CycleID: r.CycleID, ChallengeID: formatChallengeID(r.Target.ChallengeID), HoldID: &r.Target.HoldID, RunID: r.RunID,
 		StopKind: r.Target.StopKind, Hand: hand, Findings: findings, Note: note, Basis: basis, Result: result, RejectReason: reject,
+		OperationID: r.Operation,
 	}
 	if r.Target.TaskID != nil {
 		in.TaskID = formatTaskID(*r.Target.TaskID)
@@ -129,6 +158,9 @@ func (s *Store) writeSupervisorAction(ctx context.Context, tx *sql.Tx, req super
 	}
 	if in.RejectReason != "" {
 		after["reject_reason"] = string(in.RejectReason)
+	}
+	if in.OperationID != 0 {
+		after["operation_id"] = formatOperationID(in.OperationID)
 	}
 	maps.Copy(after, req.LogExtra)
 	return id, rec.record("challenge", req.Target.ChallengeID, ActivityActionSupervise, nil, after)

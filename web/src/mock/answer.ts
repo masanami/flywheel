@@ -5,8 +5,59 @@ import type { ApiClient } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { MockContext } from "./context.ts";
 
-export function answerMock(ctx: MockContext): Pick<ApiClient, "answerHold"> {
+export function answerMock(
+  ctx: MockContext,
+): Pick<ApiClient, "answerHold" | "answerOperation"> {
   return {
+    // 上げる途中の問いへの回答（POST …/operations/{id}/answer）。本物の core の断り方を写す
+    // （問いが無い 404 → 答え済み 400 → 問いの番号の食い違い 409 → 知らない選択肢 400 → 必須の文が空 400）。
+    async answerOperation(name, operationId, req) {
+      await ctx.wait();
+      const m = ctx
+        .wsOf(name)
+        .items.find((i) =>
+          i.operationQuestions.some((q) => q.operation_id === operationId),
+        );
+      const q = m?.operationQuestions.find(
+        (x) => x.operation_id === operationId && x.closed_at === null,
+      );
+      if (m === undefined || q === undefined) {
+        throw new ApiError("not_found", "答えられる問いがありません", 404);
+      }
+      if (q.answer !== null) {
+        // 本物の口の本文（core の英語の文が、そのまま message に入る）。
+        throw new ApiError(
+          "validation_failed",
+          `core: validation failed: the question of ${operationId} is already answered (${q.answer.option})`,
+          400,
+        );
+      }
+      if (req.question_id !== q.id) {
+        throw new ApiError("conflict", "問いが変わりました", 409);
+      }
+      const opt = q.options.find((o) => o.id === req.option);
+      if (opt === undefined) {
+        throw new ApiError("validation_failed", "その選択肢はありません", 400);
+      }
+      const text = req.text ?? "";
+      if (opt.id === "retry" && text.trim() === "") {
+        throw new ApiError("validation_failed", "回答の文が要ります", 400);
+      }
+      q.answer = {
+        answered_at: new Date().toISOString(),
+        answered_by: "owner",
+        channel: "ui",
+        option: opt.id,
+        relay_quote: null,
+        relay_session: null,
+        text,
+        verification: "none",
+      };
+      return {
+        question: { ...q },
+        release: { challenge_id: m.c.id, started: true },
+      };
+    },
     async answerHold(name, challengeId, holdId, req) {
       await ctx.wait();
       if (req.check === "") {

@@ -111,6 +111,9 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		args = append(args,
 			"--input", "artifact_ref="+f.ArtifactRef,
 			"--input", "challenge_id="+challengeID)
+		if f.OwnerNote != "" {
+			args = append(args, "--input", "owner_note="+f.OwnerNote)
+		}
 		return append(appendKeepOpenIssue(appendChallengeIssue(appendPrimaryEngine(args, f), f), f), mergeToDefaultFlowName), nil
 	case contractCmdSpec:
 		sp := f.Spec
@@ -156,6 +159,9 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		}
 		if f.ApprovedRef != "" {
 			args = append(args, "--approved-ref", f.ApprovedRef)
+		}
+		if f.Answer.AnsweredBy != "" {
+			args = append(args, "--answered-by", f.Answer.AnsweredBy)
 		}
 		return append(args, f.RunID), nil
 	}

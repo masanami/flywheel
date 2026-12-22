@@ -20,6 +20,7 @@ inputs:
   artifact_ref: { type: string, required: true }   # PR の URL か、統合ブランチの名前（§5.6.3）
   challenge_id: { type: string }                   # 作る PR の本文に書くだけ（名前の鍵にしない）
   challenge_issue: { type: integer }               # 課題の取り込み元の Issue。作る PR の本文に Closes #N を必ず書く（本文が Closes: なし なら書かない）
+  owner_note: { type: string }                     # 上げ直すときに core が渡す、この課題の上げる途中の問いとオーナーの回答の組（古い順。省略したら空で、いまと同じ）。衝突を直すステップと検査の失敗を直すステップへ渡す
   keep_open_issue: { type: integer }               # 範囲が一部だけの課題の取り込み元の Issue。昇格の PR の本文に Closes を書かず Refs #N を書く
 models:
   main: gpt-6.3-astra
@@ -117,7 +118,7 @@ steps:
     model: $models.main
     effort: $efforts.main
     session: new                                    # 引き継ぐ実装のセッションが無い
-    with: { base: $steps.adopt.base }
+    with: { base: $steps.adopt.base, owner_note: $inputs.owner_note }
     output: schemas/sync-resolve-result.json
     budget_usd: 4
     timeout: 30m
@@ -187,7 +188,7 @@ steps:
     requested_action: 昇格前の検査が落ちた（落ちた出力の末尾は、この待ちの詳細）。main の取り込みで試験が食い違った、など変更の中身が原因なら fix（落ちた出力を付けて、統合ブランチの作業ツリーを直すステップへ回す。直したコミットは検査が通った後にだけ push する。回数の上限 2）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（昇格前の検査だけを回し直す。回数の上限 2）。やめるなら abort（失敗で終える）
     inputs: [fix, rerun, abort]
     on:
-      fix: { goto: promotion-fix, with: { failure: $steps.promotion-gate.failure_excerpt },
+      fix: { goto: promotion-fix, with: { failure: $steps.promotion-gate.failure_excerpt, note: $gate.note, note_source: $gate.channel }, note: optional,
              limit: promotion_fix, exhausted: { fail: promotion_gate_red } }
       rerun: { goto: promotion-gate, with: { detail: "昇格前の検査だけを回し直した。" }, limit: promotion_rerun, exhausted: { fail: promotion_gate_rerun_exhausted } }
       abort: { fail: promotion_gate_red }
@@ -199,7 +200,7 @@ steps:
     model: $models.main
     effort: $efforts.main
     session: new                                    # 引き継ぐ実装のセッションが無い
-    with: { base: $steps.adopt.base, failure: $edge.failure }
+    with: { base: $steps.adopt.base, failure: $edge.failure, note: $edge.note, note_source: $edge.note_source, owner_note: $inputs.owner_note }
     output: schemas/promotion-fix-result.json
     budget_usd: 4
     timeout: 30m
@@ -266,7 +267,7 @@ steps:
     requested_action: Linux の CI が落ちた（run の URL と失敗したログの末尾は、この待ちの詳細）。変更の中身が原因なら fix（失敗したログを付けて、統合ブランチの作業ツリーを直すステップへ回す。直した後は昇格前の検査・push・Linux の CI をもう一度通る。回数の上限 2。昇格前の検査の直しと合計）。変更と関係しない原因（機械が混んでいた・不安定な試験）と読めるなら rerun（Linux の CI を新しく起動して回し直す。回数の上限 2）。やめるなら abort（main へ入れずに失敗で終える）
     inputs: [fix, rerun, abort]
     on:
-      fix: { goto: promotion-fix, with: { failure: $steps.linux-ci.failure_log_excerpt },
+      fix: { goto: promotion-fix, with: { failure: $steps.linux-ci.failure_log_excerpt, note: $gate.note, note_source: $gate.channel }, note: optional,
              limit: promotion_fix, exhausted: { fail: linux_ci_red } }
       rerun: { goto: linux-ci, limit: linux_ci_rerun, exhausted: { fail: linux_ci_rerun_exhausted } }
       abort: { fail: linux_ci_red }
@@ -306,7 +307,7 @@ steps:
     model: $models.main
     effort: $efforts.main
     session: new
-    with: { base: $steps.adopt.base }
+    with: { base: $steps.adopt.base, owner_note: $inputs.owner_note }
     output: schemas/sync-resolve-result.json
     budget_usd: 4
     timeout: 30m

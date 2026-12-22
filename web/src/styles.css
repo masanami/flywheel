@@ -1791,3 +1791,20 @@ details.detail-section > summary {
 .chat-session-meta .chat-session-actions {
   flex: none;
 }
+
+/* 上げる途中の問い。長い理由や検査の出力が、狭い画面でも枠からはみ出さない（文字のまま折り返す）。 */
+.operation-question,
+.operation-question-reason,
+.operation-question-history-item {
+  min-width: 0;
+  max-width: 100%;
+}
+.operation-question-reason {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.operation-question textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+}

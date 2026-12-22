@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -189,7 +190,7 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 			return err
 		}
 		// 完了でない課題の上げる依頼が、終わりの状態を返した（flywheel が取り消した応答は、この関数へ来ない）。
-		return s.holdReflectEnded(ctx, rep)
+		return s.holdReflectEnded(ctx, rep, connector)
 	}
 	switch rep.State {
 	case ContractStateSucceeded:
@@ -537,6 +538,10 @@ func (s *Store) pollOneBody(ctx context.Context, in ContractPollInput, row *cont
 		if gateHold != 0 {
 			return s.resolveOwnerGate(ctx, in, row, connector, binding, planVersion, cycleID, gateHold)
 		}
+		// 完了の前の上げる依頼の待ちが、文つきの「直す」を受け取らないときは、文を捨てて再開せず、依頼を取り消す（回答は保留に残り、上げ直す依頼の owner_note に入る）。
+		if crep, handled, err := s.cancelReflectForFixNote(ctx, in, row, connector, binding, planVersion, cycleID); err != nil || handled {
+			return crep, err
+		}
 		a, ok, err := s.loadContractAnswer(ctx, row, func(answer contractAnswer) error {
 			// 答えを返すと決める（結び付きを外す）前に、resume の引数を埋められることを確かめる（埋められないまま答えを失わない）。
 			// 答えが無い状態の確認（status）では resume の引数を確かめない（取り込み元を要するのが resume だけの宣言でも状態を読める）。
@@ -797,12 +802,12 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 // 古い保留の答えは返さない。
 func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, check func(answer contractAnswer) error) (answer contractAnswer, resume bool, err error) {
 	var holdID int64
-	var a, chosen, rawOpts sql.NullString
+	var a, chosen, rawOpts, by, channel, verification sql.NullString
 	found := false
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		qerr := tx.QueryRowContext(ctx,
-			`SELECT h.id, h.answer, h.answer_option, h.options FROM contract_run k JOIN hold h ON h.id = k.wait_hold_id JOIN challenge c ON c.id = k.challenge_id
-			 WHERE k.id = ? AND k.state = 'waiting' AND c.status IN ('in_progress', 'awaiting_human') AND h.answered_at IS NOT NULL`, row.ID).Scan(&holdID, &a, &chosen, &rawOpts)
+			`SELECT h.id, h.answer, h.answer_option, h.options, h.answered_by, h.answered_channel, h.answered_verification FROM contract_run k JOIN hold h ON h.id = k.wait_hold_id JOIN challenge c ON c.id = k.challenge_id
+			 WHERE k.id = ? AND k.state = 'waiting' AND c.status IN ('in_progress', 'awaiting_human') AND h.answered_at IS NOT NULL`, row.ID).Scan(&holdID, &a, &chosen, &rawOpts, &by, &channel, &verification)
 		if errors.Is(qerr, sql.ErrNoRows) {
 			return nil
 		}
@@ -822,6 +827,7 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 		return contractAnswer{}, false, err
 	}
 	given.HoldID = holdID
+	given.AnsweredBy = holdAnsweredBy(by, channel, verification)
 	// resume では解けない求め（terminal）への答えは接続ツールへ返さない。結び付きだけを外し（同じ答えで周ごとに
 	// 読み直さない）、状態の確認（status）で run の進みを読み直す。
 	terminal := resolvableByTerminal(row.RequestedResolvableBy)
@@ -847,6 +853,22 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 		return nil
 	})
 	return answer, resume, classifyReadWriteErr(err)
+}
+
+// holdAnsweredBy は、保留の回答の列（回答した者・経路・本人確認）から、resume の `--answered-by` に渡す出どころを決める。
+// スーパーバイザーが閉じた記録なら supervisor、オーナーの経路（ownerAnswerChannels）でスーパーバイザー以外が答えたなら owner-hold、
+// 列が欠けている・どちらにも当たらない記録は空（不明）。回答の文の中身では決めない。
+func holdAnsweredBy(by, channel, verification sql.NullString) string {
+	if !by.Valid || !channel.Valid {
+		return ""
+	}
+	if verification.Valid && isSupervisorAnswerColumns(by.String, channel.String, verification.String) {
+		return contractAnsweredBySupervisor
+	}
+	if slices.Contains(ownerAnswerChannels, Channel(channel.String)) && by.String != supervisorActorName {
+		return contractAnsweredByOwner
+	}
+	return ""
 }
 
 // cancelOverBudget は契約の累計の費用が、課題の実装の枠とレビュー対応の枠の残りの合計（run の上限額）を上回ったとき

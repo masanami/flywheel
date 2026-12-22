@@ -13,6 +13,7 @@ export const WAITING_KINDS = [
   "plan_approval",
   "completion_approval",
   "operation",
+  "operation_question",
   "answer",
   "discrepancy",
   "budget",
@@ -27,6 +28,7 @@ export const WAITING_LABELS: Record<WaitingKind, string> = {
   plan_approval: "計画の承認",
   completion_approval: COMPLETION_CHECK_LABEL,
   operation: "不可逆操作の承認",
+  operation_question: "上げる途中の問い",
   answer: "回答",
   discrepancy: "取り込み元の確認",
   budget: "予算の増額",
@@ -104,6 +106,10 @@ export function waitingEntries(nh: StatusNeedsHuman) {
     completion_approval: inState("awaiting_completion_approval"),
     answer: inState("awaiting_human"),
     operation: nh.operations.filter((o) => o.approvable),
+    // 承認済みの反映の操作に付いた問い。承認の行（operation）とは別の種類で、同じ操作を二重に数えない。
+    operation_question: (nh.operation_questions ?? []).filter(
+      (q) => q.answer === null && q.closed_at === null,
+    ),
     discrepancy: nh.discrepancies.filter((d) => {
       if (d.cycle_only || d.notification_only || seen.has(d.challenge_id))
         return false;
@@ -126,6 +132,7 @@ export function waitingCounts(nh: StatusNeedsHuman): WaitingCounts {
     completion_approval: entries.completion_approval.length,
     answer: entries.answer.length,
     operation: entries.operation.length,
+    operation_question: entries.operation_question.length,
     discrepancy: entries.discrepancy.length,
     budget: entries.budget.length,
     triage: entries.triage.length,

@@ -68,6 +68,8 @@ type SupervisorAction struct {
 	PlanVersion *int64
 	// Recommendation はオーナーへ上げるときの推奨。止まり方が plan_approval の escalate の記録だけが書く（ほかは空文字。保留の道の推奨は保留の supervisor_recommendation に残す）。
 	Recommendation string
+	// OperationID は、完了の課題の承認済みの反映の操作（"OP-<n>"）の上げる依頼の検査の失敗の待ちへ答えた記録だけが持つ。ほかは nil。
+	OperationID *string
 }
 
 // SupervisorActionInput は recordSupervisorAction の入力。ID の文字列は、課題 "C-<n>"・タスク "T-<n>"・run "R-<n>"。
@@ -91,6 +93,8 @@ type SupervisorActionInput struct {
 	PlanVersion *int64
 	// Recommendation は止まり方が plan_approval の escalate のときだけ書く（ほかは空）。
 	Recommendation string
+	// OperationID は反映の操作の内部の番号。0 は結び付かない（NULL）。
+	OperationID int64
 }
 
 // SupervisorActionCountQuery は countSupervisorActions の条件。
@@ -233,11 +237,15 @@ func insertSupervisorAction(ctx context.Context, tx *sql.Tx, at time.Time, in Su
 	if in.HoldID != nil {
 		holdID = *in.HoldID
 	}
+	var operationID any
+	if in.OperationID != 0 {
+		operationID = in.OperationID
+	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions, plan_version, recommendation)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions, plan_version, recommendation, operation_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		cycleID, cid, taskID, holdID, runID, string(in.StopKind), emptyAsNull(string(in.Hand)), in.Findings, in.Note, string(basisJSON), conditions,
-		string(in.Result), emptyAsNull(string(in.RejectReason)), formatTimestamp(at), questions, planVersion, in.Recommendation)
+		string(in.Result), emptyAsNull(string(in.RejectReason)), formatTimestamp(at), questions, planVersion, in.Recommendation, operationID)
 	if err != nil {
 		return 0, err
 	}
@@ -295,7 +303,7 @@ func (s *Store) recordSupervisorAction(ctx context.Context, in SupervisorActionI
 	return out, err
 }
 
-const supervisorActionColumns = `id, cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions, plan_version, recommendation`
+const supervisorActionColumns = `id, cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions, plan_version, recommendation, operation_id`
 
 func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]SupervisorAction, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT `+supervisorActionColumns+` FROM supervisor_action `+where+` ORDER BY id ASC`, args...)
@@ -311,9 +319,9 @@ func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args 
 			taskID, holdID, runID                  sql.NullInt64
 			hand, conditions, rejection, questions sql.NullString
 			kind, basis, result, at                string
-			planVersion                            sql.NullInt64
+			planVersion, operationID               sql.NullInt64
 		)
-		if err := rows.Scan(&a.ID, &cycleNum, &cid, &taskID, &holdID, &runID, &kind, &hand, &a.Findings, &a.Note, &basis, &conditions, &result, &rejection, &at, &questions, &planVersion, &a.Recommendation); err != nil {
+		if err := rows.Scan(&a.ID, &cycleNum, &cid, &taskID, &holdID, &runID, &kind, &hand, &a.Findings, &a.Note, &basis, &conditions, &result, &rejection, &at, &questions, &planVersion, &a.Recommendation, &operationID); err != nil {
 			return nil, err
 		}
 		a.CycleID = formatCycleID(cycleNum)
@@ -331,6 +339,10 @@ func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args 
 			a.RunID = &v
 		}
 		a.StopKind = StopKind(kind)
+		if operationID.Valid {
+			v := formatOperationID(operationID.Int64)
+			a.OperationID = &v
+		}
 		if planVersion.Valid {
 			v := planVersion.Int64
 			a.PlanVersion = &v
@@ -368,9 +380,14 @@ func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args 
 // lastOwnerAnswerAt は課題の最後のオーナーの回答の時刻（回答した者が supervisor でない回答済みの保留の、最大の回答時刻）。無ければ ""。
 func lastOwnerAnswerAt(ctx context.Context, tx *sql.Tx, challengeID int64) (string, error) {
 	var at sql.NullString
+	// 保留への回答と、反映の操作の問い（operation_question）への回答（上げる依頼の検査の失敗の待ち。スーパーバイザーは記録しない）の両方を数える。
 	if err := tx.QueryRowContext(ctx,
-		`SELECT MAX(answered_at) FROM hold WHERE challenge_id = ? AND answered_at IS NOT NULL AND COALESCE(answered_by, '') <> ?`,
-		challengeID, supervisorActorName).Scan(&at); err != nil {
+		`SELECT MAX(at) FROM (
+			SELECT answered_at AS at FROM hold WHERE challenge_id = ? AND answered_at IS NOT NULL AND COALESCE(answered_by, '') <> ?
+			UNION ALL
+			SELECT q.answered_at FROM operation_question q JOIN operation o ON o.id = q.operation_id
+			WHERE o.challenge_id = ? AND q.answered_at IS NOT NULL AND COALESCE(q.answered_by, '') <> ?)`,
+		challengeID, supervisorActorName, challengeID, supervisorActorName).Scan(&at); err != nil {
 		return "", err
 	}
 	return at.String, nil

@@ -497,6 +497,8 @@ type done struct {
 	note     *string
 	// approvedRef は resume の --approved-ref（空は「無い」）。$gate.approved_ref は、添えられていなければ空の文字列に解決する。
 	approvedRef string
+	// channel は resume の経路（tty / non-tty / owner-hold / supervisor）。$gate.channel は、添え書きの出どころを渡すために使う。
+	channel string
 }
 
 func (e *Engine) resolve(st *runstate.State, u *runstate.Unit, step *workflow.Step, t *workflow.Transition, cur done, tr *runstate.Transition) error {
@@ -617,6 +619,9 @@ func value(st *runstate.State, cur done, edge map[string]json.RawMessage, v work
 	case workflow.RefGate:
 		if r.Name == workflow.GateApprovedRef {
 			return json.Marshal(cur.approvedRef)
+		}
+		if r.Name == workflow.GateChannel {
+			return json.Marshal(cur.channel)
 		}
 		if cur.note == nil {
 			return nil, fmt.Errorf("%s: no note was given when the gate was resolved", r.Raw)

@@ -180,6 +180,9 @@ export function createMockApi(
       goals: name === "alpha" && id === "C-28" ? [alphaGoal("G-1")] : [],
       holds: m.holds,
       operations: m.operations,
+      ...(m.operationQuestions.length > 0
+        ? { operation_questions: m.operationQuestions }
+        : {}),
       plans: m.plans,
       // 印付きの確認（変化の無かった状態確認）は、本物と同じく runs に入れず、委譲ごとの束にする。
       observation_groups: observationGroupsOf(m.runs),
