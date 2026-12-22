@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -119,9 +121,9 @@ func TestCIManualRunDefaultsToFullAndOnlyTheSameScopeCancelsIt(t *testing.T) {
 	}
 }
 
-// 分けたジョブ go-test-part は、internal/core の 3 台とそれ以外の 1 台を fail-fast なしで並べ、台ごとの
-// artifact に go test -json の出力を失敗しても残す。
-func TestCIGoTestPartShardsCoreIntoThreeAndRunsTheRestOnOne(t *testing.T) {
+// 分けたジョブ go-test-part は、internal/core の 3 台・internal/cli と internal/flow の 2 台ずつ・残りの 1 台を
+// fail-fast なしで並べ、台ごとの artifact に go test -json の出力を失敗しても残す。
+func TestCIGoTestPartShardsSlowPackagesAndRunsTheRestOnOne(t *testing.T) {
 	t.Parallel()
 	job := readWorkflow(t, "ci.yml").Jobs["go-test-part"]
 	if job.Strategy.FailFast == nil || *job.Strategy.FailFast {
@@ -133,7 +135,7 @@ func TestCIGoTestPartShardsCoreIntoThreeAndRunsTheRestOnOne(t *testing.T) {
 		args = append(args, row["args"])
 		names[row["name"]] = true
 	}
-	if got, want := strings.Join(args, "|"), "core 1 3|core 2 3|core 3 3|rest"; got != want {
+	if got, want := strings.Join(args, "|"), "core 1 3|core 2 3|core 3 3|cli 1 2|cli 2 2|flow 1 2|flow 2 2|rest"; got != want {
 		t.Errorf("matrix args = %q, want %q", got, want)
 	}
 	if len(names) != len(args) {
@@ -179,16 +181,58 @@ func TestCIGoTestJobAggregatesTheShards(t *testing.T) {
 	}
 }
 
-// 分けた台が、go list ./... の全パッケージのどれかで回ることを、台のスクリプトの割り当てで確かめる（rest は core 以外の全部）。
+// 分けた台が、go list ./... の全パッケージのどれかで回ることを確かめる。rest が実際のパッケージの一覧から除く
+// ものは、matrix に 1 から n までの台が欠けず重ならず揃っていなければならない。
 func TestCIEveryPackageRunsInSomeShard(t *testing.T) {
 	t.Parallel()
 	script, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "go-test-shard.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`grep -v -x -F "$core_pkg"`, "-race -timeout 40m"} {
-		if !strings.Contains(string(script), want) {
-			t.Errorf("go-test-shard.sh lacks %q", want)
+	if !strings.Contains(string(script), "-race -timeout 40m") {
+		t.Error("go-test-shard.sh lacks -race -timeout 40m")
+	}
+
+	list := exec.Command("go", "list", "./...")
+	list.Dir = repoRoot(t)
+	out, err := list.Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	all := strings.Fields(string(out))
+	ran := restPackages(t, string(out))
+	const prefix = "github.com/masanami/flywheel/internal/"
+	var excluded []string
+	for _, p := range all {
+		if !ran[p] {
+			excluded = append(excluded, strings.TrimPrefix(p, prefix))
 		}
+	}
+	sort.Strings(excluded)
+	if got := strings.Join(excluded, ","); got != "cli,core,flow" {
+		t.Fatalf("rest excludes %q, want exactly cli,core,flow", got)
+	}
+
+	shards := map[string][]string{}
+	for _, row := range readWorkflow(t, "ci.yml").Jobs["go-test-part"].Strategy.Matrix.Include {
+		if f := strings.Fields(row["args"]); len(f) == 3 {
+			shards[f[0]] = append(shards[f[0]], f[1]+"/"+f[2])
+		} else if row["args"] != "rest" {
+			t.Errorf("unexpected matrix args %q", row["args"])
+		}
+	}
+	for _, name := range excluded {
+		var want []string
+		for i := 1; i <= len(shards[name]); i++ {
+			want = append(want, fmt.Sprintf("%d/%d", i, len(shards[name])))
+		}
+		got := append([]string(nil), shards[name]...)
+		sort.Strings(got)
+		if len(want) == 0 || strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("shards of %s = %v, want 1..n without gaps or duplicates", name, got)
+		}
+	}
+	if len(shards) != len(excluded) {
+		t.Errorf("matrix splits %v, want exactly the packages excluded from rest %v", shards, excluded)
 	}
 }
