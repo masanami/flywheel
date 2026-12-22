@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ProvisionalCorrectionSectionLabel は J2 の入力で、仮決めの直しを渡すデータの区画の名前。
@@ -106,13 +107,17 @@ func (n *provisionalCorrectionNote) signature() string {
 	return strings.Join(ids, ",")
 }
 
-// formatProvisionalCorrectionSection は J2 の入力の区画「仮決めの直し」の本文。
-func formatProvisionalCorrectionSection(n *provisionalCorrectionNote) string {
+// formatProvisionalCorrectionSectionSince は J2 の入力の区画「仮決めの直し」の本文。各直しが前の計画の版（prev）より後かの印を添える。prev が nil（最初の計画）なら印を付けない。
+func formatProvisionalCorrectionSectionSince(n *provisionalCorrectionNote, prev *time.Time) string {
 	var b strings.Builder
 	b.WriteString("オーナーが、SV（スーパーバイザー）の仮決めを直した。直しはオーナーの決定であり、前の計画・SV が決めたことと食い違う点は直しに従う。" +
 		"この課題の計画を、直しに合わせて作り直す。\n")
 	for i, d := range n.Items {
-		fmt.Fprintf(&b, "\n%d. %s（種類: %s）\n", i+1, d.ID, d.Kind)
+		mark := ""
+		if m := prevPlanMark(d.ConfirmedAt, prev); m != "" {
+			mark = "。直した時期: " + m
+		}
+		fmt.Fprintf(&b, "\n%d. %s（種類: %s%s）\n", i+1, d.ID, d.Kind, mark)
 		b.WriteString("問い:\n" + strings.Join(d.Questions, "\n") + "\n")
 		b.WriteString("SV が決めたこと:\n" + d.Decision + "\n")
 		text := ""

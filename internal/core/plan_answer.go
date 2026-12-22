@@ -522,8 +522,15 @@ func loadPlanAnswersSection(ctx context.Context, tx *sql.Tx, cid int64) (string,
 		return "", err
 	}
 
+	var latest int64
+	for _, p := range plans {
+		if p.version > latest {
+			latest = p.version
+		}
+	}
 	var b strings.Builder
-	b.WriteString("人間が前の版の計画の問いに答えた内容。人間の決定であり、「推奨と違う」答えと文の答えは新しい計画に反映する。\n\n")
+	b.WriteString("人間が前の版の計画の問いに答えた内容。人間の決定であり、「推奨と違う」答えと文の答えは新しい計画に反映する。" +
+		"各版の見出しの印は、その版が最新の計画の版か（" + afterPrevPlanMark + "＝最新の版への答え）、それより前の版か（" + beforePrevPlanMark + "）を示す。\n\n")
 	has := false
 	for _, p := range plans {
 		var spec *string
@@ -546,7 +553,11 @@ func loadPlanAnswersSection(ctx context.Context, tx *sql.Tx, cid int64) (string,
 		for _, a := range answers {
 			byQ[a.QuestionNumber] = a
 		}
-		fmt.Fprintf(&b, "計画の版 %d の問いと答え:\n", p.version)
+		mark := beforePrevPlanMark
+		if p.version == latest {
+			mark = afterPrevPlanMark
+		}
+		fmt.Fprintf(&b, "計画の版 %d の問いと答え（%s）:\n", p.version, mark)
 		for _, q := range view.Questions {
 			fmt.Fprintf(&b, "\nQ%d. %s\n", q.Number, oneLine(q.Text))
 			for j, o := range q.Options {

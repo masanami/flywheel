@@ -12,6 +12,7 @@ import { App } from "../../App.tsx";
 import type {
   BeforeStartChange,
   BeforeStartMetricsResponse,
+  BeforeStartReference,
   BeforeStartSide,
 } from "../../api/types.gen.ts";
 import { LOADING_TEXT } from "../../labels.ts";
@@ -27,12 +28,27 @@ const URL_BS = "/api/v1/workspaces/alpha/before-start-metrics";
 const URL_FLOWS = "/api/v1/workspaces/alpha/flows";
 const URL_METRICS = "/api/v1/workspaces/alpha/flow-metrics";
 
+const NO_REFERENCE: BeforeStartReference = {
+  chat_cost_usd: null,
+  criteria_count: null,
+  criteria_per_request_item: null,
+  decision_changes: null,
+  draft_and_plan_cost_usd: null,
+  draft_attempts: null,
+  draft_questions: null,
+  plan_rejections: null,
+  replans: null,
+  request_differences: null,
+  wait_hours: null,
+};
+
 const side = (
   count: number,
   good = 0,
   fair = 0,
   poor = 0,
   reasons: Partial<BeforeStartSide["reasons"]> = {},
+  reference: Partial<BeforeStartReference> = {},
 ): BeforeStartSide => ({
   answered: good + fair + poor,
   count,
@@ -46,6 +62,7 @@ const side = (
     wrong_direction: 0,
     ...reasons,
   },
+  reference: { ...NO_REFERENCE, ...reference },
 });
 
 const change = (
@@ -332,4 +349,151 @@ it("選び直して応答が届くまでは、前の変更の集計を残さず�
     (within(root).getByTestId("before-start-select") as HTMLSelectElement)
       .value,
   ).toBe("2026-12-12");
+});
+
+// ---- 参考の数字（S2）----
+
+const refCells = (root: HTMLElement, key: string) =>
+  [
+    ...within(root)
+      .getByTestId(`before-start-reference-${key}`)
+      .querySelectorAll("td"),
+  ].map((c) => c.textContent);
+
+async function openReference(
+  before: Partial<BeforeStartReference>,
+  after: Partial<BeforeStartReference>,
+) {
+  const { root } = await open(
+    {
+      [URL_BS]: response(
+        0,
+        side(12, 0, 0, 0, {}, before),
+        side(12, 0, 0, 0, {}, after),
+      ),
+    },
+    "#/a/alpha/flows?tab=compare&eval=before-start",
+  );
+  const table = await within(root).findByTestId("before-start-reference-table");
+  return { root, table };
+}
+
+it("参考の数字: アンケートの表の下に 11 行が、要求・仕様の下書き・計画・全体の順で、前・後・変化の列で並ぶ", async () => {
+  const { root, table } = await openReference(
+    { replans: 1.2, wait_hours: 5 },
+    { replans: 0.8, wait_hours: 6 },
+  );
+  const survey = within(root).getByTestId("before-start-table");
+  expect(
+    survey.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(root).getByText("参考の数字")).toBeTruthy();
+  const keys = [...table.querySelectorAll("tr[data-testid]")].map((r) =>
+    r.getAttribute("data-testid"),
+  );
+  expect(keys).toEqual(
+    [
+      "decision_changes",
+      "chat_cost_usd",
+      "criteria_count",
+      "criteria_per_request_item",
+      "draft_attempts",
+      "draft_questions",
+      "request_differences",
+      "replans",
+      "plan_rejections",
+      "draft_and_plan_cost_usd",
+      "wait_hours",
+    ].map((k) => `before-start-reference-${k}`),
+  );
+  const groups = [...table.querySelectorAll("tbody th[scope=rowgroup]")].map(
+    (h) => h.textContent,
+  );
+  expect(groups).toEqual(["要求", "仕様の下書き", "計画", "全体"]);
+  expect(
+    [...table.querySelectorAll("thead th")].map((h) => h.textContent),
+  ).toEqual(["", "前", "後", "変化"]);
+  expect(refCells(table, "replans")).toEqual(["1.2 回", "0.8 回", "↓33%"]);
+  expect(refCells(table, "wait_hours")).toEqual([
+    "5.0 時間",
+    "6.0 時間",
+    "↑20%",
+  ]);
+});
+
+it("参考の数字: 「—」と 0 が見分けられ、変化は増えた・減った・変化なし・前が 0 の場合が決まりどおりに出る", async () => {
+  const { table } = await openReference(
+    {
+      decision_changes: 0,
+      draft_attempts: 0,
+      draft_questions: 2,
+      plan_rejections: 0,
+      replans: 4,
+      request_differences: 3,
+      criteria_count: null,
+    },
+    {
+      decision_changes: 0,
+      draft_attempts: 2,
+      draft_questions: null,
+      plan_rejections: 1,
+      replans: 6,
+      request_differences: 1,
+      criteria_count: 5,
+    },
+  );
+  // 0 は「0.0 回」、記録なしは「—」。
+  expect(refCells(table, "decision_changes")).toEqual([
+    "0.0 回",
+    "0.0 回",
+    "変化なし",
+  ]);
+  expect(refCells(table, "chat_cost_usd")).toEqual(["—", "—", "—"]);
+  expect(refCells(table, "criteria_count")).toEqual(["—", "5.0 件", "—"]);
+  expect(refCells(table, "draft_questions")).toEqual(["2.0 件", "—", "—"]);
+  // 前が 0 で後が 0 でない → 割合は「—」。
+  expect(refCells(table, "draft_attempts")).toEqual(["0.0 回", "2.0 回", "—"]);
+  expect(refCells(table, "plan_rejections")).toEqual(["0.0 回", "1.0 回", "—"]);
+  expect(refCells(table, "replans")).toEqual(["4.0 回", "6.0 回", "↑50%"]);
+  expect(refCells(table, "request_differences")).toEqual([
+    "3.0 件",
+    "1.0 件",
+    "↓67%",
+  ]);
+  // 矢印は、読み上げの道具にも増えた・減ったが伝わる。
+  const up = within(table)
+    .getByTestId("before-start-reference-replans")
+    .querySelector("[role=img]");
+  expect(up?.getAttribute("aria-label")).toBe("増えた");
+  const down = within(table)
+    .getByTestId("before-start-reference-request_differences")
+    .querySelector("[role=img]");
+  expect(down?.getAttribute("aria-label")).toBe("減った");
+});
+
+it("参考の数字: 添える文と、待機時間に含むものの説明が出て、良い・悪いの色の指定は付かない", async () => {
+  const { root, table } = await openReference({}, {});
+  expect(
+    within(root).getByTestId("before-start-reference-note").textContent,
+  ).toBe(
+    "課題の難しさでも変わるので、良し悪しはアンケートと合わせて見てください",
+  );
+  expect(
+    within(table).getByTestId("before-start-reference-wait-note").textContent,
+  ).toContain("オーナーの返事を待った時間や、PC が止まっていた時間も含みます");
+  expect(table.querySelector("[style], [class]")).toBeNull();
+});
+
+it("参考の数字: 変更が 1 つも無いときは、参考の数字も出さない", async () => {
+  const { root } = await open(
+    { [URL_BS]: EMPTY },
+    "#/a/alpha/flows?tab=compare&eval=before-start",
+  );
+  await within(root).findByTestId("before-start-empty");
+  expect(within(root).queryByTestId("before-start-reference-table")).toBeNull();
+});
+
+it("参考の数字: 浮動小数の誤差があっても割合は四捨五入どおり（0.8 → 0.9 は ↑13%）", async () => {
+  const { table } = await openReference({ replans: 0.8 }, { replans: 0.9 });
+  expect(refCells(table, "replans")).toEqual(["0.8 回", "0.9 回", "↑13%"]);
 });

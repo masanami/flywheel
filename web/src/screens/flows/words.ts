@@ -329,3 +329,14 @@ export const BEFORE_START_KIND_LABELS: Record<string, string> = {
   agent_customized: "このエージェントで変えたもの",
   user_document: "利用者の文書",
 };
+
+// 参考の数字（docs/features/before-start-evaluation.md の「6. 参考の数字」）。
+export const BEFORE_START_REFERENCE_HEADING = "参考の数字";
+export const BEFORE_START_REFERENCE_NOTE =
+  "課題の難しさでも変わるので、良し悪しはアンケートと合わせて見てください";
+export const BEFORE_START_REFERENCE_WAIT_NOTE =
+  "オーナーの返事を待った時間や、PC が止まっていた時間も含みます";
+export const BEFORE_START_REFERENCE_CHANGE_HEADING = "変化";
+export const BEFORE_START_NO_CHANGE = "変化なし";
+export const BEFORE_START_UP_LABEL = "増えた";
+export const BEFORE_START_DOWN_LABEL = "減った";

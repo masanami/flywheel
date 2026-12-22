@@ -45,6 +45,8 @@ type BeforeStartSide struct {
 	Poor     int
 	// Reasons は理由ごとの件数（4 つの理由の全部をキーに持つ）。
 	Reasons map[SurveyReason]int
+	// Reference は参考の数字（11 個の値。記録のある課題が無い値は nil）。
+	Reference ReferenceValues
 }
 
 // BeforeStartMetrics は変更の一覧と、選んだ変更の前と後の集計。
@@ -162,10 +164,11 @@ func (s *Store) BeforeStartMetrics(ctx context.Context, change string) (*BeforeS
 	chosen := asc[sel]
 	res.Selected = &chosen
 	res.Before, res.After = newBeforeStartSide(), newBeforeStartSide()
+	res.Before.Reference, res.After.Reference = newReferenceValues(), newReferenceValues()
 	// 次の変更が無いときの後は「いままで」。いまより未来の時刻の計画（時計の補正・別の環境の記録）は数えない。
 	now := s.currentTime()
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT p.created_at, c.status, s.answer, s.reason
+		rows, err := tx.QueryContext(ctx, `SELECT p.challenge_id, p.created_at, c.status, s.answer, s.reason
 FROM task_plan p
 JOIN challenge c ON c.id = p.challenge_id
 LEFT JOIN completion_survey s ON s.challenge_id = p.challenge_id
@@ -173,11 +176,12 @@ WHERE p.version = 1`)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = rows.Close() }()
+		var beforeIDs, afterIDs []int64
 		for rows.Next() {
+			var cid int64
 			var created, status string
 			var answer, reason sql.NullString
-			if err := rows.Scan(&created, &status, &answer, &reason); err != nil {
+			if err := rows.Scan(&cid, &created, &status, &answer, &reason); err != nil {
 				return err
 			}
 			t, err := parseTimestamp(created)
@@ -188,8 +192,10 @@ WHERE p.version = 1`)
 			switch {
 			case t.Before(selAt) && (prevAt == nil || !t.Before(*prevAt)):
 				side = res.Before
+				beforeIDs = append(beforeIDs, cid)
 			case !t.Before(selAt) && ((nextAt == nil && !t.After(now)) || (nextAt != nil && t.Before(*nextAt))):
 				side = res.After
+				afterIDs = append(afterIDs, cid)
 			default:
 				continue
 			}
@@ -210,7 +216,22 @@ WHERE p.version = 1`)
 				side.Reasons[SurveyReason(reason.String)]++
 			}
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		_ = rows.Close()
+		for _, g := range []struct {
+			ids  []int64
+			side *BeforeStartSide
+		}{{beforeIDs, res.Before}, {afterIDs, res.After}} {
+			per, err := loadReferenceForChallenges(ctx, tx, g.ids)
+			if err != nil {
+				return err
+			}
+			g.side.Reference = aggregateReference(per)
+		}
+		return nil
 	})
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
