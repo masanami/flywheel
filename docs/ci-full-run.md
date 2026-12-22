@@ -7,11 +7,11 @@ CI（`.github/workflows/ci.yml`・名前 `CI`）には範囲が 2 つある。
 | 範囲 | 走るとき | 中身 |
 |---|---|---|
 | 軽い（light） | main への push（マージの後）。手動の起動で `scope=light` | `make check-light`（`make check` から Go の全試験を除いたもの）・`make e2e`・`make e2e-real` |
-| フル（full） | 手動の起動（既定） | `make check`・`make e2e`・`make e2e-real`。Go の全試験は、ジョブ `go-test-part` が 4 台に分けて回し（`internal/core` を 3 台、ほかのパッケージを 1 台）、ジョブ `go-test` がまとめる |
+| フル（full） | 手動の起動（既定） | `make check`・`make e2e`・`make e2e-real`。Go の全試験は、ジョブ `go-test-part` が 8 台に分けて回し（`internal/core` を 3 台、`internal/cli` と `internal/flow` を 2 台ずつ、ほかのパッケージを 1 台）、ジョブ `go-test` がまとめる |
 
 フルの成功は「run が success で、ジョブ `go-test` が success」。軽い run は `go-test` が skipped なので、フルの成功に数えない。
 
-`go-test` は、分けた台（`go-test-part`）の結果がすべて success のときだけ成功するまとめ役で、台が失敗・取り消しでも必ず走って失敗になる。台の分け方は `scripts/go-test-shard.sh`（`core <i> <n>`＝`internal/core` の最上位の試験の名前を並べ替えて n 個に振り分けた i 番目、`rest`＝`internal/core` 以外の全部）。台の数は `ci.yml` の `go-test-part` の matrix で決まる（`-race` と `-timeout 40m` は `make test` と同じ）。
+`go-test` は、分けた台（`go-test-part`）の結果がすべて success のときだけ成功するまとめ役で、台が失敗・取り消しでも必ず走って失敗になる。台の分け方は `scripts/go-test-shard.sh`（`core <i> <n>`・`cli <i> <n>`・`flow <i> <n>`＝それぞれ `internal/core`・`internal/cli`・`internal/flow` の最上位の試験の名前を並べ替えて n 個に振り分けた i 番目、`rest`＝この 3 つのパッケージ以外の全部。`internal/flow/engine` などの配下は `rest` で回る）。台の数は `ci.yml` の `go-test-part` の matrix で決まる（`-race` と `-timeout 40m` は `make test` と同じ）。
 
 **落ちた試験の探し方**: 失敗したのは `go-test-part (core-1-of-3)` のような台のジョブで、その台のログと要約を見る。失敗した試験の出力は、その台のジョブのログ（標準出力）にだけ出る。要約（`GITHUB_STEP_SUMMARY`）に出るのは、パッケージごとの時間・未完了の試験・遅い試験の表だけで、失敗の出力は出ない。`go test -json` の元の出力は台ごとの artifact `go-test-json-<台の名前>`。他の台は最後まで回る。
 

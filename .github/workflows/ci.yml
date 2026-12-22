@@ -5,7 +5,7 @@ name: CI
 # 範囲は 2 つ。
 #   light: Go の全試験（make test）を除く。make check-light・make e2e・make e2e-real。main への push はこれ。
 #   full:  make check・make e2e・make e2e-real。手動の起動の既定（gh workflow run ci.yml --ref <ブランチ>）。
-#          Go の全試験はジョブ go-test-part（internal/core を 3 台・ほかを 1 台）が回し、ジョブ go-test がまとめる。リリースの準備（release.yml）と scripts/find-bad-merge.sh は、
+#          Go の全試験はジョブ go-test-part（internal/core を 3 台・internal/cli を 2 台・internal/flow を 2 台・ほかを 1 台）が回し、ジョブ go-test がまとめる。リリースの準備（release.yml）と scripts/find-bad-merge.sh は、
 #          このジョブが success で終わった run だけをフルの成功と数える（ジョブの名前を変えるときは両方を直す）。
 on:
   push:
@@ -80,8 +80,9 @@ jobs:
           if-no-files-found: ignore
 
   # Go の全試験（go test -race。make test と同じ -race・-timeout 40m）を台に分けて回す（scripts/go-test-shard.sh）。
-  # internal/core は 3 台（shard 1〜3 / 3）、ほかのパッケージは 1 台（rest）。分ける数を変えるときは、
-  # この matrix の include の core の行を足し引きし、total を全行で揃える（internal/cli/ci_workflow_test.go が固定している）。
+  # internal/core は 3 台、internal/cli と internal/flow は 2 台ずつ（試験の名前で分ける）、ほかのパッケージ
+  # （internal/flow/engine などの配下を含む）は 1 台（rest）の計 8 台。分ける数を変えるときは、この matrix の include の
+  # そのパッケージの行を足し引きし、total を全行で揃える（internal/cli/ci_workflow_test.go が固定している）。
   # 手動の起動で範囲が full のときだけ走り、push と light では skipped になる。
   # TEST_JSON を渡すと、台ごとに go test -json の出力をそのファイルへ書き、失敗の出力と、パッケージごとの時間・
   # 遅い試験の上位 20 件を作る（scripts/test-report.sh）。表はジョブの要約（$GITHUB_STEP_SUMMARY）に出る（flywheel#1534）。
@@ -99,6 +100,14 @@ jobs:
             args: core 2 3
           - name: core-3-of-3
             args: core 3 3
+          - name: cli-1-of-2
+            args: cli 1 2
+          - name: cli-2-of-2
+            args: cli 2 2
+          - name: flow-1-of-2
+            args: flow 1 2
+          - name: flow-2-of-2
+            args: flow 2 2
           - name: rest
             args: rest
     steps:
