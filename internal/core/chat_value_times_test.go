@@ -452,6 +452,7 @@ func TestChatValues_LegacyExportsStillImportAndMigrate(t *testing.T) {
 	}
 	for v := 65; v < chatValueTimesSchemaVersion; v++ {
 		t.Run(strconv.Itoa(v), func(t *testing.T) {
+			t.Parallel()
 			ws := t.TempDir()
 			coretest.CreateStoreAtSchema(t, ws, v)
 			db, err := store.OpenExisting(storeDBPath(ws), ms[:v])

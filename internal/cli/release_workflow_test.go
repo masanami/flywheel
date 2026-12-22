@@ -22,10 +22,17 @@ type workflowStep struct {
 
 type workflowFile struct {
 	Jobs map[string]struct {
-		Name    string            `yaml:"name"`
-		If      string            `yaml:"if"`
-		Outputs map[string]string `yaml:"outputs"`
-		Steps   []workflowStep    `yaml:"steps"`
+		Name     string            `yaml:"name"`
+		If       string            `yaml:"if"`
+		Needs    any               `yaml:"needs"`
+		Outputs  map[string]string `yaml:"outputs"`
+		Steps    []workflowStep    `yaml:"steps"`
+		Strategy struct {
+			FailFast *bool `yaml:"fail-fast"`
+			Matrix   struct {
+				Include []map[string]string `yaml:"include"`
+			} `yaml:"matrix"`
+		} `yaml:"strategy"`
 	} `yaml:"jobs"`
 }
 

@@ -21,6 +21,7 @@ func TestInstructionRecord_LegacyExportsStillImport(t *testing.T) {
 	}
 	for v := requestDocumentSchemaVersion - 1; v < instructionRecordSchemaVersion; v++ {
 		t.Run(strconv.Itoa(v), func(t *testing.T) {
+			t.Parallel()
 			ws := t.TempDir()
 			coretest.CreateStoreAtSchema(t, ws, v)
 			db, err := store.OpenExisting(storeDBPath(ws), ms[:v])
