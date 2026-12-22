@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -77,6 +78,8 @@ type j2RawOutput struct {
 	// 2 つを別々に読む（使えない欄だけを捨てる）。
 	RequestSummary     json.RawMessage `json:"request_summary,omitempty"`
 	RequestDifferences json.RawMessage `json:"request_differences,omitempty"`
+	// RequestDecisionChanged は作り直しで要求の文書の決定を変えたか（plan のときだけ読む。生のまま受け、parseRequestDecisionChanged が読む）。
+	RequestDecisionChanged json.RawMessage `json:"request_decision_changed,omitempty"`
 }
 
 // j2SpecDraft は出力の spec_draft。検査を通った値では、BasePath の空は nil、Reason は空白でない。
@@ -277,6 +280,9 @@ type j2ValidationContext struct {
 	// SpecDraftLandingRepo は下書きづくりの記録が済みの課題の、記録の対象のリポジトリ（そうでなければ空）。空でなければ、
 	// 下書きをリポジトリへ入れるタスクのリポジトリはこれと同じでなければ不正。CheckCriteria が真のときだけ検査する。
 	SpecDraftLandingRepo string
+	// NoRequestDocument が真のとき（課題が要求の文書を読まない。区画「要求の文書」を入力に足さない判定と同じ）、
+	// request_decision_changed は記録に残さない。J2 の出力の確定だけが立てる（既定の偽は残す側）。
+	NoRequestDocument bool
 }
 
 // j2OutputSchema は J2 の `--json-schema` に渡すスキーマを返す（§IF / API
@@ -410,31 +416,32 @@ func j2OutputSchema() []byte {
 	schema := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"verdict":             map[string]any{"type": "string", "enum": verdicts},
-			"summary":             nullableString,
-			"topics":              topicsSchema,
-			"done_criteria":       nullableString,
-			"expected":            expectedSchema,
-			"non_goals":           nonGoalsSchema,
-			"figure":              nullableString,
-			"depends_on":          stringArray,
-			"tasks":               tasksSchema,
-			"deferred_criteria":   deferredSchema,
-			"uses_integration":    map[string]any{"type": []string{"boolean", "null"}},
-			"source_issue_scope":  map[string]any{"type": []string{"string", "null"}, "enum": []any{SourceIssueScopeWhole, SourceIssueScopePartial, nil}},
-			"size":                map[string]any{"type": []string{"string", "null"}, "enum": sizes},
-			"budget_impl_usd":     nullableNumber,
-			"budget_review_usd":   nullableNumber,
-			"budget_limit_usd":    nullableNumber,
-			"budget_limit_reason": nullableStageString,
-			"cross_repo":          map[string]any{"type": []string{"boolean", "null"}},
-			"related_repos":       stringArray,
-			"question_title":      questionTitleSchema(),
-			"question":            nullableString,
-			"spec_draft":          specDraftSchema,
-			"approval_brief":      planBriefSchema(),
-			"request_summary":     requestSummarySchema(),
-			"request_differences": requestDifferencesSchema(),
+			"verdict":                 map[string]any{"type": "string", "enum": verdicts},
+			"summary":                 nullableString,
+			"topics":                  topicsSchema,
+			"done_criteria":           nullableString,
+			"expected":                expectedSchema,
+			"non_goals":               nonGoalsSchema,
+			"figure":                  nullableString,
+			"depends_on":              stringArray,
+			"tasks":                   tasksSchema,
+			"deferred_criteria":       deferredSchema,
+			"uses_integration":        map[string]any{"type": []string{"boolean", "null"}},
+			"source_issue_scope":      map[string]any{"type": []string{"string", "null"}, "enum": []any{SourceIssueScopeWhole, SourceIssueScopePartial, nil}},
+			"size":                    map[string]any{"type": []string{"string", "null"}, "enum": sizes},
+			"budget_impl_usd":         nullableNumber,
+			"budget_review_usd":       nullableNumber,
+			"budget_limit_usd":        nullableNumber,
+			"budget_limit_reason":     nullableStageString,
+			"cross_repo":              map[string]any{"type": []string{"boolean", "null"}},
+			"related_repos":           stringArray,
+			"question_title":          questionTitleSchema(),
+			"question":                nullableString,
+			"spec_draft":              specDraftSchema,
+			"approval_brief":          planBriefSchema(),
+			"request_summary":         requestSummarySchema(),
+			"request_differences":     requestDifferencesSchema(),
+			requestDecisionChangedKey: requestDecisionChangedSchema(),
 		},
 		"required":             []string{"verdict"},
 		"additionalProperties": false,
@@ -815,7 +822,7 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 		v.Spec = dropPlanBrief(v.Spec)
 	}
 	// 使えない依頼の要約・違う点も、その欄だけを捨てる（片方が使えなくても、もう片方は残る）。
-	v.Spec = dropUnusableRequestFields(v.Spec, raw.RequestSummary, raw.RequestDifferences)
+	v.Spec = dropUnusableRequestFields(v.Spec, raw.RequestSummary, raw.RequestDifferences, raw.RequestDecisionChanged, !vc.NoRequestDocument)
 	if !vc.SkipFlowReason {
 		v.Spec = addPlannedFlow(v.Spec, tasks)
 	}
@@ -1384,6 +1391,8 @@ type j2Prepared struct {
 	Sections      []JudgmentDataSection
 	// HasSource は課題が取り込み元の対応を持つか（出力の検査に使う）。
 	HasSource bool
+	// HasRequestDocument は課題が要求の文書を読むか（loadRequestDocument の結果。区画「要求の文書」を足すかと同じ。出力の検査に使う）。
+	HasRequestDocument bool
 	// SplitAnswered は課題に「分ける」と答えた分けるかの保留（plan_split）があるか（出力の検査に使う）。
 	SplitAnswered bool
 	// OpenChildKeys は課題の、上流で開いている取り込み元の子の external_key（記録した順。出力の検査に使う）。
@@ -1456,7 +1465,14 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	var specDraft *SpecDraft
 	var specBaseSHA256 string
 	var requestDoc *RequestDocument
+	var prevPlanAt *time.Time
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		if plans, err := loadPlans(ctx, tx, cid); err != nil {
+			return err
+		} else if len(plans) > 0 {
+			at := plans[len(plans)-1].CreatedAt
+			prevPlanAt = &at
+		}
 		all, err := listTasks(ctx, tx, cid)
 		if err != nil {
 			return err
@@ -1565,7 +1581,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		}
 	}
 
-	prepared := &j2Prepared{HasSource: sb != nil, SplitAnswered: splitAnswered, HasDoneTasks: len(doneTasks) > 0, KeptBudgets: keptBudgets, Criteria: criteria, DoneCovers: doneTaskCovers(doneTasks), DoneSpecLanding: doneSpecLanding, Position: &j2Position{Path: in.AgentDecl.PositionFile, Content: posContent}}
+	prepared := &j2Prepared{HasSource: sb != nil, HasRequestDocument: requestDoc != nil, SplitAnswered: splitAnswered, HasDoneTasks: len(doneTasks) > 0, KeptBudgets: keptBudgets, Criteria: criteria, DoneCovers: doneTaskCovers(doneTasks), DoneSpecLanding: doneSpecLanding, Position: &j2Position{Path: in.AgentDecl.PositionFile, Content: posContent}}
 	seenDoneRepo := map[string]bool{}
 	for _, t := range doneTasks {
 		if !seenDoneRepo[t.Repo] {
@@ -1615,7 +1631,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	}
 	// 要求の文書がある課題は、区画「課題」の次に区画「要求の文書」を足す。無い課題は区画を作らない。
 	sections = withRequestDocumentSection(sections, requestDoc, requestDocumentBodyAtJ2)
-	holdsText := formatHoldsSection(holds)
+	holdsText := formatHoldsSectionSince(holds, prevPlanAt)
 	// 回数の上限に達した後のオーナーの答えは、下書きにまだ反映されていないので、保留の記録の末尾へ添える。
 	if t := formatSpecDraftLimitAnswers(specDraft); t != "" {
 		if holdsText != "" {
@@ -1626,10 +1642,10 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	if holdsText != "" {
 		sections = append(sections, JudgmentDataSection{Label: labelHoldRecord, Content: holdsText})
 	}
-	if t := formatPlanRejectionsSection(planRejections); t != "" {
+	if t := formatPlanRejectionsSectionSince(planRejections, prevPlanAt); t != "" {
 		sections = append(sections, JudgmentDataSection{Label: PlanRejectionsSectionLabel, Content: t})
 	}
-	if t := formatCompletionRejectionsForReplanSection(completionRejections); t != "" {
+	if t := formatCompletionRejectionsForReplanSectionSince(completionRejections, prevPlanAt); t != "" {
 		sections = append(sections, JudgmentDataSection{Label: CompletionRejectionsForReplanSectionLabel, Content: t})
 	}
 	if planAnswersText != "" {
@@ -1639,7 +1655,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		sections = append(sections, JudgmentDataSection{Label: ReplanSectionLabel, Content: formatReplanSection(replan)})
 	}
 	if provCorrection != nil {
-		sections = append(sections, JudgmentDataSection{Label: ProvisionalCorrectionSectionLabel, Content: formatProvisionalCorrectionSection(provCorrection)})
+		sections = append(sections, JudgmentDataSection{Label: ProvisionalCorrectionSectionLabel, Content: formatProvisionalCorrectionSectionSince(provCorrection, prevPlanAt)})
 	}
 	if replan != nil && replan.Reason == string(holdReasonChallengeCheckNotMet) {
 		sections = append(sections, JudgmentDataSection{Label: ChallengeCheckFindingsSectionLabel, Content: formatChallengeCheckFindingsSection(replan)})
@@ -2496,7 +2512,7 @@ func (s *Store) runJ2Once(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 	item := J2AutoItem{ChallengeID: res.ChallengeID, RunID: res.RunID, Result: res.Result}
 	if res.Result == RunResultSucceeded {
 		fin, err := s.finalizeJ2Output(ctx, res.RunID, res.ChallengeID, res.StructuredOutput, j2Finalize{
-			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, SplitAnswered: prepared.SplitAnswered, PlanOnly: true, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, CorrectionSig: prepared.CorrectionSig, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
+			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, SplitAnswered: prepared.SplitAnswered, PlanOnly: true, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, CorrectionSig: prepared.CorrectionSig, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo, NoRequestDocument: !prepared.HasRequestDocument},
 			Read:       prepared.Read,
 			Direct:     in.ChallengeID != nil,
 		})

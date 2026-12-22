@@ -7,9 +7,27 @@ import { ApiError } from "../api/error.ts";
 import type {
   BeforeStartChange,
   BeforeStartMetricsResponse,
+  BeforeStartReference,
   BeforeStartSide,
 } from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
+
+const reference = (
+  r: Partial<BeforeStartReference> = {},
+): BeforeStartReference => ({
+  chat_cost_usd: 0.42,
+  criteria_count: 7.5,
+  criteria_per_request_item: 1.2,
+  decision_changes: 0.3,
+  draft_and_plan_cost_usd: 1.85,
+  draft_attempts: 1.4,
+  draft_questions: 2.1,
+  plan_rejections: 0.2,
+  replans: 1.2,
+  request_differences: 1.6,
+  wait_hours: 5,
+  ...r,
+});
 
 const side = (
   count: number,
@@ -17,6 +35,7 @@ const side = (
   fair: number,
   poor: number,
   reasons: [number, number, number, number],
+  ref: BeforeStartReference = reference(),
 ): BeforeStartSide => ({
   answered: good + fair + poor,
   count,
@@ -29,6 +48,7 @@ const side = (
     too_much: reasons[0],
     wrong_direction: reasons[2],
   },
+  reference: ref,
 });
 
 const CHANGES: BeforeStartChange[] = [
@@ -61,14 +81,28 @@ const SIDES: Record<
 > = {
   "2026-12-19": {
     before: side(24, 9, 4, 2, [3, 1, 1, 0]),
-    after: side(8, 5, 1, 0, [0, 1, 0, 0]),
+    after: side(
+      8,
+      5,
+      1,
+      0,
+      [0, 1, 0, 0],
+      reference({ replans: 0.8, wait_hours: 6, decision_changes: 0 }),
+    ),
   },
   "2026-12-12": {
     before: side(9, 3, 1, 0, [0, 1, 0, 0]),
     after: side(24, 9, 4, 2, [3, 1, 1, 0]),
   },
   "2026-12-03": {
-    before: side(10, 0, 0, 0, [0, 0, 0, 0]),
+    before: side(
+      10,
+      0,
+      0,
+      0,
+      [0, 0, 0, 0],
+      reference({ decision_changes: null, chat_cost_usd: null }),
+    ),
     after: side(9, 3, 1, 0, [0, 1, 0, 0]),
   },
 };

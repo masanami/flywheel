@@ -1455,6 +1455,7 @@ export interface BeforeStartSide {
   good: number;
   poor: number;
   reasons: BeforeStartReasons;
+  reference: BeforeStartReference;
 }
 
 export interface BeforeStartReasons {
@@ -1462,6 +1463,20 @@ export interface BeforeStartReasons {
   not_enough: number;
   too_much: number;
   wrong_direction: number;
+}
+
+export interface BeforeStartReference {
+  chat_cost_usd: number | null;
+  criteria_count: number | null;
+  criteria_per_request_item: number | null;
+  decision_changes: number | null;
+  draft_and_plan_cost_usd: number | null;
+  draft_attempts: number | null;
+  draft_questions: number | null;
+  plan_rejections: number | null;
+  replans: number | null;
+  request_differences: number | null;
+  wait_hours: number | null;
 }
 
 export interface BeforeStartChange {
