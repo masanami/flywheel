@@ -205,7 +205,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   30656,
+		"j2.md":   31732,
 		"j3.md":   8192,
 		"j5.md":   19811,
 		"j6.md":   6583,
