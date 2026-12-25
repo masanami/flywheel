@@ -62,6 +62,16 @@ jobs:
       - name: make check-light
         run: make check-light
 
+      # 刷新版は別の Go モジュール。ルートからの検査では対象にならない。
+      # 実行環境の隔離が必要な E2E は、対応する端末で make -C next check を実行する。
+      - name: Check Flywheel next
+        working-directory: next
+        run: |
+          make build arch
+          go vet ./...
+          go test $(go list ./... | grep -v /internal/e2e)
+          cd ui && node_modules/.bin/vitest run
+
       # ブラウザの E2E（web/e2e。偽の API の mock モードで画面を操作し、レイアウトを実測する）。
       # make check には入れず、ここで別の手順として流す（flywheel#464 の完了条件が CI での通過を求めるため）。light でも流す。
       - name: Install Playwright Chromium
