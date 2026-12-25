@@ -1,0 +1,382 @@
+// Package view は、記録から画面の内容を作る。集計は与えられた記録だけで行い、未計測・ゼロ・微小な値を区別して返す。
+package view
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/masanami/flywheel/next/internal/domain"
+)
+
+// Records は、ある時点の全部の記録。
+type Records struct {
+	Settings   domain.Settings
+	Requests   []domain.Request
+	Issues     []domain.Issue
+	Runs       []domain.Run
+	Attempts   []domain.Attempt
+	Evidence   []domain.Evidence
+	Decisions  []domain.Decision
+	Candidates []domain.Candidate
+	Messages   []domain.Message
+	Events     []domain.Event // 最近のもの
+	Since      []domain.Event // 確認済みより後の全部
+	Methods    []domain.Method
+	LastSeq    int64
+}
+
+// Usage は使用量の集計。値が無ければ nil（未計測）で、計測できなかった処理の数を添える。
+type Usage struct {
+	Tokens        *int64   `json:"tokens"`
+	TokensUnknown int      `json:"tokensUnknown"`
+	Cost          *float64 `json:"cost"`
+	CostUnknown   int      `json:"costUnknown"`
+	Calls         int      `json:"calls"` // AI への依頼の数
+}
+
+func (u *Usage) add(a domain.Attempt) {
+	if !domain.IsAI(a.Role) || a.Status == domain.AttemptLive || a.NeverRan() {
+		return
+	}
+	u.Calls++
+	if a.Usage == nil {
+		u.TokensUnknown++
+	} else {
+		n := a.Usage.Total()
+		if u.Tokens != nil {
+			n += *u.Tokens
+		}
+		u.Tokens = &n
+	}
+	if a.CostUSD == nil {
+		u.CostUnknown++
+	} else {
+		c := *a.CostUSD
+		if u.Cost != nil {
+			c += *u.Cost
+		}
+		u.Cost = &c
+	}
+}
+
+type State struct {
+	Requests   []domain.Request   `json:"requests"`
+	Issues     []domain.Issue     `json:"issues"`
+	Runs       []Run              `json:"runs"`
+	Activities []Run              `json:"activities"` // 課題の実行ではない、整理・照合・提案・相談・出荷候補の検査
+	Decisions  []domain.Decision  `json:"decisions"`
+	Events     []domain.Event     `json:"events"`
+	Candidates []domain.Candidate `json:"candidates"`
+	Messages   []domain.Message   `json:"messages"`
+	Settings   domain.Settings    `json:"settings"`
+	Home       Home               `json:"home"`
+	Improve    []MethodStats      `json:"improve"`
+	Seq        int64              `json:"seq"`
+}
+
+// Run は一覧に要る分だけの実行。詳しい記録は実行ごとに読む。
+type Run struct {
+	domain.Run
+	Usage    Usage      `json:"usage"`
+	Active   []string   `json:"active"` // いま動いている役割
+	Evidence []Evidence `json:"evidence"`
+	Mock     bool       `json:"mock"` // 模擬の AI による実行
+}
+
+type Evidence struct {
+	Kind     string `json:"kind"`
+	Verdict  string `json:"verdict"`
+	Revision string `json:"revision"`
+	Summary  string `json:"summary"`
+	Current  bool   `json:"current"` // いまの提出版についての証拠か
+}
+
+type Home struct {
+	Gained      int        `json:"gained"`    // 確認済みより後に完了したポイント
+	Total       int        `json:"total"`     // 累計
+	Headline    string     `json:"headline"`  // 何が進んだか
+	Outlook     string     `json:"outlook"`   // 判断待ちと残り
+	Completed   []string   `json:"completed"` // 確認済みより後に完了した課題
+	Remaining   []SizeLeft `json:"remaining"` // 規模ごとの残り
+	Left        int        `json:"left"`      // 残りのポイント
+	Todo        int        `json:"todo"`
+	Running     int        `json:"running"`
+	Done        int        `json:"done"`
+	Provisional int        `json:"provisional"` // 規模が仮のままの残りの件数
+	Added       int        `json:"added"`       // 確認済みより後に増えた残りのポイント
+	Working     []string   `json:"working"`     // いま動いているもの
+	Usage       Usage      `json:"usage"`       // 確認済みより後
+	TotalUsage  Usage      `json:"totalUsage"`
+	First       bool       `json:"first"` // まだ一度も確認済みにしていない
+}
+
+type SizeLeft struct {
+	Size    string `json:"size"`
+	Points  int    `json:"points"`
+	Todo    int    `json:"todo"`
+	Running int    `json:"running"`
+	Done    int    `json:"done"`
+}
+
+// MethodStats は、開発方法の版ごとの実績。
+type MethodStats struct {
+	Method    string `json:"method"`
+	Title     string `json:"title"`
+	Version   string `json:"version"`
+	Develop   string `json:"develop"`
+	Review    string `json:"review"`
+	Mock      bool   `json:"mock"`
+	Runs      int    `json:"runs"`
+	Done      int    `json:"done"`
+	Ended     int    `json:"ended"`     // 完了・失敗・取り下げ・切り替え
+	FirstPass int    `json:"firstPass"` // 差し戻しなしで完了
+	HandsOff  int    `json:"handsOff"`  // 着手後に人の回答なしで完了
+	Rework    int    `json:"rework"`
+	Answers   int    `json:"answers"` // 着手後の人の回答
+	Failures  int    `json:"failures"`
+	Points    int    `json:"points"`
+	Lead      *int64 `json:"lead"`   // 完了までの時間の中央値（ミリ秒）。無ければ nil
+	Waited    *int64 `json:"waited"` // 人の回答を待った時間の合計
+	Usage     Usage  `json:"usage"`
+	First     int64  `json:"first"`
+	Last      int64  `json:"last"`
+}
+
+// Build は画面の全体を作る。
+func Build(r Records) State {
+	s := State{Requests: r.Requests, Issues: r.Issues, Runs: []Run{}, Activities: []Run{}, Decisions: r.Decisions, Events: r.Events, Candidates: r.Candidates,
+		Messages: r.Messages, Settings: r.Settings, Seq: r.LastSeq}
+	attempts := map[string][]domain.Attempt{}
+	for _, a := range r.Attempts {
+		attempts[a.RunID] = append(attempts[a.RunID], a)
+	}
+	evidence := map[string][]domain.Evidence{}
+	for _, e := range r.Evidence {
+		evidence[e.RunID] = append(evidence[e.RunID], e)
+	}
+	for _, x := range r.Runs {
+		if b := BuildRun(x, attempts[x.ID], evidence[x.ID]); x.Kind == domain.KindDevelop {
+			s.Runs = append(s.Runs, b)
+		} else {
+			s.Activities = append(s.Activities, b)
+		}
+	}
+	s.Home = home(r, s.Runs)
+	s.Improve = improve(r, s.Runs, attempts)
+	return s
+}
+
+func BuildRun(x domain.Run, attempts []domain.Attempt, evidence []domain.Evidence) Run {
+	v := Run{Run: x, Active: []string{}, Evidence: []Evidence{}}
+	v.Feedback, v.SuiteNote = "", ""
+	for _, a := range attempts {
+		v.Usage.add(a)
+		if a.Status == domain.AttemptLive {
+			v.Active = append(v.Active, a.Role)
+		}
+		v.Mock = v.Mock || a.Harness == "demo"
+	}
+	for _, e := range evidence {
+		c := domain.Find(evidence, x, e.Kind)
+		v.Evidence = append(v.Evidence, Evidence{Kind: e.Kind, Verdict: e.Verdict, Revision: e.Revision, Summary: e.Summary, Current: c != nil && c.ID == e.ID})
+	}
+	return v
+}
+
+func home(r Records, runs []Run) Home {
+	h := Home{Completed: []string{}, Remaining: []SizeLeft{}, Working: []string{}, First: r.Settings.Seen == 0}
+	fresh, created := map[string]bool{}, map[string]bool{}
+	for _, e := range r.Since {
+		switch e.Kind {
+		case "issue.done":
+			fresh[e.IssueID] = true
+		case "issue.created":
+			created[e.IssueID] = true
+		}
+	}
+	size := map[string]*SizeLeft{}
+	for _, s := range domain.Sizes {
+		h.Remaining = append(h.Remaining, SizeLeft{Size: s, Points: domain.Points(s)})
+	}
+	for i := range h.Remaining {
+		size[h.Remaining[i].Size] = &h.Remaining[i]
+	}
+	delegated := map[string]domain.Request{}
+	for _, q := range r.Requests {
+		delegated[q.ID] = q
+	}
+	for _, i := range r.Issues {
+		b := size[i.Size]
+		switch i.Status {
+		case domain.Done:
+			h.Done++
+			b.Done++
+			h.Total += i.Points
+			if fresh[i.ID] {
+				h.Gained += i.Points
+				h.Completed = append(h.Completed, i.Title)
+			}
+			continue
+		case domain.Todo:
+			h.Todo++
+			b.Todo++
+		case domain.Running:
+			h.Running++
+			b.Running++
+			h.Working = append(h.Working, i.Title)
+		default:
+			continue
+		}
+		h.Left += i.Points
+		if i.SizeBy == "provisional" {
+			h.Provisional++
+		}
+		if created[i.ID] && !h.First {
+			h.Added += i.Points
+		}
+	}
+	for _, a := range r.Attempts {
+		h.TotalUsage.add(a)
+		if a.EndedAt > r.Settings.SeenAt {
+			h.Usage.add(a)
+		}
+	}
+	h.Headline, h.Outlook = headline(r, h), outlook(r, h, runs)
+	return h
+}
+
+func headline(r Records, h Home) string {
+	switch n := len(h.Completed); {
+	case n == 1:
+		return "「" + h.Completed[0] + "」が、受入テストと別モデルのレビューを終えて完了しました。"
+	case n > 1:
+		return fmt.Sprintf("「%s」ほか %d 件が、受入テストと別モデルのレビューを終えて完了しました。", h.Completed[n-1], n-1)
+	case len(r.Requests) == 0:
+		return "まだ仕事はありません。最初の依頼から始められます。"
+	case h.First && h.Done == 0:
+		return "完了した課題はまだありません。"
+	case h.Running > 0:
+		return "前回から完了した課題はありません。進行中の仕事があります。"
+	}
+	return "前回から完了した課題はありません。"
+}
+
+func outlook(r Records, h Home, runs []Run) string {
+	var parts []string
+	asks, proposals := 0, 0
+	for _, d := range r.Decisions {
+		if d.Status != domain.Open {
+			continue
+		}
+		if d.Kind == domain.AskProposal {
+			proposals++
+		} else {
+			asks++
+		}
+	}
+	if asks > 0 {
+		parts = append(parts, fmt.Sprintf("あなたの判断が必要な仕事が %d 件あります。", asks))
+	}
+	if proposals > 0 {
+		parts = append(parts, fmt.Sprintf("次の課題の提案が %d 件あります。", proposals))
+	}
+	moving, stopped := 0, 0
+	for _, x := range runs {
+		switch x.Status {
+		case domain.Running:
+			moving++
+		case domain.Paused:
+			stopped++
+		}
+	}
+	if r.Settings.Paused {
+		parts = append(parts, "自律実行は停止中です。")
+	} else if moving > 0 {
+		parts = append(parts, fmt.Sprintf("%d 件が進行中です。", moving))
+	}
+	if stopped > 0 && !r.Settings.Paused {
+		parts = append(parts, fmt.Sprintf("%d 件は停止中です。", stopped))
+	}
+	if h.Todo+h.Running == 0 && len(parts) == 0 {
+		if len(r.Requests) == 0 {
+			return ""
+		}
+		return "残っている課題はありません。"
+	}
+	return strings.Join(parts, "")
+}
+
+func improve(r Records, runs []Run, attempts map[string][]domain.Attempt) []MethodStats {
+	methods := map[string]domain.Method{}
+	for _, m := range r.Methods {
+		methods[m.Version] = m
+	}
+	points := map[string]int{}
+	for _, i := range r.Issues {
+		points[i.ID] = i.Points
+	}
+	stats := map[string]*MethodStats{}
+	leads := map[string][]int64{}
+	order := []string{}
+	for _, x := range runs {
+		s := stats[x.MethodVersion]
+		if s == nil {
+			m := methods[x.MethodVersion]
+			s = &MethodStats{Method: x.Method, Title: m.Title, Version: x.MethodVersion, Develop: m.Develop.Model, Review: m.Review.Model, Mock: m.Develop.Harness == "demo", First: x.StartedAt}
+			stats[x.MethodVersion] = s
+			order = append(order, x.MethodVersion)
+		}
+		s.Runs++
+		s.Last = x.StartedAt
+		s.Rework += x.Rework
+		if !x.Run.Active() {
+			s.Ended++
+		}
+		answers := 0
+		for _, d := range r.Decisions {
+			if d.RunID != x.ID || d.Status != domain.Answered {
+				continue
+			}
+			answers++
+			w := d.EndedAt - d.CreatedAt
+			if s.Waited != nil {
+				w += *s.Waited
+			}
+			s.Waited = &w
+		}
+		s.Answers += answers
+		for _, a := range attempts[x.ID] {
+			s.Usage.add(a)
+			if a.Status == domain.AttemptFailed {
+				s.Failures++
+			}
+		}
+		if x.Status != domain.Done {
+			continue
+		}
+		s.Done++
+		s.Points += points[x.IssueID]
+		if x.Rework == 0 {
+			s.FirstPass++
+		}
+		if answers == 0 {
+			s.HandsOff++
+		}
+		leads[x.MethodVersion] = append(leads[x.MethodVersion], x.EndedAt-x.StartedAt)
+	}
+	out := []MethodStats{}
+	for _, v := range order {
+		if l := leads[v]; len(l) > 0 {
+			slices.Sort(l)
+			mid := l[len(l)/2]
+			if len(l)%2 == 0 {
+				mid = (l[len(l)/2-1] + mid) / 2
+			}
+			stats[v].Lead = &mid
+		}
+		out = append(out, *stats[v])
+	}
+	slices.Reverse(out)
+	return out
+}

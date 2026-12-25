@@ -1,0 +1,466 @@
+// Package domain は、仕事の型と業務規則。与えられた事実だけから判断し、DB・時刻・Git・AI・プロセスには触れない。
+package domain
+
+import "encoding/json"
+
+// 時刻はすべて UTC のミリ秒。0 は「まだ無い」。
+
+// 要求の状態。
+const (
+	Considering = "considering" // 検討中（記録だけ）
+	Adopted     = "adopted"     // 採用
+	Achieved    = "achieved"    // 達成
+	Declined    = "declined"    // 見送り
+)
+
+// 課題の状態。待ちの理由・段階・試行の失敗は別に持つ。
+const (
+	Todo      = "todo"
+	Running   = "running"
+	Done      = "done"
+	Withdrawn = "withdrawn"
+)
+
+// 実行の状態（Running・Done は課題と共通）。
+const (
+	Waiting    = "waiting" // 判断・枠・利用制限などを待っている
+	Paused     = "paused"
+	Failed     = "failed"
+	Superseded = "superseded" // 別の開発方法へ切り替えた
+	Cancelled  = "cancelled"
+)
+
+// Request は実現したい状態。目標もここに含める。
+type Request struct {
+	ID         string       `json:"id"`
+	Title      string       `json:"title"`
+	Body       string       `json:"body"`
+	Status     string       `json:"status"`
+	Priority   int          `json:"priority"` // 1 高い、0 通常、-1 低い
+	Plan       bool         `json:"plan"`     // 大きな要求。SV が課題に分けてから始める
+	Planned    bool         `json:"planned"`
+	Delegation *Delegation  `json:"delegation"`
+	Past       []Delegation `json:"past,omitempty"` // 以前の委譲の控え
+	Paused     bool         `json:"paused"`
+	PausedAt   int64        `json:"pausedAt,omitempty"`
+	Conditions []Condition  `json:"conditions"` // 達成の目安と、いまの判定
+	Assess     bool         `json:"assess"`     // 成果との照合が必要
+	Added      int          `json:"added"`      // 委譲の範囲内で SV が追加した課題の数
+	CreatedAt  int64        `json:"createdAt"`
+	EndedAt    int64        `json:"endedAt,omitempty"`
+}
+
+// Condition は要求の達成の目安の 1 つ。Status は met（確認済み）・unmet（未達）・unknown（未確認）。
+type Condition struct {
+	Text   string `json:"text"`
+	Status string `json:"status"`
+	Basis  string `json:"basis,omitempty"`
+}
+
+// 委譲の広さ。
+const (
+	ScopeIssue   = "issue"   // 依頼した課題だけ
+	ScopeRequest = "request" // 要求の達成に必要な追加の課題も含む
+)
+
+// Delegation は任せた内容の控え。Version は範囲が変わるたびに増える。
+type Delegation struct {
+	Version    int      `json:"version"`
+	Scope      string   `json:"scope"`
+	Exclusions string   `json:"exclusions"` // 除外事項（文章）。実装担当に渡す
+	Protected  []string `json:"protected"`  // 変更させないパス。提出のたびに機械的に照合する
+	TokenLimit int64    `json:"tokenLimit"` // 0 なら上限なし
+	Ask        bool     `json:"ask"`        // 着手前に個別に確かめる
+	Method     string   `json:"method"`     // 開発方法の指定。空ならワークスペースの既定
+	At         int64    `json:"at"`
+}
+
+// MaxAdded は、1 つの委譲で SV が追加できる課題の数。これを超えたら提案として人に戻す。
+const MaxAdded = 5
+
+type Issue struct {
+	ID         string   `json:"id"`
+	RequestID  string   `json:"requestId"`
+	Title      string   `json:"title"`
+	Body       string   `json:"body"`
+	Acceptance string   `json:"acceptance"`
+	Status     string   `json:"status"`
+	Size       string   `json:"size"` // S|M|L|XL
+	Points     int      `json:"points"`
+	SizeBy     string   `json:"sizeBy"` // provisional（仮）|ai|user
+	DependsOn  []string `json:"dependsOn"`
+	Origin     string   `json:"origin"`          // user|sv
+	Method     string   `json:"method"`          // この課題だけの開発方法の指定
+	Approved   int      `json:"approved"`        // 着手を承認したときの委譲の版
+	RunID      string   `json:"runId,omitempty"` // 最新の実行
+	Base       string   `json:"base"`
+	Revision   string   `json:"revision"`
+	Wait       string   `json:"wait"`
+	Merged     bool     `json:"merged"` // 提出版が元のリポジトリの既定の枝に入っている
+	CreatedAt  int64    `json:"createdAt"`
+	StartedAt  int64    `json:"startedAt,omitempty"`
+	EndedAt    int64    `json:"endedAt,omitempty"`
+}
+
+// 実行の種類。develop 以外は課題を持たないことがある。
+const (
+	KindDevelop    = "develop"
+	KindPlan       = "plan"
+	KindAssess     = "assess"
+	KindPropose    = "propose"
+	KindRetrospect = "retrospect"
+	KindConsult    = "consult"
+	KindRelease    = "release"
+)
+
+// Run は、どの方法で何を試し、何が起きたかの記録。
+type Run struct {
+	ID            string `json:"id"`
+	Kind          string `json:"kind"`
+	RequestID     string `json:"requestId"`
+	IssueID       string `json:"issueId"`
+	CandidateID   string `json:"candidateId,omitempty"`
+	MessageID     string `json:"messageId,omitempty"`
+	Status        string `json:"status"`
+	Stage         string `json:"stage"`
+	Method        string `json:"method"`
+	MethodVersion string `json:"methodVersion"`
+	MethodReason  string `json:"methodReason"`
+	Base          string `json:"base"`
+	Revision      string `json:"revision"`
+	Refs          []Ref  `json:"refs"`
+	Delegation    int    `json:"delegation"` // どの版の委譲で動いているか
+
+	Round       int            `json:"round"`      // 開発担当への依頼の番号
+	SuiteRound  int            `json:"suiteRound"` // 受入テスト担当への依頼の番号
+	Submitted   int            `json:"submitted"`  // 提出を取り込んだ Round + 1
+	Suite       *Suite         `json:"suite"`
+	Submissions []Submission   `json:"submissions"`
+	Rework      int            `json:"rework"` // 検証の不合格で戻した回数
+	ReworkFloor int            `json:"reworkFloor"`
+	Floor       map[string]int `json:"floor,omitempty"` // 役割ごとの、人が再試行を認めた時点の試行の通し数
+	Feedback    string         `json:"feedback,omitempty"`
+	SuiteNote   string         `json:"suiteNote,omitempty"`
+	Guidance    []string       `json:"guidance,omitempty"` // 判断への回答に添えられた説明
+	Allowed     []string       `json:"allowed,omitempty"`  // 変更を認めた保護対象
+
+	Summary     string   `json:"summary"`
+	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと
+	Unconfirmed []string `json:"unconfirmed"`
+	Wait        string   `json:"wait"`
+	RetryAt     int64    `json:"retryAt,omitempty"`
+	Reason      string   `json:"reason"`
+	StartedAt   int64    `json:"startedAt"`
+	EndedAt     int64    `json:"endedAt,omitempty"`
+}
+
+func (r Run) Active() bool {
+	return r.Status == Running || r.Status == Waiting || r.Status == Paused
+}
+
+// Ref は参照専用の資料。開始時に写しを固定し、開発と検証の全員が同じ版を読む。
+type Ref struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // git|docs
+	Source  string `json:"source"`
+	Version string `json:"version"`
+}
+
+// RefsKey は参照の組の値。証拠がどの組で得られたかを照合する。
+func RefsKey(refs []Ref) string {
+	key := ""
+	for _, r := range refs {
+		key += r.Name + "@" + r.Version + ";"
+	}
+	return key
+}
+
+// Suite は固定した受入テスト。
+type Suite struct {
+	Round   int      `json:"round"`
+	Hash    string   `json:"hash"`
+	Command []string `json:"command"`
+	Cases   []string `json:"cases"`
+	Expect  string   `json:"expect"` // change（変更前は失敗する）|preserve（変更前も通る。振る舞いを保つ変更）
+	Summary string   `json:"summary"`
+}
+
+type Submission struct {
+	Round      int      `json:"round"`
+	Revision   string   `json:"revision"`
+	Files      []string `json:"files"`
+	Summary    string   `json:"summary"`
+	Delegation int      `json:"delegation"`
+	At         int64    `json:"at"`
+}
+
+type Choice struct {
+	What        string `json:"what"`
+	Why         string `json:"why"`
+	Alternative string `json:"alternative"`
+}
+
+// 直接依頼した処理の役割。
+const (
+	RoleDevelop = "develop"
+	RoleAccept  = "accept"
+	RoleReview  = "review"
+	RoleAdvise  = "advise"
+	RoleBefore  = "before" // 開始版での受入テスト（修正前の失敗を確かめる）
+	RoleAfter   = "after"  // 提出版での受入テスト
+	RoleFull    = "full"
+)
+
+// IsAI は、その役割を AI のハーネスが担うか。
+func IsAI(role string) bool {
+	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise
+}
+
+// 試行の状態。
+const (
+	AttemptLive      = "live"
+	AttemptOK        = "ok"
+	AttemptFailed    = "failed"
+	AttemptCancelled = "cancelled"
+)
+
+type Attempt struct {
+	ID          string          `json:"id"`
+	RunID       string          `json:"runId"`
+	Role        string          `json:"role"`
+	Round       int             `json:"round"`
+	Try         int             `json:"try"`
+	Status      string          `json:"status"`
+	Unsure      bool            `json:"unsure"` // 生死を確かめられない。二重に起動せず照合を待つ
+	Harness     string          `json:"harness"`
+	Model       string          `json:"model"`
+	ModelActual string          `json:"modelActual"`
+	Effort      string          `json:"effort"`
+	SessionID   string          `json:"sessionId"`
+	Resumed     bool            `json:"resumed"`
+	Revision    string          `json:"revision"`
+	Suite       string          `json:"suite,omitempty"`
+	Delegation  int             `json:"delegation"`
+	Unconfined  bool            `json:"unconfined,omitempty"`
+	Usage       *Usage          `json:"usage"` // 取れなければ nil（未計測）
+	CostUSD     *float64        `json:"costUsd"`
+	ErrorKind   string          `json:"errorKind,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	RetryAt     int64           `json:"retryAt,omitempty"`
+	Output      json.RawMessage `json:"output,omitempty"`
+	Text        string          `json:"text,omitempty"`
+	StopAt      int64           `json:"stopAt,omitempty"` // 停止を頼んだ時刻
+	StartedAt   int64           `json:"startedAt"`
+	EndedAt     int64           `json:"endedAt,omitempty"`
+}
+
+type Usage struct {
+	Input      int64 `json:"input"`
+	Output     int64 `json:"output"`
+	CacheRead  int64 `json:"cacheRead"`
+	CacheWrite int64 `json:"cacheWrite"`
+}
+
+func (u Usage) Total() int64 { return u.Input + u.Output + u.CacheRead + u.CacheWrite }
+
+// 証拠の種類と判定。
+const (
+	EvidenceBefore = "before"
+	EvidenceAfter  = "after"
+	EvidenceReview = "review"
+	EvidenceFull   = "full"
+
+	Pass    = "pass"
+	Fail    = "fail"
+	Unknown = "unknown"
+)
+
+// Evidence は、ある版について調べて分かったこと。
+type Evidence struct {
+	ID         string    `json:"id"`
+	RunID      string    `json:"runId"`
+	AttemptID  string    `json:"attemptId"`
+	Kind       string    `json:"kind"`
+	Revision   string    `json:"revision"`
+	Suite      string    `json:"suite,omitempty"`
+	RefsKey    string    `json:"refsKey"`
+	Delegation int       `json:"delegation"`
+	Verdict    string    `json:"verdict"`
+	Summary    string    `json:"summary"`
+	Detail     string    `json:"detail"`
+	Findings   []Finding `json:"findings,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	SessionID  string    `json:"sessionId,omitempty"`
+	Unconfined bool      `json:"unconfined,omitempty"`
+	At         int64     `json:"at"`
+}
+
+type Finding struct {
+	Severity string `json:"severity"` // critical|minor
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	Where    string `json:"where"`
+}
+
+// 判断依頼の種類。
+const (
+	AskStart    = "start"    // 着手してよいか
+	AskProposal = "proposal" // 委譲の外にある次の課題を採るか
+	AskStuck    = "stuck"    // 自力で進めなくなった
+	AskPaths    = "paths"    // 保護した場所を変更した
+	AskQuestion = "question" // 担当からの問い
+	AskLimit    = "limit"    // 上限に達した・上限を確かめられない
+)
+
+// 判断依頼の状態。
+const (
+	Open     = "open"
+	Answered = "answered"
+	Void     = "cancelled"
+)
+
+type Decision struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"`
+	RequestID   string    `json:"requestId"`
+	IssueID     string    `json:"issueId"`
+	RunID       string    `json:"runId"`
+	Role        string    `json:"role,omitempty"`
+	Question    string    `json:"question"`
+	Why         string    `json:"why"`         // 今必要な理由
+	Recommend   string    `json:"recommend"`   // 推奨する選択肢
+	Reason      string    `json:"reason"`      // 推奨の根拠
+	Alternative string    `json:"alternative"` // 別の案が優れる条件
+	Impact      string    `json:"impact"`      // 影響する範囲
+	Options     []Option  `json:"options"`
+	Proposal    *Proposal `json:"proposal,omitempty"`
+	Paths       []string  `json:"paths,omitempty"`
+	Revision    string    `json:"revision"` // 対象の版
+	Delegation  int       `json:"delegation"`
+	Status      string    `json:"status"`
+	Answer      string    `json:"answer"`
+	Note        string    `json:"note"`
+	VoidReason  string    `json:"voidReason,omitempty"`
+	CreatedAt   int64     `json:"createdAt"`
+	EndedAt     int64     `json:"endedAt,omitempty"`
+}
+
+type Option struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Effect string `json:"effect"`
+}
+
+type Proposal struct {
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Acceptance string `json:"acceptance"`
+	Size       string `json:"size"`
+	Why        string `json:"why"`
+}
+
+// Candidate は出荷候補。版と参照の組を固定し、その組について 1 度だけフル検査する。
+type Candidate struct {
+	ID        string          `json:"id"`
+	Key       string          `json:"key"`
+	Base      string          `json:"base"`
+	Revision  string          `json:"revision"`
+	Issues    []CandidateItem `json:"issues"`
+	Refs      []Ref           `json:"refs"`
+	RunID     string          `json:"runId"`
+	Status    string          `json:"status"` // checking|passed|failed
+	Stale     string          `json:"stale"`  // 対象か参照が変わった理由。空なら最新
+	Published bool            `json:"published"`
+	CreatedAt int64           `json:"createdAt"`
+	EndedAt   int64           `json:"endedAt,omitempty"`
+}
+
+type CandidateItem struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Revision string `json:"revision"`
+	Suite    string `json:"suite"`
+}
+
+// Message は相談の発言。権限は変えない。
+type Message struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"` // 話題の種類: ""（全体）|request|issue|decision|improve
+	TargetID string `json:"targetId"`
+	Role     string `json:"role"` // user|ai
+	Text     string `json:"text"`
+	Draft    *Draft `json:"draft,omitempty"` // 依頼の下書き。利用者が送るまで何も始まらない
+	Status   string `json:"status"`          // pending|answered|failed（利用者の発言だけ）
+	At       int64  `json:"at"`
+}
+
+type Draft struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+type Event struct {
+	Seq       int64  `json:"seq"`
+	Kind      string `json:"kind"`
+	Actor     string `json:"actor"` // user|sv|flywheel
+	RequestID string `json:"requestId,omitempty"`
+	IssueID   string `json:"issueId,omitempty"`
+	RunID     string `json:"runId,omitempty"`
+	Text      string `json:"text"`
+	At        int64  `json:"at"`
+}
+
+// Settings はワークスペースの設定。
+type Settings struct {
+	Revision        int         `json:"revision"`
+	Mode            string      `json:"mode"` // auto（任せる）|careful（着手のたびに確かめる）
+	Paused          bool        `json:"paused"`
+	PausedAt        int64       `json:"pausedAt,omitempty"`
+	Method          string      `json:"method"`
+	Branch          string      `json:"branch"`
+	FullCheck       string      `json:"fullCheck"`       // 出荷候補に加える検査のコマンド
+	CheckNetwork    bool        `json:"checkNetwork"`    // 検査に外部への通信を許す
+	AllowUnconfined bool        `json:"allowUnconfined"` // OS の制限を掛けられない環境でも検査を動かす
+	Refs            []RefSource `json:"refs"`
+	Seen            int64       `json:"seen"` // 確認済みにしたイベントの番号
+	SeenAt          int64       `json:"seenAt,omitempty"`
+}
+
+type RefSource struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// Method は開発方法。実行の開始時に、指示文を含む内容全体の版を固定する。
+type Method struct {
+	Version  string            `json:"version"`
+	Name     string            `json:"name" yaml:"name"`
+	Title    string            `json:"title" yaml:"title"`
+	Purpose  string            `json:"purpose" yaml:"purpose"`
+	Develop  Agent             `json:"develop" yaml:"develop"`
+	Accept   Agent             `json:"accept" yaml:"accept"`
+	Review   Agent             `json:"review" yaml:"review"`
+	Advise   Agent             `json:"advise" yaml:"advise"`
+	Rework   int               `json:"rework" yaml:"rework"` // 人に戻すまでの差し戻しの回数
+	Prompts  map[string]string `json:"prompts" yaml:"-"`
+	Recorded int64             `json:"recorded" yaml:"-"`
+}
+
+type Agent struct {
+	Harness string `json:"harness" yaml:"harness"`
+	Model   string `json:"model" yaml:"model"`
+	Effort  string `json:"effort" yaml:"effort"`
+	Minutes int    `json:"minutes" yaml:"minutes"`
+}
+
+func (m Method) Agent(role string) Agent {
+	switch role {
+	case RoleDevelop:
+		return m.Develop
+	case RoleAccept:
+		return m.Accept
+	case RoleReview:
+		return m.Review
+	}
+	return m.Advise
+}

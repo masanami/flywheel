@@ -1,0 +1,6 @@
+<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" fill="#e8502a">
+<path id="blade" d="M16 1h8L13 12.5 2 16z"/>
+<use href="#blade" transform="rotate(90 16 16)"/>
+<use href="#blade" transform="rotate(180 16 16)"/>
+<use href="#blade" transform="rotate(270 16 16)"/>
+</svg>

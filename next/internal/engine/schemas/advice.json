@@ -1,0 +1,83 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {
+   "type": "string",
+   "description": "Markdown"
+  },
+  "conditions": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "met",
+       "unmet",
+       "unknown"
+      ]
+     },
+     "basis": {
+      "type": "string",
+      "description": "判定の根拠。無ければ何が足りないか"
+     }
+    },
+    "required": [
+     "text",
+     "status",
+     "basis"
+    ]
+   }
+  },
+  "next": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "acceptance": {
+      "type": "string"
+     },
+     "size": {
+      "type": "string",
+      "enum": [
+       "S",
+       "M",
+       "L",
+       "XL"
+      ],
+      "description": "規模の目安。S 数行〜小さな修正、M 半日ほど、L 数日、XL それ以上"
+     },
+     "why": {
+      "type": "string",
+      "description": "どの未達・未確認に効くか"
+     }
+    },
+    "required": [
+     "title",
+     "body",
+     "acceptance",
+     "size",
+     "why"
+    ]
+   }
+  }
+ },
+ "required": [
+  "summary",
+  "conditions",
+  "next"
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "outcome": {
+   "type": "string",
+   "enum": [
+    "ready",
+    "blocked"
+   ]
+  },
+  "command": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "cases": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "確かめる条件"
+  },
+  "expect": {
+   "type": "string",
+   "enum": [
+    "change",
+    "preserve"
+   ]
+  },
+  "summary": {
+   "type": "string"
+  },
+  "blocked": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "outcome",
+  "command",
+  "cases",
+  "expect",
+  "summary"
+ ]
+}

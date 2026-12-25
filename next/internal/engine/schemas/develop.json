@@ -1,0 +1,122 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "outcome": {
+   "type": "string",
+   "enum": [
+    "submitted",
+    "question",
+    "blocked"
+   ]
+  },
+  "summary": {
+   "type": "string",
+   "description": "何がどう変わったか。利用者向けに 1〜3 文"
+  },
+  "size": {
+   "type": "string",
+   "enum": [
+    "S",
+    "M",
+    "L",
+    "XL"
+   ],
+   "description": "規模の目安。S 数行〜小さな修正、M 半日ほど、L 数日、XL それ以上"
+  },
+  "choices": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "what": {
+      "type": "string"
+     },
+     "why": {
+      "type": "string"
+     },
+     "alternative": {
+      "type": "string",
+      "description": "別の案が優れる条件"
+     }
+    },
+    "required": [
+     "what",
+     "why",
+     "alternative"
+    ]
+   }
+  },
+  "unconfirmed": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "question": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "text": {
+     "type": "string"
+    },
+    "why": {
+     "type": "string",
+     "description": "いま決める必要がある理由"
+    },
+    "options": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "label": {
+        "type": "string"
+       },
+       "effect": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "label",
+       "effect"
+      ]
+     }
+    },
+    "recommended": {
+     "type": "integer",
+     "description": "推奨する選択肢の番号（0 から）"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "alternative": {
+     "type": "string"
+    },
+    "impact": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "text",
+    "why",
+    "options",
+    "recommended",
+    "reason",
+    "alternative",
+    "impact"
+   ]
+  },
+  "blocked": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "outcome",
+  "summary",
+  "size",
+  "choices",
+  "unconfirmed"
+ ]
+}

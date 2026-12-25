@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""実際の CLI（claude -p / codex exec）の入出力の形をまねる代役。通信はしない。
+
+知らない引数を断り、呼ばれ方を STUB の置き場（実行ファイルの隣の calls.jsonl）に残す。
+"""
+import json, os, re, sys, time
+
+me = os.path.basename(sys.argv[0])
+args = sys.argv[1:]
+home = os.path.dirname(os.path.abspath(sys.argv[0]))
+
+
+def values(known, flags):
+    out, rest, i = {}, [], 0
+    while i < len(args):
+        a = args[i]
+        if a in flags:
+            out[a] = True
+        elif a in known:
+            i += 1
+            out.setdefault(a, []).append(args[i])
+        elif a == "--disallowedTools":
+            while i + 1 < len(args) and not args[i + 1].startswith("-"):
+                i += 1
+        elif a.startswith("-") and a != "-":
+            sys.exit(f"stub: unknown option {a}")
+        else:
+            rest.append(a)
+        i += 1
+    return out, rest
+
+
+if me == "claude":
+    opt, rest = values({"--output-format", "--settings", "--setting-sources", "--permission-prompts", "--permission-mode", "--tools", "--model",
+                        "--effort", "--json-schema", "--resume", "--session-id"}, {"-p", "--strict-mcp-config"})
+    assert opt["--permission-mode"][0] in ("acceptEdits", "dontAsk"), opt
+    schema, model, cwd = json.loads(opt["--json-schema"][0]), opt["--model"][0], os.getcwd()
+    session = (opt.get("--resume") or opt.get("--session-id"))[0]
+    resumed = "--resume" in opt
+    settings = json.load(open(opt["--settings"][0]))
+    assert settings["sandbox"]["enabled"] and settings["disableAllHooks"]
+else:
+    assert args[0] == "exec", args
+    args = args[1:]
+    opt, rest = values({"-o", "-C", "-s", "-c", "--output-schema", "-m", "--add-dir"}, {"--json", "--skip-git-repo-check", "--ignore-user-config"})
+    schema, model, cwd = json.load(open(opt["--output-schema"][0])), opt["-m"][0], opt["-C"][0]
+    resumed = rest[0] == "resume"
+    session = rest[1] if resumed else f"codex-{os.getpid()}"
+
+prompt = sys.stdin.read()
+props = schema["properties"]
+role = "develop" if "choices" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
+os.chdir(cwd)
+with open(os.path.join(home, "calls.jsonl"), "a") as f:
+    f.write(json.dumps({"cli": me, "role": role, "model": model, "resumed": resumed, "session": session, "prompt": prompt, "env": sorted(os.environ)}) + "\n")
+
+if role == "develop":
+    src = open("limit.py").read()
+    first = "[[手戻り]]" in prompt and "前回の提出への証拠" not in prompt
+    open("limit.py", "w").write(re.sub(r"n >=? 1[01]", "n >= 11" if first else "n >= 10", src))
+    out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": []}
+elif role == "accept":
+    open("tests/t.py", "w").write("import sys,os\nsys.path.insert(0,os.environ['FLYWHEEL_TARGET'])\nfrom limit import allowed\n"
+                                  "r=[allowed(9),allowed(10),allowed(11)]\nprint(r)\nsys.exit(0 if r==[False,True,True] else 1)\n")
+    out = {"outcome": "ready", "command": ["sh", "-c", 'exec python3 "$FLYWHEEL_TESTS/t.py"'], "cases": ["9", "10", "11"], "expect": "change", "summary": "境界の 3 件"}
+elif role == "review":
+    ok = "n >= 10" in open("limit.py").read()
+    out = {"verdict": "pass" if ok else "fail", "summary": "確認しました", "findings": [], "unconfirmed": []}
+else:
+    out = {"reply": "代役の応答", "summary": "", "conditions": [], "next": [], "issues": []}
+    out = {k: v for k, v in out.items() if k in props}
+
+if me == "claude":
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": session, "result": "", "structured_output": out,
+                      "total_cost_usd": 0.000004, "usage": {"input_tokens": 100, "output_tokens": 20, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 1},
+                      "modelUsage": {model: {"outputTokens": 20}}}))
+else:
+    if "draft" in props:
+        out["draft"] = None
+    print(json.dumps({"type": "thread.started", "thread_id": session}))
+    print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 200, "cached_input_tokens": 50, "output_tokens": 30}}))
+    open(opt["-o"][0], "w").write(json.dumps(out))

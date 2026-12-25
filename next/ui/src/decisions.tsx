@@ -1,0 +1,116 @@
+import { useState } from "react";
+import { Icon } from "./art.tsx";
+import { short, time } from "./format.ts";
+import type { Ctx, Decision, State } from "./model.ts";
+import { Status } from "./parts.tsx";
+
+// 答えるまで仕事が進まない判断を先に、始めなくてもよい提案を後に置く。
+export const openDecisions = (s: State) =>
+  s.decisions.filter((d) => d.status === "open").sort((a, b) => Number(a.kind === "proposal") - Number(b.kind === "proposal") || a.createdAt - b.createdAt);
+
+export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: Decision; compact?: boolean }) {
+  const [note, setNote] = useState("");
+  const [adding, add] = useState(false);
+  const request = s.requests.find((r) => r.id === d.requestId);
+  if (d.status !== "open")
+    return (
+      <div className="box settled">
+        <div className="spread">
+          <strong>{d.question}</strong>
+          <Status value={d.status} text={d.status === "answered" ? d.options.find((o) => o.id === d.answer)?.label || d.answer : "取消"} />
+        </div>
+        <p className="sub">
+          {time(d.endedAt)}
+          {d.voidReason ? `・${d.voidReason}` : ""}
+          {d.note ? `・補足: ${d.note}` : ""}
+        </p>
+        <p className="sub pre">理由: {d.why}</p>
+      </div>
+    );
+  return (
+    <section className="box waiting-card stack" aria-label={`判断依頼: ${d.question}`}>
+      <div className="row">
+        <Status value="open" text={d.kind === "proposal" ? "提案" : "判断が必要"} />
+        {!compact && request && (
+          <a className="sub under" href={`#work/${request.id}`}>
+            {request.title}
+          </a>
+        )}
+        <span className="sub">{time(d.createdAt)}</span>
+      </div>
+      <h2>{d.question}</h2>
+      <p className="pre background">{d.why}</p>
+      {d.proposal && (
+        <div className="candidate">
+          <p className="pre">{d.proposal.body}</p>
+          {d.proposal.acceptance && <p className="sub pre">確かめ方: {d.proposal.acceptance}</p>}
+        </div>
+      )}
+      <dl className="basis">
+        <dt>推奨の根拠</dt>
+        <dd>{d.reason}</dd>
+        <dt>別の案が向く条件</dt>
+        <dd>{d.alternative}</dd>
+        <dt>影響</dt>
+        <dd>{d.impact}</dd>
+        {d.revision && (
+          <>
+            <dt>対象の版</dt>
+            <dd>
+              <code>{short(d.revision)}</code>
+            </dd>
+          </>
+        )}
+      </dl>
+      <div className="choices">
+        {d.options.map((o) => (
+          <button
+            type="button"
+            key={o.id}
+            disabled={busy}
+            className={o.id === d.recommend ? "primary choice" : "choice"}
+            onClick={() => send({ action: "answer", id: d.id, answer: o.id, note })}
+          >
+            <span>
+              {o.label}
+              {o.id === d.recommend && <small>推奨</small>}
+            </span>
+            <small>{o.effect}</small>
+          </button>
+        ))}
+      </div>
+      {adding && (
+        <label>
+          補足（回答と一緒に担当へ伝わります）
+          <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+        </label>
+      )}
+      <div className="row">
+        {!adding && (
+          <button type="button" className="link" onClick={() => add(true)}>
+            <Icon name="edit" size={15} />
+            補足を付ける
+          </button>
+        )}
+        <button type="button" className="link" onClick={() => consult({ kind: "decision", id: d.id })}>
+          <Icon name="chat" size={15} />
+          決める前に相談
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function Inbox(p: Ctx) {
+  const open = openDecisions(p.s);
+  const past = p.s.decisions.filter((d) => d.status !== "open").reverse();
+  return (
+    <>
+      {open.length ? open.map((d) => <DecisionCard key={d.id} d={d} {...p} />) : <p className="box empty">いま回答が必要な判断はありません。</p>}
+      {past.length > 0 && <h2>これまでの判断</h2>}
+      {past.map((d) => (
+        <DecisionCard key={d.id} d={d} {...p} />
+      ))}
+    </>
+  );
+}

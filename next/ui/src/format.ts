@@ -1,0 +1,108 @@
+import type { UsageT } from "./model.ts";
+
+export const count = (n: number) => n.toLocaleString("ja-JP");
+export const time = (ms?: number) =>
+  ms ? new Date(ms).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+
+export function span(ms: number | null): string {
+  if (ms === null) return "未計測";
+  const s = ms / 1000;
+  if (s < 60) return `${s < 10 ? s.toFixed(1) : Math.round(s)}秒`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ""}`;
+}
+
+// 未計測・ゼロ・微小な額を、同じ表示にしない。
+export function money(v: number | null): string {
+  if (v === null) return "未計測";
+  if (v === 0) return "$0";
+  return v < 0.01 ? "$0.01未満" : `$${v.toFixed(2)}`;
+}
+
+export function measured(u: UsageT, what: "tokens" | "cost"): { text: string; note: string } {
+  const v = u[what];
+  const missing = what === "tokens" ? u.tokensUnknown : u.costUnknown;
+  if (!u.calls) return { text: "—", note: "AI の処理なし" };
+  const text = what === "cost" ? money(v) : v === null ? "未計測" : count(v);
+  const exact = what === "cost" && v !== null && v > 0 && v < 0.01 ? `$${v.toPrecision(2)}　` : "";
+  return { text: v !== null && missing ? `${text}＋` : text, note: exact + (missing ? `${u.calls} 回中 ${missing} 回は未計測` : `${u.calls} 回の合計`) };
+}
+
+export const rate = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : "—");
+export const short = (v: string) => v.slice(0, 8);
+
+const labels: Record<string, string> = {
+  considering: "検討中",
+  adopted: "採用",
+  achieved: "達成",
+  declined: "見送り",
+  todo: "未着手",
+  running: "実行中",
+  done: "完了",
+  withdrawn: "取り下げ",
+  waiting: "待機中",
+  paused: "停止中",
+  failed: "失敗",
+  superseded: "方法を変更",
+  cancelled: "取消",
+  live: "実行中",
+  ok: "完了",
+  open: "未回答",
+  answered: "回答済み",
+  pass: "合格",
+  fail: "不合格",
+  unknown: "未確認",
+  met: "確認済み",
+  unmet: "未達",
+  checking: "検査中",
+  passed: "検査に合格",
+  prepare: "準備",
+  work: "開発と受入テスト作成",
+  verify: "受入テスト",
+  review: "独立レビュー",
+  develop: "開発",
+  accept: "受入テスト作成",
+  advise: "整理・相談",
+  before: "変更前の受入テスト",
+  after: "提出版の受入テスト",
+  full: "フル検査",
+  plan: "課題への整理",
+  assess: "要求との照合",
+  propose: "次の課題の提案",
+  retrospect: "振り返り",
+  consult: "相談",
+  release: "出荷候補の検査",
+  S: "小",
+};
+export const label = (k: string) => labels[k] || k;
+
+const events: Record<string, string> = {
+  "request.recorded": "記録しました",
+  "request.delegated": "任せました",
+  "request.scope_changed": "任せる範囲を変えました",
+  "request.achieved": "要求を達成しました",
+  "request.declined": "見送りました",
+  "request.paused": "停止しました",
+  "request.resumed": "再開しました",
+  "request.priority_changed": "優先度を変えました",
+  "workspace.paused": "全体を停止しました",
+  "workspace.resumed": "全体を再開しました",
+  "issue.created": "課題を作りました",
+  "issue.done": "課題が完了しました",
+  "issue.withdrawn": "課題を取り下げました",
+  "issue.merged": "元の枝に入りました",
+  "issue.dependency_removed": "先行課題を外しました",
+  "run.started": "着手しました",
+  "run.submitted": "提出しました",
+  "run.tests_fixed": "受入テストを固定しました",
+  "run.stopped": "処理が止まりました",
+  "run.rework": "差し戻しました",
+  "decision.asked": "判断を求めています",
+  "decision.answered": "回答しました",
+  "consult.asked": "相談しました",
+  "candidate.created": "出荷候補を作りました",
+  "candidate.passed": "出荷候補が合格しました",
+  "candidate.failed": "出荷候補が不合格でした",
+  "method.changed": "開発方法を変えました",
+};
+export const eventLabel = (k: string) => events[k] || "";

@@ -1,0 +1,81 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "issues": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "key": {
+      "type": "string",
+      "description": "この計画の中での短い識別子"
+     },
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "acceptance": {
+      "type": "string"
+     },
+     "size": {
+      "type": "string",
+      "enum": [
+       "S",
+       "M",
+       "L",
+       "XL"
+      ],
+      "description": "規模の目安。S 数行〜小さな修正、M 半日ほど、L 数日、XL それ以上"
+     },
+     "depends_on": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "成果が無いと始められない課題の key だけ"
+     }
+    },
+    "required": [
+     "key",
+     "title",
+     "body",
+     "acceptance",
+     "size",
+     "depends_on"
+    ]
+   }
+  },
+  "conditions": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "type": "string"
+     },
+     "covered": {
+      "type": "boolean",
+      "description": "今回の課題で確かめられるか"
+     }
+    },
+    "required": [
+     "text",
+     "covered"
+    ]
+   }
+  },
+  "summary": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "issues",
+  "conditions",
+  "summary"
+ ]
+}

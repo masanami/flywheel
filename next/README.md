@@ -1,0 +1,40 @@
+# Flywheel 刷新版
+
+仕事を任せて離れ、戻ったときに成果と必要な判断が分かる、ローカルで動く開発の管理役。
+
+## 始める
+
+Go（go.mod の版）、Node、Git が要る。画面の依存は `../web` の lockfile を共有し、`../web/node_modules` が無ければ `npm ci` で入れる。
+
+```sh
+make build
+build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パス> --port 0
+```
+
+標準出力に 1 行だけ出る URL を開く。`#` より後ろは接続の鍵なので、人に渡さない。
+
+- 保存先は必ず指定する。空か、まだ無いディレクトリなら新しく作り、刷新版の保存先なら続きから開く。それ以外は何も変えずに断る。
+- 実際の AI には、ログイン済みの Claude Code（`claude`）と Codex（`codex`）を使う。既定の方法は開発が Claude Code、レビューが Codex。別の場所の実行ファイルは `--claude` と `--codex` で指定する。
+- `--demo` は AI の代わりに決まった動きの代役を使う。題材は `limit.py` の境界値だけ。通常の保存先とは混ぜられない。依頼の本文に `[[手戻り]]` `[[待機]]` `[[未確認]]` `[[質問]]` `[[保護]]` と書くと、流れの違いを試せる。
+- 実行枠は PC の中で共有する。置き場は `--fleet` で変えられる（試験モードの既定は保存先の中）。
+
+元のリポジトリは読むだけで、成果は `<保存先>/mirror.git` に残る。手元で見るコマンドは、仕事の画面の「開始版からの差分」にある。反映と公開は利用者が行う。
+
+同じ操作は CLI からもできる: `build/flywheel state --dir <保存先>`、`build/flywheel do --dir <保存先> '{"action":"pause"}'`。
+
+## 構成
+
+| 場所 | 責務 |
+|---|---|
+| `internal/domain` | 型と業務規則。与えられた事実だけで判断する |
+| `internal/work` | 利用者の操作を記録に変える |
+| `internal/engine` | 記録された状態から次の一手を決め、起動・取り込み・検証・照合・出荷候補を進める |
+| `internal/attempt` `resource` `isolate` | 切り離したプロセス、PC で共有する枠、書き込み先と通信の制限 |
+| `internal/harness` `gitx` `store` | Claude Code・Codex・代役、Git、SQLite との接続 |
+| `internal/method` | 開発方法。`<保存先>/methods/` の YAML と Markdown を読み、内容から版を決める |
+| `internal/view` `server`、`ui` | 集計、API、画面 |
+
+## 確かめる
+
+- `make arch`: 依存の方向（数秒）
+- `make check`: 整形・静的検査・全部の試験。`internal/e2e` はビルドした実物を一時ディレクトリで起動し、実際の AI は呼ばない

@@ -1,0 +1,528 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/masanami/flywheel/next/internal/attempt"
+	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/harness"
+	"github.com/masanami/flywheel/next/internal/isolate"
+	"github.com/masanami/flywheel/next/internal/store"
+	"github.com/masanami/flywheel/next/internal/work"
+)
+
+//go:embed schemas/*.json
+var schemas embed.FS
+
+func schema(name string) json.RawMessage {
+	b, err := schemas.ReadFile("schemas/" + name + ".json")
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// schemaFor は、実行の種類と役割に合う出力の形の名前。
+func schemaFor(kind, role string) string {
+	if role != domain.RoleAdvise {
+		return role
+	}
+	switch kind {
+	case domain.KindPlan:
+		return "plan"
+	case domain.KindConsult:
+		return "consult"
+	}
+	return "advice"
+}
+
+const (
+	maxTries     = 3                // 一時的な失敗でやり直す回数
+	startTimeout = 20 * time.Second // 起動の記録が残らないとき、起動しなかったと確かめに行くまで
+)
+
+// job は、起動する 1 つの処理。
+type job struct {
+	role     string
+	round    int
+	revision string
+	suite    string
+	slot     string
+	// prepare は作業場所を用意する。何度呼んでも同じ結果になる。
+	prepare func(ctx context.Context, a *domain.Attempt) error
+	// ai は AI への依頼。検査では nil。
+	ai func(a *domain.Attempt) (aiCall, error)
+	// commands は、Flywheel が直接動かす検査。
+	commands func(a *domain.Attempt) (attempt.Spec, error)
+}
+
+type aiCall struct {
+	prompt   string // 新しい会話で渡す全体
+	followUp string // 同じ会話の続きで渡す、変わった分だけ
+	task     any
+	workDir  string
+	readDirs []string
+	access   string
+}
+
+// ensure は、役割と番号の組の処理が終わっていれば返し、まだなら起動するか待つ（nil を返す）。
+func (e *Engine) ensure(ctx context.Context, v *view, j job) (*domain.Attempt, error) {
+	var last *domain.Attempt
+	fails := 0
+	for i := range v.attempts {
+		a := &v.attempts[i]
+		if a.Role != j.role || a.Round != j.round {
+			continue
+		}
+		last = a
+		if a.Status == domain.AttemptFailed && a.Try > v.run.Floor[j.role] && a.ErrorKind != "usage_limit" {
+			fails++
+		}
+	}
+	if last != nil {
+		switch last.Status {
+		case domain.AttemptLive:
+			if last.Unsure {
+				return nil, e.waiting(v, "", "処理が動いているか確かめられません。二重に始めず、終わるのを待っています", 0)
+			}
+			return nil, nil
+		case domain.AttemptOK:
+			return last, nil
+		case domain.AttemptFailed:
+			if last.Try > v.run.Floor[j.role] {
+				limit := maxTries
+				switch last.ErrorKind {
+				case "auth", "spawn", "timeout", "other":
+					limit = 1 // 同じことを繰り返しても変わらない
+				}
+				if fails >= limit {
+					return nil, e.stuck(v, j.role, roleName(j.role)+"を続けられません", last.Error, nil)
+				}
+				if at := last.RetryAt; at > time.Now().UnixMilli() {
+					return nil, e.waiting(v, "", "一時的な失敗のため、時間を置いてやり直します: "+firstLine(last.Error), at)
+				}
+			}
+		}
+	}
+	return nil, e.launch(ctx, v, j)
+}
+
+func (e *Engine) launch(ctx context.Context, v *view, j job) error {
+	if reason, limit := v.mayLaunch(); reason != "" {
+		return e.refuse(v, reason, limit)
+	}
+	agent := v.method.Agent(j.role)
+	if j.ai != nil {
+		cfg, ok := e.Harness[agent.Harness]
+		h := harness.New(agent.Harness)
+		if !ok || h == nil {
+			return e.waiting(v, "", fmt.Sprintf("ハーネス %s はこの環境で使えません。設定か開発方法を変えると続きます", agent.Harness), 0)
+		}
+		if err := h.Available(cfg); err != nil {
+			return e.waiting(v, "", err.Error()+"。使えるようになると続きます", 0)
+		}
+		l, err := e.Machine.Blocked(agent.Harness)
+		if err != nil {
+			return err
+		}
+		if l != nil {
+			return e.waiting(v, "", fmt.Sprintf("%s の利用制限が解けるのを待っています", agent.Harness), l.Until.UnixMilli())
+		}
+	} else if !isolate.CanConfine() && !e.Demo && !v.settings.AllowUnconfined {
+		return e.waiting(v, "", "この環境では検査の書き込み先と通信を制限できないため、検証を保留しています（未検証）。設定で許可すると続きます", 0)
+	}
+	lease, busy, err := e.Machine.Acquire(j.slot, filepath.Base(e.Dir)+" "+v.run.ID+" "+roleName(j.role))
+	if err != nil {
+		return err
+	}
+	if lease == nil {
+		return e.waiting(v, "", busy, 0)
+	}
+	// 渡した子がロックを持ち続けるので、こちらは閉じるだけでよい。
+	defer func() { _ = lease.Close() }()
+
+	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
+		Revision: j.revision, Suite: j.suite, Delegation: v.run.Delegation, Unconfined: j.ai == nil && !isolate.CanConfine()}
+	if j.ai != nil {
+		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
+	}
+	var cost float64
+	refused, limited := "", false
+	err = e.Store.Write(func(t *store.Tx) error {
+		now := &view{}
+		if err := now.read(t, v.run.ID); err != nil {
+			return err
+		}
+		// 起動の直前に、いまの委譲と照合する。
+		if refused, limited = now.mayLaunch(); refused != "" {
+			return nil
+		}
+		for _, x := range now.attempts {
+			if x.Role != j.role {
+				continue
+			}
+			if x.Status == domain.AttemptLive || (x.Round == j.round && x.Status == domain.AttemptOK) {
+				refused = "すでに始まっています"
+				return nil
+			}
+			a.Try = max(a.Try, x.Try+1)
+			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューは新しい会話で始める。
+			if j.ai != nil && j.role != domain.RoleReview && x.SessionID != "" {
+				a.SessionID, a.Resumed = x.SessionID, true
+				if x.ErrorKind == "session" || x.ErrorKind == "auth" || x.ErrorKind == "spawn" || x.ErrorKind == "interrupted" {
+					a.SessionID, a.Resumed = "", false
+				}
+			}
+		}
+		if j.role == domain.RoleAccept && j.round > 0 {
+			a.SessionID, a.Resumed = "", false // 作業場所が変わる
+		}
+		if a.Resumed {
+			for _, x := range now.attempts {
+				if x.SessionID == a.SessionID && x.CostUSD != nil {
+					cost += *x.CostUSD
+				}
+			}
+		} else if j.ai != nil {
+			a.SessionID = uuid()
+		}
+		a.StartedAt = t.Now()
+		if err := store.Insert(t, &a); err != nil {
+			return err
+		}
+		if now.run.Status != domain.Running || now.run.Wait != "" {
+			now.run.Status, now.run.Wait, now.run.RetryAt = domain.Running, "", 0
+			return store.Update(t, &now.run)
+		}
+		return nil
+	})
+	if errors.Is(err, store.ErrExists) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if refused == "すでに始まっています" {
+		return nil
+	}
+	if refused != "" {
+		return e.refuse(v, refused, limited)
+	}
+	dir := e.path("attempts", a.ID)
+	// 記録した起動は、終了の合図が来ても最後まで行う。途中でやめると、始まらなかった処理が失敗として残る。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	defer cancel()
+	if err := e.boot(ctx, v, j, &a, dir, cost, lease.File()); err != nil {
+		// 起動前に失敗したと確かめてから、失敗として残す。
+		res, serr := attempt.Settle(dir)
+		if serr != nil {
+			return errors.Join(err, serr)
+		}
+		res.Error = err.Error()
+		return e.finish(v, a, *res)
+	}
+	return nil
+}
+
+// boot は作業場所と起動の内容を用意し、見張りを始める。
+func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, dir string, cost float64, lease *os.File) error {
+	if err := j.prepare(ctx, a); err != nil {
+		return err
+	}
+	if j.ai == nil {
+		spec, err := j.commands(a)
+		if err != nil {
+			return err
+		}
+		spec.AttemptID = a.ID
+		return attempt.Start(e.Exe, dir, spec, []*os.File{lease})
+	}
+	call, err := j.ai(a)
+	if err != nil {
+		return err
+	}
+	req, err := e.request(v, *a, cost)
+	if err != nil {
+		return err
+	}
+	req.Prompt = call.prompt
+	if a.Resumed && call.followUp != "" {
+		req.Prompt = call.followUp
+	}
+	if req.Task, err = json.Marshal(call.task); err != nil {
+		return err
+	}
+	req.WorkDir, req.ReadDirs, req.Access = call.workDir, call.readDirs, call.access
+	cache := e.path("cache", "ai")
+	req.WriteDirs = []string{cache}
+	req.Env = isolate.AIEnv(a.Harness, nil, cache, false)
+	spec, err := harness.New(a.Harness).Spec(req)
+	if err != nil {
+		return err
+	}
+	return attempt.Start(e.Exe, dir, spec, []*os.File{lease})
+}
+
+// request は、起動と結果の読み取りの両方で同じになる部分。
+func (e *Engine) request(v *view, a domain.Attempt, cost float64) (harness.Request, error) {
+	minutes := cmp.Or(v.method.Agent(a.Role).Minutes, 60)
+	return harness.Request{AttemptID: a.ID, Dir: e.path("attempts", a.ID), PrivateDir: e.Dir, Model: a.Model, Effort: a.Effort,
+		Schema: schema(schemaFor(v.run.Kind, a.Role)), SessionID: a.SessionID, Resume: a.Resumed, SessionCostUSD: cost,
+		Config: e.Harness[a.Harness], TimeoutS: minutes * 60}, nil
+}
+
+// mayLaunch は、この実行で新しい処理を始めてよいか。
+func (v *view) mayLaunch() (string, bool) {
+	switch v.run.Kind {
+	case domain.KindDevelop:
+		return domain.MayLaunch(domain.LaunchFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Attempts: v.spent, Open: v.open})
+	case domain.KindPlan, domain.KindAssess:
+		if v.ask() != nil {
+			return "あなたの判断を待っています", false
+		}
+		return domain.MayAdvise(v.settings, v.req, v.spent)
+	case domain.KindConsult:
+		return "", false // 相談は読むだけで、仕事を進めない
+	}
+	if v.settings.Paused {
+		return "自律実行を停止中です", false
+	}
+	return "", false
+}
+
+func (e *Engine) refuse(v *view, reason string, limit bool) error {
+	if !limit {
+		return e.waiting(v, "", reason, 0)
+	}
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		if v.ask() != nil {
+			return false, nil
+		}
+		_, err := work.Ask(t, domain.Decision{Kind: domain.AskLimit, RequestID: v.req.ID, IssueID: v.run.IssueID, RunID: v.run.ID, Delegation: v.req.Delegation.Version, Revision: v.run.Revision,
+			Question:    "「" + cmp.Or(v.issue.Title, v.req.Title) + "」を、上限を外して続けますか？",
+			Why:         reason + "。次の処理を始める前に止めています。",
+			Recommend:   "approve",
+			Reason:      "ここまでの作業場所と証拠は残っており、続きから進められます。",
+			Alternative: "使用量を抑えることを優先するなら見送りが向いています。上限の値を変えるときは「任せる範囲」から変更できます。",
+			Impact:      "この仕事だけに効きます。ほかの仕事の上限は変わりません。",
+			Options: []domain.Option{{ID: "approve", Label: "上限を外して続ける", Effect: "この仕事のトークンの上限をなくします。"},
+				{ID: "reject", Label: "見送る", Effect: "この課題を取り下げます。提出済みの版は記録に残ります。"}}})
+		v.run.Status, v.run.Wait = domain.Waiting, "あなたの判断を待っています"
+		return true, err
+	})
+}
+
+// stuck は、自力で進めなくなったことを人に伝える。extra は選択肢の追加。
+func (e *Engine) stuck(v *view, role, title, detail string, extra []domain.Option) error {
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		return true, askStuck(t, v, role, title, detail, extra)
+	})
+}
+
+func askStuck(t *store.Tx, v *view, role, title, detail string, extra []domain.Option) error {
+	if v.ask() != nil {
+		return nil
+	}
+	v.run.Status, v.run.Wait, v.run.RetryAt = domain.Waiting, "あなたの判断を待っています", 0
+	subject := cmp.Or(v.issue.Title, v.req.Title)
+	if k := v.run.Kind; k != domain.KindDevelop && k != domain.KindPlan && k != domain.KindAssess {
+		// 仕事を待たせない実行（相談・提案・振り返り・出荷候補）は、判断を求めずに失敗として残す。
+		v.run.Status, v.run.Wait, v.run.Reason, v.run.EndedAt = domain.Failed, "", title+": "+detail, t.Now()
+		if err := failLinked(t, v.run); err != nil {
+			return err
+		}
+		return t.Emit(domain.Event{Kind: "run.failed", RequestID: v.run.RequestID, RunID: v.run.ID, Text: subject})
+	}
+	options := []domain.Option{{ID: "approve", Label: "もう一度任せる", Effect: "これまでの作業を引き継いで、続きから試します。補足を書くと担当に伝わります。"}}
+	options = append(options, extra...)
+	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: "取り下げます。ここまでの記録は残り、完了にはなりません。"})
+	_, err := work.Ask(t, domain.Decision{Kind: domain.AskStuck, RequestID: v.req.ID, IssueID: v.run.IssueID, RunID: v.run.ID, Role: role,
+		Delegation: v.req.Delegation.Version, Revision: v.run.Revision,
+		Question:    fmt.Sprintf("「%s」をどう進めますか？", subject),
+		Why:         title + "。\n" + clip(strings.TrimSpace(detail), 4000),
+		Recommend:   "approve",
+		Reason:      "一時的な原因か、条件の補足で解ける可能性があります。必要な証拠が揃うまで完了にはしません。",
+		Alternative: "同じ失敗が続いているなら、開発方法を切り替えるか、条件を見直して依頼し直す方が早いことがあります。",
+		Impact:      "待っているのはこの仕事と、これを先行課題にする仕事だけです。",
+		Options:     options})
+	return err
+}
+
+// ---- 結果の取り込み ----
+
+// collect は、動いている処理を照合し、終わったものの結果を取り込む。取り込んだら true。
+func (e *Engine) collect(v *view) (changed bool, err error) {
+	for _, a := range v.live() {
+		dir := e.path("attempts", a.ID)
+		status, res, err := attempt.Inspect(dir)
+		if err != nil {
+			return changed, err
+		}
+		switch status {
+		case attempt.StatusRunning:
+			continue
+		case attempt.StatusStarting:
+			// 前の管理側が準備の途中で終わったものは、誰も起動しない。少しだけ待って確定させる。
+			grace := startTimeout
+			if e.orphaned(a) {
+				grace = 2 * time.Second
+			}
+			if time.Since(time.UnixMilli(a.StartedAt)) < grace {
+				continue
+			}
+			fallthrough
+		case attempt.StatusDead:
+			// 遅れて起動しても何もしないよう、結果を先に確定させる。
+			if res, err = attempt.Settle(dir); errors.Is(err, attempt.ErrAlive) {
+				continue
+			} else if err != nil {
+				return changed, err
+			}
+		case attempt.StatusOrphan:
+			if err := attempt.Expire(dir, time.Now()); err != nil {
+				return changed, err
+			}
+			if !a.Unsure {
+				a.Unsure = true
+				if err := e.Store.Write(func(t *store.Tx) error { return store.Update(t, &a) }); err != nil {
+					return changed, err
+				}
+			}
+			continue
+		}
+		if err := e.finish(v, a, *res); err != nil {
+			return changed, err
+		}
+		changed = true
+	}
+	return changed, nil
+}
+
+// finish は終わった処理の結果を 1 度だけ取り込む。検査とレビューは、同じトランザクションで証拠にする。
+func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
+	a.Unsure, a.EndedAt = false, res.EndedAt.UnixMilli()
+	var ev *domain.Evidence
+	if domain.IsAI(a.Role) {
+		var cost float64
+		if a.Resumed {
+			for _, x := range v.attempts {
+				if x.ID != a.ID && x.SessionID == a.SessionID && x.CostUSD != nil {
+					cost += *x.CostUSD
+				}
+			}
+		}
+		req, err := e.request(v, a, cost)
+		if err != nil {
+			return err
+		}
+		o := harness.New(a.Harness).Parse(req, res)
+		a.Status, a.Output, a.Text, a.ModelActual, a.CostUSD = domain.AttemptOK, o.Output, clip(o.Text, 20_000), o.ModelActual, o.CostUSD
+		a.SessionID = cmp.Or(o.SessionID, a.SessionID)
+		if o.Usage != nil {
+			a.Usage = &domain.Usage{Input: o.Usage.InputTokens, Output: o.Usage.OutputTokens, CacheRead: o.Usage.CacheReadTokens, CacheWrite: o.Usage.CacheWriteTokens}
+		}
+		if f := o.Error; f != nil {
+			a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, f.Kind, f.Message
+			switch f.Kind {
+			case "cancelled":
+				a.Status = domain.AttemptCancelled
+			case "usage_limit":
+				if err := e.Machine.Block(a.Harness, f.Message, f.RetryAt); err != nil {
+					return err
+				}
+			case "transient":
+				a.RetryAt = time.Now().Add(20 * time.Second << min(a.Try, 5)).UnixMilli()
+			}
+		} else if a.Role == domain.RoleReview {
+			ev = reviewEvidence(v, a)
+		}
+	} else {
+		a.Status, ev = checkResult(v, a, res)
+		if ev == nil && a.Status == domain.AttemptFailed {
+			a.ErrorKind, a.Error = res.Status, cmp.Or(res.Error, "検査が結果を残さずに終わりました")
+		}
+	}
+	if res.Status == "not_started" && e.orphaned(a) {
+		// 管理側の終了で始まらなかっただけなので、失敗に数えずにやり直す。
+		a.Status, a.ErrorKind, a.Error = domain.AttemptCancelled, "interrupted", "Flywheel の終了で、起動の準備が中断しました"
+	}
+	return e.Store.Write(func(t *store.Tx) error {
+		now, err := store.Get[domain.Attempt](t, a.ID)
+		if err != nil || now.Status != domain.AttemptLive {
+			return err // すでに取り込んだ結果の再送
+		}
+		a.StopAt = now.StopAt
+		if err := store.Update(t, &a); err != nil {
+			return err
+		}
+		if ev != nil {
+			ev.At = t.Now()
+			if err := store.Insert(t, ev); err != nil {
+				return err
+			}
+		}
+		text := roleName(a.Role) + "が" + map[string]string{domain.AttemptOK: "終わりました", domain.AttemptFailed: "失敗しました", domain.AttemptCancelled: "止まりました"}[a.Status]
+		if ev != nil {
+			text = roleName(a.Role) + ": " + firstLine(ev.Summary)
+		}
+		return t.Emit(domain.Event{Kind: "attempt." + a.Status, RequestID: v.run.RequestID, IssueID: v.run.IssueID, RunID: v.run.ID, Text: text})
+	})
+}
+
+// orphaned は、前の管理側が記録した試行か。
+func (e *Engine) orphaned(a domain.Attempt) bool { return a.StartedAt < e.booted.UnixMilli() }
+
+func (e *Engine) stop(live []domain.Attempt) error {
+	for _, a := range live {
+		if a.StopAt == 0 {
+			if err := e.Store.Write(func(t *store.Tx) error {
+				now, err := store.Get[domain.Attempt](t, a.ID)
+				if err != nil || now.Status != domain.AttemptLive {
+					return err
+				}
+				now.StopAt = t.Now()
+				return store.Update(t, now)
+			}); err != nil {
+				return err
+			}
+		}
+		if err := attempt.Cancel(e.path("attempts", a.ID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func roleName(role string) string {
+	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談",
+		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査"}[role]
+}
+
+func uuid() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "\n…（以下略）"
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return clip(s, 300)
+}
