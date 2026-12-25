@@ -152,6 +152,19 @@ func ScopeChanged(old, new Delegation) bool {
 	return old.Exclusions != new.Exclusions || !slices.Equal(old.Protected, new.Protected) || old.Ask != new.Ask || old.Scope != new.Scope
 }
 
+// Allow は、委譲 version の判断で認めた保護対象を加える。
+func (r *Run) Allow(paths []string, version int) {
+	r.Allowed, r.AllowedIn = append(r.AllowedNow(), paths...), version
+}
+
+// AllowedNow は、いまの委譲で認めた保護対象。前の委譲での許可と、どの委譲での許可か分からない古い記録は使わない。
+func (r Run) AllowedNow() []string {
+	if r.AllowedIn != r.Delegation {
+		return nil
+	}
+	return slices.Clone(r.Allowed)
+}
+
 // ProtectedHits は、変更したファイルのうち保護した場所に当たるもの。認めたものは除く。
 func ProtectedHits(files, protected, allowed []string) []string {
 	var hits []string

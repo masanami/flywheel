@@ -62,7 +62,16 @@ if role == "develop":
 elif role == "accept":
     open("tests/t.py", "w").write("import sys,os\nsys.path.insert(0,os.environ['FLYWHEEL_TARGET'])\nfrom limit import allowed\n"
                                   "r=[allowed(9),allowed(10),allowed(11)]\nprint(r)\nsys.exit(0 if r==[False,True,True] else 1)\n")
-    out = {"outcome": "ready", "command": ["sh", "-c", 'exec python3 "$FLYWHEEL_TESTS/t.py"'], "cases": ["9", "10", "11"], "expect": "change", "summary": "境界の 3 件"}
+    if "[[overlay]]" in prompt:
+        # 最初は提出物を正解で置き換えようとし、断られたら新しいファイルとして置く。
+        redo = "## 作り直しの理由" in prompt
+        os.makedirs("tests/overlay/checks", exist_ok=True)
+        if redo:
+            os.remove("tests/overlay/limit.py")
+            os.rename("tests/t.py", "tests/overlay/checks/t.py")
+        else:
+            open("tests/overlay/limit.py", "w").write("def allowed(n): return n >= 10\n")
+    out = {"outcome": "ready", "command": ["sh", "-c", 'exec python3 "$FLYWHEEL_TESTS/t.py"' if os.path.exists("tests/t.py") else "exec python3 checks/t.py"], "cases": ["9", "10", "11"], "expect": "change", "summary": "境界の 3 件"}
 elif role == "review":
     ok = "n >= 10" in open("limit.py").read()
     out = {"verdict": "pass" if ok else "fail", "summary": "確認しました", "findings": [], "unconfirmed": []}

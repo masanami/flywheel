@@ -229,6 +229,9 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 			return errors.Join(err, serr)
 		}
 		res.Error = err.Error()
+		if errors.As(err, new(refusal)) {
+			res.Status = statusRefused
+		}
 		return e.finish(v, a, *res)
 	}
 	return nil

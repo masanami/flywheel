@@ -142,7 +142,8 @@ type Run struct {
 	Feedback    string         `json:"feedback,omitempty"`
 	SuiteNote   string         `json:"suiteNote,omitempty"`
 	Guidance    []string       `json:"guidance,omitempty"` // 判断への回答に添えられた説明
-	Allowed     []string       `json:"allowed,omitempty"`  // 変更を認めた保護対象
+	Allowed     []string       `json:"allowed,omitempty"`  // 変更を認めた保護対象。AllowedIn の委譲でだけ効く
+	AllowedIn   int            `json:"allowedIn,omitempty"`
 
 	Summary     string   `json:"summary"`
 	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと
@@ -359,7 +360,7 @@ type Proposal struct {
 	Why        string `json:"why"`
 }
 
-// Candidate は出荷候補。版と参照の組を固定し、その組について 1 度だけフル検査する。
+// Candidate は出荷候補。版・参照・検査の設定の組を固定し、その組について 1 度だけフル検査する。
 type Candidate struct {
 	ID        string          `json:"id"`
 	Key       string          `json:"key"`
@@ -367,12 +368,19 @@ type Candidate struct {
 	Revision  string          `json:"revision"`
 	Issues    []CandidateItem `json:"issues"`
 	Refs      []Ref           `json:"refs"`
+	Check     CandidateCheck  `json:"check"`
 	RunID     string          `json:"runId"`
 	Status    string          `json:"status"` // checking|passed|failed
 	Stale     string          `json:"stale"`  // 対象か参照が変わった理由。空なら最新
 	Published bool            `json:"published"`
 	CreatedAt int64           `json:"createdAt"`
 	EndedAt   int64           `json:"endedAt,omitempty"`
+}
+
+// CandidateCheck は、候補を作った時点の検査の設定。後で設定が変わっても、この内容で検査する。
+type CandidateCheck struct {
+	Command string `json:"command"` // 設定した検査。空なら受入テストだけ
+	Network bool   `json:"network"`
 }
 
 type CandidateItem struct {

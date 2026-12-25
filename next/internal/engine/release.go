@@ -20,17 +20,22 @@ type target struct {
 	head  string
 	items []domain.CandidateItem
 	refs  []domain.Ref
-	check string
+	check domain.CandidateCheck
 }
 
 // key は候補の組の値。どれかが変われば別の候補で、前の合格は使えない。
 func (x target) key() string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\n%s\n%q\n", x.head, domain.RefsKey(x.refs), x.check)
+	fmt.Fprintf(h, "%s\n%s\n%q %t\n", x.head, domain.RefsKey(x.refs), x.check.Command, x.check.Network)
 	for _, i := range x.items {
 		fmt.Fprintf(h, "%s %s\n", i.Revision, i.Suite)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// intact は、候補に残した内容が識別の値と一致するか。検査の設定を残していなかった頃の記録は一致しない。
+func intact(c domain.Candidate) bool {
+	return target{head: c.Base, items: c.Issues, refs: c.Refs, check: c.Check}.key() == c.Key
 }
 
 func (e *Engine) target(ctx context.Context, pin bool) (*target, error) {
@@ -60,7 +65,7 @@ func (e *Engine) target(ctx context.Context, pin bool) (*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	x.check = s.FullCheck
+	x.check = domain.CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}
 	if x.head, err = e.head(ctx, s); err != nil {
 		return nil, err
 	}
@@ -119,7 +124,7 @@ func (e *Engine) Candidate(ctx context.Context, retry bool) (work.Result, error)
 		}
 		return work.Result{}, &work.Error{Status: 409, Msg: fmt.Sprintf("「%s」の成果を、ほかの成果や今の枝と合わせられません。競合したファイル: %s。先行課題に指定して依頼し直すと解消できます", title, strings.Join(conflict.Files, "、"))}
 	}
-	c := domain.Candidate{Key: key, Base: x.head, Revision: revision, Issues: x.items, Refs: x.refs, Status: "checking"}
+	c := domain.Candidate{Key: key, Base: x.head, Revision: revision, Issues: x.items, Refs: x.refs, Check: x.check, Status: "checking"}
 	err = e.Store.Write(func(t *store.Tx) error {
 		if have, err := same(t); err != nil || have != nil {
 			if have != nil {
@@ -155,9 +160,6 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 	if held, err := e.hold(v); held || err != nil {
 		return err
 	}
-	if ev := domain.Find(v.evidence, v.run, domain.EvidenceFull); ev != nil {
-		return e.settleCandidate(v, *ev)
-	}
 	var c *domain.Candidate
 	suites := map[string]domain.Suite{}
 	err := e.Store.Read(func(t *store.Tx) (err error) {
@@ -180,7 +182,14 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 	if err != nil {
 		return err
 	}
-	full := v.settings.FullCheck
+	// 結果が出ていても、何を検査したか確かめられなければ合格にしない。
+	if !intact(*c) {
+		return e.stuck(v, domain.RoleFull, "この候補は、どの設定で検査するものか確かめられません", "検査の設定の記録が識別の値と一致しません。候補を作り直してください。", nil)
+	}
+	if ev := domain.Find(v.evidence, v.run, domain.EvidenceFull); ev != nil {
+		return e.settleCandidate(v, *ev)
+	}
+	full := c.Check.Command
 	_, err = e.ensure(ctx, v, job{role: domain.RoleFull, round: count(v.evidence, domain.EvidenceFull), revision: c.Revision, slot: "heavy",
 		prepare: func(ctx context.Context, a *domain.Attempt) error {
 			for n, i := range c.Issues {
@@ -194,12 +203,15 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 			return e.checkout(ctx, v.run.ID, a.ID, len(c.Issues), c.Revision, "")
 		},
 		commands: func(a *domain.Attempt) (attempt.Spec, error) {
+			if c.Check.Network && !v.settings.CheckNetwork {
+				return attempt.Spec{}, refusal("この候補は外部への通信を許した検査として作られましたが、いまの設定では許されていません。候補を作り直してください。")
+			}
 			s := attempt.Spec{Env: e.checkEnv(), TimeoutS: 60 * 60}
 			for n, i := range c.Issues {
-				s.Commands = append(s.Commands, e.checkCommand(v.settings, v.run.ID, a.ID, n, i.Suite, suites[i.ID].Command, c.Refs, "受入テスト: "+i.Title))
+				s.Commands = append(s.Commands, e.checkCommand(c.Check.Network, v.run.ID, a.ID, n, i.Suite, suites[i.ID].Command, c.Refs, "受入テスト: "+i.Title))
 			}
 			if full != "" {
-				s.Commands = append(s.Commands, e.checkCommand(v.settings, v.run.ID, a.ID, len(c.Issues), "", []string{"/bin/sh", "-c", full}, c.Refs, "設定した検査: "+full))
+				s.Commands = append(s.Commands, e.checkCommand(c.Check.Network, v.run.ID, a.ID, len(c.Issues), "", []string{"/bin/sh", "-c", full}, c.Refs, "設定した検査: "+full))
 			}
 			return s, nil
 		}})
@@ -281,6 +293,8 @@ func (e *Engine) refresh(ctx context.Context) error {
 		stale = "参照の版が変わりました"
 	case len(x.items) != len(c.Issues):
 		stale = "完了した課題が増えました"
+	case !intact(c):
+		stale = "どの設定で検査したか確かめられません"
 	default:
 		stale = "検査の内容が変わりました"
 	}

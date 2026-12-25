@@ -194,7 +194,7 @@ func (e *Engine) checkJob(v *view, role string) job {
 			return e.checkout(ctx, r.ID, a.ID, 0, revision, r.Suite.Hash)
 		},
 		commands: func(a *domain.Attempt) (attempt.Spec, error) {
-			c := e.checkCommand(v.settings, r.ID, a.ID, 0, r.Suite.Hash, r.Suite.Command, r.Refs, "受入テスト")
+			c := e.checkCommand(v.settings.CheckNetwork, r.ID, a.ID, 0, r.Suite.Hash, r.Suite.Command, r.Refs, "受入テスト")
 			return attempt.Spec{Commands: []attempt.Command{c}, Env: e.checkEnv(), TimeoutS: 20 * 60}, nil
 		}}
 }
@@ -219,11 +219,71 @@ func (e *Engine) checkout(ctx context.Context, runID, attemptID string, n int, r
 	if err := e.Git.Checkout(ctx, mirror, revision, dir, "", false); err != nil || suite == "" {
 		return err
 	}
-	overlay := filepath.Join(e.suiteDir(suite), "overlay")
-	if _, err := os.Stat(overlay); errors.Is(err, fs.ErrNotExist) {
+	return layOverlay(filepath.Join(e.suiteDir(suite), "overlay"), dir)
+}
+
+// refusal は、検査を始めずに断った理由。やり直しても変わらないので、試行の失敗ではなく判定不能の証拠にする。
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+const statusRefused = "refused"
+
+// layOverlay は、受入テストのファイルを対象の写しに加える。加えるのは新しいファイルだけ。
+// 既存のものの置き換え、リンクの先や Git の管理領域への書き込みになるなら断る。対象の中身を変えると、その版を検査したことにならない。
+func layOverlay(from, to string) error {
+	if st, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return err
+	} else if !st.IsDir() {
+		return refusal("tests/overlay がディレクトリではありません。")
 	}
-	return copyWritable(overlay, dir)
+	root, err := os.OpenRoot(to)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	// 上のディレクトリから順に確かめるので、途中にリンクがあれば、その下へ書く前に断る。
+	return filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == from {
+			return err
+		}
+		rel, err := filepath.Rel(from, p)
+		if err != nil {
+			return err
+		}
+		if strings.EqualFold(d.Name(), ".git") {
+			return refusal(fmt.Sprintf("tests/overlay の %s は、Git の管理領域に当たるため置けません。", rel))
+		}
+		have, err := root.Lstat(rel)
+		switch {
+		case err == nil && d.IsDir() && have.IsDir():
+			return nil
+		case err == nil:
+			return refusal(fmt.Sprintf("tests/overlay の %s は、対象の版にすでにあるファイルかリンクと重なります。既存のものは置き換えられないので、対象に無い名前で置いてください。", rel))
+		case !errors.Is(err, fs.ErrNotExist):
+			return err
+		case d.IsDir():
+			return root.Mkdir(rel, 0o755)
+		case !d.Type().IsRegular():
+			return refusal(fmt.Sprintf("tests/overlay の %s は、普通のファイルではありません。", rel))
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm()|0o600)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(b)
+		return errors.Join(err, f.Close())
+	})
 }
 
 func (e *Engine) checkEnv() []string {
@@ -231,12 +291,12 @@ func (e *Engine) checkEnv() []string {
 }
 
 // checkCommand は、対象の写しとキャッシュだけに書ける形でコマンドを包む。
-func (e *Engine) checkCommand(s domain.Settings, runID, attemptID string, n int, suite string, argv []string, refs []domain.Ref, label string) attempt.Command {
+func (e *Engine) checkCommand(network bool, runID, attemptID string, n int, suite string, argv []string, refs []domain.Ref, label string) attempt.Command {
 	dir := e.checkDir(runID, attemptID, n)
 	argv = append([]string{"/usr/bin/env", "FLYWHEEL_TARGET=" + dir, "FLYWHEEL_TESTS=" + e.suiteDir(suite), "FLYWHEEL_REFS=" + strings.Join(refPaths(e.refDirs(refs)), string(os.PathListSeparator))}, argv...)
 	return attempt.Command{Label: label, Dir: dir, Argv: isolate.Confine(argv, isolate.Limits{
 		Protected: []string{e.Dir, e.Repo.Source}, Writable: []string{dir, e.path("cache", "check")},
-		Hidden: isolate.SecretPaths(e.Dir), Network: s.CheckNetwork})}
+		Hidden: isolate.SecretPaths(e.Dir), Network: network})}
 }
 
 // checkResult は検査の終わり方を証拠にする。終了コードは 0 が合格、1 が不合格、それ以外は判定不能。
@@ -266,6 +326,8 @@ func checkResult(v *view, a domain.Attempt, res attempt.Result) (string, *domain
 		}
 	case "timeout":
 		ev.Verdict, ev.Summary = domain.Unknown, "制限時間内に終わりませんでした"
+	case statusRefused:
+		ev.Verdict, ev.Summary, ev.Detail = domain.Unknown, "検査を始められませんでした", res.Error
 	case "cancelled":
 		return domain.AttemptCancelled, nil
 	default:

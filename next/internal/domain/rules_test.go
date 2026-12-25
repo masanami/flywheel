@@ -152,3 +152,24 @@ func TestAssess(t *testing.T) {
 		t.Error("未確認を達成にした")
 	}
 }
+
+// 保護対象の許可は、認めたときの委譲でだけ効く。
+func TestAllowedOnlyInItsDelegation(t *testing.T) {
+	r := Run{Delegation: 1}
+	r.Allow([]string{"LOCKED.md"}, 1)
+	r.Allow([]string{"db/a.sql"}, 1)
+	if got := r.AllowedNow(); !slices.Equal(got, []string{"LOCKED.md", "db/a.sql"}) {
+		t.Errorf("同じ委譲での許可 = %q", got)
+	}
+	r.Delegation = 2
+	if got := r.AllowedNow(); len(got) != 0 {
+		t.Errorf("前の委譲の許可が残った: %q", got)
+	}
+	r.Allow([]string{"db/b.sql"}, 2)
+	if got := r.AllowedNow(); !slices.Equal(got, []string{"db/b.sql"}) {
+		t.Errorf("新しい委譲での許可 = %q", got)
+	}
+	if got := (Run{Delegation: 2, Allowed: []string{"LOCKED.md"}}).AllowedNow(); len(got) != 0 {
+		t.Errorf("委譲の分からない古い許可を使った: %q", got)
+	}
+}

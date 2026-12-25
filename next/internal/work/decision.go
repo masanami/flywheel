@@ -203,7 +203,7 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 		}
 	case domain.AskPaths:
 		if d.Answer == "approve" {
-			run.Allowed = append(run.Allowed, d.Paths...)
+			run.Allow(d.Paths, d.Delegation)
 		} else {
 			run.Round++
 			run.Feedback = "次のファイルは変更を認められませんでした。開始版の内容に戻し、触れずに受入条件を満たしてください: " + strings.Join(d.Paths, "、")

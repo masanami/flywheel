@@ -83,7 +83,7 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	if !domain.BeforeOK(r, *before) {
 		return e.redoSuite(v, "受入テストが変更前の版でも合格しました。変更の効果を確かめられるように作り直してください。振る舞いを保つ変更なら expect を preserve にしてください。\n"+before.Detail)
 	}
-	if hits := domain.ProtectedHits(lastFiles(r), v.req.Delegation.Protected, r.Allowed); len(hits) > 0 {
+	if hits := domain.ProtectedHits(lastFiles(r), v.req.Delegation.Protected, r.AllowedNow()); len(hits) > 0 {
 		return e.askPaths(v, hits)
 	}
 	after := domain.Find(v.evidence, r, domain.EvidenceAfter)
@@ -353,7 +353,7 @@ func askQuestion(t *store.Tx, v *view, out developOut) error {
 
 func (e *Engine) askPaths(v *view, hits []string) error {
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
-		if v.ask() != nil {
+		if v.ask() != nil || v.run.Delegation != v.req.Delegation.Version { // 前の範囲との照合を、新しい委譲の判断にしない
 			return false, nil
 		}
 		v.run.Status, v.run.Wait = domain.Waiting, "あなたの判断を待っています"
