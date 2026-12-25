@@ -269,8 +269,20 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 	if err := json.Unmarshal(a.Output, &out); err != nil {
 		return err
 	}
+	pending := func(v *view) bool { return v.run.Round == a.Round && v.run.Submitted <= a.Round }
+	if a.Delegation != v.run.Delegation {
+		// 取り込む前に委譲が変わった。前の範囲での結果は使わず、新しい範囲で依頼し直す。
+		return e.update(v.run.ID, func(_ *store.Tx, v *view) (bool, error) {
+			if !pending(v) || a.Delegation == v.run.Delegation {
+				return false, nil
+			}
+			v.run.Round++
+			return true, nil
+		})
+	}
+	// 調べている間に委譲が変わったときも取り込まない。範囲を合わせ直した後に、上で依頼し直す。
 	current := func(v *view) bool {
-		return v.run.Round == a.Round && v.run.Submitted <= a.Round && v.run.Delegation == a.Delegation
+		return pending(v) && v.run.Delegation == a.Delegation && v.req.Delegation.Version == a.Delegation
 	}
 	if out.Outcome == "question" && out.Question != nil && len(out.Question.Options) > 0 {
 		return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
