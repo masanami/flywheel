@@ -298,6 +298,10 @@ func (e *Engine) startCheck(runID string, j job, a *domain.Attempt, dir string, 
 		if reason, _ := now.mayLaunch(); reason != "" || e.holdCheck(now.settings) != "" {
 			return errHeld
 		}
+		// Linux では隔離の引数を作る時点で存在する場所を隠す。初回も試行の記録を見せない。
+		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+			return err
+		}
 		spec, err := j.commands(now.settings, a)
 		if err != nil {
 			return err

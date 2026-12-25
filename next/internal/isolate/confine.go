@@ -114,6 +114,13 @@ func bwrap(bin string, argv, temp, protected, writable, hidden []string, network
 	}
 	for _, p := range temp {
 		out = append(out, "--bind-try", p, p)
+		// 保護対象だけをマウントしても、書ける親からその上の階層を移動できる。
+		// 一時領域直下から保護し、作業領域とキャッシュだけを後で書き込み可に戻す。
+		for _, root := range ancestors(protected) {
+			if filepath.Dir(root) == p {
+				out = append(out, "--ro-bind-try", root, root)
+			}
+		}
 	}
 	for _, p := range protected {
 		out = append(out, "--ro-bind-try", p, p)
@@ -125,7 +132,7 @@ func bwrap(bin string, argv, temp, protected, writable, hidden []string, network
 		if st, err := os.Stat(p); err != nil {
 			continue
 		} else if st.IsDir() {
-			out = append(out, "--tmpfs", p)
+			out = append(out, "--perms", "000", "--tmpfs", p)
 		} else {
 			out = append(out, "--ro-bind", "/dev/null", p)
 		}
