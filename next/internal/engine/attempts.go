@@ -62,8 +62,8 @@ type job struct {
 	prepare func(ctx context.Context, a *domain.Attempt) error
 	// ai は AI への依頼。検査では nil。
 	ai func(a *domain.Attempt) (aiCall, error)
-	// commands は、Flywheel が直接動かす検査。
-	commands func(a *domain.Attempt) (attempt.Spec, error)
+	// commands は、Flywheel が直接動かす検査。許可は、起動の直前に読み直した s だけから決める。
+	commands func(s domain.Settings, a *domain.Attempt) (attempt.Spec, error)
 }
 
 type aiCall struct {
@@ -138,8 +138,8 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		if l != nil {
 			return e.waiting(v, "", fmt.Sprintf("%s の利用制限が解けるのを待っています", agent.Harness), l.Until.UnixMilli())
 		}
-	} else if !isolate.CanConfine() && !e.Demo && !v.settings.AllowUnconfined {
-		return e.waiting(v, "", "この環境では検査の書き込み先と通信を制限できないため、検証を保留しています（未検証）。設定で許可すると続きます", 0)
+	} else if why := e.holdCheck(v.settings); why != "" {
+		return e.waiting(v, "", why, 0)
 	}
 	lease, busy, err := e.Machine.Acquire(j.slot, filepath.Base(e.Dir)+" "+v.run.ID+" "+roleName(j.role))
 	if err != nil {
@@ -152,7 +152,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	defer func() { _ = lease.Close() }()
 
 	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
-		Revision: j.revision, Suite: j.suite, Delegation: v.run.Delegation, Unconfined: j.ai == nil && !isolate.CanConfine()}
+		Revision: j.revision, Suite: j.suite, Delegation: v.run.Delegation, Unconfined: j.ai == nil && !canConfine()}
 	if j.ai != nil {
 		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
 	}
@@ -231,6 +231,8 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		res.Error = err.Error()
 		if errors.As(err, new(refusal)) {
 			res.Status = statusRefused
+		} else if errors.Is(err, errHeld) {
+			res.Status, res.Error = "cancelled", ""
 		}
 		return e.finish(v, a, *res)
 	}
@@ -243,12 +245,7 @@ func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, di
 		return err
 	}
 	if j.ai == nil {
-		spec, err := j.commands(a)
-		if err != nil {
-			return err
-		}
-		spec.AttemptID = a.ID
-		return attempt.Start(e.Exe, dir, spec, []*os.File{lease})
+		return e.startCheck(v.run.ID, j, a, dir, lease)
 	}
 	call, err := j.ai(a)
 	if err != nil {
@@ -274,6 +271,40 @@ func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, di
 		return err
 	}
 	return attempt.Start(e.Exe, dir, spec, []*os.File{lease})
+}
+
+// canConfine は、試験で制限できない環境をまねるために置き換える。
+var canConfine = isolate.CanConfine
+
+// errHeld は、準備の間に検査を始められなくなったこと。試行は止めたものとし、待つ理由は次の確認で示す。
+var errHeld = errors.New("準備の間に、検査を始められなくなりました")
+
+// holdCheck は、いまの設定で検査を始められない理由。
+func (e *Engine) holdCheck(s domain.Settings) string {
+	if canConfine() || e.Demo || s.AllowUnconfined {
+		return ""
+	}
+	return "この環境では検査の書き込み先と通信を制限できないため、検証を保留しています（未検証）。設定で許可すると続きます"
+}
+
+// startCheck は、準備の後に許可を読み直して検査を起動する。照合と起動の間に設定が変わらないよう、1 つのトランザクションで行う。
+// 起動するだけで、終わりは待たない。
+func (e *Engine) startCheck(runID string, j job, a *domain.Attempt, dir string, lease *os.File) error {
+	return e.Store.Read(func(t *store.Tx) error {
+		now := &view{}
+		if err := now.read(t, runID); err != nil {
+			return err
+		}
+		if reason, _ := now.mayLaunch(); reason != "" || e.holdCheck(now.settings) != "" {
+			return errHeld
+		}
+		spec, err := j.commands(now.settings, a)
+		if err != nil {
+			return err
+		}
+		spec.AttemptID = a.ID
+		return attempt.Start(e.Exe, dir, spec, []*os.File{lease})
+	})
 }
 
 // request は、起動と結果の読み取りの両方で同じになる部分。

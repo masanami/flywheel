@@ -189,8 +189,14 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 	if ev := domain.Find(v.evidence, v.run, domain.EvidenceFull); ev != nil {
 		return e.settleCandidate(v, *ev)
 	}
+	_, err = e.ensure(ctx, v, e.fullJob(v, *c, suites))
+	return err
+}
+
+// fullJob は、候補に固定した内容での検査。
+func (e *Engine) fullJob(v *view, c domain.Candidate, suites map[string]domain.Suite) job {
 	full := c.Check.Command
-	_, err = e.ensure(ctx, v, job{role: domain.RoleFull, round: count(v.evidence, domain.EvidenceFull), revision: c.Revision, slot: "heavy",
+	return job{role: domain.RoleFull, round: count(v.evidence, domain.EvidenceFull), revision: c.Revision, slot: "heavy",
 		prepare: func(ctx context.Context, a *domain.Attempt) error {
 			for n, i := range c.Issues {
 				if err := e.checkout(ctx, v.run.ID, a.ID, n, c.Revision, i.Suite); err != nil {
@@ -202,8 +208,8 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 			}
 			return e.checkout(ctx, v.run.ID, a.ID, len(c.Issues), c.Revision, "")
 		},
-		commands: func(a *domain.Attempt) (attempt.Spec, error) {
-			if c.Check.Network && !v.settings.CheckNetwork {
+		commands: func(now domain.Settings, a *domain.Attempt) (attempt.Spec, error) {
+			if c.Check.Network && !now.CheckNetwork {
 				return attempt.Spec{}, refusal("この候補は外部への通信を許した検査として作られましたが、いまの設定では許されていません。候補を作り直してください。")
 			}
 			s := attempt.Spec{Env: e.checkEnv(), TimeoutS: 60 * 60}
@@ -214,8 +220,7 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 				s.Commands = append(s.Commands, e.checkCommand(c.Check.Network, v.run.ID, a.ID, len(c.Issues), "", []string{"/bin/sh", "-c", full}, c.Refs, "設定した検査: "+full))
 			}
 			return s, nil
-		}})
-	return err
+		}}
 }
 
 func (e *Engine) settleCandidate(v *view, ev domain.Evidence) error {

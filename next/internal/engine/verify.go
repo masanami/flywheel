@@ -193,8 +193,8 @@ func (e *Engine) checkJob(v *view, role string) job {
 		prepare: func(ctx context.Context, a *domain.Attempt) error {
 			return e.checkout(ctx, r.ID, a.ID, 0, revision, r.Suite.Hash)
 		},
-		commands: func(a *domain.Attempt) (attempt.Spec, error) {
-			c := e.checkCommand(v.settings.CheckNetwork, r.ID, a.ID, 0, r.Suite.Hash, r.Suite.Command, r.Refs, "受入テスト")
+		commands: func(s domain.Settings, a *domain.Attempt) (attempt.Spec, error) {
+			c := e.checkCommand(s.CheckNetwork, r.ID, a.ID, 0, r.Suite.Hash, r.Suite.Command, r.Refs, "受入テスト")
 			return attempt.Spec{Commands: []attempt.Command{c}, Env: e.checkEnv(), TimeoutS: 20 * 60}, nil
 		}}
 }
