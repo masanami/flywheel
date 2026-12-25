@@ -3,7 +3,7 @@ SHELL := /bin/sh
 BIN := ui/node_modules/.bin
 UI_SRC := $(shell find ui/src ui/public ui/index.html ui/vite.config.js ui/tsconfig.json -type f)
 
-.PHONY: build check test arch
+.PHONY: build check check-ci test unit e2e arch
 
 build: internal/server/dist/index.html
 	CGO_ENABLED=0 go build -trimpath -o build/flywheel ./cmd/flywheel
@@ -22,12 +22,20 @@ internal/server/dist/index.html: $(UI_SRC) | ui/node_modules
 arch:
 	go test ./internal/arch
 
-test: internal/server/dist/index.html
+unit: internal/server/dist/index.html
 	go test $$(go list ./... | grep -v /internal/e2e)
-	go test -count=1 ./internal/e2e # 製品を別にビルドして動かすので、キャッシュした合格を使わない
 	cd ui && node_modules/.bin/vitest run --reporter=dot
 
-check: build
+e2e: internal/server/dist/index.html
+	go test -count=1 ./internal/e2e # 製品を別にビルドして動かすので、キャッシュした合格を使わない
+
+test: unit e2e
+
+# CI では OS の隔離機能に依存しない範囲を検査する。依存方向の試験は unit に含む。
+check-ci: build
 	@test -z "$$(gofmt -l cmd internal)" || (gofmt -l cmd internal; echo "gofmt が必要です"; exit 1)
 	go vet ./...
-	$(MAKE) test
+	$(MAKE) unit
+
+check: check-ci
+	$(MAKE) e2e
