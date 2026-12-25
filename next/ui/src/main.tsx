@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Icon } from "./art.tsx";
+import { Chat } from "./chat.tsx";
+import { Inbox, openDecisions } from "./decisions.tsx";
+import { Compose } from "./forms.tsx";
+import { HomePage } from "./home.tsx";
+import { ImprovePage } from "./improve.tsx";
+import { type Ctx, Denied, type Draft, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
+import { SettingsForm } from "./settings.tsx";
+import { RequestPage, WorkPage } from "./work.tsx";
+import "./style.css";
+
+const tabs = [
+  ["home", "ホーム"],
+  ["work", "仕事"],
+  ["stats", "改善"],
+] as const;
+
+function onTop(el: HTMLElement | null) {
+  if (!el || el.popover) return;
+  el.popover = "manual";
+  el.showPopover();
+}
+
+function App() {
+  const [s, setState] = useState<State>();
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const [fail, setFail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [hash, route] = useState(location.hash);
+  const [modal, show] = useState("");
+  const [draft, setDraft] = useState<Draft>();
+  const [target, setTarget] = useState<Target | null>(null);
+  const tag = useRef("");
+  const lock = useRef(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const r = await call<State>("/api/state", undefined, tag.current);
+      tag.current = r.tag;
+      if (r.value) setState(r.value);
+      setOffline(false);
+      setDenied(false);
+    } catch (e) {
+      if (e instanceof Denied) setDenied(true);
+      else setOffline(true);
+    }
+  }, []);
+  const loadSetup = useCallback(async () => {
+    try {
+      setSetup((await call<Setup>("/api/setup")).value);
+    } catch {
+      // 状態の読み込みと同じ理由で失敗する。表示は refresh に任せる
+    }
+  }, []);
+  useEffect(() => {
+    let timer = 0;
+    let on = true;
+    const poll = async () => {
+      if (!document.hidden) await refresh();
+      if (on) timer = window.setTimeout(poll, 1500);
+    };
+    poll();
+    loadSetup();
+    const onHash = () => {
+      takeKey();
+      route(location.hash);
+      setFail("");
+      window.scrollTo(0, 0);
+    };
+    const onShow = () => !document.hidden && refresh();
+    addEventListener("hashchange", onHash);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      on = false;
+      clearTimeout(timer);
+      removeEventListener("hashchange", onHash);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [refresh, loadSetup]);
+
+  const send: Send = async (body) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setFail("");
+    try {
+      // 応答が届かずに送り直しても、同じ操作は 1 度だけ効く。
+      const r = await call<Result>("/api/action", { key: crypto.randomUUID(), ...body });
+      await refresh();
+      if (body.action === "method") await loadSetup();
+      return r.value || undefined;
+    } catch (e) {
+      setFail((e as Error).message || "Flywheel に接続できません");
+      await refresh();
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+
+  if (denied)
+    return (
+      <div className="empty">
+        <h3>接続の鍵がありません</h3>
+        <p>起動したときに表示された URL（# より後ろを含む）を開いてください。</p>
+      </div>
+    );
+  if (!s) return <p className="empty">{offline ? "Flywheel に接続できません。再試行しています。" : "読み込んでいます…"}</p>;
+
+  const [page = "home", id] = hash.slice(1).split("/");
+  const ctx: Ctx = { s, send, busy, consult: setTarget };
+  const request = page === "work" ? s.requests.find((r) => r.id === id) : undefined;
+  const open = openDecisions(s);
+  const methods = setup?.methods || [];
+  const paused = s.settings.paused;
+  const compose = (d?: Draft) => {
+    setDraft(d);
+    show("compose");
+  };
+  return (
+    <>
+      <div className={target ? "layout consulting" : "layout"}>
+        <header>
+          <div className="shell row">
+            <a className="brand" href="#home">
+              <img src="/mark.svg" width={32} height={32} alt="" />
+              Flywheel
+            </a>
+            <nav aria-label="画面">
+              {tabs.map(([k, n]) => (
+                <a href={`#${k}`} key={k} aria-current={(tabs.some(([t]) => t === page) ? page : page === "inbox" ? "" : "home") === k ? "page" : undefined}>
+                  <Icon name={k} />
+                  {n}
+                </a>
+              ))}
+            </nav>
+            <div className="actions">
+              <button type="button" className="chip" disabled={busy} title={paused ? "自律実行を再開する" : "新しい処理を止め、動いている処理を中断する"} onClick={() => send({ action: paused ? "resume" : "pause" })}>
+                <Icon name={paused ? "play" : "pause"} size={13} />
+                {paused ? "再開" : "全体を停止"}
+              </button>
+              <a className="icon bell" href="#inbox" aria-label={`判断待ち ${open.length} 件`}>
+                <Icon name="bell" size={20} />
+                {!!open.length && <span>{open.length}</span>}
+              </a>
+              <button type="button" className="icon" aria-label="設定" onClick={() => { loadSetup(); show("settings"); }}>
+                <Icon name="gear" size={20} />
+              </button>
+              <button type="button" className="icon" aria-label="相談" onClick={() => setTarget(target ? null : request ? { kind: "request", id: request.id } : { kind: "", id: "" })}>
+                <Icon name="chat" size={20} />
+              </button>
+            </div>
+          </div>
+        </header>
+        <main className="shell stack">
+          {offline && (
+            <p role="alert" className="note">
+              接続が切れました。表示は最後に読めた内容です。再試行しています。
+            </p>
+          )}
+          {paused && <p className="note">自律実行を停止しています。新しい処理は始まりません。再開すると、続きから進みます。</p>}
+          {request ? (
+            <RequestPage key={request.id} r={request} methods={methods} {...ctx} />
+          ) : (
+            <>
+              <div className="spread">
+                <div>
+                  <div className="kicker">
+                    {s.workspace.name}
+                    {s.workspace.demo && <span className="status running">試験モード（AI は代役）</span>}
+                  </div>
+                  <h1>{page === "inbox" ? "あなたの判断" : tabs.find(([k]) => k === page)?.[1] || "ホーム"}</h1>
+                </div>
+                <button type="button" className="primary" onClick={() => compose()}>
+                  <Icon name="plus" />
+                  仕事を依頼
+                </button>
+              </div>
+              {page === "work" ? <WorkPage {...ctx} /> : page === "inbox" ? <Inbox {...ctx} /> : page === "stats" ? <ImprovePage {...ctx} setup={setup} /> : <HomePage {...ctx} />}
+            </>
+          )}
+        </main>
+      </div>
+      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} />}
+      {modal === "compose" && <Compose s={s} send={send} busy={busy} close={() => show("")} draft={draft} methods={methods} />}
+      {modal === "settings" && <SettingsForm s={s} send={send} busy={busy} close={() => show("")} setup={setup} />}
+      {fail && (
+        // 開いているダイアログより手前に出すため、popover として最前面に置く。
+        <button type="button" role="alert" ref={onTop} className="fail" onClick={() => setFail("")}>
+          {fail}
+          <Icon name="close" />
+        </button>
+      )}
+    </>
+  );
+}
+
+takeKey();
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<App />);

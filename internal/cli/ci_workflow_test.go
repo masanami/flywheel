@@ -41,7 +41,7 @@ func TestMakeCheckLightIsCheckWithoutTheGoTests(t *testing.T) {
 	}
 }
 
-// ci.yml では、Go の全試験は条件付きの独立のジョブ go-test だけで走る。ジョブの名前は、リリースの条件
+// ci.yml では、ルートモジュールの Go の全試験は条件付きの独立のジョブ go-test だけで走る。ジョブの名前は、リリースの条件
 // （release.yml）と原因のマージを絞るスクリプトが「フルの run か」を見分けるのに使う。
 func TestCIRunsTheGoTestsOnlyInTheConditionalGoTestJob(t *testing.T) {
 	t.Parallel()
@@ -54,7 +54,7 @@ func TestCIRunsTheGoTestsOnlyInTheConditionalGoTestJob(t *testing.T) {
 			}
 		}
 	}
-	want := map[string]string{"check": "make check-light|make e2e", "go-test-part": "make ui-build", "go-test": "", "e2e-real": "make ui-install|make e2e-real"}
+	want := map[string]string{"check": "make check-light|make -C next check-ci|make e2e", "go-test-part": "make ui-build", "go-test": "", "e2e-real": "make ui-install|make e2e-real"}
 	for id, commands := range want {
 		if got := strings.Join(runs[id], "|"); got != commands {
 			t.Errorf("job %s runs %q, want %q", id, got, commands)

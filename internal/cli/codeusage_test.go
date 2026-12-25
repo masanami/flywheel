@@ -320,10 +320,14 @@ func TestScanDirectErrorConstruction_NewErrorExceptionOnlyAppliesInErrorsGo(t *t
 	}
 }
 
-// parseProductionSources は本番コード（テストファイルを除く *.go 全体）を解析する。
+// parseProductionSources は、従来版のエラーコード表が適用されるルートモジュールの本番コードを解析する。
 func parseProductionSources(t *testing.T) (*token.FileSet, []*ast.File) {
 	t.Helper()
-	root := repoRoot(t)
+	return parseModuleSources(t, repoRoot(t))
+}
+
+func parseModuleSources(t *testing.T, root string) (*token.FileSet, []*ast.File) {
+	t.Helper()
 	fset := token.NewFileSet()
 	var files []*ast.File
 	err := filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
@@ -333,6 +337,14 @@ func parseProductionSources(t *testing.T) (*token.FileSet, []*ast.File) {
 		if info.IsDir() {
 			if info.Name() == ".git" {
 				return filepath.SkipDir
+			}
+			// go list ./... と同じく、別の go.mod を持つ子モジュールはそのモジュール自身で検査する。
+			if path != root {
+				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+					return filepath.SkipDir
+				} else if !os.IsNotExist(err) {
+					return err
+				}
 			}
 			return nil
 		}
@@ -350,6 +362,31 @@ func parseProductionSources(t *testing.T) (*token.FileSet, []*ast.File) {
 		t.Fatalf("walk: %v", err)
 	}
 	return fset, files
+}
+
+func TestErrorCodeScanStaysInRootModule(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"go.mod":                    "module example.org/root",
+		"internal/cli/main.go":      "package cli\nvar bad = Error{Code: CodeUsageError}",
+		"internal/cli/main_test.go": "package cli\nvar testOnly = Error{Code: CodeUsageError}",
+		"child/go.mod":              "module example.org/child",
+		"child/internal/other.go":   "package other\nvar unrelated = Error{Code: CodeUsageError}",
+	} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fset, files := parseModuleSources(t, root)
+	got := scanDirectErrorConstruction(files, fset)
+	if len(got) != 1 || !strings.HasPrefix(got[0].Pos, filepath.Join(root, "internal/cli/main.go")+":") {
+		t.Fatalf("expected only the production violation in the root module, got %+v", got)
+	}
 }
 
 // producibleErrorCodes は、実装が出しうるエラーコードの集合を静的に導く。

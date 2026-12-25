@@ -1,0 +1,9 @@
+# 標準の開発方法。モデルや推論の強さを変えると、次に始める実行から新しい版として記録される。
+name: standard
+title: Claude で開発し、Codex がレビュー
+purpose: 普段の開発。実装の進め方と分担は開発担当に任せ、別のモデルが同じ版を確かめる。
+develop: {harness: claude, model: claude-opus-5-6, effort: high, minutes: 180}
+accept: {harness: claude, model: claude-sonnet-5-6, effort: medium, minutes: 60}
+review: {harness: codex, model: gpt-5.6, effort: high, minutes: 60}
+advise: {harness: claude, model: claude-opus-5-6, effort: medium, minutes: 20}
+rework: 3

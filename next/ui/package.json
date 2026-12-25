@@ -1,0 +1,6 @@
+{
+  "name": "flywheel-next-ui",
+  "private": true,
+  "type": "module",
+  "description": "依存は従来版と共有する ../../web の lockfile で固定する（make ui が node_modules をつなぐ）"
+}

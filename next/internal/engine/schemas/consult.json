@@ -1,0 +1,29 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "reply": {
+   "type": "string",
+   "description": "Markdown"
+  },
+  "draft": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "title": {
+     "type": "string"
+    },
+    "body": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "title",
+    "body"
+   ]
+  }
+ },
+ "required": [
+  "reply"
+ ]
+}

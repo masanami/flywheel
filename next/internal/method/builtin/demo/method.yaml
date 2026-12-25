@@ -1,0 +1,9 @@
+# 試験用。AI の代わりに決まった動きをする代役を使う。実際のモデルの成果ではない。
+name: demo
+title: 試験用の代役（模擬の AI）
+purpose: limit.py の境界値の不具合だけを扱い、仕事の流れを確かめる。
+develop: {harness: demo, model: mock-developer, effort: "", minutes: 5}
+accept: {harness: demo, model: mock-tester, effort: "", minutes: 5}
+review: {harness: demo, model: mock-reviewer, effort: "", minutes: 5}
+advise: {harness: demo, model: mock-advisor, effort: "", minutes: 5}
+rework: 3

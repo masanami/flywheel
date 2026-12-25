@@ -1,0 +1,504 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/store"
+	"github.com/masanami/flywheel/next/internal/work"
+)
+
+// 実行の段階（表示用）。
+const (
+	stagePrepare = "prepare" // 開始版と参照の固定
+	stageWork    = "work"    // 開発と受入テストの作成
+	stageVerify  = "verify"  // 固定した版での受入テスト
+	stageReview  = "review"  // 別モデルのレビュー
+	stageRework  = "rework"  // 修正
+)
+
+// develop は開発の実行を、いまの記録から見た次の段へ進める。
+func (e *Engine) develop(ctx context.Context, v *view) error {
+	if held, err := e.hold(v); held || err != nil {
+		return err
+	}
+	r := v.run
+	if r.Delegation != v.req.Delegation.Version {
+		return e.realign(v)
+	}
+	if v.ask() != nil {
+		return e.waiting(v, "", "あなたの判断を待っています", 0)
+	}
+	if r.Base == "" {
+		return e.prepare(ctx, v)
+	}
+	// 開発と受入テストの作成は、同じ要求と開始版から並行して進める。
+	developing := r.Submitted <= r.Round
+	testing := r.Suite == nil || r.Suite.Round < r.SuiteRound
+	if developing || testing {
+		stage := stageWork
+		if r.Rework > 0 {
+			stage = stageRework
+		}
+		if r.Stage != stage {
+			return e.state(r.ID, domain.Running, stage, "", 0)
+		}
+	}
+	if developing {
+		if a, err := e.ensure(ctx, v, e.developJob(v)); err != nil {
+			return err
+		} else if a != nil {
+			return e.takeSubmission(ctx, v, *a)
+		}
+	}
+	if testing {
+		if a, err := e.ensure(ctx, v, e.acceptJob(v)); err != nil {
+			return err
+		} else if a != nil {
+			return e.takeSuite(v, *a)
+		}
+		return nil
+	}
+	// 変更前の失敗は、提出を待たずに確かめておく。
+	before := domain.Find(v.evidence, r, domain.EvidenceBefore)
+	if before == nil {
+		if _, err := e.ensure(ctx, v, e.checkJob(v, domain.RoleBefore)); err != nil {
+			return err
+		}
+	} else if before.Verdict == domain.Unknown {
+		return e.redoSuite(v, "変更前の版で受入テストを実行できませんでした。\n"+before.Detail)
+	}
+	if developing || before == nil {
+		return nil
+	}
+	if !domain.BeforeOK(r, *before) {
+		return e.redoSuite(v, "受入テストが変更前の版でも合格しました。変更の効果を確かめられるように作り直してください。振る舞いを保つ変更なら expect を preserve にしてください。\n"+before.Detail)
+	}
+	if hits := domain.ProtectedHits(lastFiles(r), v.req.Delegation.Protected, r.AllowedNow()); len(hits) > 0 {
+		return e.askPaths(v, hits)
+	}
+	after := domain.Find(v.evidence, r, domain.EvidenceAfter)
+	if after == nil {
+		if r.Stage != stageVerify {
+			return e.state(r.ID, domain.Running, stageVerify, "", 0)
+		}
+		_, err := e.ensure(ctx, v, e.checkJob(v, domain.RoleAfter))
+		return err
+	}
+	switch after.Verdict {
+	case domain.Unknown:
+		return e.redoSuite(v, "提出版で受入テストを最後まで実行できませんでした。\n"+after.Detail)
+	case domain.Fail:
+		return e.rework(v, "提出版 "+short(r.Revision)+" が受入テストに合格しませんでした。\n"+after.Detail)
+	}
+	review := domain.Find(v.evidence, r, domain.EvidenceReview)
+	if review == nil {
+		if r.Stage != stageReview {
+			return e.state(r.ID, domain.Running, stageReview, "", 0)
+		}
+		_, err := e.ensure(ctx, v, e.reviewJob(v))
+		return err
+	}
+	switch review.Verdict {
+	case domain.Fail:
+		return e.rework(v, "提出版 "+short(r.Revision)+" の独立レビューで、直す必要がある指摘がありました。\n"+review.Summary+"\n"+review.Detail)
+	case domain.Unknown:
+		return e.stuck(v, domain.RoleReview, "独立レビューで合否を決められませんでした", review.Summary+"\n"+review.Detail, nil)
+	}
+	return e.complete(v)
+}
+
+func lastFiles(r domain.Run) []string {
+	if n := len(r.Submissions); n > 0 {
+		return r.Submissions[n-1].Files
+	}
+	return nil
+}
+
+// hold は、停止を頼まれていれば動いているものを止め、止まったことを記録する。
+func (e *Engine) hold(v *view) (bool, error) {
+	if !v.settings.Paused && !v.req.Paused {
+		if v.run.Status == domain.Paused {
+			return true, e.state(v.run.ID, domain.Running, "", "", 0)
+		}
+		return false, nil
+	}
+	if live := v.live(); len(live) > 0 {
+		if err := e.stop(live); err != nil {
+			return true, err
+		}
+		return true, e.state(v.run.ID, domain.Running, "", "停止を頼みました。動いている処理が止まるのを待っています", 0)
+	}
+	return true, e.state(v.run.ID, domain.Paused, "", "停止中です。再開すると、続きから進めます", 0)
+}
+
+// realign は、変わった委譲の範囲に進行中の作業を合わせ直す。前の範囲で得た合否は使わない。
+func (e *Engine) realign(v *view) error {
+	if live := v.live(); len(live) > 0 {
+		if err := e.stop(live); err != nil {
+			return err
+		}
+		return e.state(v.run.ID, domain.Running, "", "任せた範囲が変わったため、動いている処理を止めています", 0)
+	}
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		r := &v.run
+		if r.Base != "" && r.Submitted > r.Round {
+			r.Round = r.Submitted
+		}
+		r.Delegation, r.Status, r.Wait = v.req.Delegation.Version, domain.Running, ""
+		if r.Base != "" {
+			r.Feedback = "依頼元が任せる範囲を変えました。新しい範囲に合わない変更があれば取り除き、受入条件を満たしているか確かめ直してください。"
+		}
+		return true, t.Emit(domain.Event{Kind: "run.realigned", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: v.issue.Title})
+	})
+}
+
+// prepare は開始版と参照の版を固定する。開始版には先行課題の成果を必ず含める。
+func (e *Engine) prepare(ctx context.Context, v *view) error {
+	later := func(err error) error {
+		return e.waiting(v, stagePrepare, "開始版を用意できません。時間を置いてやり直します: "+firstLine(err.Error()), time.Now().Add(15*time.Second).UnixMilli())
+	}
+	if v.run.RetryAt > time.Now().UnixMilli() {
+		return nil
+	}
+	head, err := e.head(ctx, v.settings)
+	if err != nil {
+		return later(err)
+	}
+	var deps []string
+	err = e.Store.Read(func(t *store.Tx) error {
+		for _, id := range v.issue.DependsOn {
+			d, err := store.Get[domain.Issue](t, id)
+			if err != nil {
+				return err
+			}
+			if d.Revision == "" {
+				return fmt.Errorf("先行課題 %s の提出版がありません", d.ID)
+			}
+			deps = append(deps, d.Revision)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	base, conflict, err := e.Git.Merge(ctx, mirror, head, deps, "先行課題の成果を合わせる")
+	if err != nil {
+		return later(err)
+	}
+	if conflict != nil {
+		return e.stuck(v, stagePrepare, "先行課題の成果を、今の "+v.settings.Branch+" に合わせられません", "競合したファイル: "+strings.Join(conflict.Files, "、"), nil)
+	}
+	for _, d := range deps {
+		if ok, err := e.Git.Contains(ctx, mirror, base, d); err != nil || !ok {
+			return errors.Join(err, fmt.Errorf("開始版 %s が先行課題の成果 %s を含んでいません", base, d))
+		}
+	}
+	refs, err := e.pinRefs(ctx, v.settings)
+	if err != nil {
+		return later(err)
+	}
+	if err := e.Git.Pin(ctx, mirror, base, "base/"+v.run.ID); err != nil {
+		return err
+	}
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		if v.run.Base != "" {
+			return false, nil
+		}
+		v.run.Base, v.run.Refs, v.run.Stage, v.run.Status, v.run.Wait, v.run.RetryAt = base, refs, stageWork, domain.Running, "", 0
+		v.issue.Base = base
+		return true, store.Update(t, &v.issue)
+	})
+}
+
+// head は、元のリポジトリの写しを新しくして、既定の枝の先頭を返す。
+func (e *Engine) head(ctx context.Context, s domain.Settings) (string, error) {
+	if err := e.Git.Sync(ctx, e.Repo); err != nil {
+		return "", err
+	}
+	return e.Git.Resolve(ctx, mirror, s.Branch)
+}
+
+func (e *Engine) developJob(v *view) job {
+	r := v.run
+	dir := e.path("work", r.ID, "develop")
+	return job{role: domain.RoleDevelop, round: r.Round, revision: r.Base, slot: "ai",
+		prepare: func(ctx context.Context, _ *domain.Attempt) error {
+			return e.Git.Checkout(ctx, mirror, r.Base, dir, "flywheel/work", false)
+		},
+		ai: func(*domain.Attempt) (aiCall, error) {
+			full, follow := developPrompt(v, dir, e.refDirs(r.Refs))
+			return aiCall{prompt: full, followUp: follow, workDir: dir, readDirs: refPaths(e.refDirs(r.Refs)), access: "write",
+				task: map[string]any{"role": domain.RoleDevelop, "title": v.issue.Title, "body": v.issue.Body, "rework": r.Rework}}, nil
+		}}
+}
+
+type developOut struct {
+	Outcome     string          `json:"outcome"`
+	Summary     string          `json:"summary"`
+	Size        string          `json:"size"`
+	Choices     []domain.Choice `json:"choices"`
+	Unconfirmed []string        `json:"unconfirmed"`
+	Blocked     string          `json:"blocked"`
+	Question    *struct {
+		Text        string `json:"text"`
+		Why         string `json:"why"`
+		Recommended int    `json:"recommended"`
+		Reason      string `json:"reason"`
+		Alternative string `json:"alternative"`
+		Impact      string `json:"impact"`
+		Options     []struct {
+			Label  string `json:"label"`
+			Effect string `json:"effect"`
+		} `json:"options"`
+	} `json:"question"`
+}
+
+// takeSubmission は、開発担当の結果を 1 度だけ取り込み、提出版をコミットで固定する。
+func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) error {
+	var out developOut
+	if err := json.Unmarshal(a.Output, &out); err != nil {
+		return err
+	}
+	pending := func(v *view) bool { return v.run.Round == a.Round && v.run.Submitted <= a.Round }
+	if a.Delegation != v.run.Delegation {
+		// 取り込む前に委譲が変わった。前の範囲での結果は使わず、新しい範囲で依頼し直す。
+		return e.update(v.run.ID, func(_ *store.Tx, v *view) (bool, error) {
+			if !pending(v) || a.Delegation == v.run.Delegation {
+				return false, nil
+			}
+			v.run.Round++
+			return true, nil
+		})
+	}
+	// 調べている間に委譲が変わったときも取り込まない。範囲を合わせ直した後に、上で依頼し直す。
+	current := func(v *view) bool {
+		return pending(v) && v.run.Delegation == a.Delegation && v.req.Delegation.Version == a.Delegation
+	}
+	if out.Outcome == "question" && out.Question != nil && len(out.Question.Options) > 0 {
+		return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+			if !current(v) || v.ask() != nil {
+				return false, nil
+			}
+			v.run.Round++
+			return true, askQuestion(t, v, out)
+		})
+	}
+	if out.Outcome != "submitted" {
+		return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+			if !current(v) {
+				return false, nil
+			}
+			v.run.Round++
+			why := cmp.Or(out.Blocked, out.Summary)
+			v.run.Feedback = "前回は、次の理由で進められないという報告でした。補足があれば踏まえて続けてください。\n" + why
+			return true, askStuck(t, v, domain.RoleDevelop, "開発担当が、このままでは進められないと報告しました", why, nil)
+		})
+	}
+
+	dir := e.path("work", v.run.ID, "develop")
+	commit, _, err := e.Git.CommitAll(ctx, dir, v.issue.Title)
+	if err != nil {
+		return e.rework(v, "提出版を固定できませんでした。作業場所を直してください。\n"+err.Error())
+	}
+	ref := fmt.Sprintf("flywheel/%s/%s-%d", v.issue.ID, v.run.ID, a.Round+1)
+	if err := e.Git.Import(ctx, mirror, dir, commit, ref); err != nil {
+		return err
+	}
+	if ok, err := e.Git.Contains(ctx, mirror, commit, v.run.Base); err != nil {
+		return err
+	} else if !ok {
+		return e.rework(v, "提出版が開始版 "+short(v.run.Base)+" の履歴を含んでいません。先行する成果を失わないよう、開始版の上に変更を載せ直してください。")
+	}
+	files, err := e.Git.ChangedFiles(ctx, mirror, v.run.Base, commit)
+	if err != nil {
+		return err
+	}
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		if !current(v) {
+			return false, nil
+		}
+		r := &v.run
+		r.Submitted, r.Revision, r.Summary = a.Round+1, commit, out.Summary
+		r.Choices, r.Unconfirmed, r.Feedback = out.Choices, clean(out.Unconfirmed), ""
+		r.Submissions = append(r.Submissions, domain.Submission{Round: a.Round, Revision: commit, Files: files, Summary: out.Summary, Delegation: a.Delegation, At: t.Now()})
+		if p := domain.Points(out.Size); p > 0 && v.issue.SizeBy == "provisional" {
+			v.issue.Size, v.issue.Points, v.issue.SizeBy = out.Size, p, "ai"
+			if err := store.Update(t, &v.issue); err != nil {
+				return false, err
+			}
+		}
+		text := "提出版 " + short(commit) + " を固定しました"
+		if commit == r.Base {
+			text = "開始版 " + short(commit) + " が条件を満たすとして、変更なしで提出しました"
+		}
+		return true, t.Emit(domain.Event{Kind: "run.submitted", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: text})
+	})
+}
+
+func askQuestion(t *store.Tx, v *view, out developOut) error {
+	q := out.Question
+	recommended := min(max(q.Recommended, 0), len(q.Options)-1)
+	var options []domain.Option
+	for i, o := range q.Options {
+		id := fmt.Sprintf("option-%d", i+1)
+		if i == recommended {
+			id = "approve" // 推奨の案。画面と API のどちらからも同じ値で選べる
+		}
+		options = append(options, domain.Option{ID: id, Label: o.Label, Effect: o.Effect})
+	}
+	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: "この課題を取り下げます。"})
+	v.run.Status, v.run.Wait = domain.Waiting, "あなたの判断を待っています"
+	_, err := work.Ask(t, domain.Decision{Kind: domain.AskQuestion, RequestID: v.req.ID, IssueID: v.issue.ID, RunID: v.run.ID, Role: domain.RoleDevelop,
+		Delegation: v.req.Delegation.Version, Question: q.Text, Why: q.Why, Recommend: "approve", Reason: q.Reason, Alternative: q.Alternative, Impact: q.Impact, Options: options})
+	return err
+}
+
+func (e *Engine) askPaths(v *view, hits []string) error {
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		if v.ask() != nil || v.run.Delegation != v.req.Delegation.Version { // 前の範囲との照合を、新しい委譲の判断にしない
+			return false, nil
+		}
+		v.run.Status, v.run.Wait = domain.Waiting, "あなたの判断を待っています"
+		_, err := work.Ask(t, domain.Decision{Kind: domain.AskPaths, RequestID: v.req.ID, IssueID: v.issue.ID, RunID: v.run.ID,
+			Delegation: v.req.Delegation.Version, Revision: v.run.Revision, Paths: hits,
+			Question:    fmt.Sprintf("「%s」で、変更しない約束のファイルを変えてもよいですか？", v.issue.Title),
+			Why:         "提出版に、保護した場所の変更が含まれています: " + strings.Join(hits, "、") + "。検証の前に止めています。",
+			Recommend:   "reject",
+			Reason:      "依頼のときに除外された場所です。触れずに済む直し方を先に試せます。",
+			Alternative: "その場所を変えないと受入条件を満たせないと分かっているなら、認める方が早く進みます。",
+			Impact:      "認めるのは、この課題のこのファイルだけです。",
+			Options: []domain.Option{{ID: "approve", Label: "この変更を認める", Effect: "提出版をこのまま検証します。"},
+				{ID: "reject", Label: "触れずに直す", Effect: "開発担当に戻し、保護した場所を元に戻してもらいます。"}}})
+		return true, err
+	})
+}
+
+// rework は、失敗の証拠を開発担当に返す。決めた回数を超えたら、続ける前に人に確かめる。
+func (e *Engine) rework(v *view, evidence string) error {
+	revision, round := v.run.Revision, v.run.Round
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		r := &v.run
+		if r.Revision != revision || r.Round != round {
+			return false, nil
+		}
+		r.Rework++
+		r.Round++
+		r.Feedback = clip(evidence, 12_000)
+		if err := t.Emit(domain.Event{Kind: "run.rework", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: firstLine(evidence)}); err != nil {
+			return false, err
+		}
+		if r.Rework-r.ReworkFloor > v.method.Rework {
+			return true, askStuck(t, v, domain.RoleDevelop, fmt.Sprintf("%d 回直しても検証に合格しません", r.Rework-1), evidence,
+				[]domain.Option{{ID: "retest", Label: "受入テストを作り直す", Effect: "提出版はそのままにして、テストの方を作り直して確かめます。"}})
+		}
+		return true, nil
+	})
+}
+
+// redoSuite は、受入テスト自体の問題を受入テスト担当に返す。
+func (e *Engine) redoSuite(v *view, note string) error {
+	suite := v.run.SuiteRound
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		r := &v.run
+		if r.SuiteRound != suite {
+			return false, nil
+		}
+		if r.SuiteRound-r.Floor["suite"] >= 2 {
+			extra := []domain.Option{}
+			if e := domain.Find(v.evidence, *r, domain.EvidenceBefore); e != nil && e.Verdict == domain.Pass {
+				extra = append(extra, domain.Option{ID: "preserve", Label: "振る舞いを保つ変更として進める", Effect: "変更前から合格するテストとして扱い、提出版の合格とレビューで判断します。"})
+			}
+			return true, askStuck(t, v, domain.RoleAccept, "変更の前後を見分けられる受入テストを用意できません", note, extra)
+		}
+		r.SuiteRound++
+		r.SuiteNote = clip(note, 8000)
+		return true, t.Emit(domain.Event{Kind: "run.tests_redo", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: firstLine(note)})
+	})
+}
+
+// complete は、必要な証拠・版・委譲・未解決事項をもう一度照合し、揃っていれば課題を完了にする。
+func (e *Engine) complete(v *view) error {
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		r := &v.run
+		var dev, review domain.Attempt
+		for _, a := range v.attempts {
+			if a.Role == domain.RoleDevelop && a.Status == domain.AttemptOK && a.Round == r.Submitted-1 {
+				dev = a
+			}
+			if ev := domain.Find(v.evidence, *r, domain.EvidenceReview); ev != nil && ev.AttemptID == a.ID {
+				review = a
+			}
+		}
+		if missing := domain.Missing(domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: *r, Developer: dev, Evidence: v.evidence, Open: v.open}); len(missing) > 0 {
+			return true, askStuck(t, v, "", "完了に必要なものが揃っていません", "足りないもの: "+strings.Join(missing, "、"), nil)
+		}
+		var out reviewOut
+		if err := json.Unmarshal(review.Output, &out); err != nil {
+			return false, err
+		}
+		for _, u := range clean(out.Unconfirmed) {
+			if !slices.Contains(r.Unconfirmed, u) {
+				r.Unconfirmed = append(r.Unconfirmed, u)
+			}
+		}
+		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
+		i := &v.issue
+		i.Status, i.Revision, i.Wait, i.EndedAt = domain.Done, r.Revision, "", t.Now()
+		if err := store.Update(t, i); err != nil {
+			return false, err
+		}
+		return true, t.Emit(domain.Event{Kind: "issue.done", RequestID: r.RequestID, IssueID: i.ID, RunID: r.ID, Text: i.Title})
+	})
+}
+
+func clean(list []string) []string {
+	out := []string{}
+	for _, s := range list {
+		if s = strings.TrimSpace(s); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func short(rev string) string { return rev[:min(len(rev), 10)] }
+
+// copyTree は、普通のファイルとディレクトリだけを写す。リンクは、外を指せるので写さない。
+func copyTree(from, to string) error {
+	return filepath.WalkDir(from, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(from, p)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(to, rel)
+		if d.IsDir() {
+			return os.MkdirAll(dst, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		_ = os.Remove(dst)
+		return os.WriteFile(dst, b, info.Mode().Perm()|0o600)
+	})
+}

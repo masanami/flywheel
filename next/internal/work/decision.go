@@ -1,0 +1,228 @@
+package work
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/store"
+)
+
+// OpenDecisions は、要求に関わる未回答の判断依頼。
+func OpenDecisions(t *store.Tx, requestID string) ([]domain.Decision, error) {
+	all, err := store.Under[domain.Decision](t, requestID)
+	return slices.DeleteFunc(all, func(d domain.Decision) bool { return d.Status != domain.Open }), err
+}
+
+// Ask は判断依頼を出す。
+func Ask(t *store.Tx, d domain.Decision) (*domain.Decision, error) {
+	d.Status, d.CreatedAt = domain.Open, t.Now()
+	if err := store.Insert(t, &d); err != nil {
+		return nil, err
+	}
+	return &d, t.Emit(domain.Event{Kind: "decision.asked", Actor: "sv", RequestID: d.RequestID, IssueID: d.IssueID, RunID: d.RunID, Text: d.Question})
+}
+
+// Void は、答える意味がなくなった判断依頼を取り消す。
+func Void(t *store.Tx, d domain.Decision, reason string) error {
+	d.Status, d.VoidReason, d.EndedAt = domain.Void, reason, t.Now()
+	if err := store.Update(t, &d); err != nil {
+		return err
+	}
+	return t.Emit(domain.Event{Kind: "decision.cancelled", RequestID: d.RequestID, IssueID: d.IssueID, RunID: d.RunID, Text: d.Question})
+}
+
+// AskStart は着手の判断依頼を出す。同じ委譲の版についてすでにあれば、それを返す。
+func AskStart(t *store.Tx, r domain.Request, i domain.Issue) (*domain.Decision, error) {
+	open, err := OpenDecisions(t, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range open {
+		if d.Kind == domain.AskStart && d.IssueID == i.ID && d.Delegation == r.Delegation.Version {
+			return &d, nil
+		}
+	}
+	why := "依頼のときに、着手前の確認を求められています。"
+	if !r.Delegation.Ask {
+		why = "いまの設定では、着手のたびに確かめます。"
+	}
+	return Ask(t, domain.Decision{Kind: domain.AskStart, RequestID: r.ID, IssueID: i.ID, Delegation: r.Delegation.Version,
+		Question:    fmt.Sprintf("「%s」の開発を始めますか？", i.Title),
+		Why:         why + "この課題だけが待っています。ほかの仕事は続きます。",
+		Recommend:   "approve",
+		Reason:      "変更は隔離した作業場所で行い、受入テストと別モデルのレビューに合格した版だけを提出します。元のリポジトリは変わりません。",
+		Alternative: "目的や受入条件がまだ固まっていない、または先に別の仕事を優先したいときは、見送りか相談が向いています。",
+		Impact:      "承認すると AI の使用量が発生します。公開や反映は含みません。",
+		Options: []domain.Option{
+			{ID: "approve", Label: "始める", Effect: "開発と受入テストの作成を並行して始めます。"},
+			{ID: "reject", Label: "見送る", Effect: "この課題を取り下げます。これに続く課題は始まりません。"},
+		}})
+}
+
+func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
+	d, err := store.Get[domain.Decision](t, a.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	r, err := store.Get[domain.Request](t, d.RequestID)
+	if err != nil {
+		return Result{}, err
+	}
+	out := Result{ID: d.ID, RequestID: d.RequestID, IssueID: d.IssueID, DecisionID: d.ID}
+	again, err := domain.CheckAnswer(*d, *r, a.Answer)
+	if err == domain.ErrOption {
+		return Result{}, invalid("%s", err)
+	} else if err != nil {
+		return Result{}, conflict("%s", err)
+	}
+	if again {
+		out.Already = true
+		return out, nil
+	}
+	d.Status, d.Answer, d.Note, d.EndedAt = domain.Answered, a.Answer, strings.TrimSpace(a.Note), t.Now()
+	if err := store.Update(t, d); err != nil {
+		return Result{}, err
+	}
+	if err := t.Emit(domain.Event{Kind: "decision.answered", Actor: "user", RequestID: d.RequestID, IssueID: d.IssueID, RunID: d.RunID,
+		Text: d.Question + " → " + domain.OptionLabel(*d, a.Answer)}); err != nil {
+		return Result{}, err
+	}
+	if d.Kind == domain.AskProposal {
+		return out, w.answerProposal(t, r, d, &out)
+	}
+	if d.IssueID == "" {
+		return out, w.answerRequest(t, r, d)
+	}
+	i, err := store.Get[domain.Issue](t, d.IssueID)
+	if err != nil {
+		return Result{}, err
+	}
+	if i.Status == domain.Done || i.Status == domain.Withdrawn {
+		return Result{}, conflict("課題はすでに終わっています")
+	}
+	if a.Answer == "reject" && d.Kind != domain.AskPaths {
+		if err := Withdraw(t, *i, "判断により見送りました"); err != nil {
+			return Result{}, err
+		}
+		return out, w.settleWithdrawn(t, i.RequestID)
+	}
+	if d.Kind == domain.AskStart {
+		i.Approved = r.Delegation.Version
+		return out, store.Update(t, i)
+	}
+	return out, w.answerRun(t, r, d)
+}
+
+func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decision, out *Result) error {
+	if d.Answer != "approve" {
+		return nil // 見送った提案は記録に残る。同じ照合を繰り返して聞き直さない
+	}
+	if r.Delegation == nil {
+		r.Delegation = &domain.Delegation{Version: 1, Scope: domain.ScopeIssue, Protected: []string{}, At: t.Now()}
+	}
+	r.Status, r.EndedAt = domain.Adopted, 0
+	if err := store.Update(t, r); err != nil {
+		return err
+	}
+	p := d.Proposal
+	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv",
+		Approved: r.Delegation.Version}) // 提案の承認は、その課題への着手の許可を兼ねる
+	if err != nil {
+		return err
+	}
+	out.IssueID = i.ID
+	return nil
+}
+
+// answerRequest は、課題の無い判断（計画や達成の照合の行き詰まり）への回答。
+func (w *Service) answerRequest(t *store.Tx, r *domain.Request, d *domain.Decision) error {
+	if d.Answer != "reject" {
+		if d.Kind == domain.AskLimit {
+			if err := liftLimit(t, r); err != nil {
+				return err
+			}
+		}
+		_, err := release(t, d.RunID)
+		return err
+	}
+	if err := endRun(t, d.RunID, domain.Cancelled, "判断により見送りました"); err != nil {
+		return err
+	}
+	if r.Plan && !r.Planned {
+		return Decline(t, r)
+	}
+	r.Assess = false // 照合をやめて、達成は未確認のまま残す
+	return store.Update(t, r)
+}
+
+// release は、行き詰まりの数え方を今から数え直し、実行を続けられるようにする。
+func release(t *store.Tx, runID string) (*domain.Run, error) {
+	run, err := store.Get[domain.Run](t, runID)
+	if err != nil {
+		return nil, err
+	}
+	if !run.Active() {
+		return nil, conflict("この実行はすでに終わっています")
+	}
+	attempts, err := store.Under[domain.Attempt](t, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	run.Floor = map[string]int{"suite": run.SuiteRound}
+	for _, a := range attempts {
+		run.Floor[a.Role] = max(run.Floor[a.Role], a.Try)
+	}
+	run.ReworkFloor, run.Wait, run.RetryAt = run.Rework, "", 0
+	return run, store.Update(t, run)
+}
+
+func liftLimit(t *store.Tx, r *domain.Request) error {
+	r.Delegation.TokenLimit = 0
+	return store.Update(t, r)
+}
+
+// answerRun は、止まっていた実行を続けられるようにする。続きは engine が進める。
+func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) error {
+	run, err := release(t, d.RunID)
+	if err != nil {
+		return err
+	}
+	if d.Kind == domain.AskLimit {
+		if err := liftLimit(t, r); err != nil {
+			return err
+		}
+	}
+	note := d.Note
+	switch d.Kind {
+	case domain.AskQuestion:
+		note = fmt.Sprintf("問い: %s\n回答: %s", d.Question, domain.OptionLabel(*d, d.Answer))
+		if d.Note != "" {
+			note += "\n補足: " + d.Note
+		}
+	case domain.AskPaths:
+		if d.Answer == "approve" {
+			run.Allow(d.Paths, d.Delegation)
+		} else {
+			run.Round++
+			run.Feedback = "次のファイルは変更を認められませんでした。開始版の内容に戻し、触れずに受入条件を満たしてください: " + strings.Join(d.Paths, "、")
+		}
+	case domain.AskStuck:
+		switch d.Answer {
+		case "retest": // 提出版はそのままで、受入テストを作り直す
+			run.SuiteRound++
+			run.SuiteNote = strings.TrimSpace("前の受入テストを作り直すよう依頼がありました。\n" + d.Note)
+			run.Round = max(0, run.Submitted-1)
+			note = ""
+		case "preserve":
+			if run.Suite != nil {
+				run.Suite.Expect = "preserve"
+			}
+		}
+	}
+	if note != "" {
+		run.Guidance = append(run.Guidance, note)
+	}
+	return store.Update(t, run)
+}

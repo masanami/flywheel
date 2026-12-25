@@ -1,0 +1,290 @@
+// サーバの記録の形。internal/domain と internal/view に合わせる。
+export type Condition = { text: string; status: string; basis?: string };
+export type DelegationT = {
+  version: number;
+  scope: string;
+  exclusions: string;
+  protected: string[] | null;
+  tokenLimit: number;
+  ask: boolean;
+  method: string;
+  at: number;
+};
+export type Request = {
+  id: string;
+  title: string;
+  body: string;
+  status: string;
+  priority: number;
+  plan: boolean;
+  planned: boolean;
+  delegation: DelegationT | null;
+  past?: DelegationT[];
+  paused: boolean;
+  conditions: Condition[] | null;
+  assess: boolean;
+  createdAt: number;
+};
+export type Issue = {
+  id: string;
+  requestId: string;
+  title: string;
+  body: string;
+  acceptance: string;
+  status: string;
+  size: string;
+  points: number;
+  sizeBy: string;
+  dependsOn: string[] | null;
+  origin: string;
+  runId?: string;
+  revision: string;
+  wait: string;
+  merged: boolean;
+};
+export type UsageT = {
+  tokens: number | null;
+  tokensUnknown: number;
+  cost: number | null;
+  costUnknown: number;
+  calls: number;
+};
+export type EvidenceShort = { kind: string; verdict: string; revision: string; summary: string; current: boolean };
+export type Run = {
+  id: string;
+  kind: string;
+  requestId: string;
+  issueId: string;
+  candidateId?: string;
+  status: string;
+  stage: string;
+  method: string;
+  methodVersion: string;
+  methodReason: string;
+  base: string;
+  revision: string;
+  refs: { name: string; version: string }[] | null;
+  suite: { command: string[]; cases: string[] | null; summary: string } | null;
+  submissions: { round: number; revision: string; files: string[] | null; summary: string; at: number }[] | null;
+  rework: number;
+  summary: string;
+  choices: { what: string; why: string; alternative: string }[] | null;
+  unconfirmed: string[] | null;
+  wait: string;
+  reason: string;
+  startedAt: number;
+  endedAt?: number;
+  usage: UsageT;
+  active: string[];
+  evidence: EvidenceShort[];
+  mock: boolean;
+};
+export type Decision = {
+  id: string;
+  kind: string;
+  requestId: string;
+  issueId: string;
+  question: string;
+  why: string;
+  recommend: string;
+  reason: string;
+  alternative: string;
+  impact: string;
+  options: { id: string; label: string; effect: string }[];
+  proposal?: { title: string; body: string; acceptance: string; size: string; why: string };
+  paths?: string[];
+  revision: string;
+  status: string;
+  answer: string;
+  note: string;
+  voidReason?: string;
+  createdAt: number;
+  endedAt?: number;
+};
+export type EventT = { seq: number; kind: string; actor: string; requestId?: string; issueId?: string; text: string; at: number };
+export type Message = {
+  id: string;
+  kind: string;
+  targetId: string;
+  role: string;
+  text: string;
+  draft?: Draft;
+  status: string;
+  at: number;
+};
+export type Draft = { title: string; body: string };
+export type Settings = {
+  revision: number;
+  mode: string;
+  paused: boolean;
+  method: string;
+  branch: string;
+  fullCheck: string;
+  checkNetwork: boolean;
+  allowUnconfined: boolean;
+  refs: { name: string; path: string }[] | null;
+  seen: number;
+  seenAt?: number;
+};
+export type Candidate = {
+  id: string;
+  base: string;
+  revision: string;
+  issues: { id: string; title: string; revision: string }[];
+  refs: { name: string; version: string }[] | null;
+  runId: string;
+  status: string;
+  stale: string;
+  published: boolean;
+  createdAt: number;
+};
+export type MethodStats = {
+  method: string;
+  title: string;
+  version: string;
+  develop: string;
+  review: string;
+  mock: boolean;
+  runs: number;
+  done: number;
+  ended: number;
+  firstPass: number;
+  handsOff: number;
+  rework: number;
+  answers: number;
+  failures: number;
+  points: number;
+  lead: number | null;
+  waited: number | null;
+  usage: UsageT;
+};
+export type Home = {
+  gained: number;
+  total: number;
+  headline: string;
+  outlook: string;
+  completed: string[];
+  remaining: { size: string; points: number; todo: number; running: number; done: number }[];
+  left: number;
+  todo: number;
+  running: number;
+  done: number;
+  provisional: number;
+  added: number;
+  working: string[];
+  usage: UsageT;
+  totalUsage: UsageT;
+  first: boolean;
+};
+export type State = {
+  requests: Request[];
+  issues: Issue[];
+  runs: Run[];
+  activities: Run[];
+  decisions: Decision[];
+  events: EventT[];
+  candidates: Candidate[];
+  messages: Message[];
+  settings: Settings;
+  home: Home;
+  improve: MethodStats[];
+  seq: number;
+  workspace: { name: string; demo: boolean; repo: string; dir: string; confined: boolean };
+  slots: { name: string; limit: number; holders: unknown[] | null }[];
+  limits: { harness: string; reason: string; until: string }[];
+};
+export type Agent = { harness: string; model: string; effort: string; minutes: number };
+export type Method = {
+  version: string;
+  name: string;
+  title: string;
+  purpose: string;
+  develop: Agent;
+  accept: Agent;
+  review: Agent;
+  advise: Agent;
+  rework: number;
+  prompts: Record<string, string>;
+};
+export type Setup = {
+  methods: Method[];
+  problems: string[];
+  harnesses: { name: string; ready: string; enforced: string[] | null; notEnforced: string[] | null }[];
+  knowledge: string;
+  fleet: string;
+  confined: boolean;
+};
+export type RunDetail = {
+  run: Run;
+  attempts: {
+    id: string;
+    role: string;
+    round: number;
+    status: string;
+    unsure: boolean;
+    harness: string;
+    model: string;
+    modelActual: string;
+    resumed: boolean;
+    unconfined?: boolean;
+    usage: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+    costUsd: number | null;
+    error?: string;
+    startedAt: number;
+    endedAt?: number;
+  }[];
+  evidence: {
+    id: string;
+    kind: string;
+    revision: string;
+    verdict: string;
+    summary: string;
+    detail: string;
+    findings?: { severity: string; title: string; detail: string; where: string }[];
+    model?: string;
+    unconfined?: boolean;
+    at: number;
+  }[];
+  method: Method | null;
+  diff: string;
+  tests: { name: string; body: string }[];
+  fetch: string;
+};
+export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; already?: boolean };
+export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
+export type Target = { kind: string; id: string };
+export type Ctx = { s: State; send: Send; busy: boolean; consult: (t: Target) => void };
+
+export class Denied extends Error {}
+
+const KEY = "flywheel-key";
+const store = (() => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null; // 保存できない環境では、開いている間だけ覚える
+  }
+})();
+let key = "";
+
+// 起動時の URL の # にある鍵を受け取り、履歴に残らないように消す。
+export function takeKey() {
+  const h = location.hash.slice(1);
+  if (/^[A-Za-z0-9_-]{32,}$/.test(h)) {
+    key = h;
+    store?.setItem(KEY, h);
+    history.replaceState(null, "", "#home");
+  } else key = store?.getItem(KEY) || "";
+}
+
+export async function call<T>(path: string, body?: unknown, tag?: string): Promise<{ value: T | null; tag: string }> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
+  if (body) headers["Content-Type"] = "application/json";
+  if (tag) headers["If-None-Match"] = tag;
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 304) return { value: null, tag: tag || "" };
+  const v = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Denied(v.error);
+  if (!r.ok) throw new Error(v.error || `操作に失敗しました（${r.status}）`);
+  return { value: v as T, tag: r.headers.get("ETag") || "" };
+}
