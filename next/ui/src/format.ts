@@ -6,8 +6,8 @@ export const time = (ms?: number) =>
 
 export function span(ms: number | null): string {
   if (ms === null) return "未計測";
-  // 計測できた短い時間を、ゼロと同じ「0.0秒」に丸めない。
-  if (ms > 0 && ms < 50) return "0.1秒未満";
+  // 計測できた短い時間（整数ミリ秒）を、ゼロと同じ「0.0秒」に丸めない。
+  if (Number.isInteger(ms) && ms > 0 && ms < 50) return "0.1秒未満";
   const s = ms / 1000;
   if (s < 60) return `${s < 10 ? s.toFixed(1) : Math.round(s)}秒`;
   const m = Math.round(s / 60);
