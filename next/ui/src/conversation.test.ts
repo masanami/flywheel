@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { answers, condition, conversationOf, type Drafts, gather, type Keys, keyFor, latest, place, resume, sent, successor, unanswered, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, enter, follow, gather, type Keys, keyFor, latest, type Picks, pick, place, sent, successor, unanswered, write } from "./conversation.ts";
 import type { Conversation, Message, State } from "./model.ts";
 
 const c = (v: Partial<Conversation>) => ({ id: "M-1", kind: "", targetId: "", pending: false, past: false, alive: false, lost: "", ask: null, ...v }) as Conversation;
@@ -95,14 +95,39 @@ test("応答を待つ間に送った発言が失敗したら、先の発言へ�
   expect(unanswered([failed, ...answered, m({ id: "M-6" })])).toBeUndefined();
 });
 
-test("受け付けられた会話は、一覧に出るまでの間も続ける", () => {
-  const on = { kind: "", id: "" };
-  const old = { conversations: [c({ id: "M-1" })] } as State;
-  const begun = new Map([[place("", on), "M-3"]]);
-  expect(resume(old, on, begun)).toBe("M-3");
-  expect(resume(old, { kind: "request", id: "R-1" }, begun)).toBe("");
-  expect(resume({ conversations: [c({ id: "M-5" }), c({ id: "M-3" })] } as State, on, begun)).toBe("M-5");
-  expect(resume(old, on, new Map())).toBe("M-1");
+const all = { kind: "", id: "" };
+const card = { kind: "decision", id: "D-1" };
+const at = (p: Picks, t = all) => p.get(place("", t))?.id;
+
+test("相談を開き直すと、一覧の順が古くても変わっても、開いていた会話に戻る", () => {
+  const s = { conversations: [c({ id: "M-3" }), c({ id: "M-1" })] } as State;
+  let p = enter(new Map(), s, all);
+  expect(at(p)).toBe("M-3");
+  p = follow(pick(p, all, { id: "M-1", on: all }), "M-1", "M-1");
+  expect(at(enter(p, s, all))).toBe("M-1");
+  p = pick(p, all, { id: "", on: all, fresh: true }); // 新しい会話を選んでいたら、それも残る
+  expect(at(enter(p, s, all))).toBe("");
+});
+
+test("会話が無くて空だっただけなら、後からできた会話を開く", () => {
+  const p = enter(new Map(), { conversations: [] as Conversation[] } as State, all);
+  expect(at(p)).toBe("");
+  expect(at(enter(p, { conversations: [c({ id: "M-1" })] } as State, all))).toBe("M-1");
+});
+
+test("受け付けられた会話は、待つ間に移っていない画面だけが続ける", () => {
+  const s = { conversations: [c({ id: "M-1" })] } as State;
+  const p = pick(new Map(), all, { id: "", on: all, fresh: true });
+  expect(at(follow(enter(p, s, all), place("", all), "M-3"))).toBe("M-3");
+  expect(at(follow(pick(p, all, { id: "M-1", on: all }), place("", all), "M-3"))).toBe("M-1");
+});
+
+test("ほかの話題の会話を選んでも、判断カードからはその話題の会話を開く", () => {
+  const s = { conversations: [c({ id: "M-7" }), c({ id: "M-5", kind: "decision", targetId: "D-1" }), c({ id: "M-2", kind: "decision", targetId: "D-1" })] } as State;
+  const away = pick(enter(new Map(), s, card), card, { id: "M-7", on: all });
+  expect([at(away, card), at(enter(away, s, card), card), at(enter(away, s, all))]).toEqual(["M-7", "M-5", "M-7"]);
+  const from = pick(enter(new Map(), s, all), all, { id: "M-2", on: card }); // 全体の相談からカードの会話へ
+  expect([at(enter(from, s, all)), at(enter(from, s, card), card)]).toEqual(["M-2", "M-2"]);
 });
 
 test("質問には、全部に答えてから送る", () => {

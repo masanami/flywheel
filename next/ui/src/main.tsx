@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
-import type { Begun, Drafts, Form, Keys } from "./conversation.ts";
+import { type Drafts, enter, type Form, type Keys, type Picks } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
@@ -48,7 +48,8 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const [draft, setDraft] = useState<Draft>();
   const [target, setTarget] = useState<Target | null>(null);
   const [drafts, edit] = useState<Drafts>(new Map());
-  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), begun: new Map() as Begun });
+  const [picks, choose] = useState<Picks>(new Map());
+  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>() });
   const tag = useRef("");
   const lock = useRef(false);
 
@@ -128,7 +129,11 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   if (!s) return <p className="empty">{offline ? "Flywheel に接続できません。再試行しています。" : "読み込んでいます…"}</p>;
 
   const [page = "home", id] = hash.slice(1).split("/");
-  const ctx: Ctx = { s, send, busy, consult: setTarget };
+  const consult = (t: Target) => {
+    choose((p) => enter(p, s, t));
+    setTarget(t);
+  };
+  const ctx: Ctx = { s, send, busy, consult };
   const request = page === "work" ? s.requests.find((r) => r.id === id) : undefined;
   const open = openDecisions(s);
   const methods = setup?.methods || [];
@@ -167,7 +172,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
               <button type="button" className="icon" aria-label="設定" onClick={() => { loadSetup(); show("settings"); }}>
                 <Icon name="gear" size={20} />
               </button>
-              <button type="button" className="icon bell" aria-label={asked ? `相談（あなたへの質問 ${asked} 件）` : "相談"} onClick={() => setTarget(target ? null : request ? { kind: "request", id: request.id } : { kind: "", id: "" })}>
+              <button type="button" className="icon bell" aria-label={asked ? `相談（あなたへの質問 ${asked} 件）` : "相談"} onClick={() => (target ? setTarget(null) : consult(request ? { kind: "request", id: request.id } : { kind: "", id: "" }))}>
                 <Icon name="chat" size={20} />
                 {!!asked && <span>{asked}</span>}
               </button>
@@ -203,7 +208,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
           )}
         </main>
       </div>
-      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, ...kept.current }} />}
+      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, picks, choose, ...kept.current }} />}
       {modal === "compose" && <Compose s={s} send={send} busy={busy} close={() => show("")} draft={draft} methods={methods} />}
       {modal === "settings" && <SettingsForm s={s} send={send} busy={busy} close={() => show("")} setup={setup} />}
       {fail && (

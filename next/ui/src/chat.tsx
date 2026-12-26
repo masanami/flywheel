@@ -1,22 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./art.tsx";
-import { answers, type Begun, condition, conversationOf, type Drafts, type Form, gather, type Keys, keyFor, place, resume, sent, successor, topic, unanswered, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, type Form, follow, gather, type Keys, keyFor, latest, type Picks, pick, place, sent, successor, topic, unanswered, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Conversation, Ctx, Draft, Target } from "./model.ts";
 import { Status } from "./parts.tsx";
 
 type Panel = Omit<Ctx, "consult">;
 
-// Memo は、画面を閉じても残す、書きかけの内容と操作の鍵。
-export type Memo = { drafts: Drafts; edit: (fn: (d: Drafts) => Drafts) => void; keys: Keys; forms: Map<string, Form>; begun: Begun };
+// Memo は、画面を閉じても残す、いまの会話、書きかけの内容、操作の鍵。
+export type Memo = {
+  picks: Picks;
+  choose: (fn: (p: Picks) => Picks) => void;
+  drafts: Drafts;
+  edit: (fn: (d: Drafts) => Drafts) => void;
+  keys: Keys;
+  forms: Map<string, Form>;
+};
 
 export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { target: Target; close: () => void; draft: (d: Draft) => void; memo: Memo }) {
-  // いまの会話と、その話題。空文字は、これから始める会話。受け付けられた会話は、一覧に出る前でもそのまま続ける。
-  const [{ id: chosen, on: asked }, choose] = useState(() => ({ id: resume(s, target, memo.begun), on: target }));
+  // いまの会話と、その話題。受け付けられた会話は、一覧に出る前でもそのまま続ける。
+  const now = memo.picks.get(place("", target)) || { id: latest(s, target), on: target };
+  const chosen = now.id;
   const [listing, list] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const chat = s.conversations.find((c) => c.id === chosen);
-  const on: Target = chat ? { kind: chat.kind, id: chat.targetId } : asked;
+  const on: Target = chat ? { kind: chat.kind, id: chat.targetId } : now.on;
   const messages = chat ? s.messages.filter((m) => conversationOf(m) === chat.id) : [];
   const waiting = messages.find((m) => m.status === "pending");
   const wait = waiting && s.activities.find((r) => r.messageId === waiting.id)?.wait;
@@ -24,8 +32,6 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   const next = chat ? successor(s, chat) : "";
   const at = place(chosen, on);
   const text = memo.drafts.get(at) || "";
-  const here = useRef(at); // いま開いている会話。送った後に、待つ間の切り替えを見分ける
-  here.current = at;
   const { drafts, edit } = memo;
   useEffect(() => {
     if (gather(drafts, s) !== drafts) edit((d) => gather(d, s));
@@ -36,29 +42,29 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   }, [messages.length, chosen, listing, chat?.ask?.id]);
 
   function open(id: string) {
-    choose({ id, on: target });
+    const c = s.conversations.find((x) => x.id === id);
+    memo.choose((p) => pick(p, target, { id, on: c ? { kind: c.kind, id: c.targetId } : target, fresh: !id }));
     list(false);
   }
-  // 受け付けられた発言の会話を続ける。待つ間に別の会話へ移っていたら、そのままにする。
-  function follow(id?: string) {
-    if (!id) return;
-    memo.begun.set(place("", on), id);
-    if (here.current === at) choose({ id, on });
+  // 発言を送り、受け付けられた会話を続ける。待つ間に画面を閉じても、開き直しても、続きは同じ会話になる。
+  async function say(key: string, what: { action: string; text: string; conversationId?: string; new?: boolean }) {
+    memo.choose((p) => pick(p, target, { id: chosen, on, fresh: !chosen }));
+    const r = await send({ key, ...what });
+    const to = r?.conversationId;
+    if (to) memo.choose((p) => follow(p, at, to));
+    return r;
   }
   async function ask() {
     const what = { action: "consult", ...(chosen ? { conversationId: chosen } : { kind: on.kind, targetId: on.id, new: true }), text };
-    const body = JSON.stringify(what);
-    const r = await send({ key: keyFor(memo.keys, at, body), ...what });
+    const r = await say(keyFor(memo.keys, at, JSON.stringify(what)), what);
     if (!r) return;
     memo.keys.delete(at);
     memo.edit((d) => sent(d, at, text, r.conversationId));
-    follow(r.conversationId);
   }
   async function redo(fresh: boolean) {
     if (!failed) return;
     const where = fresh ? { kind: on.kind, targetId: on.id, new: true } : { conversationId: chosen };
-    const r = await send({ key: `${fresh ? "anew" : "again"}-${failed.id}`, action: "consult", ...where, text: failed.text });
-    follow(r?.conversationId);
+    await say(`${fresh ? "anew" : "again"}-${failed.id}`, { action: "consult", ...where, text: failed.text });
   }
 
   return (

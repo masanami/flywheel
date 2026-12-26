@@ -8,14 +8,28 @@ export const about = (c: Conversation, t: Target) => c.kind === t.kind && c.targ
 // 話題から相談を開いたときの会話。続きがあれば最後の会話、無ければ新しい会話（空文字）。
 export const latest = (s: State, t: Target) => s.conversations.find((c) => about(c, t))?.id || "";
 
-// 話題ごとの、最後に発言を受け付けられた会話。状態を読み直せないうちは一覧に無いことがあるので、別に覚えておく。
-export type Begun = Map<string, string>;
+// ---- いまの会話 ----
+// 相談を開いた話題ごとに覚える。相談の画面を閉じても、一覧が古くても、発言の受け付けを待つ間でも、続きの送り先を変えない。
 
-// 相談を開いたときに続ける会話。受け付けられたのに一覧に無い会話があれば、それを続ける。
-export function resume(s: State, t: Target, begun: Begun): string {
-  const id = begun.get(place("", t));
-  return id && !s.conversations.some((c) => c.id === id) ? id : latest(s, t);
+// id が空なら、これから始める会話。fresh は、一覧にほかの会話があっても始めるもの。
+export type Current = { id: string; on: Target; fresh?: boolean };
+export type Picks = ReadonlyMap<string, Current>;
+
+const topicKey = (t: Target) => place("", t);
+
+// 話題から相談を開く。その話題で前に開いていた会話があれば戻り、無ければその話題の最後の会話にする。
+// 全体の相談では、ほかの話題の会話を選んでいても、そこへ戻る。
+export function enter(p: Picks, s: State, t: Target): Picks {
+  const last = p.get(topicKey(t));
+  if (last && (last.id || last.fresh) && (!t.kind || topicKey(last.on) === topicKey(t))) return p;
+  return new Map(p).set(topicKey(t), { id: latest(s, t), on: t });
 }
+
+// t から開いた画面で会話を選ぶか、発言する。会話の話題から開いたときも、同じ会話になる。
+export const pick = (p: Picks, t: Target, v: Current): Picks => new Map(p).set(topicKey(v.on), v).set(topicKey(t), v);
+
+// 置き場所 at への発言が受け付けられ、会話 id で続くことになった。待つ間に別の会話へ移った画面は、そのままにする。
+export const follow = (p: Picks, at: string, id: string): Picks => new Map([...p].map(([k, v]) => [k, place(v.id, v.on) === at ? { id, on: v.on } : v]));
 
 // 会話を分ける前の相談を引き継いだ会話。無ければ空文字。同じ話題でも、引き継いでいない会話は案内しない。
 export const successor = (s: State, c: Conversation) => (c.past && s.messages.find((m) => m.carry && about(c, { kind: m.kind, id: m.targetId }))?.conversationId) || "";
