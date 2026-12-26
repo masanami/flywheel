@@ -254,14 +254,15 @@ func (e *Engine) turn(v *view, s talk.Session, dir string) (*talk.Turn, error) {
 		session = s.SessionID
 	}
 	t := &talk.Turn{Dir: dir, Session: session, Holder: filepath.Base(e.Dir) + " " + v.run.ID + " " + roleName(domain.RoleAdvise), Facts: map[string]string{}}
+	known := s.Kept && len(s.Facts) > 0 // 応答を得たことのない会話には、届いたか分からないので全部を伝え直す
 	var changed []fact
 	for _, f := range facts {
 		t.Facts[f.title] = digest(f.text)
-		if !s.Kept || s.Facts[f.title] != t.Facts[f.title] {
+		if !known || s.Facts[f.title] != t.Facts[f.title] {
 			changed = append(changed, f)
 		}
 	}
-	t.Prompt = chatPrompt(v, changed, m.question, s.Kept)
+	t.Prompt = chatPrompt(v, changed, m.question, known)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}

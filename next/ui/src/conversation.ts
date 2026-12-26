@@ -22,8 +22,26 @@ export const place = (chosen: string, t: Target) => chosen || `new:${t.kind}:${t
 
 export const write = (d: Drafts, at: string, text: string): Drafts => new Map(d).set(at, text);
 
-// 送った文章が受け付けられたら消す。待つ間に書き直していれば残す。
-export const sent = (d: Drafts, at: string, text: string): Drafts => (d.get(at) === text ? write(d, at, "") : d);
+// 書きかけを別の置き場所へ移す。移した先の書きかけも残す。
+const move = (d: Drafts, from: string, to: string): Drafts => write(write(d, to, [d.get(to), d.get(from)].filter(Boolean).join("\n")), from, "");
+
+// 送った文章が受け付けられたら消す。待つ間に書き直していれば残し、発言が別の会話 to で続くなら、そこへ移す。
+export function sent(d: Drafts, at: string, text: string, to = at): Drafts {
+  if (d.get(at) === text) return write(d, at, "");
+  return to !== at && d.get(at) ? move(d, at, to) : d;
+}
+
+// 引き継いだ会話のある前の版の相談には、入力欄が無い。そこに残った書きかけを、引き継いだ会話へ移す。
+// 引き継いだ最初の発言と同じ文章は、もう受け付けられたものなので消す。
+export function gather(d: Drafts, s: State): Drafts {
+  for (const c of s.conversations) {
+    const text = d.get(c.id);
+    const to = successor(s, c);
+    if (!text || !to) continue;
+    d = s.messages.find((m) => m.id === to)?.text === text.trim() ? write(d, c.id, "") : move(d, c.id, to);
+  }
+  return d;
+}
 
 export type Keys = Map<string, { body: string; key: string }>;
 

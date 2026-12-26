@@ -55,6 +55,7 @@ type bench struct {
 	said      int
 	need      string // 続きの発言に要る識別子
 	ends      []chan error
+	stop      func() // 最後の番人に終了の合図を送る
 }
 
 func newBench(t *testing.T, cli string, idle time.Duration) *bench {
@@ -107,7 +108,8 @@ func (b *bench) say(text string) string {
 		end := make(chan error, 1)
 		b.ends = append(b.ends, end)
 		stop, done := make(chan struct{}), make(chan struct{})
-		b.Cleanup(func() { close(stop); <-done })
+		b.stop = sync.OnceFunc(func() { close(stop) })
+		b.Cleanup(func(stop func()) func() { return func() { stop(); <-done } }(b.stop))
 		k := &keeper{dir: process(b.conv, n), now: b.now}
 		go func() { defer close(done); end <- k.run(stop) }()
 		b.until("番人", b.alive)
@@ -348,6 +350,54 @@ func TestWithdrawnQuestionWaitsForSlot(t *testing.T) {
 			b.Errorf("枠が空いた後 = %+v", o)
 		}
 		b.talk("次", "発言 2 件")
+	})
+}
+
+// 枠を返した応答の途中で終わらせても、別の会話が枠を使っている間は、少しも進ませない。
+func TestStoppingWithoutSlotDoesNotRun(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		cli, idle := b.spec.Request.Harness, Idle
+		for name, c := range map[string]struct {
+			say  string
+			stop func(b *bench, dir string)
+		}{
+			"枠待ちで合図":  {"[[取り下げ]]", func(b *bench, _ string) { b.stop() }},
+			"枠待ちで取消":  {"[[取り下げ]]", func(b *bench, dir string) { b.ok(attempt.Cancel(dir)) }},
+			"答え待ちで合図": {"[[確認]]", func(b *bench, _ string) { b.stop() }},
+			"答え待ちで取消": {"[[確認]]", func(b *bench, dir string) { b.ok(attempt.Cancel(dir)) }},
+		} {
+			b.Run(name, func(t *testing.T) {
+				t.Parallel()
+				b := newBench(t, cli, idle)
+				m := resource.New(b.spec.Fleet)
+				b.ok(m.SetLimits(map[string]int{"chat": 1}))
+				dir := b.say(c.say)
+				b.until("質問", func() bool { return exists(dir, askFile) })
+				b.until("空いた枠", func() bool {
+					l, _, err := m.Acquire("chat", "別の会話")
+					b.ok(err)
+					if l != nil {
+						t.Cleanup(func() { _ = l.Close() })
+					}
+					return l != nil
+				})
+				if c.say == "[[取り下げ]]" {
+					b.ok(os.WriteFile(filepath.Join(b.bin, "withdraw"), nil, 0o600))
+					b.until("取り下げ", func() bool { return !exists(dir, askFile) })
+				}
+				time.Sleep(300 * time.Millisecond)
+				n := len(b.log("work"))
+				c.stop(b, dir)
+				if o := b.reply(dir); o.Error == nil {
+					b.Errorf("止めた応答 = %+v", o)
+				}
+				time.Sleep(1300 * time.Millisecond)
+				if got := len(b.log("work")); got != n {
+					b.Errorf("枠が無いのに進んだ: %d → %d", n, got)
+				}
+			})
+		}
 	})
 }
 

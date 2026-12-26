@@ -58,7 +58,7 @@ type Session struct {
 	Method        string            `json:"method"`
 	MethodVersion string            `json:"methodVersion"`
 	SessionID     string            `json:"sessionId"` // Claude Code のセッション、Codex のスレッド
-	Kept          bool              `json:"kept"`      // ハーネスが会話を保存した。以後は必ずこの識別子で再開する
+	Kept          bool              `json:"kept"`      // 発言を渡し始めたか、ハーネスが保存した。以後は必ずこの識別子で再開する
 	Lost          string            `json:"lost,omitempty"`
 	CostUSD       float64           `json:"costUsd"`
 	Refs          []domain.Ref      `json:"refs"`            // 起動したときに読めるようにした参照

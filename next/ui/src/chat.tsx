@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./art.tsx";
-import { answers, condition, conversationOf, type Drafts, type Form, type Keys, keyFor, latest, place, sent, successor, topic, unanswered, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, type Form, gather, type Keys, keyFor, latest, place, sent, successor, topic, unanswered, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Conversation, Ctx, Draft, Target } from "./model.ts";
 import { Status } from "./parts.tsx";
@@ -25,6 +25,10 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   const text = memo.drafts.get(at) || "";
   const here = useRef(at); // いま開いている会話。送った後に、待つ間の切り替えを見分ける
   here.current = at;
+  const { drafts, edit } = memo;
+  useEffect(() => {
+    if (gather(drafts, s) !== drafts) edit((d) => gather(d, s));
+  }, [s, drafts, edit]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 発言や質問が増えたとき、会話を選び直したときに末尾へ動かす
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
@@ -42,7 +46,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
     const r = await send({ key: keyFor(memo.keys, at, body), ...what });
     if (!r) return;
     memo.keys.delete(at);
-    memo.edit((d) => sent(d, at, text));
+    memo.edit((d) => sent(d, at, text, r.conversationId));
     follow(r.conversationId);
   }
   async function redo(fresh: boolean) {

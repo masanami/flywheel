@@ -328,6 +328,11 @@ func (k *keeper) send() {
 	if t == nil || t.phase != opening || !k.c.ready {
 		return
 	}
+	// 届いたのに返事を受け取れないことがある。識別子は渡す前に残し、次は別の会話を始めずに、同じ会話の再開を試す。
+	if err := k.keep(); err != nil {
+		k.abort("other", err.Error())
+		return
+	}
 	t.phase, t.heard = replying, k.now()
 	if err := k.c.talk.Send(t.Prompt, t.Task); err != nil {
 		k.abort("lost", err.Error())
@@ -351,11 +356,8 @@ func (k *keeper) line(line []byte) error {
 			}
 			k.send()
 		case e.Kept:
-			if !k.s.Kept {
-				k.s.Kept = true
-				if err := k.save(); err != nil {
-					return err
-				}
+			if err := k.keep(); err != nil {
+				return err
 			}
 		case e.Ask != nil && k.t != nil && k.t.ask != nil: // 同時には 1 つしか尋ねない
 			if err := k.c.talk.Answer(e.Ask.ID, nil); err != nil {
@@ -455,6 +457,19 @@ func (t *current) free() {
 		}
 		t.lease = nil
 	}
+}
+
+// keep は、いまの識別子を、必ず再開する会話のものとして残す。
+func (k *keeper) keep() error {
+	if k.s.Kept {
+		return nil
+	}
+	k.s.Kept = true
+	if err := k.save(); err != nil {
+		k.s.Kept = false
+		return err
+	}
+	return nil
 }
 
 func (k *keeper) save() error {
@@ -612,10 +627,14 @@ func (c *child) read(out *os.File) {
 }
 
 // hangUp はハーネスを休止する。まず入力を閉じて会話を保存する間を与え、それでも残るものを止める。
+// 実行枠を返した応答の途中（答えや枠を待つ間）では、少しでも進ませないよう、すぐに止める。
 func (k *keeper) hangUp() {
 	c := k.c
 	if c == nil {
 		return
+	}
+	if t := k.t; t != nil && t.phase >= asking && t.lease == nil {
+		c.group.Kill() // 入力を閉じるより先に止める
 	}
 	k.thaw()
 	k.c = nil

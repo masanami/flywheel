@@ -467,6 +467,67 @@ func TestCollectingReplyDoesNotDelaySleep(t *testing.T) {
 	}
 }
 
+// killKeeper は、ただ 1 つの試行を受け持つ番人だけを突然終わらせる。
+func (a *app) killKeeper() error {
+	files, err := filepath.Glob(filepath.Join(a.dir, "attempts", "*", "started.json"))
+	if err != nil || len(files) != 1 {
+		return fmt.Errorf("試行 = %v %w", files, err)
+	}
+	var x struct{ PID int }
+	raw, err := os.ReadFile(files[0])
+	if err = errors.Join(err, json.Unmarshal(raw, &x)); err != nil {
+		return err
+	}
+	return syscall.Kill(x.PID, syscall.SIGKILL)
+}
+
+// 初回の発言を渡した直後、受け取ったという返事の前に切れても、次の発言で新しい会話を黙って始めない。
+func TestConversationCutBeforeAcknowledgement(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		for name, c := range map[string]struct {
+			say       string
+			cut, lost bool
+		}{
+			"ハーネスが終わる":     {"[[すぐ落ちる]]", false, false},
+			"番人が終わる":       {"[[無言]]", true, false},
+			"ハーネスに会話が残らない": {"[[すぐ落ちる]]", false, true},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				bin, args := stubs(t)
+				a := start(t, args...)
+				a.advisor(cli)
+				first := a.say(h{"text": c.say})
+				if c.cut {
+					a.until("発言", func(state) bool { return len(talks(t, bin, "say")) == 1 })
+					must(t, a.killKeeper())
+				}
+				if said, _ := a.heard(first.ID); said.Status != "failed" || said.Cause != domain.CauseUnsure {
+					t.Fatalf("切れた発言 = %+v", said)
+				}
+				id := first.ConversationID
+				a.waitChat("休止", id, func(c chat) bool { return !c.Alive })
+				session := talks(t, bin, "launch")[0].Session
+				if c.lost {
+					must(t, os.Remove(filepath.Join(bin, "sessions", session+".json")))
+				}
+				said, reply := a.heard(a.say(h{"conversationId": id, "text": "続き"}).ID)
+				if c.lost {
+					if said.Status != "failed" || said.Cause != domain.CauseSession || len(talks(t, bin, "say")) != 1 {
+						t.Errorf("再開できない発言 = %+v", said)
+					}
+				} else if reply.Text != "条件: "+c.say+" / 発言 2 件" {
+					t.Errorf("続き = %+v %q", said, reply.Text)
+				}
+				if ls := talks(t, bin, "launch"); len(ls) != 2 || ls[1].Resume != session {
+					t.Errorf("起動 = %+v", ls)
+				}
+			})
+		}
+	})
+}
+
 // 番人が突然終わっても、残ったハーネスが止まるまで実行枠を空けない。
 func TestCrashedKeeperKeepsItsSlot(t *testing.T) {
 	t.Parallel()
@@ -480,16 +541,7 @@ func TestCrashedKeeperKeepsItsSlot(t *testing.T) {
 		next := a.say(h{"new": true, "text": "別の会話"})
 		m := resource.New(filepath.Join(a.root, "fleet"))
 		a.edit(func(*store.Tx) error { // 管理側が居ない間に、番人だけを止める
-			files, err := filepath.Glob(filepath.Join(a.dir, "attempts", "*", "started.json"))
-			if err != nil || len(files) != 1 {
-				return fmt.Errorf("試行 = %v %w", files, err)
-			}
-			var x struct{ PID int }
-			raw, err := os.ReadFile(files[0])
-			if err = errors.Join(err, json.Unmarshal(raw, &x)); err != nil {
-				return err
-			}
-			if err := syscall.Kill(x.PID, syscall.SIGKILL); err != nil {
+			if err := a.killKeeper(); err != nil {
 				return err
 			}
 			time.Sleep(200 * time.Millisecond)

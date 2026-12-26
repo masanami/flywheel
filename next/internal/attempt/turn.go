@@ -108,6 +108,13 @@ func (g *Group) Stop() {
 	<-g.done
 }
 
+// Kill は、コマンドと残った子孫を、もう何も進ませずに止める。
+func (g *Group) Kill() {
+	_ = g.Pause()
+	g.tr.stop(-1)
+	<-g.done
+}
+
 // Pause は、コマンドを一時停止する。Resume まで何も進まない。
 func (g *Group) Pause() error { return syscall.Kill(-g.tr.pgid, syscall.SIGSTOP) }
 

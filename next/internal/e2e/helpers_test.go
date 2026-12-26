@@ -114,7 +114,9 @@ func (a *app) serve() {
 	must(a.t, err)
 	a.cmd = exec.Command(binary, append([]string{"serve", "--dir", a.dir, "--repo", a.repo, "--port", "0", "--fleet", filepath.Join(a.root, "fleet")}, a.args...)...)
 	a.cmd.Stdout, a.cmd.Stderr = w, a.stderr
-	a.cmd.Env = append(os.Environ(), "FLYWHEEL_DEMO_DELAY_MS=50")
+	codex := filepath.Join(a.root, "codex") // 利用者の設定を読まない
+	must(a.t, os.MkdirAll(codex, 0o700))
+	a.cmd.Env = append(os.Environ(), "FLYWHEEL_DEMO_DELAY_MS=50", "CODEX_HOME="+codex)
 	must(a.t, a.cmd.Start())
 	_ = w.Close()
 	line := make(chan string, 1)

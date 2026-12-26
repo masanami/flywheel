@@ -105,7 +105,7 @@ func TestCodexTalkStopsUserServers(t *testing.T) {
 		t.Errorf("別の会話 = %+v", o)
 	}
 	// 止められるか分からなければ、会話を始めない。
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[\"mcp\\u005fservers\".a]\ncommand = 'x'\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[profiles.p.mcp_servers.a]\ncommand = 'x'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	k, w = open()
@@ -134,15 +134,28 @@ func TestCodexServersMissesNothing(t *testing.T) {
 		"上の点付き":      {"mcp_servers.a.command = 'x'\n", []string{"a"}, true},
 		"まとめた表":      {"[mcp_servers]\na = { command = 'x' }\n'b'.command = 'y'\n[tui]\nc = 1\n", []string{"a", "b"}, true},
 		"注釈と空":       {"# [mcp_servers.old]\nmcp_servers = {}\n", nil, true},
-		"1 行の表":      {"mcp_servers = { a = { command = 'x' } }\n", nil, false},
-		"まとめた表の複数行":  {"[mcp_servers]\na = { args = [\n'x'] }\n", []string{"a"}, false},
+		"1 行の表":      {"mcp_servers = { a = { command = 'x' } }\n", []string{"a"}, true},
+		"まとめた表の複数行":  {"[mcp_servers]\na = { args = [\n'x'] }\n", []string{"a"}, true},
 		"別の表の中":      {"[profiles.p.mcp_servers.a]\ncommand='x'\n", nil, false},
-		"逃がした表":      {"[\"mcp\\u005fservers\".a]\ncommand='x'\n", nil, false},
-		"逃がした上の点付き":  {"\"\\u006dcp_servers\" . a.command = 'x'\n", nil, false},
-		"逃がした 1 行の表": {"\ufeff\"mcp\\U0000005fservers\"= { a = {} }\n", nil, false},
+		"逃がした表":      {"[\"mcp\\u005fservers\".a]\ncommand='x'\n", []string{"a"}, true},
+		"逃がした上の点付き":  {"\"\\u006dcp_servers\" . a.command = 'x'\n", []string{"a"}, true},
+		"逃がした 1 行の表": {"\ufeff\"mcp\\U0000005fservers\"= { a = {} }\n", []string{"a"}, true},
 		"値の逃がした文字":   {"a = \"x\\ny\"\nb = [\n  \"p\\\\q\",\n]\n[tui]\nc='\\'\n", nil, true},
-		"引用符付きの表":    {"[\"mcp_servers\".a]\ncommand='x'\n", nil, false},
-		"逃がした名前":     {"[mcp_servers.\"a\\u0062\"]\ncommand='x'\n", nil, false},
+		"引用符付きの表":    {"[\"mcp_servers\".a]\ncommand='x'\n", []string{"a"}, true},
+		"逃がした名前":     {"[mcp_servers.\"a\\u0062\"]\ncommand='x'\n", []string{"ab"}, true},
+		"複数行の文字列":    {"[mcp_servers]\na.command = 'x'\na.env.K = \"\"\"\n[general]\nx = \\\"\"\" \"\"\"\"\"\nb.command = 'y'\n[tui]\nc = '''\n[mcp_servers.z]\n'''\n", []string{"a", "b"}, true},
+		"複数行の配列":     {"notify = [\n  '[mcp_servers.z]', # ]\n  { mcp = \"]\" },\n]\nmcp_servers.a = { env = { K = '''\n[x]\n''' }, args = [] }\nd = 1979-05-27 07:32:00Z\n[[projects]]\nx = 1.5e3\n", []string{"a"}, true},
+		"文字列の中の名前":   {"note = 'mcp_servers'\n", nil, true},
+		"表でない":       {"mcp_servers = []\n", nil, false},
+		"表でないサーバ":    {"[mcp_servers]\na = 1\n", []string{"a"}, false},
+		"閉じない文字列":    {"[mcp_servers.a]\nx = \"\"\"\n[mcp_servers.b]\n", []string{"a"}, false},
+		"行の途中の余り":    {"[mcp_servers.a] x\n[mcp_servers.b]\n", []string{"a"}, false},
+		"行末の逃がし":     {"[mcp_servers.a]\r\nx = \"\"\"\\\r\n  [tui] \\\\\"\"\"\r\ny = ''''z'''''\r\n[mcp_servers.b]\r\n", []string{"a", "b"}, true},
+		"入れ子の値":      {"mcp_servers = { a = { args = [['x', \"\"\"\n]\"\"\"], [{ k = '}' }]] }, 'b c' = {} }\nmcp_servers2.z = 1\n", []string{"a", "b c"}, true},
+		"サーバの中の同じ名前": {"[mcp_servers.a.env]\nmcp_servers = 'x'\n[mcp_servers.mcp_servers]\n", []string{"a", "mcp_servers"}, true},
+		"表の配列":       {"[[mcp_servers.a]]\nx = 1\n", []string{"a"}, false},
+		"知らない逃がし":    {"[mcp_servers.\"\\q\"]\n", nil, false},
+		"改行に見える文字":   {"# 注\r[mcp_servers.a]\n", nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()

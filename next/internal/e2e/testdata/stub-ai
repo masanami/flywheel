@@ -36,6 +36,9 @@ def talk_log(event, **more):
         f.write(json.dumps({"cli": me, "event": event, "pid": os.getpid(), "cwd": os.getcwd(), **more}, ensure_ascii=False) + "\n")
 
 
+EARLY = re.compile(r"\[\[(すぐ落ちる|無言)\]\]")  # 発言を受け取ったと知らせる前に、終わるか黙る
+
+
 class Memory:
     """ハーネスが持つ会話の記憶。同じ識別子で開いたときだけ、前の発言を思い出せる。"""
 
@@ -49,7 +52,9 @@ class Memory:
         self.heard.append(said)
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         json.dump(self.heard, open(self.path, "w"))
-        if "[[落ちる]]" in said:
+        if "[[無言]]" in said:
+            time.sleep(30)
+        if "[[落ちる]]" in said or EARLY.search(said):
             sys.exit("stub: crashed")
         if "[[居座る]]" in said:  # 入力が閉じても働き続ける
             for _ in range(200):
@@ -68,6 +73,17 @@ def put(o):
 
 
 ASK = {"question": "どちらにしますか？", "options": [{"label": "甲", "description": "早い"}, {"label": "乙", "description": "確実"}]}
+
+
+def replied():
+    """質問への答え。答えが来ないまま入力が閉じたら、少し働いてから終わる。"""
+    line = sys.stdin.readline()
+    if not line:
+        for _ in range(10):
+            time.sleep(0.1)
+            talk_log("work")
+        sys.exit("stub: closed")
+    return line
 
 
 def withdraw(cancel):
@@ -96,6 +112,8 @@ def claude_talk():
     for line in iter(sys.stdin.readline, ""):
         o = json.loads(line)
         assert o["type"] == "user", o
+        if EARLY.search(o["message"]["content"]):
+            m.hear(o["message"]["content"])
         put({"type": "system", "subtype": "init", "session_id": m.session})
         said, more = m.hear(o["message"]["content"]), ""
         if "[[許可]]" in said:
@@ -103,7 +121,7 @@ def claude_talk():
             more += " / 許可 " + json.loads(sys.stdin.readline())["response"]["response"]["behavior"]
         if "[[確認]]" in said:
             put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [dict(ASK, multiSelect=False)]}}})
-            r = json.loads(sys.stdin.readline())["response"]["response"]
+            r = json.loads(replied())["response"]["response"]
             more += " / 答え " + (r["updatedInput"]["answers"][ASK["question"]] if r["behavior"] == "allow" else "なし")
         if "[[取り下げ]]" in said:
             put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [ASK]}}})
@@ -151,11 +169,13 @@ def codex_talk():
         elif method == "turn/start":
             n += 1
             turn = {"id": "turn-%d" % n, "status": "inProgress"}
+            if EARLY.search(p["input"][0]["text"]):
+                m.hear(p["input"][0]["text"])
             answer({"turn": turn})
             said, more = m.hear(p["input"][0]["text"]), ""
             if "[[確認]]" in said:
                 put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
-                got = json.loads(sys.stdin.readline())["result"]["answers"]
+                got = json.loads(replied())["result"]["answers"]
                 more += " / 答え " + (got["k"]["answers"][0] if got else "なし")
             if "[[取り下げ]]" in said:
                 put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
