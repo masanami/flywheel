@@ -5,11 +5,8 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -356,44 +353,39 @@ func (t *codexTalk) Open() (bool, error) {
 			if err := t.put(object{"method": "initialized"}); err != nil {
 				return nil, err
 			}
-			if !codexHasMCP(t.req.Env) {
+			names, complete := codexServers(t.req.Env)
+			if len(names) == 0 && complete {
 				return nil, t.open()
 			}
-			return nil, t.call("config/read", object{"includeLayers": false}, t.withoutMCP)
+			return nil, t.call("config/read", object{"includeLayers": false}, t.withoutMCP(names, complete))
 		})
 }
 
-// codexHasMCP は、利用者の設定に MCP サーバが書かれているか。
-func codexHasMCP(env []string) bool {
-	home := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "CODEX_HOME="); ok && v != "" {
-			home = v
-			break
-		} else if v, ok := strings.CutPrefix(kv, "HOME="); ok {
-			home = filepath.Join(v, ".codex")
+// withoutMCP は、利用者の設定にある MCP サーバをすべて止める。Codex 自身に尋ね、答えない版では設定から読んだ名前を使う。
+// どちらでも確かめられなければ、会話を始めない。
+func (t *codexTalk) withoutMCP(names []string, complete bool) func(json.RawMessage, *codexError) ([]TalkEvent, error) {
+	return func(raw json.RawMessage, e *codexError) ([]TalkEvent, error) {
+		var r struct {
+			Config *struct {
+				MCP map[string]json.RawMessage `json:"mcp_servers"`
+			} `json:"config"`
 		}
+		told := e == nil && json.Unmarshal(raw, &r) == nil && r.Config != nil
+		if !told && !complete {
+			return fails("other", "Codex の設定にある MCP サーバを止められるか確かめられないため、会話を始めませんでした"), nil
+		}
+		off := object{}
+		for _, name := range names {
+			off[name] = object{"enabled": false}
+		}
+		if told {
+			for name := range r.Config.MCP {
+				off[name] = object{"enabled": false}
+			}
+		}
+		t.config = object{"mcp_servers": off}
+		return nil, t.open()
 	}
-	b, err := os.ReadFile(filepath.Join(home, "config.toml"))
-	return err != nil && !errors.Is(err, os.ErrNotExist) || bytes.Contains(b, []byte("mcp_servers"))
-}
-
-// withoutMCP は、利用者の設定にある MCP サーバをすべて止める。確かめられなければ会話を始めない。
-func (t *codexTalk) withoutMCP(raw json.RawMessage, e *codexError) ([]TalkEvent, error) {
-	var r struct {
-		Config *struct {
-			MCP map[string]json.RawMessage `json:"mcp_servers"`
-		} `json:"config"`
-	}
-	if e != nil || json.Unmarshal(raw, &r) != nil || r.Config == nil {
-		return fails("other", "Codex の設定にある MCP サーバを止められるか確かめられないため、会話を始めませんでした"), nil
-	}
-	off := object{}
-	for name := range r.Config.MCP {
-		off[name] = object{"enabled": false}
-	}
-	t.config = object{"mcp_servers": off}
-	return nil, t.open()
 }
 
 func (t *codexTalk) open() error {

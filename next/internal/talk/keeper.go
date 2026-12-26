@@ -348,6 +348,9 @@ func (k *keeper) end(status string, o harness.Outcome) {
 	t := k.t
 	k.t = nil
 	o.SessionID = k.s.SessionID
+	if f := o.Error; f != nil && t.phase <= opening && !slices.Contains([]string{"cancelled", "session", "usage_limit", "auth"}, f.Kind) {
+		f.Kind = "spawn" // まだ送っていない。届いたかもしれない失敗と分ける
+	}
 	if o.Error == nil {
 		k.s.Lost = ""
 		if k.s.Facts == nil {

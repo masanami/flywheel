@@ -23,6 +23,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("CODEX_HOME", home) // 利用者の設定を読まない
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[mcp_servers.\"a.b\"]\ncommand = \"x\"\n"), 0o600); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)
@@ -222,6 +225,25 @@ func TestSilentReplyIsStoppedOnce(t *testing.T) {
 			b.Errorf("起動 = %+v 発言 = %+v", l, b.log("say"))
 		}
 	})
+}
+
+// 設定を答えない版の Codex でも、利用者の MCP サーバを止めて会話を始める。送る前の失敗は、届いていないと分ける。
+func TestCodexWithoutConfigRead(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "codex", Idle)
+	b.ok(os.WriteFile(filepath.Join(b.bin, "broken"), nil, 0o600))
+	b.ok(os.WriteFile(filepath.Join(b.bin, "no-config-read"), nil, 0o600))
+	if o := b.reply(b.say("始められない")); o.Error == nil || o.Error.Kind != "spawn" || len(b.log("say")) != 0 {
+		b.Fatalf("送る前の失敗 = %+v", o.Error)
+	}
+	b.until("休止", func() bool { return !b.alive() })
+	b.ok(os.Remove(filepath.Join(b.bin, "broken")))
+	b.talk("始められる", "発言 1 件")
+	raw, err := os.ReadFile(filepath.Join(b.bin, "talks.jsonl"))
+	b.ok(err)
+	if !strings.Contains(string(raw), `"mcp_servers": {"a.b": {"enabled": false}}`) {
+		b.Errorf("MCP サーバを止めていない: %s", raw)
+	}
 }
 
 // 管理側が終わるときの休止の頼みは、答え待ちと応答の後まで待つ。頼みは取り消せる。

@@ -109,10 +109,56 @@ func TestCodexTalkStopsUserServers(t *testing.T) {
 	if o := done(t, feed(t, k, `{"id":3,"result":{"thread":{"id":"other"}}}`)); o.Error == nil || o.Error.Kind != "session" {
 		t.Errorf("別の会話 = %+v", o)
 	}
+	// 設定を答えない版でも、設定から読んだ名前を止めて開く。
+	for _, l := range []string{`{"id":2,"error":{"message":"no"}}`, `{"id":2,"result":{}}`} {
+		k, w = open()
+		w.Reset()
+		if feed(t, k, l); !strings.Contains(w.String(), `"mcp_servers":{"a.b":{"enabled":false}}`) {
+			t.Errorf("%s のとき = %s", l, w)
+		}
+	}
 	// 止められるか分からなければ、会話を始めない。
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("mcp_servers = { a = { command = 'x' } }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	k, w = open()
 	w.Reset()
 	if o := done(t, feed(t, k, `{"id":2,"error":{"message":"no"}}`)); o.Error == nil || w.Len() > 0 {
 		t.Errorf("確かめられないとき = %+v %s", o, w)
+	}
+}
+
+func TestCodexServersMissesNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		toml     string
+		names    []string
+		complete bool
+	}{
+		"無い":        {"model = 'x'\n[tui]\na = 1\n", nil, true},
+		"表":         {"model='x'\n[mcp_servers.a] # 注\ncommand='x'\nargs = [\n  'y',\n]\n[mcp_servers.a.env]\nK='v'\n[ mcp_servers . \"b.c\" ]\nurl='z'\n[tui]\nx=1\n", []string{"a", "b.c"}, true},
+		"上の点付き":     {"mcp_servers.a.command = 'x'\n", []string{"a"}, true},
+		"まとめた表":     {"[mcp_servers]\na = { command = 'x' }\n'b'.command = 'y'\n[tui]\nc = 1\n", []string{"a", "b"}, true},
+		"注釈と空":      {"# [mcp_servers.old]\nmcp_servers = {}\n", nil, true},
+		"1 行の表":     {"mcp_servers = { a = { command = 'x' } }\n", nil, false},
+		"まとめた表の複数行": {"[mcp_servers]\na = { args = [\n'x'] }\n", []string{"a"}, false},
+		"別の表の中":     {"[profiles.p.mcp_servers.a]\ncommand='x'\n", nil, false},
+		"逃がした名前":    {"[mcp_servers.\"a\\u0062\"]\ncommand='x'\n", nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(c.toml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if names, complete := codexServers([]string{"HOME=/nowhere", "CODEX_HOME=" + home}); !slices.Equal(names, c.names) || complete != c.complete {
+				t.Errorf("名前 = %q %v", names, complete)
+			}
+		})
+	}
+	dir := t.TempDir() // 設定の場所を読めない
+	if err := os.Mkdir(filepath.Join(dir, "config.toml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, complete := codexServers([]string{"CODEX_HOME=" + dir}); complete {
+		t.Error("読めない設定を、無いとみなした")
 	}
 }

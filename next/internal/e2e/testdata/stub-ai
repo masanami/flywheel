@@ -110,9 +110,15 @@ def codex_talk():
         if method == "initialize":
             answer({"userAgent": "stub"})
         elif method == "config/read":
-            answer({"config": {"mcp_servers": {"mail": {"command": "x"}}}})
+            if os.path.exists(os.path.join(home, "no-config-read")):
+                put({"id": o["id"], "error": {"code": -32601, "message": "unknown method"}})
+            else:
+                answer({"config": {"mcp_servers": {"mail": {"command": "x"}}}})
         elif method in ("thread/start", "thread/resume"):
             assert p["sandbox"] == "read-only" and p["approvalPolicy"] == "never", p
+            if os.path.exists(os.path.join(home, "broken")):
+                put({"id": o["id"], "error": {"code": -32603, "message": "boom"}})
+                continue
             resume = p.get("threadId")
             m = Memory(resume or "thread-%d" % os.getpid())
             talk_log("launch", resume=resume, session=m.session, model=p["model"], config=p.get("config"), env=sorted(os.environ))
