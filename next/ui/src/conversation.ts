@@ -52,8 +52,12 @@ export const pick = (p: Picks, t: Target, id: string, on: Target): Picks => {
 // 会話 at への発言が受け付けられ、会話 id で続くことになった。待つ間に別の会話へ移った画面は、そのままにする。
 export const follow = (p: Picks, at: string, id: string): Picks => new Map([...p].map(([k, v]) => [k, v.id === at ? { ...v, id } : v]));
 
-// 会話を分ける前の相談を引き継いだ会話。無ければ空文字。同じ話題でも、引き継いでいない会話は案内しない。
-export const successor = (s: State, c: Conversation) => (c.past && s.messages.find((m) => m.carry && about(c, { kind: m.kind, id: m.targetId }))?.conversationId) || "";
+// 会話を分ける前の相談 id を引き継いだ会話。無ければ空文字。同じ話題でも、引き継いでいない会話は案内しない。
+// 前の相談がすべて会話に入ると、前の版の相談は一覧から消える。それでも見つけられるように、一覧ではなく発言から探す。
+export const heir = (s: State, id: string) => (id.startsWith("past:") && s.messages.find((m) => m.carry && conversationOf({ ...m, conversationId: "" }) === id)?.conversationId) || "";
+
+// 開く会話。一覧から消えた前の版の相談なら、それを引き継いだ会話。
+export const settled = (s: State, id: string) => (s.conversations.some((c) => c.id === id) ? id : heir(s, id) || id);
 
 // ---- 書きかけの内容 ----
 // 会話ごとに持つ。会話を切り替えても、送った内容の受け付けを待つ間も、別の会話のものと混ぜない。
@@ -72,19 +76,20 @@ export function sent(d: Drafts, at: string, text: string, to = at): Drafts {
   return to !== at && d.get(at) ? move(d, at, to) : d;
 }
 
-// 引き継いだ会話のある前の版の相談には、入力欄が無い。そこに残った書きかけを、引き継いだ会話へ移す。
-// 引き継いだ最初の発言と同じ文章は、もう受け付けられたものなので消す。
-export function gather(d: Drafts, s: State): Drafts {
-  for (const c of s.conversations) {
-    const text = d.get(c.id);
-    const to = successor(s, c);
-    if (!text || !to) continue;
-    d = s.messages.find((m) => m.id === to)?.text === text.trim() ? write(d, c.id, "") : move(d, c.id, to);
-  }
-  return d;
-}
-
 export type Keys = Map<string, { body: string; key: string }>;
+
+// 引き継いだ会話のある前の版の相談には、入力欄が無い。そこに残った書きかけを、引き継いだ会話へ移す。
+// ここから送ろうとした文章が、引き継いだ会話にもうあれば、受け付けられたものなので消す。受け付けを待っている flight には触れない。
+export function gather(d: Drafts, s: State, keys: Keys, flight: string): Drafts {
+  let out = d;
+  for (const [id, text] of d) {
+    const to = heir(s, id);
+    if (!text || !to || id === flight) continue;
+    const known = keys.has(id) && s.messages.some((m) => m.role === "user" && conversationOf(m) === to && m.text === text.trim());
+    out = known ? write(out, id, "") : move(out, id, to);
+  }
+  return out;
+}
 
 // 届いたか分からずに送り直しても、同じ操作は 1 度だけ効くように、会話ごとに、最後に送った内容の鍵を使い続ける。
 // 間に違う内容を送っていれば、同じ文章でも新しい発言として扱う。

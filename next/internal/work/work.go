@@ -686,14 +686,15 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
+		old := false
 		for _, x := range past {
 			if x.ConversationID == "" {
-				m.Carry = true
-			} else if x.Carry {
+				old = true
+			} else if x.Carry { // 前の相談がすべて会話に入っていても、引き継いだ会話へつなぐ
 				m.ConversationID = x.ConversationID
 			}
 		}
-		if !m.Carry {
+		if !old && m.ConversationID == "" {
 			return Result{}, &Error{404, a.ConversationID + " がありません"}
 		}
 		a.Kind, a.TargetID, m.Carry = kind, target, m.ConversationID == ""

@@ -295,6 +295,38 @@ func TestLostConversationIsNotReplaced(t *testing.T) {
 	})
 }
 
+// 再開で別の会話が開いたら、渡す前なら実行していないと知らせ、渡した後なら実行されたかもしれないと知らせる。
+func TestConversationResumedElsewhereIsReported(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, args := stubs(t)
+		a := start(t, append(args, "--chat-idle", "300ms")...)
+		a.advisor(cli)
+		other, _ := a.talk(h{"text": "無関係な話"})
+		mine, _ := a.talk(h{"new": true, "text": "条件は青"})
+		asleep := func(c chat) bool { return !c.Alive }
+		stray := a.waitChat("休止", other.ConversationID, asleep).SessionID
+		a.waitChat("休止", mine.ConversationID, asleep)
+		must(t, os.WriteFile(filepath.Join(bin, "stray"), []byte(stray), 0o600))
+		said, _ := a.heard(a.say(h{"conversationId": mine.ConversationID, "text": "続き"}).ID)
+		if said.Cause != domain.CauseSession || !strings.Contains(said.Reason, "実行していません") || len(talks(t, bin, "say")) != 2 {
+			t.Fatalf("渡す前 = %+v", said)
+		}
+		if cli != "claude" {
+			return
+		}
+		must(t, os.WriteFile(filepath.Join(bin, "status"), []byte("unsupported"), 0o600))
+		said, _ = a.heard(a.say(h{"conversationId": mine.ConversationID, "text": "続き"}).ID)
+		if said.Cause != domain.CauseUnsure || !strings.Contains(said.Reason, "実行された可能性") || strings.Contains(said.Reason, "実行していません") {
+			t.Errorf("渡した後 = %+v", said)
+		}
+		time.Sleep(500 * time.Millisecond)
+		if n := len(talks(t, bin, "say")); n > 3 {
+			t.Errorf("自動で送り直した: %d", n)
+		}
+	})
+}
+
 // 応答を待つ間に送った発言が再開に失敗しても、その発言をやり直せる。記録では、先の発言への応答が後ろに並ぶ。
 func TestLostWhileWaitingCanBeRedone(t *testing.T) {
 	t.Parallel()
@@ -782,6 +814,35 @@ func TestOldConsultationsNotYetSentBecomeConversations(t *testing.T) {
 	}
 	if s := a.state(); s.Messages[2].ConversationID != "" || s.Messages[2].Text != "昔の条件は緑" {
 		t.Errorf("前の相談が変わった: %+v", s.Messages[2])
+	}
+}
+
+// 前の相談が、まだ渡していない 1 件だけでも、開いていた「前の版の相談」から続きの会話へつながる。
+func TestOnlyOldConsultationCanBeContinued(t *testing.T) {
+	t.Parallel()
+	_, args := stubs(t)
+	a := start(t, args...)
+	a.talk(h{"kind": "improve", "text": "方法を記録する"})
+	m := domain.Message{Role: "user", Text: "待っていた話", Status: "pending"}
+	a.edit(func(tx *store.Tx) error {
+		runs, err := store.List[domain.Run](tx)
+		if err != nil {
+			return err
+		}
+		m.At = tx.Now()
+		if err := store.Insert(tx, &m); err != nil {
+			return err
+		}
+		return store.Insert(tx, &domain.Run{Kind: domain.KindConsult, Status: domain.Waiting, Stage: domain.RoleAdvise, MessageID: m.ID, Method: runs[0].Method, MethodVersion: runs[0].MethodVersion, Base: runs[0].Base, StartedAt: tx.Now()})
+	})
+	if said, reply := a.heard(m.ID); said.ConversationID != m.ID || !said.Carry || reply.Text != "条件: 待っていた話 / 発言 1 件" {
+		t.Errorf("移した相談 = %+v %q", said, reply.Text)
+	}
+	if next, reply := a.talk(h{"conversationId": "past::", "text": "続き"}); next.ConversationID != m.ID || reply.Text != "条件: 待っていた話 / 発言 2 件" {
+		t.Errorf("続き = %+v %q", next, reply.Text)
+	}
+	if code, _ := a.call("POST", "/api/action", h{"action": "consult", "conversationId": "past:improve:", "text": "続き"}, nil); code != 404 {
+		t.Errorf("前の相談の無い話題 = %d", code)
 	}
 }
 

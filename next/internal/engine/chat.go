@@ -117,16 +117,12 @@ func (e *Engine) adopt(v *view) error {
 			return false, err
 		}
 		for _, x := range all {
-			if x.ConversationID == "" && x.ID != m.ID {
-				m.Carry = true
-			} else if x.Carry {
+			if x.Carry {
 				m.ConversationID = x.ConversationID
 			}
 		}
-		if m.ConversationID == "" {
-			m.ConversationID = m.ID
-		} else {
-			m.Carry = false
+		if m.ConversationID == "" { // 前の相談がこれだけでも引き継ぎの印を残す。前の版の相談を開いていた画面が、続きの会話を見つけられる
+			m.ConversationID, m.Carry = m.ID, true
 		}
 		r := &v.run
 		r.Method, r.MethodVersion, r.Base, r.Refs, r.Status, r.Wait, r.RetryAt = "", "", "", nil, domain.Running, "", 0
@@ -325,6 +321,8 @@ func chatFailure(a domain.Attempt) (cause, reason string) {
 	switch a.ErrorKind {
 	case "session":
 		return domain.CauseSession, "前の会話を再開できませんでした。この発言は実行していません。新しい会話としてやり直せます。（" + detail + "）"
+	case harness.Strayed:
+		return domain.CauseUnsure, "前の会話ではない、別の会話が開きました。この発言は、その会話で実行された可能性があります。二重に実行しないよう、自動では送り直していません。（" + detail + "）"
 	case "spawn":
 		return domain.CauseUnsent, "会話の処理を始められず、発言は届いていません。（" + detail + "）"
 	case "usage_limit":

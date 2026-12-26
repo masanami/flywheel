@@ -9,8 +9,8 @@ const lost = { id: "M-1", kind: "", targetId: "", role: "user", text: "切れた
 const conversation = (title: string) => ({ id: "M-1", kind: "", targetId: "", title, count: 2, at: 1, harness: "demo", sessionId: "", launches: 1, pending: false, past: false, alive: false, lost: "", wait: "", ask: null });
 // 2 つのワークスペースに、同じ ID の会話がある。
 const state = (key: string) => ({
-  requests: [], issues: [], runs: [], activities: [], decisions: [], events: [], candidates: [], messages: key === OLD ? [lost] : [], improve: [], slots: [], limits: [], seq: 0,
-  conversations: key === E ? [{ ...conversation("乙"), id: "M-3" }, conversation("甲")] : key === D ? (begun ? [conversation("一つ目")] : []) : [key === OLD ? { ...conversation("切れた相談"), id: "past::", past: true } : conversation(key === A ? "甲の話" : "乙の話")],
+  requests: [], issues: [], runs: [], activities: [], decisions: [], events: [], candidates: [], messages: key === OLD ? [lost] : key === F ? [{ ...lost, text: "待っていた話", status: "pending", cause: "", reason: "", ...(adopted ? { conversationId: "M-1", carry: true } : {}) }] : [], improve: [], slots: [], limits: [], seq: 0,
+  conversations: key === F && !adopted ? [{ ...conversation("待っていた話"), id: "past::", past: true }] : key === F ? [conversation("待っていた話")] : key === E ? [{ ...conversation("乙"), id: "M-3" }, conversation("甲")] : key === D ? (begun ? [conversation("一つ目")] : []) : [key === OLD ? { ...conversation("切れた相談"), id: "past::", past: true } : conversation(key === A ? "甲の話" : "乙の話")],
   settings: { revision: 1, mode: "", paused: false, slots: {}, refs: [], seen: 0 },
   home: { gained: 0, total: 0, headline: "", outlook: "", completed: [], remaining: [], left: 0, todo: 0, running: 0, done: 0, provisional: 0, added: 0, working: [], usage: { tokens: 0, tokensUnknown: 0, cost: 0, costUnknown: 0, calls: 0 } },
   workspace: { name: key === A ? "甲" : "乙", demo: true, repo: "/r", dir: "/d", confined: true },
@@ -19,6 +19,8 @@ const D = "d".repeat(43); // 状態の読み直しに失敗することがある
 const E = "e".repeat(43); // 同じ話題に、M-3 と M-1 が新しい順に並ぶ
 let broken = false;
 let hold: Promise<void> | undefined; // 受け付けの返事を待たせる
+const F = "f".repeat(43); // 前の版で受けた、まだ渡していない相談が 1 件だけある
+let adopted = false; // それが会話に入った
 let down = false; // 受け付けられない
 let begun = false; // D の一覧に、始めた会話が出る
 const used: string[] = [];
@@ -238,4 +240,43 @@ test("新しい会話でのやり直しを待つ間に元の会話へ戻って�
   expect(box().value).toBe("元の会話の続き");
   await act(async () => button("送る"));
   expect(sent).toMatchObject([{ key: "anew-M-1", new: true, text: "切れた相談" }, { conversationId: "past::", text: "元の会話の続き" }]);
+});
+
+const poll = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+
+test.each([false, true])("開いていた前の版の相談が会話に入って一覧から消えても、書きかけと送り先は続きの会話へ移る（開き直し %s）", async (reopen) => {
+  adopted = false;
+  await go(`#${A}`);
+  await go(`#${F}`);
+  await consult();
+  fireEvent.change(box(), { target: { value: "続きの書きかけ" } });
+  if (reopen) close();
+  adopted = true;
+  await poll();
+  if (reopen) await consult();
+  await screen.findByText(/会話: 待っていた話/);
+  expect(box().value).toBe("続きの書きかけ");
+  sent.length = 0;
+  await act(async () => button("送る"));
+  expect(sent).toMatchObject([{ conversationId: "M-1", text: "続きの書きかけ" }]);
+  expect(box().value).toBe("");
+});
+
+test("前の版の相談へ送った発言の受け付けを待つ間に、その相談が会話に入っても、文章を二重に残さない", async () => {
+  adopted = false;
+  await go(`#${A}`);
+  await go(`#${F}`);
+  await consult();
+  sent.length = 0;
+  let answer = () => {};
+  hold = new Promise((r) => { answer = r; });
+  await say("続き");
+  adopted = true;
+  await poll();
+  await act(async () => answer());
+  hold = undefined;
+  expect(box().value).toBe("");
+  expect(sent).toMatchObject([{ conversationId: "past::", text: "続き" }]);
+  await say("その次");
+  expect(sent[1]).toMatchObject({ conversationId: "M-1", text: "その次" });
 });

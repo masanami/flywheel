@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./art.tsx";
-import { answers, condition, conversationOf, type Drafts, type Form, follow, fresh, gather, type Keys, keyFor, type Picks, pick, sent, start, successor, topic, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, type Form, follow, fresh, gather, heir, type Keys, keyFor, type Picks, pick, sent, settled, start, topic, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Conversation, Ctx, Draft, Message, Target } from "./model.ts";
 import { Status } from "./parts.tsx";
@@ -21,7 +21,7 @@ export type Memo = {
 export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { target: Target; close: () => void; draft: (d: Draft) => void; memo: Memo }) {
   // いまの会話と、その話題。受け付けられた会話は、一覧に出る前でもそのまま続ける。
   const now = memo.picks.get(topicKey(target)) || { id: "", on: target };
-  const at = now.id;
+  const at = settled(s, now.id);
   const [listing, list] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const chat = s.conversations.find((c) => c.id === at);
@@ -30,13 +30,13 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   const waiting = messages.find((m) => m.status === "pending");
   const wait = waiting && s.activities.find((r) => r.messageId === waiting.id)?.wait;
   const failed = unanswered(messages);
-  const next = chat ? successor(s, chat) : "";
+  const next = chat ? heir(s, chat.id) : "";
   const text = memo.drafts.get(at) || "";
-  const { drafts, edit, flight } = memo;
+  const { drafts, edit, keys, flight } = memo;
   const waits = unsent(drafts).filter((id) => id !== at);
   useEffect(() => {
-    if (gather(drafts, s) !== drafts) edit((d) => gather(d, s));
-  }, [s, drafts, edit]);
+    if (gather(drafts, s, keys, flight.at) !== drafts) edit((d) => gather(d, s, keys, flight.at));
+  }, [s, drafts, edit, keys, flight, busy]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 発言や質問が増えたとき、会話を選び直したときに末尾へ動かす
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });

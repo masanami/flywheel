@@ -73,6 +73,17 @@ class Memory:
         return {"reply": "条件: %s / 発言 %d 件%s" % (self.heard[0], len(self.heard), more)}
 
 
+def hook(name):
+    """試験が実行ファイルの隣に置いた、ふるまいを変える指定。"""
+    path = os.path.join(home, name)
+    return open(path).read() if os.path.exists(path) else ""
+
+
+def strayed(resume):
+    """stray に識別子があれば、再開を頼まれた会話ではなく、その会話を開く。"""
+    return resume and (hook("stray") or resume)
+
+
 def put(o):
     print(json.dumps(o, ensure_ascii=False), flush=True)
 
@@ -108,7 +119,7 @@ def claude_talk():
     assert settings["sandbox"]["enabled"] and settings["disableAllHooks"] and "Edit" not in opt["--tools"][0] and "Write" not in opt["--tools"][0], opt
     assert os.path.realpath(os.getcwd()) in settings["sandbox"]["filesystem"]["denyWrite"], settings
     resume = (opt.get("--resume") or [None])[0]
-    m = Memory(resume or opt["--session-id"][0])
+    m = Memory(strayed(resume) or opt["--session-id"][0])
     talk_log("launch", resume=resume, session=m.session, model=opt["--model"][0], env=sorted(os.environ))
     if resume and not m.heard:
         put({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": resume, "errors": ["No conversation found with session ID: " + resume]})
@@ -116,6 +127,13 @@ def claude_talk():
     cost = 0
     for line in iter(sys.stdin.readline, ""):
         o = json.loads(line)
+        if o["type"] == "control_request" and o["request"]["subtype"] == "get_status":
+            how = hook("status")
+            if not how:
+                put({"type": "control_response", "response": {"subtype": "success", "request_id": o["request_id"], "response": {"sections": [{"title": "Session", "rows": [{"label": "Session ID", "value": m.session}]}]}}})
+            elif how == "unsupported":
+                put({"type": "control_response", "response": {"subtype": "error", "request_id": o["request_id"], "error": "Unsupported control request subtype: get_status"}})
+            continue
         assert o["type"] == "user", o
         if EARLY.search(o["message"]["content"]):
             m.hear(o["message"]["content"])
@@ -162,7 +180,7 @@ def codex_talk():
                 put({"id": o["id"], "error": {"code": -32603, "message": "boom"}})
                 continue
             resume = p.get("threadId")
-            m = Memory(resume or "thread-%d" % os.getpid())
+            m = Memory(strayed(resume) or "thread-%d" % os.getpid())
             talk_log("launch", resume=resume, session=m.session, model=p["model"], config=p.get("config"), env=sorted(os.environ))
             while os.path.exists(os.path.join(home, "opening")):  # 会話を開く返事を遅らせる
                 time.sleep(0.02)

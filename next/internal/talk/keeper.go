@@ -25,6 +25,7 @@ const (
 	beat      = 100 * time.Millisecond // 受け口・取消・時計を見る間隔
 	hangUp    = 3 * time.Second        // 入力を閉じてから、ハーネスが自分で終わるのを待つ上限
 	openWait  = 2 * time.Minute        // 会話を開く返事を待つ上限
+	checkWait = 5 * time.Second        // 開いた会話を確かめる返事を待つ上限。普通はすぐに返る
 	drainWait = time.Second            // 本体が終わった後、残った出力を読む上限
 )
 
@@ -65,6 +66,7 @@ type current struct {
 	lease  *resource.Lease
 	fleet  string // lease を取った置き場
 	phase  int
+	taken  bool      // ハーネスが発言を受け取ったと知らせた
 	heard  time.Time // 最後に進みがあった時刻
 	busy   string    // 実行枠を待っている理由
 	ask    *harness.Ask
@@ -292,6 +294,11 @@ func (k *keeper) advance() {
 		t.phase = opening
 		k.send()
 	case opening:
+		if k.c.opening == harness.OpenCheck && k.now().Sub(k.c.since) > checkWait { // 答えないハーネスでは、発言の後の知らせで確かめる
+			k.c.ready = true
+			k.send()
+			return
+		}
 		if k.now().Sub(t.heard) > openWait {
 			k.abort("spawn", "ハーネスが会話を開く返事をしませんでした")
 		}
@@ -407,6 +414,9 @@ func (k *keeper) line(line []byte) error {
 			}
 			k.send()
 		case e.Kept:
+			if k.t != nil {
+				k.t.taken = true
+			}
 			if err := k.keep(); err != nil {
 				return err
 			}
@@ -432,7 +442,10 @@ func (k *keeper) line(line []byte) error {
 			_ = os.Remove(filepath.Join(k.t.Dir, answerFile))
 		case e.Done != nil && k.t != nil:
 			f := e.Done.Error
-			over := f != nil && f.Kind == "session" || !k.c.ready
+			over := f != nil && (f.Kind == "session" || f.Kind == harness.Strayed) || !k.c.ready
+			if f != nil && f.Kind == harness.Strayed {
+				k.c.group.Kill() // 別の会話での処理を、これ以上進ませない
+			}
 			if over {
 				k.hangUp()
 			}
@@ -476,6 +489,8 @@ func (k *keeper) end(status string, o harness.Outcome) {
 	}
 	if f := o.Error; f != nil && t.phase <= opening && !slices.Contains([]string{"session", "usage_limit", "auth"}, f.Kind) {
 		f.Kind = "spawn" // まだ送っていない。届いたかもしれない失敗と分ける
+	} else if f != nil && f.Kind == "session" && t.taken {
+		f.Kind = "lost" // 受け取った後の失敗は、実行していないと言い切れない
 	}
 	if o.Error == nil {
 		k.s.Lost, k.s.Kept = "", true
@@ -483,7 +498,7 @@ func (k *keeper) end(status string, o harness.Outcome) {
 			k.s.Facts = map[string]string{}
 		}
 		maps.Copy(k.s.Facts, t.Facts)
-	} else if o.Error.Kind == "session" {
+	} else if o.Error.Kind == "session" || o.Error.Kind == harness.Strayed {
 		k.s.Lost = o.Error.Message
 	}
 	if o.CostUSD != nil {
@@ -532,17 +547,19 @@ func (k *keeper) save() error {
 // ---- ハーネスのプロセス ----
 
 type child struct {
-	group  *attempt.Group
-	leash  *leash
-	talk   harness.Talk
-	ready  bool // 発言を送れる
-	paused bool // 枠を待つ間、止めている
-	lines  chan []byte
-	in     *os.File
-	queue  chan []byte
-	quit   chan struct{}
-	errs   string
-	alive  string // ハーネスが動く間ロックされているファイル
+	group   *attempt.Group
+	leash   *leash
+	talk    harness.Talk
+	ready   bool // 発言を送れる
+	opening harness.Opening
+	since   time.Time // 会話を開き始めた時刻
+	paused  bool      // 枠を待つ間、止めている
+	lines   chan []byte
+	in      *os.File
+	queue   chan []byte
+	quit    chan struct{}
+	errs    string
+	alive   string // ハーネスが動く間ロックされているファイル
 }
 
 // Write はハーネスへの 1 行を預ける。相手が読まなくても、番人は止まらない。
@@ -641,7 +658,8 @@ func (k *keeper) spawn() error {
 	if c.talk, err = harness.NewTalk(req, c, c.stderr); err != nil {
 		return err
 	}
-	c.ready, err = c.talk.Open()
+	c.opening, err = c.talk.Open()
+	c.ready, c.since = c.opening == harness.OpenReady, k.now()
 	return err
 }
 

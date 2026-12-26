@@ -422,7 +422,11 @@ func TestKeeperFollowsTheFleet(t *testing.T) {
 		b.talk("一つ目", "発言 1 件")
 
 		two, takeTwo := use()
-		held := takeTwo()
+		hold := func(take func() *resource.Lease) (l *resource.Lease) { // 手放した直後は、同時に起動した子がロックを一瞬持つことがある
+			b.until("枠", func() bool { l = take(); return l != nil })
+			return l
+		}
+		held := hold(takeTwo)
 		b.ok(Use(b.conv, two.Home())) // 休んでいる間に変わった
 		b.spec.Fleet = two.Home()
 		dir := b.say("二つ目")
@@ -439,7 +443,7 @@ func TestKeeperFollowsTheFleet(t *testing.T) {
 		b.ok(held.Close())
 
 		b.spec.Fleet = three.Home()
-		held = takeTwo()
+		held = hold(takeTwo)
 		dir = b.say("[[働く]]")
 		b.until("処理", func() bool { return len(b.log("work")) > 1 })
 		b.ok(Use(b.conv, two.Home())) // 応答の途中で変わり、空きが無い
@@ -506,6 +510,66 @@ func TestOpeningWaitsForTheCurrentFleet(t *testing.T) {
 	}
 	if x := b.log("launch"); x[1].Resume != x[0].Session {
 		b.Errorf("起動 = %+v", x)
+	}
+}
+
+// 再開で別の会話が開いたら、発言を渡さずに知らせる。
+func TestResumeIntoAnotherSessionIsRefused(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		b.talk("条件は青", "発言 1 件")
+		b.add(Idle)
+		b.until("休止", func() bool { return !b.alive() })
+		other := filepath.Join(b.bin, "sessions", "other.json")
+		b.ok(errors.Join(os.WriteFile(other, []byte(`["別の話"]`), 0o600), os.WriteFile(filepath.Join(b.bin, "stray"), []byte("other"), 0o600)))
+		if o := b.reply(b.say("続き")); o.Error == nil || o.Error.Kind != "session" || len(b.log("say")) != 1 {
+			b.Fatalf("別の会話 = %+v 発言 %+v", o.Error, b.log("say"))
+		}
+		b.until("停止", func() bool { return !b.alive() })
+		b.ok(os.Remove(filepath.Join(b.bin, "stray")))
+		b.talk("続き", "条件は青 / 発言 2 件")
+	})
+}
+
+// 開いた会話を答えない Claude Code では、少し待ってから渡す。渡した後に別の会話と分かれば、届いたかもしれない失敗にして止める。
+func TestResumeWithoutStatus(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{"silent", "unsupported"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			b := newBench(t, "claude", Idle)
+			b.ok(os.WriteFile(filepath.Join(b.bin, "status"), []byte(how), 0o600))
+			sleep := func() { b.add(Idle); b.until("休止", func() bool { return !b.alive() }) }
+			resume := func(text string) harness.Outcome {
+				n := len(b.log("launch"))
+				dir := b.say(text)
+				b.until("起動", func() bool { return len(b.log("launch")) == n+1 })
+				if how == "silent" {
+					time.Sleep(10 * beat)
+					if exists(dir, outcomeFile) {
+						b.Fatal("待たずに渡した")
+					}
+					b.add(checkWait + time.Second)
+				}
+				return b.reply(dir)
+			}
+			b.talk("条件は青", "発言 1 件")
+			sleep()
+			if o := resume("続き"); o.Error != nil || !strings.Contains(string(o.Output), "条件は青 / 発言 2 件") {
+				b.Fatalf("続き = %s %+v", o.Output, o.Error)
+			}
+			sleep()
+			b.ok(errors.Join(os.WriteFile(filepath.Join(b.bin, "sessions", "other.json"), []byte(`["別の話"]`), 0o600), os.WriteFile(filepath.Join(b.bin, "stray"), []byte("other"), 0o600)))
+			if o := resume("[[働く]]"); o.Error == nil || o.Error.Kind != harness.Strayed {
+				b.Fatalf("別の会話 = %+v", o)
+			}
+			if n := len(b.log("work")); n > 8 {
+				b.Errorf("別の会話と分かった後も働いた: %d", n)
+			}
+			if s, err := Load(b.conv); err != nil || s.Lost == "" || s.SessionID != b.log("launch")[0].Session {
+				b.Errorf("会話 = %+v %v", s, err)
+			}
+		})
 	}
 }
 

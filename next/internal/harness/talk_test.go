@@ -57,8 +57,17 @@ func TestClaudeTalkReadsReplies(t *testing.T) {
 		t.Errorf("形の合わない応答は文章として残す: %+v", o)
 	}
 	// 別の会話が開いたら、応答として扱わない。
-	if o := done(t, feed(t, k, `{"type":"system","subtype":"init","session_id":"other"}`)); o.Error == nil || o.Error.Kind != "session" {
-		t.Errorf("別の会話 = %+v", o)
+	other := `{"type":"system","subtype":"init","session_id":"other"}`
+	if o := done(t, feed(t, k, other)); o.Error == nil || o.Error.Kind != "session" {
+		t.Errorf("渡す前に開いた別の会話 = %+v", o)
+	}
+	if err := k.Send("x", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{other, `{"type":"result","subtype":"success","session_id":"other","result":"文"}`} {
+		if o := done(t, feed(t, k, line)); o.Error == nil || o.Error.Kind != Strayed {
+			t.Errorf("渡した後に分かった別の会話 = %+v", o)
+		}
 	}
 	if o := done(t, feed(t, k, `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s","errors":["No conversation found with session ID: s"]}`)); o.Error == nil || o.Error.Kind != "session" {
 		t.Errorf("無い会話 = %+v", o.Error)
@@ -79,13 +88,38 @@ func TestClaudeTalkReadsReplies(t *testing.T) {
 	}
 }
 
+// 再開では、発言を渡す前に、開いた会話を尋ねて確かめる。答えの形は Claude Code 2.1.358 のもの。
+func TestClaudeTalkChecksResumedSession(t *testing.T) {
+	status := func(id string) string {
+		return `{"type":"control_response","response":{"subtype":"success","request_id":"flywheel-status","response":{"sections":[{"title":"Session","rows":[{"label":"Version","value":"2.1.358"},{"label":"Session ID","value":"` + id + `"}]}]}}}`
+	}
+	for line, want := range map[string]string{
+		status("s"):     "",
+		status("other"): "session",
+		`{"type":"control_response","response":{"subtype":"error","request_id":"flywheel-status","error":"Unsupported control request subtype: get_status"}}`: "",
+	} {
+		k, w := talkWith(t, Request{Harness: "claude", SessionID: "s", Resume: true})
+		if o, err := k.Open(); o != OpenCheck || err != nil || !strings.Contains(w.String(), `"subtype":"get_status"`) {
+			t.Fatalf("開き方 = %v %v %s", o, err, w)
+		}
+		es := feed(t, k, line)
+		if len(es) != 1 || want == "" && es[0].Opened != "s" || want != "" && (es[0].Done == nil || es[0].Done.Error.Kind != want) {
+			t.Errorf("%s → %+v", line, es)
+		}
+	}
+	k, _ := talkWith(t, Request{Harness: "claude", SessionID: "s"})
+	if o, err := k.Open(); o != OpenReady || err != nil {
+		t.Errorf("新しい会話 = %v %v", o, err)
+	}
+}
+
 func TestCodexTalkStopsUserServers(t *testing.T) {
 	home := t.TempDir()
 	env := []string{"CODEX_HOME=" + home}
 	open := func() (Talk, *bytes.Buffer) {
 		k, w := talkWith(t, Request{Harness: "codex", Env: env, Access: "read", Resume: true, SessionID: "th", Config: Config{Sandbox: true}})
-		if ready, err := k.Open(); ready || err != nil {
-			t.Fatal(ready, err)
+		if o, err := k.Open(); o != OpenWait || err != nil {
+			t.Fatal(o, err)
 		}
 		w.Reset()
 		feed(t, k, `{"id":1,"result":{}}`)

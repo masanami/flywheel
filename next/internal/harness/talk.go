@@ -17,18 +17,26 @@ import (
 // Talk は、起動したまま続ける会話の入出力。会話の記憶はハーネスが持ち、ここは 1 行ずつの形だけを知る。
 // 呼び手は 1 つの goroutine から使い、標準出力の行を順に Line へ渡す。
 type Talk interface {
-	// Open は会話を開く。ready なら、すぐに発言を送れる。そうでなければ Opened を待つ。
-	Open() (ready bool, err error)
+	// Open は会話を開く。発言を送れるようになるまでの待ち方を返す。
+	Open() (Opening, error)
 	Send(prompt string, task json.RawMessage) error
 	// Answer は質問への回答。answers が nil なら、答えないと伝える。
 	Answer(id string, answers map[string]string) error
 	Line(line []byte) ([]TalkEvent, error)
 }
 
+type Opening int
+
+const (
+	OpenReady Opening = iota // すぐに発言を送れる
+	OpenWait                 // Opened を待つ。来なければ送れない
+	OpenCheck                // 開いた会話を尋ねた。Opened を待つが、答えないハーネスでは、待つのをやめて送ってよい
+)
+
 // TalkEvent は、どれか 1 つの項目だけを持つ。
 type TalkEvent struct {
 	Opened  string   // 開いた会話の識別子
-	Kept    bool     // この会話が保存され、同じ識別子で再開できるようになった
+	Kept    bool     // 発言を受け取った。この会話は保存され、同じ識別子で再開できる
 	Ask     *Ask     // 利用者への質問
 	Unasked string   // 取り下げた質問
 	Done    *Outcome // 発言への応答の終わり
@@ -101,6 +109,9 @@ func NewSessionID() string {
 
 const sessionChanged = "前の会話ではなく、別の会話が開きました"
 
+// Strayed は、発言を渡した後に、別の会話が開いていたと分かった失敗。渡す前に分かれば session になる。
+const Strayed = "strayed"
+
 type pipe struct{ w io.Writer }
 
 func (p pipe) put(v any) error {
@@ -138,15 +149,52 @@ type claudeTalk struct {
 	stderr func() string
 	cost   float64 // 会話の累計。報告は累計なので、前回との差を今回の費用にする
 	model  string
-	kept   bool
+	said   bool                       // 発言を渡した
 	asks   map[string]json.RawMessage // 答えを待つ質問の、道具の入力
 }
 
-// Open は何もしない。続きを開けないとき、Claude Code は発言を読まずに終わる。
-func (t *claudeTalk) Open() (bool, error) { return true, nil }
+// Open は、再開のときに、開いた会話の識別子を尋ねる。Claude Code は発言を受け取るまで自分からは知らせない。
+// 会話が無ければ、答えずに終わる。
+func (t *claudeTalk) Open() (Opening, error) {
+	if !t.req.Resume {
+		return OpenReady, nil
+	}
+	return OpenCheck, t.put(object{"type": "control_request", "request_id": statusRequest, "request": object{"subtype": "get_status"}})
+}
+
+const statusRequest = "flywheel-status"
+
+// opened は、開いた会話の識別子 id を確かめる。渡す前に食い違えば、発言はどこにも届いていない。
+func (t *claudeTalk) opened(id string) []TalkEvent {
+	switch {
+	case id == t.req.SessionID:
+		return []TalkEvent{{Opened: id}}
+	case t.said:
+		return fails(Strayed, sessionChanged)
+	}
+	return fails("session", sessionChanged)
+}
+
+// claudeSession は、get_status への答えから、開いている会話の識別子を読む。
+func claudeSession(raw json.RawMessage) string {
+	var r struct {
+		Sections []struct {
+			Rows []struct{ Label, Value string } `json:"rows"`
+		} `json:"sections"`
+	}
+	_ = json.Unmarshal(raw, &r)
+	for _, s := range r.Sections {
+		for _, x := range s.Rows {
+			if strings.EqualFold(x.Label, "Session ID") {
+				return x.Value
+			}
+		}
+	}
+	return ""
+}
 
 func (t *claudeTalk) Send(prompt string, _ json.RawMessage) error {
-	t.model = ""
+	t.model, t.said = "", true
 	return t.put(object{"type": "user", "session_id": "", "parent_tool_use_id": nil, "message": object{"role": "user", "content": prompt}})
 }
 
@@ -189,6 +237,10 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 			Tool    string          `json:"tool_name"`
 			Input   json.RawMessage `json:"input"`
 		} `json:"request"`
+		Response struct {
+			RequestID string          `json:"request_id"`
+			Response  json.RawMessage `json:"response"`
+		} `json:"response"`
 	}
 	if json.Unmarshal(line, &l) != nil {
 		return nil, nil
@@ -198,13 +250,16 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 		if l.Subtype != "init" {
 			return nil, nil
 		}
-		if l.SessionID != t.req.SessionID {
-			return fails("session", sessionChanged), nil
+		if es := t.opened(l.SessionID); !t.said || l.SessionID != t.req.SessionID {
+			return es, nil
 		}
-		if !t.kept {
-			t.kept = true
-			return []TalkEvent{{Kept: true}}, nil
+		return []TalkEvent{{Kept: true}}, nil
+	case "control_response":
+		if l.Response.RequestID != statusRequest {
+			return nil, nil
 		}
+		// 尋ね方を知らない版では確かめられない。再開先は識別子で指定してあるので進め、発言の後の知らせで確かめる。
+		return t.opened(cmp.Or(claudeSession(l.Response.Response), t.req.SessionID)), nil
 	case "assistant":
 		if m := l.Message.Model; l.Parent == nil && m != "" && m != "<synthetic>" {
 			t.model = m
@@ -244,7 +299,7 @@ func (t *claudeTalk) result(r claudeResult) *Outcome {
 	case r.IsError || r.Subtype != "success":
 		o.Error = r.failure(t.stderr(), time.Now())
 	case r.SessionID != t.req.SessionID:
-		o.Error = &Failure{Kind: "session", Message: sessionChanged}
+		o.Error = &Failure{Kind: Strayed, Message: sessionChanged}
 	default:
 		out := bytes.TrimSpace(r.Structured)
 		if bytes.Equal(out, []byte("null")) {
@@ -345,8 +400,8 @@ func (t *codexTalk) call(method string, params any, then func(json.RawMessage, *
 	return t.put(object{"id": t.next, "method": method, "params": params})
 }
 
-func (t *codexTalk) Open() (bool, error) {
-	return false, t.call("initialize", object{"clientInfo": object{"name": "flywheel", "title": "Flywheel", "version": "1"}, "capabilities": object{"experimentalApi": true, "requestAttestation": false}},
+func (t *codexTalk) Open() (Opening, error) {
+	return OpenWait, t.call("initialize", object{"clientInfo": object{"name": "flywheel", "title": "Flywheel", "version": "1"}, "capabilities": object{"experimentalApi": true, "requestAttestation": false}},
 		func(_ json.RawMessage, e *codexError) ([]TalkEvent, error) {
 			if e != nil {
 				return t.refused(e), nil
@@ -624,7 +679,7 @@ type demoTalk struct {
 	model string
 }
 
-func (t *demoTalk) Open() (bool, error) { return true, nil }
+func (t *demoTalk) Open() (Opening, error) { return OpenReady, nil }
 
 func (t *demoTalk) Send(_ string, task json.RawMessage) error { return t.put(object{"say": task}) }
 

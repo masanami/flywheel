@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { answers, condition, conversationOf, type Drafts, enter, follow, fresh, gather, type Keys, keyFor, latest, type Picks, pick, sent, start, successor, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, enter, follow, fresh, gather, heir, type Keys, keyFor, latest, type Picks, pick, sent, settled, start, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
 import type { Conversation, Message, State } from "./model.ts";
 
 const c = (v: Partial<Conversation>) => ({ id: "M-1", kind: "", targetId: "", pending: false, past: false, alive: false, lost: "", ask: null, ...v }) as Conversation;
@@ -18,14 +18,16 @@ test("前の版の相談を、いまの会話に混ぜない", () => {
 });
 
 test("前の版の相談の続きには、それを引き継いだ会話だけを案内する", () => {
-  const past = c({ id: "past:request:R-1", kind: "request", targetId: "R-1", past: true });
+  const id = "past:request:R-1";
   const on = { kind: "request", targetId: "R-1" };
-  const s = (messages: Message[]) => ({ conversations: [c({ id: "M-7", ...on }), past], messages }) as State;
+  const s = (messages: Message[]) => ({ conversations: [c({ id: "M-7", ...on }), c({ id, ...on, past: true })], messages }) as State;
   const unrelated = [m({ ...on }), m({ id: "M-7", conversationId: "M-7", ...on }), m({ id: "M-9", conversationId: "M-9", carry: true })];
-  expect(successor(s(unrelated), past)).toBe("");
-  const carried = [...unrelated, m({ id: "M-5", conversationId: "M-5", carry: true, ...on })];
-  expect(successor(s(carried), past)).toBe("M-5");
-  expect(successor(s(carried), c({ id: "M-7", ...on }))).toBe("");
+  expect(heir(s(unrelated), id)).toBe("");
+  const carried = s([...unrelated, m({ id: "M-5", conversationId: "M-5", carry: true, ...on })]);
+  expect([heir(carried, id), heir(carried, "M-7"), settled(carried, id)]).toEqual(["M-5", "", id]);
+  // 前の相談がすべて会話に入って一覧から消えたら、開いていた画面も引き継いだ会話を開く
+  expect(settled({ ...carried, conversations: [c({ id: "M-5", ...on })] }, id)).toBe("M-5");
+  expect(settled({ ...carried, conversations: [] }, "M-8")).toBe("M-8");
 });
 
 test("書きかけの文章は会話ごとに残り、送った会話の、変えていない文章だけを消す", () => {
@@ -45,14 +47,18 @@ test("待つ間に書き直した文章は、発言が続く会話へ移る", ()
 });
 
 test("引き継いだ会話ができたら、入力欄の無い旧い相談の書きかけを移し、受け付け済みの文章は消す", () => {
+  const none: Keys = new Map();
   const s = { conversations: [c({ id: "past::", past: true })], messages: [m({ text: "昔" })] } as State;
   const d = write(new Map(), "past::", "書き足した");
-  expect(gather(d, s)).toBe(d); // まだ旧い相談に入力欄がある
-  const next = { ...s, conversations: [c({ id: "M-3" }), ...s.conversations], messages: [...s.messages, m({ id: "M-3", conversationId: "M-3", carry: true, text: "続き" })] };
-  const moved = gather(d, next);
+  expect(gather(d, s, none, "")).toBe(d); // まだ旧い相談に入力欄がある
+  const next = { ...s, conversations: [c({ id: "M-3" })], messages: [m({ id: "M-3", conversationId: "M-3", carry: true, text: "待っていた" }), m({ id: "M-4", conversationId: "M-3", text: "続き" })] };
+  const moved = gather(d, next, none, "");
   expect([moved.get("past::"), moved.get("M-3")]).toEqual(["", "書き足した"]);
-  expect(gather(moved, next)).toBe(moved);
-  expect(gather(write(new Map(), "past::", " 続き\n"), next).get("M-3")).toBeUndefined();
+  expect(gather(moved, next, none, "")).toBe(moved);
+  expect(gather(d, next, none, "past::")).toBe(d); // 受け付けを待つ間は、結果に任せる
+  const same = write(new Map(), "past::", " 続き\n");
+  expect(gather(same, next, new Map([["past::", { body: "", key: "k" }]]), "").get("M-3")).toBeUndefined();
+  expect(gather(same, next, none, "").get("M-3")).toBe(" 続き\n"); // 送っていなければ、同じ文章でも残す
 });
 
 test("届いたか分からない発言は、別の会話で話した後でも同じ鍵で送り直す", () => {
