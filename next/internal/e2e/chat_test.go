@@ -350,9 +350,10 @@ func TestConversationWaitingForSlotStaysAwake(t *testing.T) {
 	bin, args := stubs(t)
 	a := start(t, append(args, "--chat-idle", "1500ms")...)
 	a.do(h{"action": "slots", "slots": map[string]int{"chat": 1}})
-	one, _ := a.talk(h{"text": "条件は青"})
-	busy := a.say(h{"new": true, "text": "[[遅い]] 別の会話"})
-	a.until("枠", func(state) bool { return len(talks(t, bin, "say")) == 2 })
+	other, _ := a.talk(h{"new": true, "text": "別の会話"}) // 先に起動しておき、起動の遅れで休止の時間を過ぎないようにする
+	one, _ := a.talk(h{"new": true, "text": "条件は青"})
+	busy := a.say(h{"conversationId": other.ConversationID, "text": "[[遅い]]"})
+	a.until("枠", func(state) bool { return len(talks(t, bin, "say")) == 3 })
 	next := a.say(h{"conversationId": one.ConversationID, "text": "続き"})
 	if c := a.waitChat("待つ理由", one.ConversationID, func(c chat) bool { return c.Wait != "" }); !c.Alive {
 		t.Errorf("待つ会話 = %+v", c)

@@ -19,19 +19,23 @@ const D = "d".repeat(43); // 状態の読み直しに失敗することがある
 const E = "e".repeat(43); // 同じ話題に、M-3 と M-1 が新しい順に並ぶ
 let broken = false;
 let hold: Promise<void> | undefined; // 受け付けの返事を待たせる
+let down = false; // 受け付けられない
 let begun = false; // D の一覧に、始めた会話が出る
 const used: string[] = [];
-const sent: unknown[] = [];
+const sent: { key: string; conversationId?: string; new?: boolean; text: string }[] = [];
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   window.scrollTo = () => {};
+  HTMLElement.prototype.showPopover = () => {};
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", async (path: string, init: { headers: { Authorization: string }; body?: string }) => {
     const key = init.headers.Authorization.slice(7);
     used.push(key);
     if (init.body) sent.push(JSON.parse(init.body));
     if (path === "/api/action") await hold;
+    if (path === "/api/action" && down) throw new Error("つながらない");
+    if (path === "/api/action" && key === E && !sent.at(-1)?.conversationId) return new Response(JSON.stringify({ ok: true, id: "M-9", conversationId: "M-9" }));
     if (path === "/api/action") return new Response(JSON.stringify({ ok: true, id: "M-1", conversationId: "M-1" }));
     if (path === "/api/state" && broken) return new Response("{"); // 途中で切れた返事
     return new Response(JSON.stringify(path === "/api/state" ? state(key) : { methods: [], problems: [], harnesses: [] }), { headers: { ETag: "" } });
@@ -163,4 +167,75 @@ test("受け付けを待つ間に相談を閉じたままでも、次に開く�
   await say("続き");
   broken = false;
   expect(sent).toMatchObject([{ conversationId: "M-1", text: "続き" }]);
+});
+
+const button = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+test.each(["一覧から別の会話を挟む", "そのまま始める"])("受け付けを待つ間に始めた別の会話の発言は、先の会話に混ざらない（%s）", async (how) => {
+  await go(`#${A}`);
+  await go(`#${E}`);
+  await consult();
+  button("新しい会話");
+  sent.length = 0;
+  let answer = () => {};
+  hold = new Promise((r) => { answer = r; });
+  await say("甲の話");
+  if (how !== "そのまま始める") {
+    button(/会話の一覧/);
+    button(/^乙/);
+  }
+  button("新しい会話");
+  expect(box().value).toBe("");
+  fireEvent.change(box(), { target: { value: "乙の話" } });
+  await act(async () => answer());
+  hold = undefined;
+  expect(box().value).toBe("乙の話");
+  await say("乙の話");
+  expect(sent).toMatchObject([{ new: true, text: "甲の話" }, { new: true, text: "乙の話" }]);
+  expect(sent[1]).not.toHaveProperty("conversationId");
+  expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
+test("受け付けられなかった新しい会話は、別の会話を始めていても一覧から戻り、同じ鍵で送り直せる", async () => {
+  await go(`#${A}`);
+  await go(`#${E}`);
+  await consult();
+  button("新しい会話");
+  sent.length = 0;
+  let answer = () => {};
+  hold = new Promise((r) => { answer = r; });
+  down = true;
+  await say("甲の話");
+  button("新しい会話");
+  fireEvent.change(box(), { target: { value: "乙の話" } });
+  await act(async () => answer());
+  hold = undefined;
+  down = false;
+  button(/会話の一覧/);
+  button(/^甲の話/);
+  expect(box().value).toBe("甲の話");
+  await act(async () => button("送る"));
+  expect(sent[1]).toEqual(sent[0]);
+  expect(box().value).toBe("");
+  button(/会話の一覧/);
+  button(/^乙の話/);
+  expect(box().value).toBe("乙の話");
+});
+
+test("新しい会話でのやり直しを待つ間に元の会話へ戻って書いた文章は、元の会話に残る", async () => {
+  await go(`#${A}`);
+  await go(`#${OLD}`);
+  await consult();
+  sent.length = 0;
+  let answer = () => {};
+  hold = new Promise((r) => { answer = r; });
+  await act(async () => button("新しい会話でやり直す"));
+  button(/会話の一覧/);
+  button(/前の版の相談/);
+  fireEvent.change(box(), { target: { value: "元の会話の続き" } });
+  await act(async () => answer());
+  hold = undefined;
+  expect(box().value).toBe("元の会話の続き");
+  await act(async () => button("送る"));
+  expect(sent).toMatchObject([{ key: "anew-M-1", new: true, text: "切れた相談" }, { conversationId: "past::", text: "元の会話の続き" }]);
 });

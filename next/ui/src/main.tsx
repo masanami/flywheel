@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
-import { type Drafts, enter, type Form, type Keys, type Picks } from "./conversation.ts";
+import { type Drafts, enter, type Form, type Keys, type Picks, start } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
@@ -49,7 +49,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const [target, setTarget] = useState<Target | null>(null);
   const [drafts, edit] = useState<Drafts>(new Map());
   const [picks, choose] = useState<Picks>(new Map());
-  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>() });
+  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), flight: { at: "" } });
   const tag = useRef("");
   const lock = useRef(false);
 
@@ -130,7 +130,8 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
 
   const [page = "home", id] = hash.slice(1).split("/");
   const consult = (t: Target) => {
-    choose((p) => enter(p, s, t));
+    const id = start(drafts, t, kept.current.flight.at);
+    choose((p) => enter(p, s, t, id));
     setTarget(t);
   };
   const ctx: Ctx = { s, send, busy, consult };

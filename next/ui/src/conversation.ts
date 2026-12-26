@@ -5,31 +5,52 @@ export const conversationOf = (m: Message) => m.conversationId || `past:${m.kind
 
 export const about = (c: Conversation, t: Target) => c.kind === t.kind && c.targetId === t.id;
 
-// 話題から相談を開いたときの会話。続きがあれば最後の会話、無ければ新しい会話（空文字）。
+// その話題の最後の会話。無ければ空文字。
 export const latest = (s: State, t: Target) => s.conversations.find((c) => about(c, t))?.id || "";
+
+// ---- まだ始めていない会話 ----
+// 1 つごとに違う仮の ID を付ける。受け付けを待つ間に別の会話を始めても、先の会話と取り違えない。
+
+export const topicKey = (t: Target) => `${t.kind}:${t.id}`;
+
+export const fresh = (t: Target) => `new:${topicKey(t)}:${crypto.randomUUID()}`;
+
+export const unborn = (id: string) => id.startsWith("new:");
+
+export const topicOf = (id: string): Target => {
+  const [, kind = "", ...rest] = id.split(":");
+  return { kind, id: rest.slice(0, -1).join(":") };
+};
+
+// 書きかけのある、まだ始めていない会話。新しい順。
+export const unsent = (d: Drafts) => [...d].filter(([id, text]) => unborn(id) && text.trim()).map(([id]) => id).reverse();
+
+// 「新しい会話」で開く会話。書きかけがあればそれに戻る。受け付けを待っている会話 flight は、もう始まったものとして避ける。
+export const start = (d: Drafts, t: Target, flight: string) => unsent(d).find((id) => id !== flight && topicKey(topicOf(id)) === topicKey(t)) || fresh(t);
 
 // ---- いまの会話 ----
 // 相談を開いた話題ごとに覚える。相談の画面を閉じても、一覧が古くても、発言の受け付けを待つ間でも、続きの送り先を変えない。
 
-// id が空なら、これから始める会話。fresh は、一覧にほかの会話があっても始めるもの。
-export type Current = { id: string; on: Target; fresh?: boolean };
+// chosen は、利用者が選んだか発言したもの。会話が無くて空の会話を開いただけのときと見分ける。
+export type Current = { id: string; on: Target; chosen?: boolean };
 export type Picks = ReadonlyMap<string, Current>;
 
-const topicKey = (t: Target) => place("", t);
-
-// 話題から相談を開く。その話題で前に開いていた会話があれば戻り、無ければその話題の最後の会話にする。
+// 話題から相談を開く。その話題で前に開いていた会話があれば戻り、無ければその話題の最後の会話、それも無ければ新しい会話 id にする。
 // 全体の相談では、ほかの話題の会話を選んでいても、そこへ戻る。
-export function enter(p: Picks, s: State, t: Target): Picks {
+export function enter(p: Picks, s: State, t: Target, id: string): Picks {
   const last = p.get(topicKey(t));
-  if (last && (last.id || last.fresh) && (!t.kind || topicKey(last.on) === topicKey(t))) return p;
-  return new Map(p).set(topicKey(t), { id: latest(s, t), on: t });
+  if (last && (last.chosen || !unborn(last.id)) && (!t.kind || topicKey(last.on) === topicKey(t))) return p;
+  return new Map(p).set(topicKey(t), { id: latest(s, t) || id, on: t });
 }
 
 // t から開いた画面で会話を選ぶか、発言する。会話の話題から開いたときも、同じ会話になる。
-export const pick = (p: Picks, t: Target, v: Current): Picks => new Map(p).set(topicKey(v.on), v).set(topicKey(t), v);
+export const pick = (p: Picks, t: Target, id: string, on: Target): Picks => {
+  const v = { id, on, chosen: true };
+  return new Map(p).set(topicKey(on), v).set(topicKey(t), v);
+};
 
-// 置き場所 at への発言が受け付けられ、会話 id で続くことになった。待つ間に別の会話へ移った画面は、そのままにする。
-export const follow = (p: Picks, at: string, id: string): Picks => new Map([...p].map(([k, v]) => [k, place(v.id, v.on) === at ? { id, on: v.on } : v]));
+// 会話 at への発言が受け付けられ、会話 id で続くことになった。待つ間に別の会話へ移った画面は、そのままにする。
+export const follow = (p: Picks, at: string, id: string): Picks => new Map([...p].map(([k, v]) => [k, v.id === at ? { ...v, id } : v]));
 
 // 会話を分ける前の相談を引き継いだ会話。無ければ空文字。同じ話題でも、引き継いでいない会話は案内しない。
 export const successor = (s: State, c: Conversation) => (c.past && s.messages.find((m) => m.carry && about(c, { kind: m.kind, id: m.targetId }))?.conversationId) || "";
@@ -40,12 +61,9 @@ export const successor = (s: State, c: Conversation) => (c.past && s.messages.fi
 export type Drafts = ReadonlyMap<string, string>;
 export type Form = { picked: Map<string, string[]>; other: Map<string, string> };
 
-// 書きかけの置き場所。始めていない会話は、話題ごとに 1 つ。
-export const place = (chosen: string, t: Target) => chosen || `new:${t.kind}:${t.id}`;
-
 export const write = (d: Drafts, at: string, text: string): Drafts => new Map(d).set(at, text);
 
-// 書きかけを別の置き場所へ移す。移した先の書きかけも残す。
+// 書きかけを別の会話へ移す。移した先の書きかけも残す。
 const move = (d: Drafts, from: string, to: string): Drafts => write(write(d, to, [d.get(to), d.get(from)].filter(Boolean).join("\n")), from, "");
 
 // 送った文章が受け付けられたら消す。待つ間に書き直していれば残し、発言が別の会話 to で続くなら、そこへ移す。
@@ -68,7 +86,7 @@ export function gather(d: Drafts, s: State): Drafts {
 
 export type Keys = Map<string, { body: string; key: string }>;
 
-// 届いたか分からずに送り直しても、同じ操作は 1 度だけ効くように、置き場所ごとに、最後に送った内容の鍵を使い続ける。
+// 届いたか分からずに送り直しても、同じ操作は 1 度だけ効くように、会話ごとに、最後に送った内容の鍵を使い続ける。
 // 間に違う内容を送っていれば、同じ文章でも新しい発言として扱う。
 export function keyFor(keys: Keys, at: string, body: string): string {
   const last = keys.get(at);
