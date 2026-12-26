@@ -328,12 +328,14 @@ func pruneNulls(schema map[string]any, value any) {
 }
 
 func (Codex) Limits(cfg Config) (enforced, notEnforced []string) {
-	enforced = []string{"出力の形（JSON Schema）", "確認の求めはすべて拒否", "上位のディレクトリの AGENTS.md を読み込ませない", "利用者の config.toml を使わない"}
+	enforced = []string{"出力の形（JSON Schema）", "確認の求めはすべて拒否", "上位のディレクトリの AGENTS.md を読み込ませない", "利用者の config.toml を使わない（会話を除く）",
+		"会話では、利用者の config.toml にある MCP サーバ・フック・プラグイン・通知を止める"}
 	notEnforced = []string{
 		"読み取りの制限（この PC のファイルは、管理用のトークンも含めて読める）",
 		"実際に使われたモデルの確認（出力に載らないので、指定した名前を記録する）",
 		"費用の取得（出力に載らないので、不明として扱う）",
 		"利用者の共通の AGENTS.md（~/.codex/AGENTS.md）は読み込まれる",
+		"会話では、利用者の config.toml のそのほかの設定が読み込まれる（Codex に止める指定が無い）",
 	}
 	if cfg.Sandbox {
 		enforced = append(enforced, "シェルの書き込み先（読むだけの担当は書けない）と、外部への通信の遮断（OS のサンドボックス）")

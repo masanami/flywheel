@@ -117,6 +117,7 @@ function App() {
   const open = openDecisions(s);
   const methods = setup?.methods || [];
   const paused = s.settings.paused;
+  const asked = s.conversations.filter((c) => c.ask).length;
   const compose = (d?: Draft) => {
     setDraft(d);
     show("compose");
@@ -150,8 +151,9 @@ function App() {
               <button type="button" className="icon" aria-label="設定" onClick={() => { loadSetup(); show("settings"); }}>
                 <Icon name="gear" size={20} />
               </button>
-              <button type="button" className="icon" aria-label="相談" onClick={() => setTarget(target ? null : request ? { kind: "request", id: request.id } : { kind: "", id: "" })}>
+              <button type="button" className="icon bell" aria-label={asked ? `相談（あなたへの質問 ${asked} 件）` : "相談"} onClick={() => setTarget(target ? null : request ? { kind: "request", id: request.id } : { kind: "", id: "" })}>
                 <Icon name="chat" size={20} />
+                {!!asked && <span>{asked}</span>}
               </button>
             </div>
           </div>

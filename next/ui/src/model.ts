@@ -56,6 +56,7 @@ export type Run = {
   requestId: string;
   issueId: string;
   candidateId?: string;
+  messageId?: string;
   status: string;
   stage: string;
   method: string;
@@ -110,7 +111,28 @@ export type Message = {
   text: string;
   draft?: Draft;
   status: string;
+  cause?: string;
+  reason?: string;
+  conversationId?: string;
   at: number;
+};
+export type Question = { key: string; text: string; options: { label: string; description: string }[]; multi: boolean };
+export type Ask = { id: string; questions: Question[] };
+export type Conversation = {
+  id: string;
+  kind: string;
+  targetId: string;
+  title: string;
+  count: number;
+  pending: boolean;
+  past: boolean; // 会話を分ける前の相談。読み返すだけ
+  at: number;
+  harness: string;
+  sessionId: string;
+  launches: number;
+  alive: boolean;
+  lost: string;
+  ask: Ask | null;
 };
 export type Draft = { title: string; body: string };
 export type Settings = {
@@ -185,6 +207,7 @@ export type State = {
   events: EventT[];
   candidates: Candidate[];
   messages: Message[];
+  conversations: Conversation[]; // 新しい順
   settings: Settings;
   home: Home;
   improve: MethodStats[];
@@ -250,7 +273,7 @@ export type RunDetail = {
   tests: { name: string; body: string }[];
   fetch: string;
 };
-export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; already?: boolean };
+export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
 export type Ctx = { s: State; send: Send; busy: boolean; consult: (t: Target) => void };

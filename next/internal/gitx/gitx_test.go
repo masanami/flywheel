@@ -156,6 +156,31 @@ func TestCheckoutIsIsolated(t *testing.T) {
 	}
 }
 
+// 会話の作業場所は、同じ場所のまま新しい版になる。前の版の内容も、途中で終わった跡も残さない。
+func TestRefreshKeepsThePlace(t *testing.T) {
+	f := setup(t)
+	main := f.resolve(t, "main")
+	next := f.change(t, "I-9", main, "deep/new.txt", "新しい")
+	dir := filepath.Join(f.root, "chat")
+	must(t, f.g.Refresh(ctx, "app", main, dir))
+	before, err := os.Stat(dir)
+	must(t, err)
+	write(t, filepath.Join(dir, ".git", "index.lock"), "")
+	for _, c := range []string{next, main, next, next} {
+		must(t, f.g.Refresh(ctx, "app", c, dir))
+		_, err := os.Stat(filepath.Join(dir, "deep/new.txt"))
+		if git(t, dir, "rev-parse", "HEAD") != c || (err == nil) != (c == next) || git(t, dir, "status", "--porcelain") != "" {
+			t.Fatalf("版 %s の内容になっていない: %v", c, err)
+		}
+	}
+	if after, err := os.Stat(dir); err != nil || !os.SameFile(before, after) {
+		t.Error("作業場所が作り直された")
+	}
+	if os.WriteFile(filepath.Join(dir, "deep/new.txt"), nil, 0o644) == nil || os.WriteFile(filepath.Join(dir, "x"), nil, 0o644) == nil {
+		t.Error("更新した後の作業場所に書けた")
+	}
+}
+
 func TestCommitDiffUnicode(t *testing.T) {
 	f := setup(t)
 	main := f.resolve(t, "main")

@@ -85,12 +85,10 @@ func begin(t *store.Tx, kind string, r *domain.Request) error {
 	return t.Emit(domain.Event{Kind: kind + ".started", Actor: "sv", RequestID: r.ID, RunID: run.ID, Text: r.Title})
 }
 
-// advise は、整理・照合・提案・振り返り・相談を 1 回の依頼で行い、結果を記録する。
+// advise は、整理・照合・提案・振り返りを 1 回の依頼で行い、結果を記録する。
 func (e *Engine) advise(ctx context.Context, v *view) error {
-	if v.run.Kind != domain.KindConsult {
-		if held, err := e.hold(v); held || err != nil {
-			return err
-		}
+	if held, err := e.hold(v); held || err != nil {
+		return err
 	}
 	if v.run.MethodVersion == "" {
 		return e.pinAdvise(ctx, v)
@@ -100,7 +98,7 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 	}
 	dir := e.path("work", v.run.ID, "repo")
 	refs := e.refDirs(v.run.Refs)
-	a, err := e.ensure(ctx, v, job{role: domain.RoleAdvise, slot: map[bool]string{true: "chat", false: "ai"}[v.run.Kind == domain.KindConsult], revision: v.run.Base,
+	a, err := e.ensure(ctx, v, job{role: domain.RoleAdvise, slot: "ai", revision: v.run.Base,
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			return e.Git.Checkout(ctx, mirror, v.run.Base, dir, "", true)
 		},
@@ -110,7 +108,7 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 				return aiCall{}, err
 			}
 			return aiCall{prompt: advisePrompt(v, m, refs), workDir: dir, readDirs: refPaths(refs), access: "read",
-				task: map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "text": m.question, "waiting": m.waiting, "done": m.done}}, nil
+				task: map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "waiting": m.waiting, "done": m.done}}, nil
 		}})
 	if err != nil || a == nil {
 		return err
@@ -209,21 +207,20 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			return done(out.Summary)
 		case domain.KindConsult:
 			var out consultOut
-			if err := json.Unmarshal(a.Output, &out); err != nil {
+			if len(a.Output) == 0 { // 決めた形にならなかった応答は、文章だけを使う
+				out.Reply = a.Text
+			} else if err := json.Unmarshal(a.Output, &out); err != nil {
 				return false, err
 			}
-			m, err := store.Get[domain.Message](t, r.MessageID)
-			if err != nil {
-				return false, err
-			}
+			m := v.message
 			m.Status = "answered"
-			if err := store.Update(t, m); err != nil {
+			if err := store.Update(t, &m); err != nil {
 				return false, err
 			}
 			if out.Draft != nil && strings.TrimSpace(out.Draft.Title) == "" {
 				out.Draft = nil
 			}
-			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, Role: "ai", Text: out.Reply, Draft: out.Draft, At: t.Now()}); err != nil {
+			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: out.Reply, Draft: out.Draft, At: t.Now()}); err != nil {
 				return false, err
 			}
 			return done(out.Reply)
@@ -348,12 +345,12 @@ func suggest(t *store.Tx, v *view, next []domain.Proposal) error {
 
 // failLinked は、失敗した実行に結び付く記録も終わらせる。
 func failLinked(t *store.Tx, r domain.Run) error {
-	if r.MessageID != "" {
+	if r.MessageID != "" { // 会話へ渡す前に進めなくなった発言。渡した後の失敗は failChat が扱う
 		m, err := store.Get[domain.Message](t, r.MessageID)
 		if err != nil {
 			return err
 		}
-		m.Status = "failed"
+		m.Status, m.Cause, m.Reason = "failed", domain.CauseUnsent, "発言は届いていません。（"+firstLine(r.Reason)+"）"
 		return store.Update(t, m)
 	}
 	if r.CandidateID != "" {
@@ -367,37 +364,52 @@ func failLinked(t *store.Tx, r domain.Run) error {
 	return nil
 }
 
+// fact は、判断に要る記録の 1 まとまり。
+type fact struct{ title, text string }
+
 // material は、相談や照合に渡す記録。
 type material struct {
-	text     string
+	facts    []fact
 	question string
 	waiting  int
 	done     int
 }
 
-func (e *Engine) material(v *view) (material, error) {
-	m := material{}
+// text は記録の全体。
+func (m material) text() string {
 	var b strings.Builder
+	for _, f := range m.facts {
+		b.WriteString(f.text)
+	}
+	return b.String()
+}
+
+const maxFacts = 60_000 // 渡す記録の合計の長さ
+
+func (e *Engine) material(v *view) (material, error) {
+	m := material{question: v.message.Text}
 	err := e.Store.Read(func(t *store.Tx) error {
-		if v.req.ID != "" {
-			return describe(t, &b, v.req, v.run.IssueID)
-		}
-		requests, err := store.List[domain.Request](t)
-		if err != nil {
-			return err
-		}
-		for _, r := range requests[max(0, len(requests)-12):] {
-			if err := describe(t, &b, r, ""); err != nil {
+		requests, only := []domain.Request{v.req}, v.run.IssueID
+		if v.req.ID == "" {
+			var err error
+			if requests, err = store.List[domain.Request](t); err != nil {
 				return err
 			}
+			requests, only = requests[max(0, len(requests)-12):], ""
 		}
-		return nil
-	})
-	if err != nil {
-		return m, err
-	}
-	m.text = clip(b.String(), 60_000)
-	err = e.Store.Read(func(t *store.Tx) error {
+		left := maxFacts
+		for _, r := range requests {
+			var b strings.Builder
+			if err := describe(t, &b, r, only); err != nil {
+				return err
+			}
+			if left <= 0 {
+				break
+			}
+			text := clip(b.String(), left)
+			left -= len(text)
+			m.facts = append(m.facts, fact{"要求 " + r.ID, text})
+		}
 		ds, err := store.List[domain.Decision](t)
 		if err != nil {
 			return err
@@ -416,38 +428,46 @@ func (e *Engine) material(v *view) (material, error) {
 				m.done++
 			}
 		}
-		if v.run.MessageID == "" {
-			return nil
-		}
-		q, err := store.Get[domain.Message](t, v.run.MessageID)
-		if err != nil {
-			return err
-		}
-		m.question = q.Text
-		thread, err := store.Under[domain.Message](t, q.Kind+":"+q.TargetID)
-		if err != nil {
-			return err
-		}
-		var talk strings.Builder
-		for _, x := range thread[max(0, len(thread)-12):] {
-			if x.ID != q.ID {
-				fmt.Fprintf(&talk, "- %s: %s\n", map[string]string{"user": "利用者", "ai": "あなた"}[x.Role], clip(x.Text, 2000))
-			}
-		}
-		if q.Kind == "decision" {
+		if q := v.message; q.Kind == "decision" {
 			d, err := store.Get[domain.Decision](t, q.TargetID)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(&talk, "\n相談の対象の判断: %s（%s）\n理由: %s\n推奨の根拠: %s\n別の案が優れる条件: %s\n影響: %s\n", d.Question, statusName(d.Status), d.Why, d.Reason, d.Alternative, d.Impact)
+			var b strings.Builder
+			fmt.Fprintf(&b, "%s（%s）\n理由: %s\n推奨の根拠: %s\n別の案が優れる条件: %s\n影響: %s\n", d.Question, statusName(d.Status), d.Why, d.Reason, d.Alternative, d.Impact)
 			for _, o := range d.Options {
-				fmt.Fprintf(&talk, "- %s: %s\n", o.Label, o.Effect)
+				fmt.Fprintf(&b, "- %s: %s\n", o.Label, o.Effect)
 			}
+			m.facts = append(m.facts, fact{"相談の対象の判断", b.String()})
 		}
-		m.text += "\n\n## これまでの会話\n" + talk.String()
-		return nil
+		past, err := e.carried(t, v.message)
+		if past != "" {
+			m.facts = append(m.facts, fact{"以前の相談", past})
+		}
+		return err
 	})
 	return m, err
+}
+
+// carried は、会話が分かれる前の版で残した相談のやり取り。それを引き継ぐ会話の、最初の依頼にだけ添える。
+func (e *Engine) carried(t *store.Tx, q domain.Message) (string, error) {
+	if q.ID == "" {
+		return "", nil
+	}
+	first, err := store.Get[domain.Message](t, q.Thread())
+	if err != nil || !first.Carry {
+		return "", err
+	}
+	all, err := store.Under[domain.Message](t, q.Kind+":"+q.TargetID)
+	if err != nil {
+		return "", err
+	}
+	all = slices.DeleteFunc(all, func(x domain.Message) bool { return x.ConversationID != "" })
+	var b strings.Builder
+	for _, x := range all[max(0, len(all)-12):] {
+		fmt.Fprintf(&b, "- %s: %s\n", map[string]string{"user": "利用者", "ai": "あなた"}[x.Role], clip(x.Text, 2000))
+	}
+	return b.String(), nil
 }
 
 // describe は 1 つの要求の記録を文章にする。

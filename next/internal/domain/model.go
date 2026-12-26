@@ -399,7 +399,29 @@ type Message struct {
 	Text     string `json:"text"`
 	Draft    *Draft `json:"draft,omitempty"` // 依頼の下書き。利用者が送るまで何も始まらない
 	Status   string `json:"status"`          // pending|answered|failed（利用者の発言だけ）
+	Cause    string `json:"cause,omitempty"` // 応答を得られなかった理由の種類
+	Reason   string `json:"reason,omitempty"`
 	At       int64  `json:"at"`
+
+	// ConversationID は、会話の最初の発言の ID。空なら、会話を分ける前の版の相談で、ハーネスの会話には結び付いていない。
+	ConversationID string `json:"conversationId,omitempty"`
+	Carry          bool   `json:"carry,omitempty"` // 会話の最初の発言で、分ける前の相談を引き継ぐ
+}
+
+// 応答を得られなかった理由の種類。
+const (
+	CauseSession = "session" // 前の会話を再開できない。発言は実行していない
+	CauseUnsent  = "unsent"  // 発言が届いていない
+	CauseRefused = "refused" // 利用上限やログインのため、断られた
+	CauseUnsure  = "unsure"  // 届いた可能性がある
+)
+
+// Thread は、この発言を渡す会話の ID。
+func (m Message) Thread() string {
+	if m.ConversationID == "" {
+		return m.ID
+	}
+	return m.ConversationID
 }
 
 type Draft struct {

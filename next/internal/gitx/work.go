@@ -68,6 +68,53 @@ func (g *Git) Checkout(ctx context.Context, repo, commit, dir, branch string, re
 	return protect(dir, readOnly)
 }
 
+// Refresh は、Checkout で作った読むだけの作業領域を、同じ場所のまま commit の内容にする。無ければ作る。
+// 会話を続けるプロセスの作業場所に使う。使う側が読んでいない間に呼ぶ。
+func (g *Git) Refresh(ctx context.Context, repo, commit, dir string) error {
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return g.Checkout(ctx, repo, commit, dir, "", true)
+	} else if err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(dir, ".git", "index.lock")) // 前の更新が途中で終わった跡。更新するのは管理側だけで、会話ごとに 1 つずつ
+	head, err := g.work(ctx, dir, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(head)) == commit {
+		return protect(dir, true)
+	}
+	unlock, err := g.lock(ctx, repo, syscall.LOCK_SH)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// 置き換えるファイルのあるディレクトリだけ、書けるように戻す。
+	if err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == filepath.Join(dir, ".git") {
+			return fs.SkipDir
+		}
+		if d.IsDir() {
+			return os.Chmod(p, 0o755)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, s := range [][]string{
+		{"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", g.bareAbs(repo), commit},
+		{"checkout", "--quiet", "--force", "--detach", commit},
+	} {
+		if _, err := g.work(ctx, dir, s...); err != nil {
+			return err
+		}
+	}
+	return protect(dir, true)
+}
+
 func (g *Git) bareAbs(repo string) string {
 	p, err := filepath.Abs(g.BareDir(repo))
 	if err != nil {

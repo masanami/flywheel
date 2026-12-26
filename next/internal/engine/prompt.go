@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -116,16 +118,37 @@ var adviseTasks = map[string]string{
 	domain.KindConsult: `利用者の相談に reply で答えてください。
 - 根拠になる記録やコードがあれば示し、選択肢があれば、それぞれが向く条件を添えてください。
 - 利用者が新しい仕事を頼みたいときは、draft に依頼の下書きを書いてください。利用者が確かめて送るまで、仕事は始まりません。
-- 承認や設定の変更はあなたにはできません。必要なら、画面のどこで行うかを伝えてください。`,
+- 承認や設定の変更はあなたにはできません。必要なら、画面のどこで行うかを伝えてください。
+- この会話は続きます。前に聞いた前提や条件は、言い直されなくても守ってください。`,
 }
 
 func advisePrompt(v *view, m material, refs []place) string {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["advise"])
 	s.add("今回すること", adviseTasks[v.run.Kind])
-	s.add("記録", m.text)
+	s.add("記録", m.text())
 	s.add("参照資料", references(refs))
 	s.add("リポジトリ", "いまの作業ディレクトリ（版 "+v.run.Base+"、読むだけ）")
-	s.add("利用者の相談", m.question)
 	return s.String()
+}
+
+// chatPrompt は会話へ渡す発言。続きなら、変わった記録と発言だけにする。
+func chatPrompt(v *view, facts []fact, question string, follow bool) string {
+	s := &sheet{}
+	if !follow {
+		s.WriteString(v.method.Prompts["advise"])
+		s.add("今回すること", adviseTasks[domain.KindConsult])
+	} else if len(facts) > 0 {
+		s.WriteString("次の記録は、前に伝えたものから変わりました。発言に関係があるときだけ使ってください。")
+	}
+	for _, f := range facts {
+		s.add("記録: "+f.title, f.text)
+	}
+	s.add("利用者の相談", question)
+	return strings.TrimSpace(s.String())
+}
+
+func digest(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
 }

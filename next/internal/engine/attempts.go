@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/harness"
 	"github.com/masanami/flywheel/next/internal/isolate"
 	"github.com/masanami/flywheel/next/internal/store"
+	"github.com/masanami/flywheel/next/internal/talk"
 	"github.com/masanami/flywheel/next/internal/work"
 )
 
@@ -64,6 +64,11 @@ type job struct {
 	ai func(a *domain.Attempt) (aiCall, error)
 	// commands は、Flywheel が直接動かす検査。許可は、起動の直前に読み直した s だけから決める。
 	commands func(s domain.Settings, a *domain.Attempt) (attempt.Spec, error)
+
+	// 会話を続けるプロセスへ渡す依頼（相談）で使う。
+	agent   *domain.Agent
+	session *talk.Session
+	deliver func(a *domain.Attempt, dir string) error
 }
 
 type aiCall struct {
@@ -121,8 +126,11 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	if reason, limit := v.mayLaunch(); reason != "" {
 		return e.refuse(v, reason, limit)
 	}
-	agent := v.method.Agent(j.role)
-	if j.ai != nil {
+	agent, ai := v.method.Agent(j.role), j.ai != nil || j.deliver != nil
+	if j.agent != nil {
+		agent = *j.agent
+	}
+	if ai {
 		cfg, ok := e.Harness[agent.Harness]
 		h := harness.New(agent.Harness)
 		if !ok || h == nil {
@@ -152,8 +160,8 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	defer func() { _ = lease.Close() }()
 
 	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
-		Revision: j.revision, Suite: j.suite, Delegation: v.run.Delegation, Unconfined: j.ai == nil && !canConfine()}
-	if j.ai != nil {
+		Revision: j.revision, Suite: j.suite, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
+	if ai {
 		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
 	}
 	var cost float64
@@ -187,14 +195,19 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		if j.role == domain.RoleAccept && j.round > 0 {
 			a.SessionID, a.Resumed = "", false // 作業場所が変わる
 		}
-		if a.Resumed {
+		if j.session != nil { // 会話の識別子は talk が決める。新しい会話なら、応答と一緒に分かる
+			a.SessionID, a.Resumed = "", j.session.Kept
+			if j.session.Kept {
+				a.SessionID = j.session.SessionID
+			}
+		} else if a.Resumed {
 			for _, x := range now.attempts {
 				if x.SessionID == a.SessionID && x.CostUSD != nil {
 					cost += *x.CostUSD
 				}
 			}
 		} else if j.ai != nil {
-			a.SessionID = uuid()
+			a.SessionID = harness.NewSessionID()
 		}
 		a.StartedAt = t.Now()
 		if err := store.Insert(t, &a); err != nil {
@@ -243,6 +256,9 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, dir string, cost float64, lease *os.File) error {
 	if err := j.prepare(ctx, a); err != nil {
 		return err
+	}
+	if j.deliver != nil {
+		return j.deliver(a, dir) // 枠は、応答の間だけ番人が取る。ここで取った枠は空きを確かめるためのもの
 	}
 	if j.ai == nil {
 		return e.startCheck(v.run.ID, j, a, dir, lease)
@@ -427,6 +443,12 @@ func (e *Engine) collect(v *view) (changed bool, err error) {
 				return changed, err
 			}
 		case attempt.StatusOrphan:
+			if v.run.Kind == domain.KindConsult {
+				if err := chatOrphan(dir); err != nil {
+					return changed, err
+				}
+				continue
+			}
 			if err := attempt.Expire(dir, time.Now()); err != nil {
 				return changed, err
 			}
@@ -463,7 +485,15 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 		if err != nil {
 			return err
 		}
-		o := harness.New(a.Harness).Parse(req, res)
+		var o harness.Outcome
+		if v.run.Kind == domain.KindConsult {
+			o, err = talk.Outcome(req.Dir, res)
+		} else {
+			o = harness.New(a.Harness).Parse(req, res)
+		}
+		if err != nil {
+			return err
+		}
 		a.Status, a.Output, a.Text, a.ModelActual, a.CostUSD = domain.AttemptOK, o.Output, clip(o.Text, 20_000), o.ModelActual, o.CostUSD
 		a.SessionID = cmp.Or(o.SessionID, a.SessionID)
 		if o.Usage != nil {
@@ -544,13 +574,6 @@ func (e *Engine) stop(live []domain.Attempt) error {
 func roleName(role string) string {
 	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談",
 		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査"}[role]
-}
-
-func uuid() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 func clip(s string, n int) string {

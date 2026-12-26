@@ -2,6 +2,7 @@
 """実際の CLI（claude -p / codex exec）の入出力の形をまねる代役。通信はしない。
 
 知らない引数を断り、呼ばれ方を STUB の置き場（実行ファイルの隣の calls.jsonl）に残す。
+会話を続ける形（claude の stream-json / codex app-server）では、発言を sessions/ に保存し、起動・発言・終了を talks.jsonl に残す。
 """
 import json, os, re, sys, time
 
@@ -29,6 +30,125 @@ def values(known, flags):
         i += 1
     return out, rest
 
+
+def talk_log(event, **more):
+    with open(os.path.join(home, "talks.jsonl"), "a") as f:
+        f.write(json.dumps({"cli": me, "event": event, "pid": os.getpid(), "cwd": os.getcwd(), **more}, ensure_ascii=False) + "\n")
+
+
+class Memory:
+    """ハーネスが持つ会話の記憶。同じ識別子で開いたときだけ、前の発言を思い出せる。"""
+
+    def __init__(self, session):
+        self.session, self.path = session, os.path.join(home, "sessions", session + ".json")
+        self.heard = json.load(open(self.path)) if os.path.exists(self.path) else []
+
+    def hear(self, prompt):
+        said = prompt.split("## 利用者の相談\n\n")[-1]
+        talk_log("say", session=self.session, text=said, prompt=prompt)
+        self.heard.append(said)
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        json.dump(self.heard, open(self.path, "w"))
+        if "[[落ちる]]" in said:
+            sys.exit("stub: crashed")
+        if "[[遅い]]" in said:
+            time.sleep(2.5)
+        return said
+
+    def reply(self, more=""):
+        return {"reply": "条件: %s / 発言 %d 件%s" % (self.heard[0], len(self.heard), more)}
+
+
+def put(o):
+    print(json.dumps(o, ensure_ascii=False), flush=True)
+
+
+ASK = {"question": "どちらにしますか？", "options": [{"label": "甲", "description": "早い"}, {"label": "乙", "description": "確実"}]}
+
+
+def claude_talk():
+    opt, _ = values({"--input-format", "--output-format", "--settings", "--setting-sources", "--permission-prompts", "--permission-prompt-tool", "--permission-mode",
+                     "--tools", "--model", "--effort", "--json-schema", "--resume", "--session-id"}, {"-p", "--strict-mcp-config", "--verbose"})
+    settings = json.load(open(opt["--settings"][0]))
+    assert settings["sandbox"]["enabled"] and settings["disableAllHooks"] and "Edit" not in opt["--tools"][0] and "Write" not in opt["--tools"][0], opt
+    assert os.path.realpath(os.getcwd()) in settings["sandbox"]["filesystem"]["denyWrite"], settings
+    resume = (opt.get("--resume") or [None])[0]
+    m = Memory(resume or opt["--session-id"][0])
+    talk_log("launch", resume=resume, session=m.session, model=opt["--model"][0], env=sorted(os.environ))
+    if resume and not m.heard:
+        put({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": resume, "errors": ["No conversation found with session ID: " + resume]})
+        sys.exit("No conversation found with session ID: " + resume)
+    cost = 0
+    for line in iter(sys.stdin.readline, ""):
+        o = json.loads(line)
+        assert o["type"] == "user", o
+        put({"type": "system", "subtype": "init", "session_id": m.session})
+        said, more = m.hear(o["message"]["content"]), ""
+        if "[[許可]]" in said:
+            put({"type": "control_request", "request_id": "q0", "request": {"subtype": "can_use_tool", "tool_name": "Write", "input": {"file_path": "/x"}}})
+            more += " / 許可 " + json.loads(sys.stdin.readline())["response"]["response"]["behavior"]
+        if "[[確認]]" in said:
+            put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [dict(ASK, multiSelect=False)]}}})
+            r = json.loads(sys.stdin.readline())["response"]["response"]
+            more += " / 答え " + (r["updatedInput"]["answers"][ASK["question"]] if r["behavior"] == "allow" else "なし")
+        cost += 0.000004
+        put({"type": "assistant", "parent_tool_use_id": None, "message": {"model": opt["--model"][0]}})
+        put({"type": "result", "subtype": "success", "is_error": False, "session_id": m.session, "result": "", "structured_output": m.reply(more), "total_cost_usd": cost,
+             "usage": {"input_tokens": 100, "output_tokens": 20, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 1}})
+    talk_log("exit", session=m.session)
+
+
+def codex_talk():
+    joined = " ".join(args)
+    for need in ('approval_policy="never"', 'sandbox_mode="read-only"', 'web_search="disabled"', "features.apps=false", "project_root_markers=[]"):
+        assert need in joined, args
+    m, total, n = None, 0, 0
+    for line in iter(sys.stdin.readline, ""):
+        o = json.loads(line)
+        method, p = o.get("method"), o.get("params") or {}
+        answer = lambda r: put({"id": o["id"], "result": r})
+        if method == "initialize":
+            answer({"userAgent": "stub"})
+        elif method == "config/read":
+            answer({"config": {"mcp_servers": {"mail": {"command": "x"}}}})
+        elif method in ("thread/start", "thread/resume"):
+            assert p["sandbox"] == "read-only" and p["approvalPolicy"] == "never", p
+            resume = p.get("threadId")
+            m = Memory(resume or "thread-%d" % os.getpid())
+            talk_log("launch", resume=resume, session=m.session, model=p["model"], config=p.get("config"), env=sorted(os.environ))
+            if resume and not m.heard:
+                put({"id": o["id"], "error": {"code": -32600, "message": "no rollout found for thread id " + resume}})
+                continue
+            answer({"thread": {"id": m.session}, "model": p["model"]})
+            if resume:
+                total = 180 * len(m.heard)
+                put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": "old", "tokenUsage": {"total": tokens(total)}}})
+        elif method == "turn/start":
+            n += 1
+            turn = {"id": "turn-%d" % n, "status": "inProgress"}
+            answer({"turn": turn})
+            said, more = m.hear(p["input"][0]["text"]), ""
+            if "[[確認]]" in said:
+                put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
+                got = json.loads(sys.stdin.readline())["result"]["answers"]
+                more += " / 答え " + (got["k"]["answers"][0] if got else "なし")
+            total += 180
+            put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": turn["id"], "tokenUsage": {"total": tokens(total)}}})
+            put({"method": "item/completed", "params": {"threadId": m.session, "turnId": turn["id"], "item": {"type": "agentMessage", "text": json.dumps(dict(m.reply(more), draft=None), ensure_ascii=False)}}})
+            put({"method": "turn/completed", "params": {"threadId": m.session, "turn": dict(turn, status="completed", items=[])}})
+    talk_log("exit", session=m and m.session)
+
+
+def tokens(n):
+    return {"totalTokens": n, "inputTokens": n * 5 // 6, "cachedInputTokens": n // 3, "cacheWriteInputTokens": 0, "outputTokens": n // 6}
+
+
+if "--input-format" in args:
+    claude_talk()
+    sys.exit()
+if args[:1] == ["app-server"]:
+    codex_talk()
+    sys.exit()
 
 if me == "claude":
     opt, rest = values({"--output-format", "--settings", "--setting-sources", "--permission-prompts", "--permission-mode", "--tools", "--model",

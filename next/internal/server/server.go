@@ -141,8 +141,15 @@ type workspaceInfo struct {
 	Confined bool   `json:"confined"` // 検査の書き込み先と通信を OS で制限できるか
 }
 
+// chatBody は会話の一覧の 1 件に、続ける仕組みの様子を添えたもの。
+type chatBody struct {
+	view.Chat
+	engine.ChatState
+}
+
 type stateBody struct {
 	view.State
+	Chats     []chatBody           `json:"conversations"`
 	Workspace workspaceInfo        `json:"workspace"`
 	Slots     []resource.SlotState `json:"slots"`
 	Limits    []resource.Limit     `json:"limits"`
@@ -161,6 +168,17 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	body := stateBody{State: view.Build(*rec), Slots: slots, Limits: []resource.Limit{}, Workspace: workspaceInfo{
 		Name: filepath.Base(s.Engine.Repo.Source), Demo: s.Engine.Demo, Repo: s.Engine.Repo.Source, Dir: s.Engine.Dir, Confined: isolate.CanConfine()}}
+	body.Chats = []chatBody{}
+	for _, c := range body.State.Chats {
+		b := chatBody{Chat: c}
+		if !c.Past {
+			if b.ChatState, err = s.Engine.Chat(c.ID); err != nil {
+				s.error(w, err)
+				return
+			}
+		}
+		body.Chats = append(body.Chats, b)
+	}
 	for name := range s.Engine.Harness {
 		if l, err := s.Engine.Machine.Blocked(name); err == nil && l != nil {
 			body.Limits = append(body.Limits, *l)
@@ -355,6 +373,8 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		Review  *domain.Agent  `json:"review"`
 		Advise  *domain.Agent  `json:"advise"`
 		Slots   map[string]int `json:"slots"`
+
+		Answers map[string]string `json:"answers"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		fail(w, 400, "内容を読めません: "+err.Error())
@@ -366,6 +386,8 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		out, err = s.Engine.Candidate(r.Context(), a.Retry)
 	case "method":
 		out, err = s.saveMethod(a.ID, a.Develop, a.Accept, a.Review, a.Advise)
+	case "consult-answer":
+		out, err = s.Engine.ReplyAsk(a.ConversationID, a.ID, a.Answers)
 	case "slots":
 		if err = s.Engine.Machine.SetLimits(a.Slots); err != nil {
 			err = &work.Error{Status: 400, Msg: err.Error()}

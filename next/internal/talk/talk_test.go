@@ -1,0 +1,245 @@
+package talk
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/masanami/flywheel/next/internal/attempt"
+	"github.com/masanami/flywheel/next/internal/harness"
+)
+
+// 時計を差し替え、実際の CLI と同じ入出力の代役を動かして、休止の時間と起動の回数を確かめる。
+
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "talk-home-")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("CODEX_HOME", home) // 利用者の設定を読まない
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
+}
+
+type clock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *clock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.at }
+
+// add は時計を進め、番人が新しい時刻を見るまで待つ。
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	c.at = c.at.Add(d)
+	c.mu.Unlock()
+	time.Sleep(4 * beat)
+}
+
+type bench struct {
+	*testing.T
+	*clock
+	bin, conv string
+	spec      Spec
+	said      int
+	ends      []chan error
+}
+
+func newBench(t *testing.T, cli string, idle time.Duration) *bench {
+	t.Helper()
+	b := &bench{T: t, clock: &clock{at: time.Unix(1_800_000_000, 0)}, bin: t.TempDir(), conv: filepath.Join(t.TempDir(), "M-1")}
+	stub, err := os.ReadFile("../e2e/testdata/stub-ai")
+	b.ok(err)
+	exe := filepath.Join(b.bin, cli)
+	b.ok(os.WriteFile(exe, stub, 0o755))
+	b.spec = Spec{Fleet: t.TempDir(), Slot: "chat", IdleMS: idle.Milliseconds(), SilenceMS: (20 * time.Minute).Milliseconds(),
+		Request: harness.Request{Harness: cli, Model: "m", Access: "read", WorkDir: t.TempDir(), PrivateDir: t.TempDir(),
+			Schema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["reply"],"properties":{"reply":{"type":"string"},"draft":{"type":"object","additionalProperties":false,"required":["title"],"properties":{"title":{"type":"string"}}}}}`),
+			Config: harness.Config{Enabled: true, Sandbox: true, Command: exe}}}
+	return b
+}
+
+func (b *bench) ok(err error) {
+	b.Helper()
+	if err != nil {
+		b.Fatal(err)
+	}
+}
+
+func (b *bench) until(what string, ok func() bool) {
+	b.Helper()
+	for end := time.Now().Add(15 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			b.Fatal("待っても起きない: " + what)
+		}
+	}
+}
+
+func (b *bench) alive() bool {
+	b.Helper()
+	ok, err := Alive(b.conv)
+	b.ok(err)
+	return ok
+}
+
+// say は発言を渡す。番人が要るときは、差し替えた時計で動かす。
+func (b *bench) say(text string) string {
+	b.Helper()
+	b.said++
+	dir := filepath.Join(filepath.Dir(b.conv), "attempts", string(rune('a'+b.said)))
+	alive := b.alive()
+	b.ok(Deliver("/usr/bin/true", b.conv, b.spec, Turn{Dir: dir, Holder: "試験", Prompt: "## 利用者の相談\n\n" + text}))
+	if !alive {
+		n, err := latest(b.conv)
+		b.ok(err)
+		end := make(chan error, 1)
+		b.ends = append(b.ends, end)
+		stop, done := make(chan struct{}), make(chan struct{})
+		b.Cleanup(func() { close(stop); <-done })
+		k := &keeper{dir: process(b.conv, n), now: b.now}
+		go func() { defer close(done); end <- k.run(stop) }()
+		b.until("番人", b.alive)
+	}
+	return dir
+}
+
+func (b *bench) reply(dir string) harness.Outcome {
+	b.Helper()
+	b.until("応答", func() bool { return exists(dir, outcomeFile) })
+	o, err := Outcome(dir, attempt.Result{})
+	b.ok(err)
+	time.Sleep(4 * beat) // 番人が応答の終わりの時刻を記すまで
+	return o
+}
+
+func (b *bench) talk(text, want string) {
+	b.Helper()
+	if o := b.reply(b.say(text)); o.Error != nil || !strings.Contains(string(o.Output), want) {
+		b.Fatalf("%q への応答 = %s %+v", text, o.Output, o.Error)
+	}
+}
+
+func (b *bench) log(event string) (out []struct{ Resume, Session, Text string }) {
+	b.Helper()
+	raw, err := os.ReadFile(filepath.Join(b.bin, "talks.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	b.ok(err)
+	for l := range bytes.Lines(raw[:bytes.LastIndexByte(raw, '\n')+1]) { // 書いている途中の行は、まだ数えない
+		var x struct{ Event, Resume, Session, Text string }
+		b.ok(json.Unmarshal(l, &x))
+		if x.Event == event {
+			out = append(out, struct{ Resume, Session, Text string }{x.Resume, x.Session, x.Text})
+		}
+	}
+	return out
+}
+
+func each(t *testing.T, fn func(b *bench)) {
+	for _, cli := range []string{"claude", "codex"} {
+		t.Run(cli, func(t *testing.T) { t.Parallel(); fn(newBench(t, cli, Idle)) })
+	}
+}
+
+func TestIdleIsThirtyMinutesFromTheLastReply(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		b.talk("条件は青", "発言 1 件")
+		b.add(29 * time.Minute)
+		b.talk("二つ目", "発言 2 件") // 30 分未満なら同じプロセス
+		b.add(29 * time.Minute) // 最初の応答からは 58 分
+		if !b.alive() || len(b.log("exit")) != 0 {
+			b.Fatal("新しい応答から計り直していない")
+		}
+		b.add(time.Minute)
+		b.until("休止", func() bool { return !b.alive() && len(b.log("exit")) == 1 })
+		b.ok(<-b.ends[0])
+		b.talk("三つ目", "条件は青 / 発言 3 件")
+		if l := b.log("launch"); len(l) != 2 || l[0].Resume != "" || l[1].Resume != l[0].Session {
+			b.Errorf("起動 = %+v", l)
+		}
+		if s, err := Load(b.conv); err != nil || s.Launches != 2 || !s.Kept || s.SessionID != b.log("launch")[0].Session {
+			b.Errorf("会話 = %+v %v", s, err)
+		}
+	})
+}
+
+func TestQuestionsAndRepliesAreNotIdle(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		dir := b.say("[[遅い]]")
+		b.until("発言", func() bool { return len(b.log("say")) == 1 })
+		b.add(19 * time.Minute) // 応答中。出力が途絶えたとみなす 20 分には届かない
+		if o := b.reply(dir); o.Error != nil {
+			b.Fatal(o.Error)
+		}
+		dir = b.say("[[確認]]")
+		b.until("質問", func() bool { return exists(dir, askFile) })
+		b.add(48 * time.Hour)
+		if !b.alive() || len(b.log("exit")) != 0 {
+			b.Fatal("答えを待つ間に休止した")
+		}
+		ask, err := Asked(dir)
+		b.ok(err)
+		b.ok(Answer(dir, ask.ID, map[string]string{ask.Questions[0].Key: "甲"}))
+		if err := Answer(dir, ask.ID, nil); !errors.Is(err, ErrAnswered) {
+			b.Errorf("2 度目の答え = %v", err)
+		}
+		if o := b.reply(dir); !strings.Contains(string(o.Output), "答え 甲") {
+			b.Errorf("答えた後 = %s %+v", o.Output, o.Error)
+		}
+		b.add(29 * time.Minute)
+		if !b.alive() {
+			b.Error("答えた後の応答から計り直していない")
+		}
+		if n := len(b.log("launch")); n != 1 {
+			b.Errorf("起動 %d 回", n)
+		}
+	})
+}
+
+// 出力の途絶えた応答は止めて知らせる。送り直さず、次の発言は同じ会話を再開する。
+func TestSilentReplyIsStoppedOnce(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		dir := b.say("[[遅い]]")
+		b.until("発言", func() bool { return len(b.log("say")) == 1 })
+		b.add(21 * time.Minute)
+		if o := b.reply(dir); o.Error == nil || o.Error.Kind != "timeout" {
+			b.Fatalf("途絶えた応答 = %+v", o.Error)
+		}
+		b.until("休止", func() bool { return !b.alive() })
+		b.talk("次", "発言 2 件")
+		if l := b.log("launch"); len(l) != 2 || l[1].Resume != l[0].Session || len(b.log("say")) != 2 {
+			b.Errorf("起動 = %+v 発言 = %+v", l, b.log("say"))
+		}
+	})
+}
+
+// 管理側が終わるときの休止の頼みは、答え待ちと応答の後まで待つ。頼みは取り消せる。
+func TestQuitWaitsForTheReply(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "claude", Idle)
+	dir := b.say("[[確認]]")
+	b.until("質問", func() bool { return exists(dir, askFile) })
+	b.ok(Quit(b.conv))
+	time.Sleep(4 * beat)
+	b.ok(Stay(b.conv))
+	ask, err := Asked(dir)
+	b.ok(err)
+	b.ok(Answer(dir, ask.ID, nil))
+	b.reply(dir)
+	if !b.alive() {
+		b.Fatal("取り消した頼みで休止した")
+	}
+	b.ok(Quit(b.conv))
+	b.until("休止", func() bool { return !b.alive() })
+}

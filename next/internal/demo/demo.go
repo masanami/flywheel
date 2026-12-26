@@ -60,10 +60,7 @@ func Main() int {
 		fmt.Fprintln(os.Stderr, "代役への依頼を読めません:", err)
 		return 2
 	}
-	wait := 300 * time.Millisecond
-	if n, err := strconv.Atoi(os.Getenv("FLYWHEEL_DEMO_DELAY_MS")); err == nil {
-		wait = time.Duration(n) * time.Millisecond
-	}
+	wait := pace()
 	if t.has("待機") && t.Role == "develop" {
 		wait = 8 * time.Second
 	}
@@ -80,6 +77,14 @@ func Main() int {
 	}
 	_, _ = os.Stdout.Write(b)
 	return 0
+}
+
+// pace は、1 回の応答にかける時間。
+func pace() time.Duration {
+	if n, err := strconv.Atoi(os.Getenv("FLYWHEEL_DEMO_DELAY_MS")); err == nil {
+		return time.Duration(n) * time.Millisecond
+	}
+	return 300 * time.Millisecond
 }
 
 func (t task) has(mark string) bool { return strings.Contains(t.Body, "[["+mark+"]]") }

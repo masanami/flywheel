@@ -2,6 +2,7 @@
 package view
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -69,6 +70,7 @@ type State struct {
 	Events     []domain.Event     `json:"events"`
 	Candidates []domain.Candidate `json:"candidates"`
 	Messages   []domain.Message   `json:"messages"`
+	Chats      []Chat             `json:"conversations"` // 新しい順
 	Settings   domain.Settings    `json:"settings"`
 	Home       Home               `json:"home"`
 	Improve    []MethodStats      `json:"improve"`
@@ -82,6 +84,40 @@ type Run struct {
 	Active   []string   `json:"active"` // いま動いている役割
 	Evidence []Evidence `json:"evidence"`
 	Mock     bool       `json:"mock"` // 模擬の AI による実行
+}
+
+// Chat は会話の一覧の 1 件。発言から作り、別の対応表は持たない。
+type Chat struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	TargetID string `json:"targetId"`
+	Title    string `json:"title"` // 最初の発言
+	Count    int    `json:"count"`
+	Pending  bool   `json:"pending"` // 応答の終わっていない発言がある
+	Past     bool   `json:"past"`    // 会話を分ける前の相談。読み返せるが、ハーネスの会話には結び付いていない
+	At       int64  `json:"at"`      // 最後の発言
+}
+
+func chats(ms []domain.Message) []Chat {
+	byID, out := map[string]*Chat{}, []Chat{}
+	for _, m := range ms {
+		id, past := m.ConversationID, m.ConversationID == ""
+		if past {
+			id = "past:" + m.Kind + ":" + m.TargetID
+		}
+		c := byID[id]
+		if c == nil {
+			title, _, _ := strings.Cut(strings.TrimSpace(m.Text), "\n")
+			c = &Chat{ID: id, Kind: m.Kind, TargetID: m.TargetID, Title: title, Past: past}
+			byID[id] = c
+		}
+		c.Count, c.At, c.Pending = c.Count+1, m.At, c.Pending || m.Status == "pending"
+	}
+	for _, c := range byID {
+		out = append(out, *c)
+	}
+	slices.SortFunc(out, func(a, b Chat) int { return cmp.Or(cmp.Compare(b.At, a.At), strings.Compare(b.ID, a.ID)) })
+	return out
 }
 
 type Evidence struct {
@@ -146,7 +182,7 @@ type MethodStats struct {
 // Build は画面の全体を作る。
 func Build(r Records) State {
 	s := State{Requests: r.Requests, Issues: r.Issues, Runs: []Run{}, Activities: []Run{}, Decisions: r.Decisions, Events: r.Events, Candidates: r.Candidates,
-		Messages: r.Messages, Settings: r.Settings, Seq: r.LastSeq}
+		Messages: r.Messages, Chats: chats(r.Messages), Settings: r.Settings, Seq: r.LastSeq}
 	attempts := map[string][]domain.Attempt{}
 	for _, a := range r.Attempts {
 		attempts[a.RunID] = append(attempts[a.RunID], a)

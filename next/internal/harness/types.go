@@ -32,6 +32,7 @@ func (f *Failure) Error() string { return f.Kind + ": " + f.Message }
 
 // Request は 1 回の呼び出し。
 type Request struct {
+	Harness    string // 会話を続けるプロセスだけが使う。1 回ごとの依頼では、呼ぶ Harness が決まっている
 	AttemptID  string
 	Dir        string // 試行のディレクトリ（プロンプト・スキーマ・出力の置き場）
 	PrivateDir string // 作業のプロセスに読ませない、管理側の置き場
