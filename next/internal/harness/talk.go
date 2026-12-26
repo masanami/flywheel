@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -353,39 +354,39 @@ func (t *codexTalk) Open() (bool, error) {
 			if err := t.put(object{"method": "initialized"}); err != nil {
 				return nil, err
 			}
+			// 設定をすべて読めたら尋ねない。答えを返さない Codex でも、読んだ名前を止めて始められる。
 			names, complete := codexServers(t.req.Env)
-			if len(names) == 0 && complete {
+			if complete {
+				t.disable(names)
 				return nil, t.open()
 			}
-			return nil, t.call("config/read", object{"includeLayers": false}, t.withoutMCP(names, complete))
+			return nil, t.call("config/read", object{"includeLayers": false}, t.withoutMCP)
 		})
 }
 
-// withoutMCP は、利用者の設定にある MCP サーバをすべて止める。Codex 自身に尋ね、答えない版では設定から読んだ名前を使う。
-// どちらでも確かめられなければ、会話を始めない。
-func (t *codexTalk) withoutMCP(names []string, complete bool) func(json.RawMessage, *codexError) ([]TalkEvent, error) {
-	return func(raw json.RawMessage, e *codexError) ([]TalkEvent, error) {
-		var r struct {
-			Config *struct {
-				MCP map[string]json.RawMessage `json:"mcp_servers"`
-			} `json:"config"`
-		}
-		told := e == nil && json.Unmarshal(raw, &r) == nil && r.Config != nil
-		if !told && !complete {
-			return fails("other", "Codex の設定にある MCP サーバを止められるか確かめられないため、会話を始めませんでした"), nil
-		}
-		off := object{}
-		for _, name := range names {
-			off[name] = object{"enabled": false}
-		}
-		if told {
-			for name := range r.Config.MCP {
-				off[name] = object{"enabled": false}
-			}
-		}
-		t.config = object{"mcp_servers": off}
-		return nil, t.open()
+// withoutMCP は、読み取れない書き方のある設定から、Codex 自身に尋ねて MCP サーバの名前を知る。答えが無ければ会話を始めない。
+func (t *codexTalk) withoutMCP(raw json.RawMessage, e *codexError) ([]TalkEvent, error) {
+	var r struct {
+		Config *struct {
+			MCP map[string]json.RawMessage `json:"mcp_servers"`
+		} `json:"config"`
 	}
+	if e != nil || json.Unmarshal(raw, &r) != nil || r.Config == nil {
+		return fails("other", "Codex の設定にある MCP サーバを止められるか確かめられないため、会話を始めませんでした"), nil
+	}
+	t.disable(slices.Collect(maps.Keys(r.Config.MCP)))
+	return nil, t.open()
+}
+
+func (t *codexTalk) disable(servers []string) {
+	if len(servers) == 0 {
+		return
+	}
+	off := object{}
+	for _, name := range servers {
+		off[name] = object{"enabled": false}
+	}
+	t.config = object{"mcp_servers": off}
 }
 
 func (t *codexTalk) open() error {

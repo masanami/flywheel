@@ -13,12 +13,13 @@ import (
 const tomlKey = `([A-Za-z0-9_-]+|"[^"\\]+"|'[^']+')`
 
 var (
-	mcpHeader = regexp.MustCompile(`^\[\s*mcp_servers\s*\.\s*` + tomlKey + `\s*(?:\.[^\]]*)?\]\s*(?:#.*)?$`)
-	mcpTable  = regexp.MustCompile(`^\[\s*mcp_servers\s*\]\s*(?:#.*)?$`)
-	mcpDotted = regexp.MustCompile(`^mcp_servers\s*\.\s*` + tomlKey + `\s*(?:\.[^=]*)?=`)
-	mcpNone   = regexp.MustCompile(`^mcp_servers\s*=\s*\{\s*\}\s*(?:#.*)?$`)
-	mcpEntry  = regexp.MustCompile(`^` + tomlKey + `\s*(?:\.[^=]*)?=`)
-	tomlTable = regexp.MustCompile(`^\[.*\]\s*(?:#.*)?$`)
+	mcpHeader  = regexp.MustCompile(`^\[\s*mcp_servers\s*\.\s*` + tomlKey + `\s*(?:\.[^\]]*)?\]\s*(?:#.*)?$`)
+	mcpTable   = regexp.MustCompile(`^\[\s*mcp_servers\s*\]\s*(?:#.*)?$`)
+	mcpDotted  = regexp.MustCompile(`^mcp_servers\s*\.\s*` + tomlKey + `\s*(?:\.[^=]*)?=`)
+	mcpNone    = regexp.MustCompile(`^mcp_servers\s*=\s*\{\s*\}\s*(?:#.*)?$`)
+	mcpEntry   = regexp.MustCompile(`^` + tomlKey + `\s*(?:\.[^=]*)?=`)
+	tomlHidden = regexp.MustCompile(`^(?:\[.*\\|"(?:[^"\\]|\\.)*\\(?:[^"\\]|\\.)*"\s*[.=])`) // キーに逃がした文字があり、名前を文字どおりに読めない
+	tomlTable  = regexp.MustCompile(`^\[.*\]\s*(?:#.*)?$`)
 )
 
 // codexServers は、利用者の config.toml にある MCP サーバの名前を読む。
@@ -44,10 +45,13 @@ func codexServers(env []string) (names []string, complete bool) {
 		}
 	}
 	top, inside := true, false // 最初の表より前か、[mcp_servers] の中か
-	for l := range strings.Lines(string(b)) {
+	for l := range strings.Lines(strings.TrimPrefix(string(b), "\ufeff")) {
 		l = strings.TrimSpace(l)
 		if l == "" || l[0] == '#' {
 			continue
+		}
+		if tomlHidden.MatchString(l) {
+			complete = false
 		}
 		if tomlTable.MatchString(l) {
 			top, inside = false, mcpTable.MatchString(l)

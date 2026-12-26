@@ -54,7 +54,7 @@ const (
 	opening           // 会話を開いている
 	replying          // 応答中
 	asking            // 利用者の答えを待つ。枠は返しておく
-	waitResume        // 答えを渡す前に、実行枠を待つ
+	waitResume        // 質問が終わり、応答を続けるための実行枠を待つ
 )
 
 type current struct {
@@ -65,6 +65,7 @@ type current struct {
 	phase  int
 	heard  time.Time // 最後に進みがあった時刻
 	ask    *harness.Ask
+	asked  string // ハーネスが付けた質問の ID。使い回されることがあるので、外には ask.ID を見せる
 	answer map[string]string
 }
 
@@ -231,13 +232,21 @@ func (k *keeper) advance() {
 		t.lease, t.heard = l, k.now()
 		if t.phase == waitResume {
 			t.phase = replying
+			if t.ask == nil { // 答える前に取り下げられた
+				k.thaw()
+				return
+			}
 			_ = os.Remove(filepath.Join(t.Dir, askFile))
 			_ = os.Remove(filepath.Join(t.Dir, answerFile))
-			if err := k.c.talk.Answer(t.ask.ID, t.answer); err != nil {
+			if err := k.c.talk.Answer(t.asked, t.answer); err != nil {
 				k.fail("lost", err.Error())
 				k.hangUp()
 			}
 			t.ask = nil
+			return
+		}
+		if t.Session != "" && (!k.s.Kept || k.s.SessionID != t.Session) { // 渡された後に、再開に要る情報が変わった
+			k.fail("session", "再開に要る情報が残っていません")
 			return
 		}
 		if k.c == nil {
@@ -267,6 +276,8 @@ func (k *keeper) advance() {
 		a, err := read[answer](filepath.Join(t.Dir, answerFile))
 		if err == nil && a != nil && a.ID == t.ask.ID {
 			t.answer, t.phase = a.Answers, waitResume
+		} else if a != nil { // 前の質問への答えが遅れて届いた
+			_ = os.Remove(filepath.Join(t.Dir, answerFile))
 		}
 	}
 }
@@ -307,14 +318,23 @@ func (k *keeper) line(line []byte) error {
 					return err
 				}
 			}
+		case e.Ask != nil && k.t != nil && k.t.ask != nil: // 同時には 1 つしか尋ねない
+			if err := k.c.talk.Answer(e.Ask.ID, nil); err != nil {
+				return err
+			}
 		case e.Ask != nil && k.t != nil:
-			k.t.ask, k.t.phase = e.Ask, asking
+			k.t.ask, k.t.asked, k.t.phase = e.Ask, e.Ask.ID, asking
+			e.Ask.ID = harness.NewSessionID()
 			if err := write(filepath.Join(k.t.Dir, askFile), e.Ask); err != nil {
 				return err
 			}
 			k.t.free() // 人を待つ間、ほかの相談を止めない
-		case e.Unasked != "" && k.t != nil && k.t.ask != nil && k.t.ask.ID == e.Unasked:
-			k.t.ask, k.t.phase = nil, replying
+		case e.Unasked != "" && k.t != nil && k.t.ask != nil && k.t.asked == e.Unasked:
+			// ハーネスは答えを待たずに進み始める。枠を取り直すまでは止めておく。
+			k.t.ask, k.t.phase = nil, waitResume
+			if err := k.freeze(); err != nil {
+				return err
+			}
 			_ = os.Remove(filepath.Join(k.t.Dir, askFile))
 			_ = os.Remove(filepath.Join(k.t.Dir, answerFile))
 		case e.Done != nil && k.t != nil:
@@ -347,12 +367,13 @@ func (k *keeper) fail(kind, message string) {
 func (k *keeper) end(status string, o harness.Outcome) {
 	t := k.t
 	k.t = nil
+	k.thaw()
 	o.SessionID = k.s.SessionID
-	if f := o.Error; f != nil && t.phase <= opening && !slices.Contains([]string{"cancelled", "session", "usage_limit", "auth"}, f.Kind) {
+	if f := o.Error; f != nil && t.phase <= opening && !slices.Contains([]string{"session", "usage_limit", "auth"}, f.Kind) {
 		f.Kind = "spawn" // まだ送っていない。届いたかもしれない失敗と分ける
 	}
 	if o.Error == nil {
-		k.s.Lost = ""
+		k.s.Lost, k.s.Kept = "", true
 		if k.s.Facts == nil {
 			k.s.Facts = map[string]string{}
 		}
@@ -388,14 +409,15 @@ func (k *keeper) save() error { return write(filepath.Join(k.conv, sessionFile),
 // ---- ハーネスのプロセス ----
 
 type child struct {
-	group *attempt.Group
-	talk  harness.Talk
-	ready bool // 発言を送れる
-	lines chan []byte
-	in    *os.File
-	queue chan []byte
-	quit  chan struct{}
-	errs  string
+	group  *attempt.Group
+	talk   harness.Talk
+	ready  bool // 発言を送れる
+	paused bool // 枠を待つ間、止めている
+	lines  chan []byte
+	in     *os.File
+	queue  chan []byte
+	quit   chan struct{}
+	errs   string
 }
 
 // Write はハーネスへの 1 行を預ける。相手が読まなくても、番人は止まらない。
@@ -416,6 +438,18 @@ func (c *child) stderr() string {
 	defer func() { _ = f.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(f, 64<<10))
 	return string(b)
+}
+
+func (k *keeper) freeze() error {
+	k.c.paused = true
+	return k.c.group.Pause()
+}
+
+func (k *keeper) thaw() {
+	if k.c != nil && k.c.paused {
+		k.c.paused = false
+		_ = k.c.group.Resume()
+	}
 }
 
 // spawn はハーネスを起動する。保存された会話があれば、必ずその識別子で再開する。
@@ -518,6 +552,7 @@ func (k *keeper) hangUp() {
 	if c == nil {
 		return
 	}
+	k.thaw()
 	k.c = nil
 	close(c.quit)
 	c.group.Watch()

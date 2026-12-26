@@ -443,7 +443,7 @@ func (e *Engine) collect(v *view) (changed bool, err error) {
 				return changed, err
 			}
 		case attempt.StatusOrphan:
-			if v.run.Kind == domain.KindConsult {
+			if v.run.Kind == domain.KindConsult && !attempt.Own(dir) {
 				if err := chatOrphan(dir); err != nil {
 					return changed, err
 				}
@@ -486,7 +486,7 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 			return err
 		}
 		var o harness.Outcome
-		if v.run.Kind == domain.KindConsult {
+		if v.run.Kind == domain.KindConsult && !attempt.Own(req.Dir) { // 会話を分ける前の版が始めた相談は、1 回ごとの依頼の形で終わる
 			o, err = talk.Outcome(req.Dir, res)
 		} else {
 			o = harness.New(a.Harness).Parse(req, res)

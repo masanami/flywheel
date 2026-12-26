@@ -176,6 +176,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				s.error(w, err)
 				return
 			}
+			if b.Lost == "" {
+				b.Lost = c.Broken
+			}
 		}
 		body.Chats = append(body.Chats, b)
 	}
@@ -387,7 +390,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	case "method":
 		out, err = s.saveMethod(a.ID, a.Develop, a.Accept, a.Review, a.Advise)
 	case "consult-answer":
-		out, err = s.Engine.ReplyAsk(a.ConversationID, a.ID, a.Answers)
+		out, err = s.Engine.ReplyAsk(a.Key, a.ConversationID, a.ID, a.Answers)
 	case "slots":
 		if err = s.Engine.Machine.SetLimits(a.Slots); err != nil {
 			err = &work.Error{Status: 400, Msg: err.Error()}

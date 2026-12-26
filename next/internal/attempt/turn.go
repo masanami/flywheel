@@ -108,6 +108,11 @@ func (g *Group) Stop() {
 	<-g.done
 }
 
+// Pause は、コマンドを一時停止する。Resume まで何も進まない。
+func (g *Group) Pause() error { return syscall.Kill(-g.tr.pgid, syscall.SIGSTOP) }
+
+func (g *Group) Resume() error { return syscall.Kill(-g.tr.pgid, syscall.SIGCONT) }
+
 // Leftover は、動かしたコマンドを後から見分けるための記録。
 type Leftover struct {
 	PID   int       `json:"pid"`

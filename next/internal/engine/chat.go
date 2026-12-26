@@ -38,6 +38,11 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 	if ahead {
 		return e.waiting(v, "", "前の発言への応答を待っています", 0)
 	}
+	if len(v.live()) == 0 {
+		if gone, err := e.lost(v); err != nil || gone {
+			return err
+		}
+	}
 	if v.run.MethodVersion == "" {
 		return e.pinChat(ctx, v)
 	}
@@ -82,6 +87,39 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 		}})
 }
 
+// lost は、ハーネスに届いた会話なのに、再開に要る情報が残っていないかを調べる。
+// 新しい会話で黙って続けず、発言を渡す前に知らせて終わらせる。
+func (e *Engine) lost(v *view) (bool, error) {
+	if n := len(v.attempts); n > 0 && v.attempts[n-1].ErrorKind != "interrupted" {
+		return false, nil // もう渡した発言
+	}
+	s, broken := talk.Load(e.chatDir(v.message.Thread()))
+	answered, reached := false, false
+	err := e.Store.Read(func(t *store.Tx) error {
+		all, err := store.Under[domain.Message](t, v.message.Kind+":"+v.message.TargetID)
+		for _, m := range all {
+			if m.Role == "user" && m.Thread() == v.message.Thread() {
+				answered = answered || m.Status == "answered"
+				reached = reached || m.Status == "failed" && m.Cause != domain.CauseUnsent
+			}
+		}
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	why := ""
+	switch {
+	case broken != nil:
+		why = "再開に要る情報を読めません: " + broken.Error()
+	case !s.Kept && (answered || reached && s.Launches == 0):
+		why = "再開に要る情報が残っていません"
+	default:
+		return false, nil
+	}
+	return true, e.failChat(v, domain.Attempt{ErrorKind: "session", Error: why})
+}
+
 // ahead は、同じ会話に、まだ応答の終わっていない前の発言があるか。
 func (e *Engine) ahead(v *view) (found bool, err error) {
 	err = e.Store.Read(func(t *store.Tx) error {
@@ -100,7 +138,9 @@ func (e *Engine) ahead(v *view) (found bool, err error) {
 			if err != nil {
 				return err
 			}
-			if m.Thread() == v.message.Thread() {
+			// 前の版で始めた相談を引き継ぐ会話は、その応答も待つ。
+			old := v.message.Carry && m.ConversationID == "" && m.Kind == v.message.Kind && m.TargetID == v.message.TargetID
+			if m.Thread() == v.message.Thread() || old {
 				found = true
 			}
 		}
@@ -161,7 +201,11 @@ func (e *Engine) turn(v *view, s talk.Session, dir string) (*talk.Turn, error) {
 	}
 	refs := e.refDirs(v.run.Refs)
 	facts := append(m.facts, fact{"参照資料", references(refs)}, fact{"リポジトリ", "いまの作業ディレクトリ（版 " + v.run.Base + "、読むだけ）"})
-	t := &talk.Turn{Dir: dir, Holder: filepath.Base(e.Dir) + " " + v.run.ID + " " + roleName(domain.RoleAdvise), Facts: map[string]string{}}
+	session := ""
+	if s.Kept {
+		session = s.SessionID
+	}
+	t := &talk.Turn{Dir: dir, Session: session, Holder: filepath.Base(e.Dir) + " " + v.run.ID + " " + roleName(domain.RoleAdvise), Facts: map[string]string{}}
 	var changed []fact
 	for _, f := range facts {
 		t.Facts[f.title] = digest(f.text)
@@ -238,8 +282,8 @@ type ChatState struct {
 func (e *Engine) Chat(conversation string) (ChatState, error) {
 	dir := e.chatDir(conversation)
 	s, err := talk.Load(dir)
-	if err != nil {
-		return ChatState{}, err
+	if err != nil { // 1 つの会話が読めなくても、画面の全体は出す
+		s.Lost = "再開に要る情報を読めません"
 	}
 	out := ChatState{Harness: s.Harness, SessionID: s.SessionID, Launches: s.Launches, Lost: s.Lost}
 	if out.Alive, err = talk.Alive(dir); err != nil || !out.Alive {
@@ -288,7 +332,26 @@ func (e *Engine) speaking(conversation string) (found *domain.Attempt, err error
 
 // ReplyAsk は、応答の途中の質問に答える。答えは会話だけに伝わり、仕事の承認にはならない。
 // answers が nil なら、答えずに続けさせる。
-func (e *Engine) ReplyAsk(conversation, id string, answers map[string]string) (work.Result, error) {
+// key は再送を見分ける値（任意）で、同じ答えの送り直しには前と同じ結果を返す。
+func (e *Engine) ReplyAsk(key, conversation, id string, answers map[string]string) (work.Result, error) {
+	raw, err := json.Marshal([]any{"consult-answer", conversation, id, answers})
+	if err != nil {
+		return work.Result{}, err
+	}
+	if key != "" {
+		before := ""
+		err := e.Store.Read(func(t *store.Tx) error {
+			req, res, err := t.Command(key)
+			if res != "" && req != string(raw) {
+				return &work.Error{Status: 409, Msg: "同じ鍵で別の操作を受けました"}
+			}
+			before = res
+			return err
+		})
+		if err != nil || before != "" {
+			return work.Result{OK: err == nil, Already: err == nil}, err
+		}
+	}
 	closed := &work.Error{Status: 409, Msg: talk.ErrAnswered.Error()}
 	a, err := e.speaking(conversation)
 	if err != nil {
@@ -342,7 +405,10 @@ func (e *Engine) ReplyAsk(conversation, id string, answers map[string]string) (w
 		}
 		q := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: strings.TrimSpace(asked.String()), At: t.Now()}
 		r := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "user", Text: strings.TrimSpace(said.String()), Status: "answered", At: t.Now()}
-		return errors.Join(store.Insert(t, &q), store.Insert(t, &r))
+		if err := errors.Join(store.Insert(t, &q), store.Insert(t, &r)); err != nil || key == "" {
+			return err
+		}
+		return t.SetCommand(key, string(raw), `{"ok":true}`)
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/masanami/flywheel/next/internal/attempt"
 	"github.com/masanami/flywheel/next/internal/harness"
+	"github.com/masanami/flywheel/next/internal/resource"
 )
 
 // 時計を差し替え、実際の CLI と同じ入出力の代役を動かして、休止の時間と起動の回数を確かめる。
@@ -52,6 +53,7 @@ type bench struct {
 	bin, conv string
 	spec      Spec
 	said      int
+	need      string // 続きの発言に要る識別子
 	ends      []chan error
 }
 
@@ -98,7 +100,7 @@ func (b *bench) say(text string) string {
 	b.said++
 	dir := filepath.Join(filepath.Dir(b.conv), "attempts", string(rune('a'+b.said)))
 	alive := b.alive()
-	b.ok(Deliver("/usr/bin/true", b.conv, b.spec, Turn{Dir: dir, Holder: "試験", Prompt: "## 利用者の相談\n\n" + text}))
+	b.ok(Deliver("/usr/bin/true", b.conv, b.spec, Turn{Dir: dir, Holder: "試験", Session: b.need, Prompt: "## 利用者の相談\n\n" + text}))
 	if !alive {
 		n, err := latest(b.conv)
 		b.ok(err)
@@ -227,12 +229,12 @@ func TestSilentReplyIsStoppedOnce(t *testing.T) {
 	})
 }
 
-// 設定を答えない版の Codex でも、利用者の MCP サーバを止めて会話を始める。送る前の失敗は、届いていないと分ける。
+// 設定の問い合わせに応じない Codex でも、利用者の MCP サーバを止めて会話を始める。送る前の失敗は、届いていないと分ける。
 func TestCodexWithoutConfigRead(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, "codex", Idle)
 	b.ok(os.WriteFile(filepath.Join(b.bin, "broken"), nil, 0o600))
-	b.ok(os.WriteFile(filepath.Join(b.bin, "no-config-read"), nil, 0o600))
+	b.ok(os.WriteFile(filepath.Join(b.bin, "silent"), nil, 0o600)) // 設定の問い合わせには、何も返さない
 	if o := b.reply(b.say("始められない")); o.Error == nil || o.Error.Kind != "spawn" || len(b.log("say")) != 0 {
 		b.Fatalf("送る前の失敗 = %+v", o.Error)
 	}
@@ -244,6 +246,48 @@ func TestCodexWithoutConfigRead(t *testing.T) {
 	if !strings.Contains(string(raw), `"mcp_servers": {"a.b": {"enabled": false}}`) {
 		b.Errorf("MCP サーバを止めていない: %s", raw)
 	}
+}
+
+// 質問が取り下げられても、実行枠を取り直すまで応答は進まない。
+func TestWithdrawnQuestionWaitsForSlot(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		m := resource.New(b.spec.Fleet)
+		b.ok(m.SetLimits(map[string]int{"chat": 1}))
+		dir := b.say("[[取り下げ]]")
+		b.until("質問", func() bool { return exists(dir, askFile) })
+		var other *resource.Lease
+		b.until("空いた枠", func() bool {
+			l, _, err := m.Acquire("chat", "別の会話")
+			b.ok(err)
+			other = l
+			return l != nil
+		})
+		b.ok(os.WriteFile(filepath.Join(b.bin, "withdraw"), nil, 0o600))
+		b.until("取り下げ", func() bool { return !exists(dir, askFile) })
+		time.Sleep(300 * time.Millisecond)
+		n := len(b.log("work"))
+		time.Sleep(1500 * time.Millisecond)
+		if got := len(b.log("work")); got != n || n > 5 || exists(dir, outcomeFile) {
+			b.Fatalf("枠が無いのに進んだ: %d → %d", n, got)
+		}
+		b.ok(other.Close())
+		if o := b.reply(dir); o.Error != nil || len(b.log("work")) != 10 {
+			b.Errorf("枠が空いた後 = %+v", o)
+		}
+		b.talk("次", "発言 2 件")
+	})
+}
+
+// 続きの発言を渡した後でも、再開に要る情報が無ければ、新しい会話で続けない。
+func TestTurnNeedsItsSession(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		b.need = "gone"
+		if o := b.reply(b.say("続き")); o.Error == nil || o.Error.Kind != "session" || len(b.log("launch")) != 0 {
+			b.Errorf("失った会話 = %+v %+v", o, b.log("launch"))
+		}
+	})
 }
 
 // 管理側が終わるときの休止の頼みは、答え待ちと応答の後まで待つ。頼みは取り消せる。

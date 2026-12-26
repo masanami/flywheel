@@ -66,6 +66,16 @@ def put(o):
 ASK = {"question": "どちらにしますか？", "options": [{"label": "甲", "description": "早い"}, {"label": "乙", "description": "確実"}]}
 
 
+def withdraw(cancel):
+    """[[取り下げ]]: 隣に withdraw があれば、答えを待たずに質問を取り下げ、1 秒働いてから応える。"""
+    while not os.path.exists(os.path.join(home, "withdraw")):
+        time.sleep(0.02)
+    put(cancel)
+    for _ in range(10):
+        time.sleep(0.1)
+        talk_log("work")
+
+
 def claude_talk():
     opt, _ = values({"--input-format", "--output-format", "--settings", "--setting-sources", "--permission-prompts", "--permission-prompt-tool", "--permission-mode",
                      "--tools", "--model", "--effort", "--json-schema", "--resume", "--session-id"}, {"-p", "--strict-mcp-config", "--verbose"})
@@ -91,6 +101,9 @@ def claude_talk():
             put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [dict(ASK, multiSelect=False)]}}})
             r = json.loads(sys.stdin.readline())["response"]["response"]
             more += " / 答え " + (r["updatedInput"]["answers"][ASK["question"]] if r["behavior"] == "allow" else "なし")
+        if "[[取り下げ]]" in said:
+            put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [ASK]}}})
+            withdraw({"type": "control_cancel_request", "request_id": "q1"})
         cost += 0.000004
         put({"type": "assistant", "parent_tool_use_id": None, "message": {"model": opt["--model"][0]}})
         put({"type": "result", "subtype": "success", "is_error": False, "session_id": m.session, "result": "", "structured_output": m.reply(more), "total_cost_usd": cost,
@@ -110,7 +123,9 @@ def codex_talk():
         if method == "initialize":
             answer({"userAgent": "stub"})
         elif method == "config/read":
-            if os.path.exists(os.path.join(home, "no-config-read")):
+            if os.path.exists(os.path.join(home, "silent")):
+                pass
+            elif os.path.exists(os.path.join(home, "no-config-read")):
                 put({"id": o["id"], "error": {"code": -32601, "message": "unknown method"}})
             else:
                 answer({"config": {"mcp_servers": {"mail": {"command": "x"}}}})
@@ -138,6 +153,9 @@ def codex_talk():
                 put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
                 got = json.loads(sys.stdin.readline())["result"]["answers"]
                 more += " / 答え " + (got["k"]["answers"][0] if got else "なし")
+            if "[[取り下げ]]" in said:
+                put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
+                withdraw({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})
             total += 180
             put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": turn["id"], "tokenUsage": {"total": tokens(total)}}})
             put({"method": "item/completed", "params": {"threadId": m.session, "turnId": turn["id"], "item": {"type": "agentMessage", "text": json.dumps(dict(m.reply(more), draft=None), ensure_ascii=False)}}})
@@ -202,6 +220,8 @@ elif role == "review":
     ok = "n >= 10" in open("limit.py").read()
     out = {"verdict": "pass" if ok else "fail", "summary": "確認しました", "findings": [], "unconfirmed": []}
 else:
+    if "[[遅い]]" in prompt:
+        time.sleep(2.5)
     out = {"reply": "代役の応答", "summary": "", "conditions": [], "next": [], "issues": []}
     out = {k: v for k, v in out.items() if k in props}
 

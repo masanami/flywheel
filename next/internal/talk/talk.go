@@ -76,11 +76,12 @@ type Spec struct {
 
 // Turn は 1 つの発言。Dir はその試行のディレクトリ。
 type Turn struct {
-	Dir    string            `json:"dir"`
-	Holder string            `json:"holder"`
-	Prompt string            `json:"prompt"`
-	Task   json.RawMessage   `json:"task"`
-	Facts  map[string]string `json:"facts"`
+	Dir     string            `json:"dir"`
+	Holder  string            `json:"holder"`
+	Prompt  string            `json:"prompt"`
+	Task    json.RawMessage   `json:"task"`
+	Facts   map[string]string `json:"facts"`
+	Session string            `json:"session"` // 続ける会話の識別子。空なら、まだ始まっていない会話
 }
 
 // Load は、まだ始まっていない会話なら空の Session を返す。

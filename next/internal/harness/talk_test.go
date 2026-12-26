@@ -98,28 +98,23 @@ func TestCodexTalkStopsUserServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	k, w := open()
-	if !strings.Contains(w.String(), "config/read") || strings.Contains(w.String(), "thread/") {
-		t.Fatalf("止める前に開いた: %s", w)
-	}
-	w.Reset()
-	feed(t, k, `{"id":2,"result":{"config":{"mcp_servers":{"a.b":{"command":"x"}}}}}`)
-	if !strings.Contains(w.String(), `"mcp_servers":{"a.b":{"enabled":false}}`) || !strings.Contains(w.String(), "thread/resume") {
+	if strings.Contains(w.String(), "config/read") || !strings.Contains(w.String(), `"mcp_servers":{"a.b":{"enabled":false}}`) || !strings.Contains(w.String(), "thread/resume") {
 		t.Errorf("開き方 = %s", w)
 	}
-	if o := done(t, feed(t, k, `{"id":3,"result":{"thread":{"id":"other"}}}`)); o.Error == nil || o.Error.Kind != "session" {
+	if o := done(t, feed(t, k, `{"id":2,"result":{"thread":{"id":"other"}}}`)); o.Error == nil || o.Error.Kind != "session" {
 		t.Errorf("別の会話 = %+v", o)
 	}
-	// 設定を答えない版でも、設定から読んだ名前を止めて開く。
-	for _, l := range []string{`{"id":2,"error":{"message":"no"}}`, `{"id":2,"result":{}}`} {
-		k, w = open()
-		w.Reset()
-		if feed(t, k, l); !strings.Contains(w.String(), `"mcp_servers":{"a.b":{"enabled":false}}`) {
-			t.Errorf("%s のとき = %s", l, w)
-		}
-	}
 	// 止められるか分からなければ、会話を始めない。
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("mcp_servers = { a = { command = 'x' } }\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("[\"mcp\\u005fservers\".a]\ncommand = 'x'\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	k, w = open()
+	if !strings.Contains(w.String(), "config/read") || strings.Contains(w.String(), "thread/") {
+		t.Fatalf("尋ねる前に開いた: %s", w)
+	}
+	w.Reset()
+	if feed(t, k, `{"id":2,"result":{"config":{"mcp_servers":{"a":{}}}}}`); !strings.Contains(w.String(), `"mcp_servers":{"a":{"enabled":false}}`) {
+		t.Errorf("尋ねた後の開き方 = %s", w)
 	}
 	k, w = open()
 	w.Reset()
@@ -134,15 +129,20 @@ func TestCodexServersMissesNothing(t *testing.T) {
 		names    []string
 		complete bool
 	}{
-		"無い":        {"model = 'x'\n[tui]\na = 1\n", nil, true},
-		"表":         {"model='x'\n[mcp_servers.a] # 注\ncommand='x'\nargs = [\n  'y',\n]\n[mcp_servers.a.env]\nK='v'\n[ mcp_servers . \"b.c\" ]\nurl='z'\n[tui]\nx=1\n", []string{"a", "b.c"}, true},
-		"上の点付き":     {"mcp_servers.a.command = 'x'\n", []string{"a"}, true},
-		"まとめた表":     {"[mcp_servers]\na = { command = 'x' }\n'b'.command = 'y'\n[tui]\nc = 1\n", []string{"a", "b"}, true},
-		"注釈と空":      {"# [mcp_servers.old]\nmcp_servers = {}\n", nil, true},
-		"1 行の表":     {"mcp_servers = { a = { command = 'x' } }\n", nil, false},
-		"まとめた表の複数行": {"[mcp_servers]\na = { args = [\n'x'] }\n", []string{"a"}, false},
-		"別の表の中":     {"[profiles.p.mcp_servers.a]\ncommand='x'\n", nil, false},
-		"逃がした名前":    {"[mcp_servers.\"a\\u0062\"]\ncommand='x'\n", nil, false},
+		"無い":         {"model = 'x'\n[tui]\na = 1\n", nil, true},
+		"表":          {"model='x'\n[mcp_servers.a] # 注\ncommand='x'\nargs = [\n  'y',\n]\n[mcp_servers.a.env]\nK='v'\n[ mcp_servers . \"b.c\" ]\nurl='z'\n[tui]\nx=1\n", []string{"a", "b.c"}, true},
+		"上の点付き":      {"mcp_servers.a.command = 'x'\n", []string{"a"}, true},
+		"まとめた表":      {"[mcp_servers]\na = { command = 'x' }\n'b'.command = 'y'\n[tui]\nc = 1\n", []string{"a", "b"}, true},
+		"注釈と空":       {"# [mcp_servers.old]\nmcp_servers = {}\n", nil, true},
+		"1 行の表":      {"mcp_servers = { a = { command = 'x' } }\n", nil, false},
+		"まとめた表の複数行":  {"[mcp_servers]\na = { args = [\n'x'] }\n", []string{"a"}, false},
+		"別の表の中":      {"[profiles.p.mcp_servers.a]\ncommand='x'\n", nil, false},
+		"逃がした表":      {"[\"mcp\\u005fservers\".a]\ncommand='x'\n", nil, false},
+		"逃がした上の点付き":  {"\"\\u006dcp_servers\" . a.command = 'x'\n", nil, false},
+		"逃がした 1 行の表": {"\ufeff\"mcp\\U0000005fservers\"= { a = {} }\n", nil, false},
+		"値の逃がした文字":   {"a = \"x\\ny\"\nb = [\n  \"p\\\\q\",\n]\n[tui]\nc='\\'\n", nil, true},
+		"引用符付きの表":    {"[\"mcp_servers\".a]\ncommand='x'\n", nil, false},
+		"逃がした名前":     {"[mcp_servers.\"a\\u0062\"]\ncommand='x'\n", nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()

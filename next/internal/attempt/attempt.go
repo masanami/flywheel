@@ -142,6 +142,9 @@ func (s *started) tracker() (*tracker, error) {
 // Cancel は取消を頼む。見張りが居れば見張りが止め、居なければ残った子をここで止める。
 func Cancel(dir string) error { return stop(dir, "") }
 
+// Own は、dir が自分のコマンドを持つ試行か。会話へ渡した発言は、コマンドを持たない。
+func Own(dir string) bool { return exists(dir, specFile) }
+
 // Expire は、見張りの居なくなった試行（orphan）が制限時間を過ぎていれば止める。過ぎていなければ何もしない。
 // 見張りが居る間の制限時間は、見張りが守る。
 func Expire(dir string, now time.Time) error {

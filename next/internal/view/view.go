@@ -96,6 +96,7 @@ type Chat struct {
 	Pending  bool   `json:"pending"` // 応答の終わっていない発言がある
 	Past     bool   `json:"past"`    // 会話を分ける前の相談。読み返せるが、ハーネスの会話には結び付いていない
 	At       int64  `json:"at"`      // 最後の発言
+	Broken   string `json:"-"`       // 最後の発言で、前の会話を再開できなかった理由
 }
 
 func chats(ms []domain.Message) []Chat {
@@ -110,6 +111,12 @@ func chats(ms []domain.Message) []Chat {
 			title, _, _ := strings.Cut(strings.TrimSpace(m.Text), "\n")
 			c = &Chat{ID: id, Kind: m.Kind, TargetID: m.TargetID, Title: title, Past: past}
 			byID[id] = c
+		}
+		if m.Role == "user" {
+			c.Broken = ""
+			if m.Cause == domain.CauseSession {
+				c.Broken = m.Reason
+			}
 		}
 		c.Count, c.At, c.Pending = c.Count+1, m.At, c.Pending || m.Status == "pending"
 	}

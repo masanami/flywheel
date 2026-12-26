@@ -13,10 +13,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/talk"
 	"github.com/masanami/flywheel/next/internal/view"
 )
 
@@ -95,6 +97,7 @@ func start(t *testing.T, args ...string) *app {
 			}
 			return nil
 		})
+		a.hush()
 		time.Sleep(300 * time.Millisecond)
 		if t.Failed() {
 			t.Logf("stderr:\n%s", a.stderr)
@@ -129,6 +132,24 @@ func (a *app) serve() {
 		a.url, a.key = url, key
 	case <-time.After(20 * time.Second):
 		a.t.Fatalf("起動しない: %s", a.stderr)
+	}
+}
+
+// hush は、残った会話を休止させ、番人とハーネスが片付け終わるのを待つ。
+func (a *app) hush() {
+	locks, _ := filepath.Glob(filepath.Join(a.dir, "chats", "*", "lock"))
+	for _, p := range locks {
+		_ = talk.Quit(filepath.Dir(p))
+	}
+	for _, p := range locks {
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		for end := time.Now().Add(8 * time.Second); syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil && time.Now().Before(end); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		_ = f.Close()
 	}
 }
 

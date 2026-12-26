@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masanami/flywheel/next/internal/attempt"
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/engine"
 	"github.com/masanami/flywheel/next/internal/store"
@@ -287,6 +289,113 @@ func TestLostConversationIsNotReplaced(t *testing.T) {
 			t.Errorf("戻った会話 = %q", reply.Text)
 		}
 	})
+}
+
+// 続けるための情報がこちら側で失われたときも、知らせる。ハーネスに会話が残っていても、別の会話を黙って始めない。
+func TestConversationWithoutItsRecordIsNotReplaced(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, args := stubs(t)
+		a := start(t, append(args, "--chat-idle", "300ms")...)
+		a.advisor(cli)
+		for i, damage := range []func(dir string) error{
+			func(dir string) error { return os.Remove(filepath.Join(dir, "session.json")) },
+			os.RemoveAll,
+			func(dir string) error { return os.WriteFile(filepath.Join(dir, "session.json"), []byte("{"), 0o600) },
+			func(dir string) error { return os.WriteFile(filepath.Join(dir, "session.json"), []byte("{}"), 0o600) },
+		} {
+			first, _ := a.talk(h{"new": true, "text": "条件は青"})
+			id := first.ConversationID
+			a.waitChat("休止", id, func(c chat) bool { return !c.Alive })
+			must(t, damage(filepath.Join(a.dir, "chats", id)))
+			before := len(talks(t, bin, "launch"))
+			for range 2 { // 知らせた後に重ねて話しても、始めない
+				said, _ := a.heard(a.say(h{"conversationId": id, "text": "条件は？"}).ID)
+				if said.Status != "failed" || said.Cause != domain.CauseSession {
+					t.Fatalf("%d: 情報を失った会話 = %+v", i, said)
+				}
+			}
+			if c := a.chat(id); c.Lost == "" || len(talks(t, bin, "launch")) != before {
+				t.Errorf("%d: 起動した、または一覧に出ない: %+v", i, c)
+			}
+			if redo, reply := a.talk(h{"new": true, "text": "条件は？"}); redo.ConversationID == id || reply.Text != "条件: 条件は？ / 発言 1 件" {
+				t.Errorf("%d: やり直し = %+v %q", i, redo, reply.Text)
+			}
+		}
+	})
+}
+
+// 前の質問への答えを送り直しても、後の質問の答えにはならない。ハーネスは質問の ID を使い回す。
+func TestConversationAnswersAreNotReused(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		_, args := stubs(t)
+		a := start(t, args...)
+		a.advisor(cli)
+		first := a.say(h{"text": "[[確認]]"})
+		id := first.ConversationID
+		one := a.waitChat("質問", id, func(c chat) bool { return c.Ask != nil }).Ask
+		answer := h{"action": "consult-answer", "key": "k1", "conversationId": id, "id": one.ID, "answers": h{one.Questions[0].Key: "甲"}}
+		a.do(answer)
+		a.heard(first.ID)
+		second := a.say(h{"conversationId": id, "text": "[[確認]] 2"})
+		two := a.waitChat("次の質問", id, func(c chat) bool { return c.Ask != nil }).Ask
+		if two.ID == one.ID {
+			t.Fatal("質問の ID を使い回した")
+		}
+		if r := a.do(answer); !r.Already { // 同じ操作の再送
+			t.Errorf("再送 = %+v", r)
+		}
+		a.refused(h{"action": "consult-answer", "conversationId": id, "id": one.ID, "answers": h{one.Questions[0].Key: "甲"}}, 409)
+		a.refused(h{"action": "consult-answer", "key": "k1", "conversationId": id, "id": two.ID, "answers": h{two.Questions[0].Key: "甲"}}, 409)
+		time.Sleep(300 * time.Millisecond)
+		if c := a.chat(id); c.Ask == nil || c.Ask.ID != two.ID {
+			t.Fatalf("前の答えで進んだ: %+v", c)
+		}
+		a.do(h{"action": "consult-answer", "conversationId": id, "id": two.ID, "answers": h{two.Questions[0].Key: "乙"}})
+		if _, reply := a.heard(second.ID); !strings.HasSuffix(reply.Text, "/ 答え 乙") {
+			t.Errorf("応答 = %q", reply.Text)
+		}
+	})
+}
+
+// 会話を分ける前の版が 1 回ごとの依頼で始めた相談は、入れ替えた後でも、その形のまま応答を受け取る。
+func TestOldConsultationInFlightIsCollected(t *testing.T) {
+	t.Parallel()
+	bin, args := stubs(t)
+	a := start(t, args...)
+	a.talk(h{"kind": "improve", "text": "方法を記録する"})
+	var dir string
+	a.edit(func(tx *store.Tx) error {
+		runs, err := store.List[domain.Run](tx)
+		if err != nil {
+			return err
+		}
+		m := domain.Message{Role: "user", Text: "前の版の相談", Status: "pending", At: tx.Now()}
+		if err := store.Insert(tx, &m); err != nil {
+			return err
+		}
+		r := domain.Run{Kind: domain.KindConsult, Status: domain.Running, Stage: domain.RoleAdvise, MessageID: m.ID, Method: runs[0].Method, MethodVersion: runs[0].MethodVersion, Base: runs[0].Base, StartedAt: tx.Now()}
+		if err := store.Insert(tx, &r); err != nil {
+			return err
+		}
+		x := domain.Attempt{RunID: r.ID, Role: domain.RoleAdvise, Try: 1, Status: domain.AttemptLive, Harness: "claude", Model: "m", SessionID: "old", Revision: r.Base, StartedAt: tx.Now()}
+		if err := store.Insert(tx, &x); err != nil {
+			return err
+		}
+		dir = filepath.Join(a.dir, "attempts", x.ID)
+		res, err := json.Marshal(attempt.Result{Status: "exited", Commands: []attempt.CommandResult{{Label: "claude"}}, StartedAt: time.Now(), EndedAt: time.Now()})
+		return errors.Join(err, os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "spec.json"), []byte("{}"), 0o600),
+			os.WriteFile(filepath.Join(dir, "0.out"), []byte(`{"type":"result","subtype":"success","session_id":"old","structured_output":{"reply":"前の版の応答","draft":{"title":"下書き","body":"本文"}}}`), 0o600),
+			os.WriteFile(filepath.Join(dir, "result.json"), res, 0o600))
+	})
+	s := a.until("前の版の応答", func(s state) bool { return len(s.Messages) == 4 && s.Messages[2].Status != "pending" })
+	if m := s.Messages[3]; s.Messages[2].Status != "answered" || m.Text != "前の版の応答" || m.Draft == nil || m.Draft.Title != "下書き" {
+		t.Errorf("回収した相談 = %+v", s.Messages[2:])
+	}
+	if n := len(talks(t, bin, "say")); n != 1 || len(s.Requests) != 0 {
+		t.Errorf("発言をやり直した: %d 回", n)
+	}
 }
 
 // 応答の途中でハーネスが終わっても、届いた発言を送り直さない。次の発言は同じ会話の続きになる。
