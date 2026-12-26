@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { answers, condition, conversationOf, type Drafts, gather, type Keys, keyFor, latest, place, sent, successor, unanswered, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, gather, type Keys, keyFor, latest, place, resume, sent, successor, unanswered, write } from "./conversation.ts";
 import type { Conversation, Message, State } from "./model.ts";
 
 const c = (v: Partial<Conversation>) => ({ id: "M-1", kind: "", targetId: "", pending: false, past: false, alive: false, lost: "", ask: null, ...v }) as Conversation;
@@ -84,6 +84,25 @@ test("やり直せるのは、応答の無い最後の発言だけ", () => {
   expect(unanswered([m({}), failed])).toBe(failed);
   expect(unanswered([failed, m({ id: "M-3", status: "pending" })])).toBeUndefined();
   expect(unanswered([])).toBeUndefined();
+});
+
+test("応答を待つ間に送った発言が失敗したら、先の発言への質問・答え・応答が後ろに並んでいてもやり直せる", () => {
+  const failed = m({ id: "M-2", status: "failed", cause: "session" });
+  const reply = m({ id: "M-3", role: "ai", status: "" });
+  expect(unanswered([m({}), failed, reply])).toBe(failed);
+  const answered = [reply, m({ id: "M-4", answer: true }), m({ id: "M-5", role: "ai", status: "" })];
+  expect(unanswered([m({}), failed, ...answered])).toBe(failed);
+  expect(unanswered([failed, ...answered, m({ id: "M-6" })])).toBeUndefined();
+});
+
+test("受け付けられた会話は、一覧に出るまでの間も続ける", () => {
+  const on = { kind: "", id: "" };
+  const old = { conversations: [c({ id: "M-1" })] } as State;
+  const begun = new Map([[place("", on), "M-3"]]);
+  expect(resume(old, on, begun)).toBe("M-3");
+  expect(resume(old, { kind: "request", id: "R-1" }, begun)).toBe("");
+  expect(resume({ conversations: [c({ id: "M-5" }), c({ id: "M-3" })] } as State, on, begun)).toBe("M-5");
+  expect(resume(old, on, new Map())).toBe("M-1");
 });
 
 test("質問には、全部に答えてから送る", () => {

@@ -295,6 +295,41 @@ func TestLostConversationIsNotReplaced(t *testing.T) {
 	})
 }
 
+// 応答を待つ間に送った発言が再開に失敗しても、その発言をやり直せる。記録では、先の発言への応答が後ろに並ぶ。
+func TestLostWhileWaitingCanBeRedone(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, args := stubs(t)
+		a := start(t, args...)
+		a.advisor(cli)
+		first := a.say(h{"text": "[[遅い]] 一つ目"})
+		a.until("発言", func(state) bool { return len(talks(t, bin, "say")) == 1 })
+		next := a.say(h{"conversationId": first.ConversationID, "text": "二つ目"})
+		must(t, a.cmd.Process.Signal(os.Interrupt)) // 応答の後に休止する
+		_ = a.cmd.Wait()
+		a.cmd = nil
+		for end := time.Now().Add(15 * time.Second); len(talks(t, bin, "exit")) == 0; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("応答の後に休止しない")
+			}
+		}
+		must(t, os.Remove(filepath.Join(bin, "sessions", talks(t, bin, "launch")[0].Session+".json")))
+		a.serve()
+		said, _ := a.heard(next.ID)
+		if said.Status != "failed" || said.Cause != domain.CauseSession || a.chat(first.ConversationID).Lost == "" {
+			t.Fatalf("再開できない発言 = %+v", said)
+		}
+		if ms := a.state().Messages; len(ms) != 3 || ms[1].ID != next.ID || ms[2].Role != "ai" || ms[0].Status != "answered" {
+			t.Errorf("履歴の順 = %+v", ms)
+		}
+		redo := h{"key": "anew-" + next.ID, "new": true, "text": "二つ目"}
+		one, reply := a.talk(redo)
+		if two := a.say(redo); two.ID != one.ID || one.ConversationID == first.ConversationID || reply.Text != "条件: 二つ目 / 発言 1 件" || len(talks(t, bin, "say")) != 2 {
+			t.Errorf("やり直し = %+v %+v %q", one, two, reply.Text)
+		}
+	})
+}
+
 // patch は、再開の情報の一部だけを書き換える。
 func patch(change h) func(dir string) error {
 	return func(dir string) error {
@@ -798,7 +833,7 @@ func TestRecordedAnswerSurvivesCrash(t *testing.T) {
 			a.advisor(cli)
 			r := a.say(h{"text": map[bool]string{false: "[[確認]]", true: "[[取り下げ]]"}[withdrawn]})
 			ask := a.waitChat("質問", r.ConversationID, func(c chat) bool { return c.Ask != nil }).Ask
-			reply := domain.Message{Role: "user", ConversationID: r.ConversationID, Text: "甲", Status: "answered"}
+			reply := domain.Message{Role: "user", ConversationID: r.ConversationID, Text: "甲", Status: "answered", Answer: true}
 			a.edit(func(tx *store.Tx) error { // 記録だけが済み、まだ渡していない状態
 				runs, err := store.List[domain.Run](tx)
 				if err != nil {

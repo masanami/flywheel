@@ -112,7 +112,7 @@ func chats(ms []domain.Message) []Chat {
 			c = &Chat{ID: id, Kind: m.Kind, TargetID: m.TargetID, Title: title, Past: past}
 			byID[id] = c
 		}
-		if m.Role == "user" {
+		if m.Role == "user" && !m.Answer {
 			c.Broken = ""
 			if m.Cause == domain.CauseSession {
 				c.Broken = m.Reason

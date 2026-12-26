@@ -114,6 +114,7 @@ export type Message = {
   cause?: string;
   reason?: string;
   conversationId?: string;
+  answer?: boolean; // 質問への答え
   carry?: boolean; // 会話を分ける前の相談を引き継いで始めた、最初の発言
   at: number;
 };
@@ -306,7 +307,10 @@ export async function call<T>(key: string, path: string, body?: unknown, tag?: s
   if (tag) headers["If-None-Match"] = tag;
   const r = await fetch(path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 304) return { value: null, tag: tag || "" };
-  const v = await r.json().catch(() => ({}));
+  const v = await r.json().catch(() => {
+    if (r.ok) throw new Error("応答を最後まで受け取れませんでした"); // 受け付けられたかは、同じ鍵で送り直せば分かる
+    return {};
+  });
   if (r.status === 401) throw new Denied(v.error);
   if (!r.ok) throw new Error(v.error || `操作に失敗しました（${r.status}）`);
   return { value: v as T, tag: r.headers.get("ETag") || "" };

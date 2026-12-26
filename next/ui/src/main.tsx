@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
-import type { Drafts, Form, Keys } from "./conversation.ts";
+import type { Begun, Drafts, Form, Keys } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
@@ -48,7 +48,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const [draft, setDraft] = useState<Draft>();
   const [target, setTarget] = useState<Target | null>(null);
   const [drafts, edit] = useState<Drafts>(new Map());
-  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>() });
+  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), begun: new Map() as Begun });
   const tag = useRef("");
   const lock = useRef(false);
 

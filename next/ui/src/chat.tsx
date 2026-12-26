@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./art.tsx";
-import { answers, condition, conversationOf, type Drafts, type Form, gather, type Keys, keyFor, latest, place, sent, successor, topic, unanswered, write } from "./conversation.ts";
+import { answers, type Begun, condition, conversationOf, type Drafts, type Form, gather, type Keys, keyFor, place, resume, sent, successor, topic, unanswered, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Conversation, Ctx, Draft, Target } from "./model.ts";
 import { Status } from "./parts.tsx";
@@ -8,20 +8,21 @@ import { Status } from "./parts.tsx";
 type Panel = Omit<Ctx, "consult">;
 
 // Memo は、画面を閉じても残す、書きかけの内容と操作の鍵。
-export type Memo = { drafts: Drafts; edit: (fn: (d: Drafts) => Drafts) => void; keys: Keys; forms: Map<string, Form> };
+export type Memo = { drafts: Drafts; edit: (fn: (d: Drafts) => Drafts) => void; keys: Keys; forms: Map<string, Form>; begun: Begun };
 
 export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { target: Target; close: () => void; draft: (d: Draft) => void; memo: Memo }) {
-  const [chosen, choose] = useState(() => latest(s, target)); // 空文字は、これから始める会話
+  // いまの会話と、その話題。空文字は、これから始める会話。受け付けられた会話は、一覧に出る前でもそのまま続ける。
+  const [{ id: chosen, on: asked }, choose] = useState(() => ({ id: resume(s, target, memo.begun), on: target }));
   const [listing, list] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const chat = s.conversations.find((c) => c.id === chosen);
-  const on: Target = chat ? { kind: chat.kind, id: chat.targetId } : target;
+  const on: Target = chat ? { kind: chat.kind, id: chat.targetId } : asked;
   const messages = chat ? s.messages.filter((m) => conversationOf(m) === chat.id) : [];
   const waiting = messages.find((m) => m.status === "pending");
   const wait = waiting && s.activities.find((r) => r.messageId === waiting.id)?.wait;
   const failed = unanswered(messages);
   const next = chat ? successor(s, chat) : "";
-  const at = place(chat ? chosen : "", on);
+  const at = place(chosen, on);
   const text = memo.drafts.get(at) || "";
   const here = useRef(at); // いま開いている会話。送った後に、待つ間の切り替えを見分ける
   here.current = at;
@@ -35,13 +36,17 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   }, [messages.length, chosen, listing, chat?.ask?.id]);
 
   function open(id: string) {
-    choose(id);
+    choose({ id, on: target });
     list(false);
   }
-  // 受け付けを待つ間に別の会話へ移っていたら、そのままにする。
-  const follow = (id?: string) => id && here.current === at && choose(id);
+  // 受け付けられた発言の会話を続ける。待つ間に別の会話へ移っていたら、そのままにする。
+  function follow(id?: string) {
+    if (!id) return;
+    memo.begun.set(place("", on), id);
+    if (here.current === at) choose({ id, on });
+  }
   async function ask() {
-    const what = { action: "consult", ...(chat ? { conversationId: chat.id } : { kind: on.kind, targetId: on.id, new: true }), text };
+    const what = { action: "consult", ...(chosen ? { conversationId: chosen } : { kind: on.kind, targetId: on.id, new: true }), text };
     const body = JSON.stringify(what);
     const r = await send({ key: keyFor(memo.keys, at, body), ...what });
     if (!r) return;
@@ -72,7 +77,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
           <Icon name="layers" size={15} />
           会話の一覧（{s.conversations.length}）
         </button>
-        <button type="button" className="link" disabled={!chat && !listing} onClick={() => open("")}>
+        <button type="button" className="link" disabled={!chosen && !listing} onClick={() => open("")}>
           <Icon name="plus" size={15} />
           新しい会話
         </button>
@@ -92,7 +97,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
       ) : (
         <>
           <p className="note">
-            {chat ? `会話: ${chat.title}` : "新しい会話"}
+            {chat ? `会話: ${chat.title}` : chosen ? "会話: 始めた会話を読み込んでいます…" : "新しい会話"}
             {"\n"}話題: {topic(s, on)}
             {"\n"}相談しても、仕事の開始・承認・公開は行われません。
           </p>
@@ -103,7 +108,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
             </button>
           )}
           <div className="messages stack" aria-live="polite">
-            {!messages.length && <p className="sub plain">状況、選択肢の違い、次に頼むことなどを聞けます。前の会話の続きは「会話の一覧」から選べます。</p>}
+            {!chosen && <p className="sub plain">状況、選択肢の違い、次に頼むことなどを聞けます。前の会話の続きは「会話の一覧」から選べます。</p>}
             {messages.map((m) => (
               <div key={m.id} className={m.role}>
                 <span className="sub">{m.role === "user" ? "あなた" : s.workspace.demo ? "試験用の代役" : "Flywheel"}</span>
@@ -119,6 +124,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
             ))}
             {failed && !next && (
               <div className="actions" role="alert">
+                {failed !== messages.at(-1) && <span className="sub">応答の無い発言: {failed.text}</span>}
                 {failed.cause === "session" && <span className="sub">新しい会話には、これまでのやり取りは引き継がれません。</span>}
                 <button type="button" className={failed.cause === "session" ? "primary" : ""} disabled={busy} onClick={() => redo(true)}>
                   新しい会話でやり直す

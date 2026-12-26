@@ -8,6 +8,15 @@ export const about = (c: Conversation, t: Target) => c.kind === t.kind && c.targ
 // 話題から相談を開いたときの会話。続きがあれば最後の会話、無ければ新しい会話（空文字）。
 export const latest = (s: State, t: Target) => s.conversations.find((c) => about(c, t))?.id || "";
 
+// 話題ごとの、最後に発言を受け付けられた会話。状態を読み直せないうちは一覧に無いことがあるので、別に覚えておく。
+export type Begun = Map<string, string>;
+
+// 相談を開いたときに続ける会話。受け付けられたのに一覧に無い会話があれば、それを続ける。
+export function resume(s: State, t: Target, begun: Begun): string {
+  const id = begun.get(place("", t));
+  return id && !s.conversations.some((c) => c.id === id) ? id : latest(s, t);
+}
+
 // 会話を分ける前の相談を引き継いだ会話。無ければ空文字。同じ話題でも、引き継いでいない会話は案内しない。
 export const successor = (s: State, c: Conversation) => (c.past && s.messages.find((m) => m.carry && about(c, { kind: m.kind, id: m.targetId }))?.conversationId) || "";
 
@@ -70,9 +79,10 @@ export function condition(c: Conversation): { value: string; text: string } {
 }
 
 // 最後の発言に応答が無ければ、その発言。やり直すかは利用者が決める。
+// 応答を待つ間にも次を話せるので、その後ろに、先の発言への質問・答え・応答が並ぶことがある。
 export function unanswered(messages: Message[]): Message | undefined {
-  const last = messages[messages.length - 1];
-  return last?.role === "user" && last.status === "failed" ? last : undefined;
+  const last = messages.filter((m) => m.role === "user" && !m.answer).at(-1);
+  return last?.status === "failed" ? last : undefined;
 }
 
 // 選んだ項目と自由な答えを、質問ごとの 1 つの答えにまとめる。答えの無い質問があれば undefined。

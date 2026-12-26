@@ -413,7 +413,8 @@ type Message struct {
 
 	// ConversationID は、会話の最初の発言の ID。空なら、会話を分ける前の版の相談で、ハーネスの会話には結び付いていない。
 	ConversationID string `json:"conversationId,omitempty"`
-	Carry          bool   `json:"carry,omitempty"` // 会話の最初の発言で、分ける前の相談を引き継ぐ
+	Carry          bool   `json:"carry,omitempty"`  // 会話の最初の発言で、分ける前の相談を引き継ぐ
+	Answer         bool   `json:"answer,omitempty"` // 応答の途中の質問への答え。新しい発言ではない
 }
 
 // 応答を得られなかった理由の種類。

@@ -469,7 +469,7 @@ func (e *Engine) ReplyAsk(key, conversation, id string, answers map[string]strin
 		}
 		// 後から会話を読み返せるように、問いと答えも発言として残す。
 		q := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: asked, At: t.Now()}
-		r := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "user", Text: said, Status: "answered", At: t.Now()}
+		r := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "user", Answer: true, Text: said, Status: "answered", At: t.Now()}
 		if err := errors.Join(store.Insert(t, &q), store.Insert(t, &r)); err != nil {
 			return err
 		}
