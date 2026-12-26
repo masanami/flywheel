@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./art.tsx";
-import { answers, condition, conversationOf, latest, topic, unanswered } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, type Form, type Keys, keyFor, latest, place, sent, successor, topic, unanswered, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Conversation, Ctx, Draft, Target } from "./model.ts";
 import { Status } from "./parts.tsx";
 
 type Panel = Omit<Ctx, "consult">;
 
-export function Chat({ s, send, busy, target, close, draft }: Panel & { target: Target; close: () => void; draft: (d: Draft) => void }) {
+// Memo は、画面を閉じても残す、書きかけの内容と操作の鍵。
+export type Memo = { drafts: Drafts; edit: (fn: (d: Drafts) => Drafts) => void; keys: Keys; forms: Map<string, Form> };
+
+export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { target: Target; close: () => void; draft: (d: Draft) => void; memo: Memo }) {
   const [chosen, choose] = useState(() => latest(s, target)); // 空文字は、これから始める会話
   const [listing, list] = useState(false);
-  const [text, setText] = useState("");
-  const attempt = useRef({ body: "", key: "" });
   const end = useRef<HTMLDivElement>(null);
   const chat = s.conversations.find((c) => c.id === chosen);
   const on: Target = chat ? { kind: chat.kind, id: chat.targetId } : target;
@@ -19,8 +20,11 @@ export function Chat({ s, send, busy, target, close, draft }: Panel & { target: 
   const waiting = messages.find((m) => m.status === "pending");
   const wait = waiting && s.activities.find((r) => r.messageId === waiting.id)?.wait;
   const failed = unanswered(messages);
-  const next = chat?.past ? latest(s, on) : "";
-  const replaced = !!next && next !== chosen;
+  const next = chat ? successor(s, chat) : "";
+  const at = place(chat ? chosen : "", on);
+  const text = memo.drafts.get(at) || "";
+  const here = useRef(at); // いま開いている会話。送った後に、待つ間の切り替えを見分ける
+  here.current = at;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 発言や質問が増えたとき、会話を選び直したときに末尾へ動かす
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
@@ -30,23 +34,22 @@ export function Chat({ s, send, busy, target, close, draft }: Panel & { target: 
     choose(id);
     list(false);
   }
+  // 受け付けを待つ間に別の会話へ移っていたら、そのままにする。
+  const follow = (id?: string) => id && here.current === at && choose(id);
   async function ask() {
-    const where = !chat ? { kind: on.kind, targetId: on.id, new: true } : chat.past ? { kind: on.kind, targetId: on.id } : { conversationId: chat.id };
-    const what = { action: "consult", ...where, text };
-    // 届いたか分からずに送り直しても、同じ発言は 1 度だけ効く。
+    const what = { action: "consult", ...(chat ? { conversationId: chat.id } : { kind: on.kind, targetId: on.id, new: true }), text };
     const body = JSON.stringify(what);
-    if (attempt.current.body !== body) attempt.current = { body, key: crypto.randomUUID() };
-    const r = await send({ key: attempt.current.key, ...what });
+    const r = await send({ key: keyFor(memo.keys, at, body), ...what });
     if (!r) return;
-    attempt.current = { body: "", key: "" };
-    setText("");
-    if (r.conversationId) choose(r.conversationId);
+    memo.keys.delete(at);
+    memo.edit((d) => sent(d, at, text));
+    follow(r.conversationId);
   }
   async function redo(fresh: boolean) {
     if (!failed) return;
     const where = fresh ? { kind: on.kind, targetId: on.id, new: true } : { conversationId: chosen };
     const r = await send({ key: `${fresh ? "anew" : "again"}-${failed.id}`, action: "consult", ...where, text: failed.text });
-    if (r?.conversationId) choose(r.conversationId);
+    follow(r?.conversationId);
   }
 
   return (
@@ -101,7 +104,7 @@ export function Chat({ s, send, busy, target, close, draft }: Panel & { target: 
               <div key={m.id} className={m.role}>
                 <span className="sub">{m.role === "user" ? "あなた" : s.workspace.demo ? "試験用の代役" : "Flywheel"}</span>
                 <p className="pre">{m.text}</p>
-                {m.status === "failed" && <span className="sub">{m.reason || "応答を得られませんでした。"}</span>}
+                {(m.reason || m.status === "failed") && <span className="sub">{m.reason || "応答を得られませんでした。"}</span>}
                 {m.draft && (
                   <button type="button" onClick={() => m.draft && draft(m.draft)}>
                     <Icon name="edit" size={15} />
@@ -122,10 +125,10 @@ export function Chat({ s, send, busy, target, close, draft }: Panel & { target: 
               </div>
             )}
             {waiting && !chat?.ask && <span className="sub">{wait || chat?.wait || "考えています…"}</span>}
-            {chat?.ask && <AskForm key={chat.ask.id} chat={chat} send={send} busy={busy} />}
+            {chat?.ask && <AskForm key={chat.ask.id} chat={chat} send={send} busy={busy} memo={memo} />}
             <div ref={end} />
           </div>
-          {replaced ? (
+          {next ? (
             <div className="actions">
               <span className="sub">会話を分ける前の相談です。続きは新しい会話に引き継いでいます。</span>
               <button type="button" onClick={() => open(next)}>
@@ -137,7 +140,7 @@ export function Chat({ s, send, busy, target, close, draft }: Panel & { target: 
               <form onSubmit={(e) => { e.preventDefault(); ask(); }}>
                 <label>
                   相談の内容
-                  <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} />
+                  <textarea rows={3} value={text} onChange={(e) => { const v = e.target.value; memo.edit((d) => write(d, at, v)); }} />
                 </label>
                 <div className="spread top">
                   <span className="sub">{chat ? hint(chat) : ""}</span>
@@ -166,13 +169,18 @@ function Condition({ c }: { c: Conversation }) {
   return value ? <Status value={value} text={text} /> : <span className="sub">{text}</span>;
 }
 
-function AskForm({ chat, send, busy }: { chat: Conversation } & Pick<Panel, "send" | "busy">) {
-  const [picked, pick] = useState(new Map<string, string[]>());
-  const [other, setOther] = useState(new Map<string, string>());
+function AskForm({ chat, send, busy, memo }: { chat: Conversation; memo: Memo } & Pick<Panel, "send" | "busy">) {
+  const kept = memo.forms.get(chat.ask?.id || "");
+  const [picked, pick] = useState(kept?.picked || new Map<string, string[]>());
+  const [other, setOther] = useState(kept?.other || new Map<string, string>());
   const ask = chat.ask;
   if (!ask) return null;
+  memo.forms.set(ask.id, { picked, other });
   const ready = answers(ask.questions, picked, other);
-  const reply = (v: Record<string, string> | null) => send({ action: "consult-answer", conversationId: chat.id, id: ask.id, answers: v });
+  const reply = (v: Record<string, string> | null) => {
+    const what = { action: "consult-answer", conversationId: chat.id, id: ask.id, answers: v };
+    return send({ key: keyFor(memo.keys, ask.id, JSON.stringify(what)), ...what });
+  };
   const choose = (key: string, label: string, multi: boolean) => {
     const now = picked.get(key) || [];
     pick(new Map(picked).set(key, !multi ? [label] : now.includes(label) ? now.filter((x) => x !== label) : [...now, label]));

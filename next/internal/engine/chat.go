@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,9 @@ import (
 
 func (e *Engine) chatDir(conversation string) string { return e.path("chats", conversation) }
 
+// chatName は、会話の最初の発言から決まる名前。ID は別のワークスペースと重なるので、発言した時刻も合わせる。
+func chatName(first domain.Message) string { return fmt.Sprintf("%s@%d", first.ID, first.At) }
+
 // chatRepo は会話の作業場所。続きを開くには同じ場所が要るので、発言ごとには作り直さない。
 func (e *Engine) chatRepo(conversation string) string { return e.path("work", conversation, "repo") }
 
@@ -38,26 +42,25 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 	if ahead {
 		return e.waiting(v, "", "前の発言への応答を待っています", 0)
 	}
-	if len(v.live()) == 0 {
-		if gone, err := e.lost(v); err != nil || gone {
-			return err
-		}
-		if err := talk.Want(e.chatDir(v.message.Thread())); err != nil {
-			return err
-		}
-	}
-	if v.run.MethodVersion == "" {
-		return e.pinChat(ctx, v)
-	}
 	if n := len(v.attempts); n > 0 {
 		switch a := v.attempts[n-1]; {
 		case a.Status == domain.AttemptLive:
-			return nil
+			return e.publish(a)
 		case a.Status == domain.AttemptOK:
 			return e.apply(v, a)
 		case a.ErrorKind != "interrupted": // 渡す前に管理側が終わったものだけは、まだ誰にも届いていない
 			return e.failChat(v, a)
 		}
+	}
+	// ここからは、まだ渡していない発言。
+	if gone, err := e.lost(v); err != nil || gone {
+		return err
+	}
+	if err := talk.Want(e.chatDir(v.message.Thread())); err != nil {
+		return err
+	}
+	if v.run.MethodVersion == "" {
+		return e.pinChat(ctx, v)
 	}
 	id := v.message.Thread()
 	s, err := talk.Load(e.chatDir(id))
@@ -93,7 +96,7 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 			cache := e.path("cache", "ai")
 			req := harness.Request{Harness: a.Harness, PrivateDir: e.Dir, Model: a.Model, Effort: a.Effort, Schema: schema("consult"), Access: "read",
 				WorkDir: e.chatRepo(id), ReadDirs: refPaths(e.refDirs(v.run.Refs)), WriteDirs: []string{cache}, Env: isolate.AIEnv(a.Harness, nil, cache, false), Config: cfg}
-			return talk.Deliver(e.Exe, e.chatDir(id), talk.Spec{Request: req, Method: v.run.Method, MethodVersion: v.run.MethodVersion, Refs: v.run.Refs,
+			return talk.Deliver(e.Exe, e.chatDir(id), talk.Spec{Conversation: chatName(v.first), Request: req, Method: v.run.Method, MethodVersion: v.run.MethodVersion, Refs: v.run.Refs,
 				Fleet: e.Machine.Home(), Slot: "chat", IdleMS: idle.Milliseconds(), SilenceMS: int64(minutes) * time.Minute.Milliseconds()}, *turn)
 		}})
 }
@@ -101,9 +104,6 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 // lost は、ハーネスに届いた会話なのに、再開に要る情報が残っていないか、この会話の記録と食い違うかを調べる。
 // 別の会話や新しい会話で黙って続けず、発言を渡す前に知らせて終わらせる。
 func (e *Engine) lost(v *view) (bool, error) {
-	if n := len(v.attempts); n > 0 && v.attempts[n-1].ErrorKind != "interrupted" {
-		return false, nil // もう渡した発言
-	}
 	id := v.message.Thread()
 	s, broken := talk.Load(e.chatDir(id))
 	why := ""
@@ -116,7 +116,7 @@ func (e *Engine) lost(v *view) (bool, error) {
 			return err
 		}
 		answered, reached := false, false
-		var with domain.Run // この会話で、最後に応答を得た実行と試行
+		var with domain.Run // この会話が保存されたと確かめた、最後の実行と試行。応答に失敗した発言も含む
 		var last domain.Attempt
 		for _, r := range runs {
 			if r.Kind != domain.KindConsult || r.ID == v.run.ID {
@@ -136,7 +136,7 @@ func (e *Engine) lost(v *view) (bool, error) {
 				return err
 			}
 			for _, a := range as {
-				if mine && a.Status == domain.AttemptOK {
+				if mine && a.SessionID != "" {
 					with, last = r, a
 				}
 				if !mine && s.Kept && a.SessionID == s.SessionID {
@@ -147,10 +147,10 @@ func (e *Engine) lost(v *view) (bool, error) {
 		switch {
 		case why != "":
 		case !s.Kept:
-			if answered || reached && s.Launches == 0 {
+			if answered || last.ID != "" || reached && s.Launches == 0 {
 				why = "再開に要る情報が残っていません"
 			}
-		case s.SessionID == "" || s.Conversation != id || last.ID != "" && (last.SessionID != s.SessionID || last.Harness != s.Harness || last.Model != s.Model || last.Effort != s.Effort ||
+		case s.SessionID == "" || s.Conversation != chatName(v.first) || last.ID != "" && (last.SessionID != s.SessionID || last.Harness != s.Harness || last.Model != s.Model || last.Effort != s.Effort ||
 			with.Method != s.Method || with.MethodVersion != s.MethodVersion):
 			why = "保存されていた情報が、この会話の記録と合いません"
 		default:
@@ -338,114 +338,94 @@ func (e *Engine) Chat(conversation string) (ChatState, error) {
 	if out.Alive, err = talk.Alive(dir); err != nil || !out.Alive {
 		return out, err
 	}
-	a, err := e.speaking(conversation)
-	if err != nil || a == nil {
+	var a *domain.Attempt
+	if err = e.Store.Read(func(t *store.Tx) error { a, err = speaking(t, conversation); return err }); err != nil || a == nil {
 		return out, err
 	}
 	out.Wait = talk.Waiting(e.path("attempts", a.ID))
 	out.Ask, err = talk.Asked(e.path("attempts", a.ID))
+	if out.Ask != nil && replied(*a, out.Ask.ID) {
+		out.Ask = nil // 答えは受け付けてある
+	}
 	return out, err
 }
 
 // speaking は、会話の応答中の試行。無ければ nil。
-func (e *Engine) speaking(conversation string) (found *domain.Attempt, err error) {
-	err = e.Store.Read(func(t *store.Tx) error {
-		runs, err := store.List[domain.Run](t)
+func speaking(t *store.Tx, conversation string) (*domain.Attempt, error) {
+	runs, err := store.List[domain.Run](t)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range runs {
+		if r.Kind != domain.KindConsult || !r.Active() {
+			continue
+		}
+		m, err := store.Get[domain.Message](t, r.MessageID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for _, r := range runs {
-			if r.Kind != domain.KindConsult || !r.Active() {
-				continue
-			}
-			m, err := store.Get[domain.Message](t, r.MessageID)
-			if err != nil {
-				return err
-			}
-			if m.Thread() != conversation {
-				continue
-			}
-			as, err := store.Under[domain.Attempt](t, r.ID)
-			if err != nil {
-				return err
-			}
-			for i := range as {
-				if as[i].Status == domain.AttemptLive {
-					found = &as[i]
-				}
+		if m.Thread() != conversation {
+			continue
+		}
+		as, err := store.Under[domain.Attempt](t, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range as {
+			if a.Status == domain.AttemptLive {
+				return &a, nil
 			}
 		}
-		return nil
-	})
-	return found, err
+	}
+	return nil, nil
+}
+
+func replied(a domain.Attempt, ask string) bool {
+	return slices.ContainsFunc(a.Replies, func(r domain.Reply) bool { return r.Ask == ask })
 }
 
 // ReplyAsk は、応答の途中の質問に答える。答えは会話だけに伝わり、仕事の承認にはならない。
 // answers が nil なら、答えずに続けさせる。
 // key は再送を見分ける値（任意）で、同じ答えの送り直しには前と同じ結果を返す。
+//
+// 答え・会話の履歴・操作の鍵を 1 つのトランザクションで残してから、ハーネスへ渡す。
+// 渡す前に管理側が終わっても、記録した答えは次の確認で publish が渡す。
 func (e *Engine) ReplyAsk(key, conversation, id string, answers map[string]string) (work.Result, error) {
 	raw, err := json.Marshal([]any{"consult-answer", conversation, id, answers})
 	if err != nil {
 		return work.Result{}, err
 	}
-	if key != "" {
-		before := ""
-		err := e.Store.Read(func(t *store.Tx) error {
-			req, res, err := t.Command(key)
-			if res != "" && req != string(raw) {
-				return &work.Error{Status: 409, Msg: "同じ鍵で別の操作を受けました"}
-			}
-			before = res
-			return err
-		})
-		if err != nil || before != "" {
-			return work.Result{OK: err == nil, Already: err == nil}, err
-		}
-	}
 	closed := &work.Error{Status: 409, Msg: talk.ErrAnswered.Error()}
-	a, err := e.speaking(conversation)
-	if err != nil {
-		return work.Result{}, err
-	}
-	if a == nil {
-		return work.Result{}, closed
-	}
-	dir := e.path("attempts", a.ID)
-	ask, err := talk.Asked(dir)
-	if err != nil {
-		return work.Result{}, err
-	}
-	if ask == nil || ask.ID != id {
-		return work.Result{}, closed
-	}
-	var asked, said strings.Builder
-	for _, q := range ask.Questions {
-		fmt.Fprintf(&asked, "%s\n", q.Text)
-		for _, o := range q.Options {
-			fmt.Fprintf(&asked, "- %s: %s\n", o.Label, o.Description)
+	var a *domain.Attempt
+	err = e.Store.Write(func(t *store.Tx) error {
+		if a = nil; key != "" {
+			if req, res, err := t.Command(key); err != nil {
+				return err
+			} else if res != "" && req != string(raw) {
+				return &work.Error{Status: 409, Msg: "同じ鍵で別の操作を受けました"}
+			} else if res != "" {
+				return nil
+			}
 		}
-		if answers == nil {
-			continue
+		now, err := speaking(t, conversation)
+		if err != nil {
+			return err
 		}
-		if strings.TrimSpace(answers[q.Key]) == "" {
-			return work.Result{}, &work.Error{Status: 400, Msg: "「" + q.Text + "」への答えがありません"}
+		if now == nil {
+			return closed
 		}
-		if len(answers) > len(ask.Questions) || len(answers[q.Key]) > 50_000 {
-			return work.Result{}, &work.Error{Status: 400, Msg: "答えの内容が正しくありません"}
+		ask, err := talk.Asked(e.path("attempts", now.ID))
+		if err != nil {
+			return err
 		}
-		fmt.Fprintf(&said, "%s\n", answers[q.Key])
-	}
-	if answers == nil {
-		said.WriteString("（答えずに続ける）")
-	}
-	if err := talk.Answer(dir, id, answers); errors.Is(err, talk.ErrAnswered) {
-		return work.Result{}, closed
-	} else if err != nil {
-		return work.Result{}, err
-	}
-	// 後から会話を読み返せるように、問いと答えも発言として残す。
-	return work.Result{OK: true}, e.Store.Write(func(t *store.Tx) error {
-		run, err := store.Get[domain.Run](t, a.RunID)
+		if ask == nil || ask.ID != id || replied(*now, id) {
+			return closed
+		}
+		asked, said, err := dialogue(ask, answers)
+		if err != nil {
+			return err
+		}
+		run, err := store.Get[domain.Run](t, now.RunID)
 		if err != nil {
 			return err
 		}
@@ -453,13 +433,86 @@ func (e *Engine) ReplyAsk(key, conversation, id string, answers map[string]strin
 		if err != nil {
 			return err
 		}
-		q := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: strings.TrimSpace(asked.String()), At: t.Now()}
-		r := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "user", Text: strings.TrimSpace(said.String()), Status: "answered", At: t.Now()}
-		if err := errors.Join(store.Insert(t, &q), store.Insert(t, &r)); err != nil || key == "" {
+		// 後から会話を読み返せるように、問いと答えも発言として残す。
+		q := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: asked, At: t.Now()}
+		r := domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "user", Text: said, Status: "answered", At: t.Now()}
+		if err := errors.Join(store.Insert(t, &q), store.Insert(t, &r)); err != nil {
 			return err
+		}
+		now.Replies = append(now.Replies, domain.Reply{Ask: id, Answers: answers, MessageID: r.ID})
+		if err := store.Update(t, now); err != nil {
+			return err
+		}
+		if a = now; key == "" {
+			return nil
 		}
 		return t.SetCommand(key, string(raw), `{"ok":true}`)
 	})
+	if err != nil {
+		return work.Result{}, err
+	}
+	if a == nil {
+		return work.Result{OK: true, Already: true}, nil
+	}
+	if err := e.publish(*a); err != nil { // 答えは受け付けた。次の確認で渡し直す
+		e.Log.Error("質問への答えを渡せません", "conversation", conversation, "err", err)
+	}
+	return work.Result{OK: true}, nil
+}
+
+// dialogue は、質問と答えを会話の履歴に残す文章にする。
+func dialogue(ask *harness.Ask, answers map[string]string) (asked, said string, err error) {
+	var q, r strings.Builder
+	for _, x := range ask.Questions {
+		fmt.Fprintf(&q, "%s\n", x.Text)
+		for _, o := range x.Options {
+			fmt.Fprintf(&q, "- %s: %s\n", o.Label, o.Description)
+		}
+		if answers == nil {
+			continue
+		}
+		if strings.TrimSpace(answers[x.Key]) == "" {
+			return "", "", &work.Error{Status: 400, Msg: "「" + x.Text + "」への答えがありません"}
+		}
+		if len(answers) > len(ask.Questions) || len(answers[x.Key]) > 50_000 {
+			return "", "", &work.Error{Status: 400, Msg: "答えの内容が正しくありません"}
+		}
+		fmt.Fprintf(&r, "%s\n", answers[x.Key])
+	}
+	if answers == nil {
+		r.WriteString("（答えずに続ける）")
+	}
+	return strings.TrimSpace(q.String()), strings.TrimSpace(r.String()), nil
+}
+
+// publish は、記録した答えのうち、質問がまだ待っているものをハーネスへ渡す。何度呼んでも 1 度だけ伝わる。
+func (e *Engine) publish(a domain.Attempt) error {
+	if len(a.Replies) == 0 {
+		return nil
+	}
+	last := a.Replies[len(a.Replies)-1] // 質問は同時に 1 つで、答えるまで次は出ない
+	if err := talk.Answer(e.path("attempts", a.ID), last.Ask, last.Answers); !errors.Is(err, talk.ErrAnswered) {
+		return err
+	}
+	return nil
+}
+
+// unused は、終わった試行で、ハーネスに伝わらなかった答えに印を付ける。
+func (e *Engine) unused(t *store.Tx, a domain.Attempt) error {
+	for _, r := range a.Replies {
+		if talk.Used(e.path("attempts", a.ID), r.Ask) {
+			continue
+		}
+		m, err := store.Get[domain.Message](t, r.MessageID)
+		if err != nil {
+			return err
+		}
+		m.Cause, m.Reason = domain.CauseUnused, "質問か応答が先に終わったため、この答えは伝わっていません。"
+		if err := store.Update(t, m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // chatOrphan は、番人の居なくなった会話の試行。残ったハーネスの応答は誰も受け取れないので、待たずに止める。

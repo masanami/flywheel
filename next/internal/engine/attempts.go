@@ -500,6 +500,12 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 		}
 		a.Status, a.Output, a.Text, a.ModelActual, a.CostUSD = domain.AttemptOK, o.Output, clip(o.Text, 20_000), o.ModelActual, o.CostUSD
 		a.SessionID = cmp.Or(o.SessionID, a.SessionID)
+		if a.SessionID == "" && v.run.Kind == domain.KindConsult && res.Status != "not_started" {
+			// 結果を残さずに終わった最初の発言。後で取り違えないよう、この会話に保存された識別子を記録する。
+			if s, err := talk.Load(e.chatDir(v.message.Thread())); err == nil && s.Kept && s.Conversation == chatName(v.first) {
+				a.SessionID = s.SessionID
+			}
+		}
 		if o.Usage != nil {
 			a.Usage = &domain.Usage{Input: o.Usage.InputTokens, Output: o.Usage.OutputTokens, CacheRead: o.Usage.CacheReadTokens, CacheWrite: o.Usage.CacheWriteTokens}
 		}
@@ -533,8 +539,8 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 		if err != nil || now.Status != domain.AttemptLive {
 			return err // すでに取り込んだ結果の再送
 		}
-		a.StopAt = now.StopAt
-		if err := store.Update(t, &a); err != nil {
+		a.StopAt, a.Replies = now.StopAt, now.Replies
+		if err := errors.Join(store.Update(t, &a), e.unused(t, a)); err != nil {
 			return err
 		}
 		if ev != nil {

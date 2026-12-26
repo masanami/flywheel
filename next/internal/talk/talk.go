@@ -41,6 +41,7 @@ const (
 	wantedFile  = "wanted"
 	inboxDir    = "inbox"
 	stderrFile  = "0.err"
+	aliveFile   = "alive-" // 起動ごとに、ハーネス自身が持つロック。番人が突然終わっても、残っている間は実行枠が空かない
 
 	askFile     = "ask.json"
 	answerFile  = "answer.json"
@@ -50,7 +51,7 @@ const (
 
 // Session は、会話を再開するための情報。
 type Session struct {
-	Conversation  string            `json:"conversation"` // この情報を持つ会話。別の会話の情報と取り違えない
+	Conversation  string            `json:"conversation"` // この情報を持つ会話（Spec と同じ値）。別の会話の情報と取り違えない
 	Harness       string            `json:"harness"`
 	Model         string            `json:"model"`
 	Effort        string            `json:"effort"`
@@ -67,7 +68,8 @@ type Session struct {
 
 // Spec は、プロセスを起動するときの内容。動いている間は変わらない。
 type Spec struct {
-	Request       harness.Request `json:"request"` // Env は番人の環境として渡し、ここには書かない
+	Conversation  string          `json:"conversation"` // ほかのワークスペースの会話とも重ならない名前
+	Request       harness.Request `json:"request"`      // Env は番人の環境として渡し、ここには書かない
 	Method        string          `json:"method"`
 	MethodVersion string          `json:"methodVersion"`
 	Refs          []domain.Ref    `json:"refs"`
@@ -220,6 +222,11 @@ type answer struct {
 
 // ErrAnswered は、質問がもう答えを待っていない。
 var ErrAnswered = errors.New("この質問は、もう答えを待っていません")
+
+// Used は、質問への答えをハーネスに伝えたか。伝える前に質問が終わった答えは使われない。
+func Used(attemptDir, id string) bool { return exists(attemptDir, usedFile(id)) }
+
+func usedFile(id string) string { return "answer-" + id + ".json" }
 
 // Answer は質問に 1 度だけ答える。
 func Answer(attemptDir, id string, answers map[string]string) error {

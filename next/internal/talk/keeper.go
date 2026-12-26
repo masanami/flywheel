@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -248,27 +249,39 @@ func (k *keeper) advance() {
 			_ = os.Remove(filepath.Join(t.Dir, waitFile))
 		}
 		t.lease, t.heard = l, k.now()
+		if k.c != nil {
+			if err := k.guard(); err != nil {
+				k.abort("other", err.Error())
+				return
+			}
+		}
 		if t.phase == waitResume {
 			t.phase = replying
 			if t.ask == nil { // 答える前に取り下げられた
 				k.thaw()
 				return
 			}
-			_ = os.Remove(filepath.Join(t.Dir, askFile))
-			_ = os.Remove(filepath.Join(t.Dir, answerFile))
-			if err := k.c.talk.Answer(t.asked, t.answer); err != nil {
+			// 答えを使ったことは、伝える前に残す。
+			err := errors.Join(os.Remove(filepath.Join(t.Dir, askFile)), os.Rename(filepath.Join(t.Dir, answerFile), filepath.Join(t.Dir, usedFile(t.ask.ID))))
+			if err == nil {
+				err = k.c.talk.Answer(t.asked, t.answer)
+			}
+			if t.ask = nil; err != nil {
 				k.abort("lost", err.Error())
 			}
-			t.ask = nil
 			return
 		}
-		if t.Session != "" && (!k.s.Kept || k.s.SessionID != t.Session) { // 渡された後に、再開に要る情報が変わった
+		if t.Session != "" && (!k.s.Kept || k.s.SessionID != t.Session) || k.s.Launches > 0 && k.s.Conversation != k.spec.Conversation { // 渡された後に、再開に要る情報が変わった
 			k.fail("session", "再開に要る情報が残っていません")
 			return
 		}
 		if k.c == nil {
 			if err := k.spawn(); err != nil {
 				k.abort("spawn", "ハーネスを起動できませんでした: "+err.Error())
+				return
+			}
+			if err := k.guard(); err != nil {
+				k.abort("other", err.Error())
 				return
 			}
 		}
@@ -295,6 +308,9 @@ func (k *keeper) advance() {
 		}
 	}
 }
+
+// guard は、いまの実行枠をハーネスにも結び付ける。発言や答えを伝える前に行う。
+func (k *keeper) guard() error { return k.t.lease.Guard(k.c.alive) }
 
 // acquire は実行枠を取る。まだ送っていない発言は、待つ間に分かった利用制限が解けるまで送らない。
 func (k *keeper) acquire(t *current) (*resource.Lease, string, error) {
@@ -401,7 +417,9 @@ func (k *keeper) end(status string, o harness.Outcome) {
 	t := k.t
 	k.t = nil
 	k.thaw()
-	o.SessionID = k.s.SessionID
+	if o.SessionID = ""; k.s.Kept || o.Error == nil { // 保存された会話の識別子だけを、発言の記録に残す
+		o.SessionID = k.s.SessionID
+	}
 	if f := o.Error; f != nil && t.phase <= opening && !slices.Contains([]string{"session", "usage_limit", "auth"}, f.Kind) {
 		f.Kind = "spawn" // まだ送っていない。届いたかもしれない失敗と分ける
 	}
@@ -432,13 +450,15 @@ func (k *keeper) end(status string, o harness.Outcome) {
 
 func (t *current) free() {
 	if t.lease != nil {
-		_ = t.lease.Close()
+		if err := t.lease.Release(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		t.lease = nil
 	}
 }
 
 func (k *keeper) save() error {
-	k.s.Conversation = filepath.Base(k.conv)
+	k.s.Conversation = k.spec.Conversation
 	return write(filepath.Join(k.conv, sessionFile), k.s)
 }
 
@@ -454,6 +474,7 @@ type child struct {
 	queue  chan []byte
 	quit   chan struct{}
 	errs   string
+	alive  string // ハーネスが動く間ロックされているファイル
 }
 
 // Write はハーネスへの 1 行を預ける。相手が読まなくても、番人は止まらない。
@@ -508,7 +529,8 @@ func (k *keeper) spawn() error {
 	if err := k.save(); err != nil {
 		return err
 	}
-	c := &child{lines: make(chan []byte), queue: make(chan []byte, 64), quit: make(chan struct{}), errs: filepath.Join(k.dir, stderrFile)}
+	c := &child{lines: make(chan []byte), queue: make(chan []byte, 64), quit: make(chan struct{}), errs: filepath.Join(k.dir, stderrFile),
+		alive: filepath.Join(k.dir, aliveFile+strconv.Itoa(k.s.Launches))}
 	stderr, err := os.OpenFile(c.errs, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -527,6 +549,13 @@ func (k *keeper) spawn() error {
 	defer func() { _ = outW.Close() }()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = req.WorkDir, env, inR, outW, stderr
+	alive, err := lock(c.alive)
+	if err != nil {
+		_, _ = inW.Close(), outR.Close()
+		return err
+	}
+	defer func() { _ = alive.Close() }() // 渡した子だけが持ち続ける
+	cmd.ExtraFiles = []*os.File{alive}
 	if c.group, err = attempt.Spawn(cmd); err != nil {
 		_, _ = inW.Close(), outR.Close()
 		return err

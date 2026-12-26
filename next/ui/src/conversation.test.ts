@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { answers, condition, conversationOf, latest, unanswered } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, type Keys, keyFor, latest, place, sent, successor, unanswered, write } from "./conversation.ts";
 import type { Conversation, Message, State } from "./model.ts";
 
 const c = (v: Partial<Conversation>) => ({ id: "M-1", kind: "", targetId: "", pending: false, past: false, alive: false, lost: "", ask: null, ...v }) as Conversation;
@@ -15,6 +15,38 @@ test("話題から開くと、その話題の最後の会話を選び、別の�
 test("前の版の相談を、いまの会話に混ぜない", () => {
   expect(conversationOf(m({}))).toBe("past::");
   expect(conversationOf(m({ conversationId: "M-3" }))).toBe("M-3");
+});
+
+test("前の版の相談の続きには、それを引き継いだ会話だけを案内する", () => {
+  const past = c({ id: "past:request:R-1", kind: "request", targetId: "R-1", past: true });
+  const on = { kind: "request", targetId: "R-1" };
+  const s = (messages: Message[]) => ({ conversations: [c({ id: "M-7", ...on }), past], messages }) as State;
+  const unrelated = [m({ ...on }), m({ id: "M-7", conversationId: "M-7", ...on }), m({ id: "M-9", conversationId: "M-9", carry: true })];
+  expect(successor(s(unrelated), past)).toBe("");
+  const carried = [...unrelated, m({ id: "M-5", conversationId: "M-5", carry: true, ...on })];
+  expect(successor(s(carried), past)).toBe("M-5");
+  expect(successor(s(carried), c({ id: "M-7", ...on }))).toBe("");
+});
+
+test("書きかけの文章は会話ごとに残り、送った会話の、変えていない文章だけを消す", () => {
+  const t = { kind: "", id: "" };
+  const a = place("M-1", t);
+  const fresh = place("", t);
+  expect(new Set([a, fresh, place("", { kind: "issue", id: "I-1" })]).size).toBe(3);
+  let d: Drafts = write(write(new Map(), a, "A への発言"), fresh, "新しい話");
+  d = sent(d, a, "A への発言"); // 待つ間に別の会話を書いていても、そちらは残る
+  expect([d.get(a), d.get(fresh)]).toEqual(["", "新しい話"]);
+  d = sent(write(d, a, "書き足した"), a, "A への発言");
+  expect(d.get(a)).toBe("書き足した");
+});
+
+test("届いたか分からない発言は、別の会話で話した後でも同じ鍵で送り直す", () => {
+  const keys: Keys = new Map();
+  const one = keyFor(keys, "M-1", "はい");
+  expect(keyFor(keys, "M-2", "はい")).not.toBe(one);
+  expect(keyFor(keys, "M-1", "はい")).toBe(one);
+  keyFor(keys, "M-1", "次の話"); // 違う発言を挟んだ同じ文章は、新しい発言
+  expect(keyFor(keys, "M-1", "はい")).not.toBe(one);
 });
 
 test("会話の状態を文字で区別する", () => {

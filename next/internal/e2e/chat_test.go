@@ -10,12 +10,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/masanami/flywheel/next/internal/attempt"
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/engine"
+	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/store"
 	"github.com/masanami/flywheel/next/internal/view"
 )
@@ -385,6 +388,234 @@ func TestConversationWithoutItsRecordIsNotReplaced(t *testing.T) {
 	})
 }
 
+// 初回の応答に失敗した会話でも、保存された識別子を記録と照合する。別のワークスペースの、同じ ID の会話の情報と入れ替わっても続けない。
+func TestConversationAfterFailedFirstReplyKeepsItsSession(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, args := stubs(t)
+		a, b := start(t, args...), start(t, args...)
+		var ids, sessions []string
+		for i, x := range []*app{a, b} {
+			x.advisor(cli)
+			for range 2 {
+				r := x.say(h{"new": true, "text": "[[落ちる]] 条件は" + []string{"青", "赤"}[i]})
+				if said, _ := x.heard(r.ID); said.Status != "failed" || said.Cause != domain.CauseUnsure {
+					t.Fatalf("初回 = %+v", said)
+				}
+				ids, sessions = append(ids, r.ConversationID), append(sessions, x.waitChat("休止", r.ConversationID, func(c chat) bool { return !c.Alive }).SessionID)
+			}
+		}
+		if ids[0] != ids[2] || ids[1] != ids[3] {
+			t.Fatalf("会話の ID = %v", ids)
+		}
+		other, err := os.ReadFile(filepath.Join(b.dir, "chats", ids[0], "session.json"))
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(a.dir, "chats", ids[0], "session.json"), other, 0o600))
+		a.edit(func(tx *store.Tx) error { // 試行に識別子が残らなかったときも、会話の名前で見分ける
+			runs, err := store.List[domain.Run](tx)
+			if err != nil {
+				return err
+			}
+			as, err := store.Under[domain.Attempt](tx, runs[0].ID)
+			if err != nil || len(as) != 1 || as[0].SessionID != sessions[0] {
+				return fmt.Errorf("試行 = %+v %w", as, err)
+			}
+			as[0].SessionID = ""
+			return store.Update(tx, &as[0])
+		})
+		must(t, patch(h{"sessionId": sessions[3]})(filepath.Join(a.dir, "chats", ids[1])))
+		before := len(talks(t, bin, "launch"))
+		for _, id := range ids[:2] {
+			if said, _ := a.heard(a.say(h{"conversationId": id, "text": "条件は？"}).ID); said.Status != "failed" || said.Cause != domain.CauseSession {
+				t.Errorf("入れ替わった会話 = %+v", said)
+			}
+		}
+		if n := len(talks(t, bin, "launch")); n != before {
+			t.Errorf("別の会話を開いた: %d → %d", before, n)
+		}
+		// 入れ替わっていない会話は、初回に失敗していても同じ識別子で続く。
+		if _, reply := b.talk(h{"conversationId": ids[0], "text": "続き"}); reply.Text != "条件: [[落ちる]] 条件は赤 / 発言 2 件" {
+			t.Errorf("続き = %q", reply.Text)
+		}
+	})
+}
+
+// 管理側が居ない間に終わった応答を後から受け取っても、休止までの時間は延びない。
+func TestCollectingReplyDoesNotDelaySleep(t *testing.T) {
+	t.Parallel()
+	bin, args := stubs(t)
+	const idle = 4 * time.Second
+	a := start(t, append(args, "--chat-idle", idle.String())...)
+	r := a.say(h{"text": "[[遅い]]"})
+	a.until("発言", func(state) bool { return len(talks(t, bin, "say")) == 1 })
+	a.kill()
+	var ended time.Time
+	for ended.IsZero() {
+		if m, _ := filepath.Glob(filepath.Join(a.dir, "attempts", "*", "result.json")); len(m) == 1 {
+			ended = time.Now()
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(idle * 5 / 8)
+	a.serve()
+	a.heard(r.ID)
+	for len(talks(t, bin, "exit")) == 0 {
+		time.Sleep(20 * time.Millisecond)
+		if d := time.Since(ended); d > idle*3/2 {
+			t.Fatalf("応答から %v を過ぎても休止しない", d)
+		}
+	}
+}
+
+// 番人が突然終わっても、残ったハーネスが止まるまで実行枠を空けない。
+func TestCrashedKeeperKeepsItsSlot(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, args := stubs(t)
+		a := start(t, args...)
+		a.advisor(cli)
+		a.do(h{"action": "slots", "slots": map[string]int{"chat": 1}})
+		first := a.say(h{"text": "[[居座る]]"})
+		a.until("処理", func(state) bool { return len(talks(t, bin, "work")) > 0 })
+		next := a.say(h{"new": true, "text": "別の会話"})
+		m := resource.New(filepath.Join(a.root, "fleet"))
+		a.edit(func(*store.Tx) error { // 管理側が居ない間に、番人だけを止める
+			files, err := filepath.Glob(filepath.Join(a.dir, "attempts", "*", "started.json"))
+			if err != nil || len(files) != 1 {
+				return fmt.Errorf("試行 = %v %w", files, err)
+			}
+			var x struct{ PID int }
+			raw, err := os.ReadFile(files[0])
+			if err = errors.Join(err, json.Unmarshal(raw, &x)); err != nil {
+				return err
+			}
+			if err := syscall.Kill(x.PID, syscall.SIGKILL); err != nil {
+				return err
+			}
+			time.Sleep(200 * time.Millisecond)
+			n := len(talks(t, bin, "work"))
+			for range 10 {
+				if l, _, err := m.Acquire("chat", "試験"); err != nil || l != nil {
+					return fmt.Errorf("処理が続くのに枠が空いた: %v", err)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if len(talks(t, bin, "work")) == n {
+				return errors.New("ハーネスが残っていない")
+			}
+			return nil
+		})
+		if said, _ := a.heard(first.ID); said.Status != "failed" || said.Cause != domain.CauseUnsure {
+			t.Errorf("途切れた発言 = %+v", said)
+		}
+		a.heard(next.ID)
+		says := 0
+		raw, err := os.ReadFile(filepath.Join(bin, "talks.jsonl"))
+		must(t, err)
+		for l := range strings.Lines(string(raw)) {
+			if strings.Contains(l, `"event": "say"`) {
+				says++
+			} else if says == 2 && strings.Contains(l, `"event": "work"`) {
+				t.Fatal("前の応答が動いている間に、次の発言を始めた")
+			}
+		}
+		if says != 2 {
+			t.Errorf("発言 %d 回", says)
+		}
+	})
+}
+
+// 同じ鍵で別の会話の質問へ同時に答えても、受け付けるのは 1 つだけ。断った答えは実行も記録もしない。
+func TestConversationAnswersShareNoKey(t *testing.T) {
+	t.Parallel()
+	_, args := stubs(t)
+	a := start(t, args...)
+	for i := range 3 {
+		var said []spoken
+		var asks []string
+		for range 2 {
+			r := a.say(h{"new": true, "text": "[[確認]]"})
+			c := a.waitChat("質問", r.ConversationID, func(c chat) bool { return c.Ask != nil })
+			said, asks = append(said, r), append(asks, c.Ask.ID)
+		}
+		body := func(n int, key string) h {
+			return h{"action": "consult-answer", "key": key, "conversationId": said[n].ConversationID, "id": asks[n], "answers": h{"どちらにしますか？": "甲"}}
+		}
+		var wg sync.WaitGroup
+		codes := make([]int, 2)
+		for n := range 2 {
+			wg.Go(func() { codes[n], _ = a.call("POST", "/api/action", body(n, fmt.Sprint("same", i)), nil) })
+		}
+		wg.Wait()
+		won := slices.Index(codes, 200)
+		if won < 0 || codes[1-won] != 409 {
+			t.Fatalf("結果 = %v", codes)
+		}
+		a.heard(said[won].ID)
+		time.Sleep(200 * time.Millisecond)
+		if c := a.chat(said[1-won].ConversationID); c.Ask == nil || c.Count != 1 {
+			t.Errorf("断った答えが効いた: %+v", c)
+		}
+		if c := a.chat(said[won].ConversationID); c.Count != 4 {
+			t.Errorf("履歴 = %+v", c)
+		}
+		a.do(body(1-won, ""))
+		a.heard(said[1-won].ID)
+	}
+}
+
+// 答えを記録した直後に管理側が突然終わっても、再起動の後に 1 度だけ伝える。先に質問が終わっていれば、伝わらなかったと残す。
+func TestRecordedAnswerSurvivesCrash(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		for _, withdrawn := range []bool{false, true} {
+			bin, args := stubs(t)
+			a := start(t, args...)
+			a.advisor(cli)
+			r := a.say(h{"text": map[bool]string{false: "[[確認]]", true: "[[取り下げ]]"}[withdrawn]})
+			ask := a.waitChat("質問", r.ConversationID, func(c chat) bool { return c.Ask != nil }).Ask
+			reply := domain.Message{Role: "user", ConversationID: r.ConversationID, Text: "甲", Status: "answered"}
+			a.edit(func(tx *store.Tx) error { // 記録だけが済み、まだ渡していない状態
+				runs, err := store.List[domain.Run](tx)
+				if err != nil {
+					return err
+				}
+				as, err := store.Under[domain.Attempt](tx, runs[0].ID)
+				if err != nil || len(as) != 1 {
+					return fmt.Errorf("試行 = %+v %w", as, err)
+				}
+				if reply.At = tx.Now(); withdrawn {
+					must(t, os.WriteFile(filepath.Join(bin, "withdraw"), nil, 0o600))
+					for file := filepath.Join(a.dir, "attempts", as[0].ID, "ask.json"); err == nil; time.Sleep(20 * time.Millisecond) {
+						_, err = os.Stat(file)
+					}
+				}
+				if err := store.Insert(tx, &reply); err != nil {
+					return err
+				}
+				as[0].Replies = []domain.Reply{{Ask: ask.ID, Answers: map[string]string{ask.Questions[0].Key: "甲"}, MessageID: reply.ID}}
+				return store.Update(tx, &as[0])
+			})
+			_, got := a.heard(r.ID)
+			cause := ""
+			if withdrawn {
+				cause = domain.CauseUnused
+			}
+			if withdrawn == strings.Contains(got.Text, "/ 答え 甲") {
+				t.Errorf("応答 = %q", got.Text)
+			}
+			for _, m := range a.state().Messages {
+				if m.ID == reply.ID && m.Cause != cause {
+					t.Errorf("答え = %+v", m)
+				}
+			}
+			if n := len(talks(t, bin, "say")); n != 1 {
+				t.Errorf("発言 %d 回", n)
+			}
+		}
+	})
+}
+
 // 前の質問への答えを送り直しても、後の質問の答えにはならない。ハーネスは質問の ID を使い回す。
 func TestConversationAnswersAreNotReused(t *testing.T) {
 	t.Parallel()
@@ -605,14 +836,25 @@ func TestOldConsultationsAreKept(t *testing.T) {
 	if l := a.chats(); len(l) != 1 || !l[0].Past || l[0].Count != 2 || l[0].ID != "past::" {
 		t.Fatalf("一覧 = %+v", l)
 	}
-	next, _ := a.talk(h{"text": "続き"})
-	a.talk(h{"conversationId": next.ConversationID, "text": "もう一つ"})
-	a.talk(h{"new": true, "text": "新しい話"})
+	// 先に同じ話題で無関係な会話を始めても、前の相談の続きは、引き継いだ会話だけで話す。
+	fresh, _ := a.talk(h{"new": true, "text": "新しい話"})
+	next, _ := a.talk(h{"conversationId": "past::", "text": "続き"})
+	again, _ := a.talk(h{"conversationId": "past::", "kind": "", "text": "もう一つ"})
+	if next.ConversationID == fresh.ConversationID || again.ConversationID != next.ConversationID {
+		t.Errorf("続ける会話 = %+v %+v %+v", fresh, next, again)
+	}
 	says := talks(t, bin, "say")
-	if !strings.Contains(says[0].Prompt, "昔の条件は緑") || strings.Contains(says[1].Prompt, "昔の条件") || strings.Contains(says[2].Prompt, "昔の条件") {
+	if strings.Contains(says[0].Prompt, "昔の条件") || !strings.Contains(says[1].Prompt, "昔の条件は緑") || strings.Contains(says[2].Prompt, "昔の条件") {
 		t.Errorf("引き継ぎ = %+v", says)
 	}
-	if s := a.state(); s.Messages[0].Text != "昔の条件は緑" || s.Messages[0].ConversationID != "" || len(s.Messages) != 8 || len(a.chats()) != 3 {
+	a.refused(h{"action": "consult", "conversationId": "past:improve:", "text": "x"}, 404)
+	a.refused(h{"action": "consult", "conversationId": "past::", "kind": "improve", "text": "x"}, 409)
+	a.refused(h{"action": "consult", "conversationId": "past::", "new": true, "text": "x"}, 400)
+	s := a.state()
+	if i := slices.IndexFunc(s.Messages, func(m domain.Message) bool { return m.Carry }); s.Messages[i].ConversationID != next.ConversationID {
+		t.Errorf("引き継いだ会話 = %+v", s.Messages[i])
+	}
+	if s.Messages[0].Text != "昔の条件は緑" || s.Messages[0].ConversationID != "" || len(s.Messages) != 8 || len(a.chats()) != 3 {
 		t.Errorf("前の相談が変わった: %+v", s.Messages)
 	}
 }

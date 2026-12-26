@@ -201,6 +201,7 @@ type view struct {
 	open     []domain.Decision
 	spent    []domain.Attempt // 要求全体の試行（上限の照合に使う）
 	message  domain.Message   // 相談の発言
+	first    domain.Message   // その会話の最初の発言
 }
 
 func (e *Engine) load(id string) (*view, error) {
@@ -253,6 +254,10 @@ func (v *view) read(t *store.Tx, id string) error {
 			return err
 		}
 		v.message = *m
+		if m, err = store.Get[domain.Message](t, m.Thread()); err != nil {
+			return err
+		}
+		v.first = *m
 	}
 	if v.run.MethodVersion != "" {
 		m, err := store.Get[domain.Method](t, v.run.MethodVersion)

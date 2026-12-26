@@ -114,6 +114,7 @@ export type Message = {
   cause?: string;
   reason?: string;
   conversationId?: string;
+  carry?: boolean; // 会話を分ける前の相談を引き継いで始めた、最初の発言
   at: number;
 };
 export type Question = { key: string; text: string; options: { label: string; description: string }[]; multi: boolean };

@@ -251,8 +251,16 @@ type Attempt struct {
 	Output      json.RawMessage `json:"output,omitempty"`
 	Text        string          `json:"text,omitempty"`
 	StopAt      int64           `json:"stopAt,omitempty"` // 停止を頼んだ時刻
+	Replies     []Reply         `json:"replies,omitempty"`
 	StartedAt   int64           `json:"startedAt"`
 	EndedAt     int64           `json:"endedAt,omitempty"`
+}
+
+// Reply は、応答の途中の質問に利用者が出した答え。ここに記録してから、応答中のハーネスへ渡す。
+type Reply struct {
+	Ask       string            `json:"ask"`
+	Answers   map[string]string `json:"answers"` // nil なら答えずに続ける
+	MessageID string            `json:"messageId"`
 }
 
 type Usage struct {
@@ -414,6 +422,7 @@ const (
 	CauseUnsent  = "unsent"  // 発言が届いていない
 	CauseRefused = "refused" // 利用上限やログインのため、断られた
 	CauseUnsure  = "unsure"  // 届いた可能性がある
+	CauseUnused  = "unused"  // 質問への答えを伝える前に、質問か応答が終わった
 )
 
 // Thread は、この発言を渡す会話の ID。

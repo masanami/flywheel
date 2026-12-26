@@ -79,6 +79,48 @@ func TestLastSlotGoesToOneAndIsRecoveredAfterKill(t *testing.T) {
 	}
 }
 
+// 枠を取った側が突然終わっても、結び付けたプロセスのロックが残る間は空かない。普通に返せば、プロセスが残っていても空く。
+func TestSlotFollowsItsGuard(t *testing.T) {
+	m := New(t.TempDir())
+	must(t, m.SetLimits(map[string]int{"chat": 1}))
+	path := filepath.Join(t.TempDir(), "alive")
+	alive, err := os.Create(path)
+	must(t, err)
+	must(t, flock(alive, syscall.LOCK_EX))
+	take := func() *Lease {
+		t.Helper()
+		l, _, err := m.Acquire("chat", "会話")
+		must(t, err)
+		return l
+	}
+	l := take()
+	must(t, l.Guard(path))
+	must(t, l.Release())
+	if l = take(); l == nil {
+		t.Fatal("返した枠が空かない")
+	}
+	must(t, l.Guard(path))
+	must(t, l.Close()) // 異常終了では、記録を直せずにロックだけが外れる
+	if take() != nil {
+		t.Fatal("動いているのに枠が空いた")
+	}
+	s, err := m.Slots()
+	must(t, err)
+	if i := slices.IndexFunc(s, func(x SlotState) bool { return x.Name == "chat" }); len(s[i].Holders) != 1 || s[i].Holders[0].Holder != "会話" || s[i].Holders[0].Guard != "" {
+		t.Fatalf("%+v", s)
+	}
+	must(t, alive.Close())
+	if l = take(); l == nil {
+		t.Fatal("終わったのに枠が空かない")
+	}
+	must(t, l.Guard(path))
+	must(t, l.Close())
+	must(t, os.Remove(path))
+	if take() == nil {
+		t.Fatal("記録だけが残った枠が空かない")
+	}
+}
+
 func TestUsageLimitExpires(t *testing.T) {
 	m := New(t.TempDir())
 	now := time.Now()

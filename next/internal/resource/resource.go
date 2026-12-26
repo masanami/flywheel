@@ -34,17 +34,38 @@ func New(home string) *Machine { return &Machine{home: home, now: time.Now} }
 func (m *Machine) Home() string { return m.home }
 
 // Lease は取った枠。ファイルを子へ渡して Close すると、子が終わるまで枠が残る。渡さずに Close すれば枠は空く。
-type Lease struct{ f *os.File }
+type Lease struct {
+	f     *os.File
+	path  string // 保有者の説明
+	owner Holder
+}
 
 func (l *Lease) File() *os.File { return l.f }
 
 // Close は自分の側だけを閉じる。渡した子が同じロックを持ち続けるので、放すことはしない。
 func (l *Lease) Close() error { return l.f.Close() }
 
-// Holder は枠の保有者の説明。枠が空いているかは、この記録ではなくロックで決まる。
+// Guard は、この枠を使って動く別のプロセスが持つロックを記す。枠を取った側が突然終わっても、
+// そのロックが放されるまで枠は空かない。動いているプロセスには枠のロックを後から渡せないので、こうして結び付ける。
+func (l *Lease) Guard(lock string) error {
+	l.owner.Guard = lock
+	return writeJSON(l.path, l.owner)
+}
+
+// Release は、結び付けたプロセスが動き続けていても枠を返す。
+func (l *Lease) Release() error {
+	var err error
+	if l.owner.Guard != "" {
+		err = l.Guard("")
+	}
+	return errors.Join(err, l.Close())
+}
+
+// Holder は枠の保有者の説明。枠が空いているかは、この記録の有無ではなく、枠と Guard のロックで決まる。
 type Holder struct {
 	Holder string    `json:"holder"`
 	Since  time.Time `json:"since"`
+	Guard  string    `json:"guard,omitempty"` // これもロックされている間は、枠を使っている
 }
 
 type SlotState struct {
@@ -109,11 +130,12 @@ func (m *Machine) Acquire(slot, holder string) (*Lease, string, error) {
 				}
 				return nil, "", err
 			}
-			if err := writeJSON(m.path(slot, i, ".json"), Holder{Holder: holder, Since: m.now().UTC()}); err != nil {
+			l := &Lease{f: f, path: m.path(slot, i, ".json"), owner: Holder{Holder: holder, Since: m.now().UTC()}}
+			if err := writeJSON(l.path, l.owner); err != nil {
 				_ = f.Close()
 				return nil, "", err
 			}
-			return &Lease{f: f}, "", nil
+			return l, "", nil
 		}
 	}
 	var who []string
@@ -191,25 +213,37 @@ func (m *Machine) scan(slot string) (map[int]Holder, error) {
 		if err != nil {
 			continue
 		}
-		f, err := os.Open(p)
+		used, err := locked(p)
 		if err != nil {
-			return nil, err
-		}
-		err = flock(f, syscall.LOCK_SH|syscall.LOCK_NB)
-		unlock(f)
-		if err == nil {
-			continue
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, err
 		}
 		var h Holder
 		if b, err := os.ReadFile(m.path(slot, i, ".json")); err == nil {
 			_ = json.Unmarshal(b, &h) // 説明が読めなくても、使用中であることは変わらない
 		}
-		held[i] = h
+		if !used && h.Guard != "" {
+			if used, err = locked(h.Guard); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+		}
+		if h.Guard = ""; used {
+			held[i] = h
+		}
 	}
 	return held, nil
+}
+
+func locked(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	err = flock(f, syscall.LOCK_SH|syscall.LOCK_NB)
+	unlock(f)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	return false, err
 }
 
 // ---- 利用制限 ----

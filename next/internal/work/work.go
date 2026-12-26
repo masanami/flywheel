@@ -69,7 +69,7 @@ type Action struct {
 	TargetID string `json:"targetId"`
 
 	// 受け付けた操作は、この形のまま再送と見比べる。後から足す項目は、使わないときに形を変えない。
-	ConversationID string `json:"conversationId,omitempty"` // 続ける会話。空なら、その話題の最後の会話
+	ConversationID string `json:"conversationId,omitempty"` // 続ける会話。空なら、その話題の最後の会話。past:<種類>:<対象> は、会話を分ける前の相談の続き
 	New            bool   `json:"new,omitempty"`            // 新しい会話で始める
 
 	Settings *domain.Settings `json:"settings"`
@@ -675,6 +675,29 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 		if a.New {
 			return Result{}, invalid("新しい会話には、続ける会話を指定できません")
 		}
+	}
+	if topic, ok := strings.CutPrefix(a.ConversationID, "past:"); ok {
+		// 会話を分ける前の相談の続き。引き継いだ会話があればそれを続け、無ければ引き継いで始める。
+		kind, target, _ := strings.Cut(topic, ":")
+		if (a.Kind != "" || a.TargetID != "") && (a.Kind != kind || a.TargetID != target) {
+			return Result{}, conflict("この会話は別の話題のものです")
+		}
+		past, err := store.Under[domain.Message](t, topic)
+		if err != nil {
+			return Result{}, err
+		}
+		for _, x := range past {
+			if x.ConversationID == "" {
+				m.Carry = true
+			} else if x.Carry {
+				m.ConversationID = x.ConversationID
+			}
+		}
+		if !m.Carry {
+			return Result{}, &Error{404, a.ConversationID + " がありません"}
+		}
+		a.Kind, a.TargetID, m.Carry = kind, target, m.ConversationID == ""
+	} else if a.ConversationID != "" {
 		// 会話の話題は最初の発言で決まる。別の話題へは、指定が食い違ってもつながない。
 		first, err := store.Get[domain.Message](t, a.ConversationID)
 		if err != nil {
@@ -713,7 +736,7 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 		return Result{}, err
 	}
 	m.Kind, m.TargetID = a.Kind, a.TargetID
-	if m.ConversationID == "" && !a.New {
+	if m.ConversationID == "" && !m.Carry && !a.New {
 		past, err := store.Under[domain.Message](t, a.Kind+":"+a.TargetID)
 		if err != nil {
 			return Result{}, err

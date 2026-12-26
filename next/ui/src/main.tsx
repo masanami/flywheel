@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
+import type { Drafts, Form, Keys } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
@@ -34,6 +35,8 @@ function App() {
   const [modal, show] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [target, setTarget] = useState<Target | null>(null);
+  const [drafts, edit] = useState<Drafts>(new Map());
+  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>() });
   const tag = useRef("");
   const lock = useRef(false);
 
@@ -187,7 +190,7 @@ function App() {
           )}
         </main>
       </div>
-      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} />}
+      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, ...kept.current }} />}
       {modal === "compose" && <Compose s={s} send={send} busy={busy} close={() => show("")} draft={draft} methods={methods} />}
       {modal === "settings" && <SettingsForm s={s} send={send} busy={busy} close={() => show("")} setup={setup} />}
       {fail && (

@@ -8,6 +8,35 @@ export const about = (c: Conversation, t: Target) => c.kind === t.kind && c.targ
 // 話題から相談を開いたときの会話。続きがあれば最後の会話、無ければ新しい会話（空文字）。
 export const latest = (s: State, t: Target) => s.conversations.find((c) => about(c, t))?.id || "";
 
+// 会話を分ける前の相談を引き継いだ会話。無ければ空文字。同じ話題でも、引き継いでいない会話は案内しない。
+export const successor = (s: State, c: Conversation) => (c.past && s.messages.find((m) => m.carry && about(c, { kind: m.kind, id: m.targetId }))?.conversationId) || "";
+
+// ---- 書きかけの内容 ----
+// 会話ごとに持つ。会話を切り替えても、送った内容の受け付けを待つ間も、別の会話のものと混ぜない。
+
+export type Drafts = ReadonlyMap<string, string>;
+export type Form = { picked: Map<string, string[]>; other: Map<string, string> };
+
+// 書きかけの置き場所。始めていない会話は、話題ごとに 1 つ。
+export const place = (chosen: string, t: Target) => chosen || `new:${t.kind}:${t.id}`;
+
+export const write = (d: Drafts, at: string, text: string): Drafts => new Map(d).set(at, text);
+
+// 送った文章が受け付けられたら消す。待つ間に書き直していれば残す。
+export const sent = (d: Drafts, at: string, text: string): Drafts => (d.get(at) === text ? write(d, at, "") : d);
+
+export type Keys = Map<string, { body: string; key: string }>;
+
+// 届いたか分からずに送り直しても、同じ操作は 1 度だけ効くように、置き場所ごとに、最後に送った内容の鍵を使い続ける。
+// 間に違う内容を送っていれば、同じ文章でも新しい発言として扱う。
+export function keyFor(keys: Keys, at: string, body: string): string {
+  const last = keys.get(at);
+  if (last?.body === body) return last.key;
+  const key = crypto.randomUUID();
+  keys.set(at, { body, key });
+  return key;
+}
+
 export function topic(s: State, t: Target): string {
   if (t.kind === "decision") return s.decisions.find((d) => d.id === t.id)?.question || "判断";
   if (t.kind === "request") return s.requests.find((r) => r.id === t.id)?.title || "仕事";
