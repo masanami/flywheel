@@ -136,6 +136,17 @@ func (g *Group) Leftover() Leftover {
 	return l
 }
 
+// Kill は、もう何も進ませずに止める。
+func (l Leftover) Kill() error {
+	s := started{Child: l.PID, ChildStart: l.Start, Boot: l.Boot}
+	t, err := s.tracker()
+	if t != nil {
+		_ = syscall.Kill(-l.PID, syscall.SIGSTOP)
+		t.stop(-1)
+	}
+	return err
+}
+
 // Stop は、受け持つ側が突然終わって残ったコマンドを止める。同じ番号が別のプロセスに使われていれば何もしない。
 func (l Leftover) Stop() error {
 	s := started{Child: l.PID, ChildStart: l.Start, Boot: l.Boot}

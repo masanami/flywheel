@@ -48,11 +48,16 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 			return e.publish(a)
 		case a.Status == domain.AttemptOK:
 			return e.apply(v, a)
-		case a.ErrorKind != "interrupted": // 渡す前に管理側が終わったものだけは、まだ誰にも届いていない
+		case a.ErrorKind == "interrupted": // 渡す前に管理側が終わったものは、まだ誰にも届いていない
+		case e.oneShot(a) && (a.ErrorKind == "usage_limit" || a.ErrorKind == "transient"): // 前の版が、やり直すつもりで待っていたもの
+		default:
 			return e.failChat(v, a)
 		}
 	}
 	// ここからは、まだ渡していない発言。
+	if v.message.ConversationID == "" {
+		return e.adopt(v)
+	}
 	if gone, err := e.lost(v); err != nil || gone {
 		return err
 	}
@@ -101,6 +106,39 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 		}})
 }
 
+// oneShot は、会話を分ける前の版が 1 回ごとの依頼で始めた試行か。会話には結び付いていない。
+func (e *Engine) oneShot(a domain.Attempt) bool { return attempt.Own(e.path("attempts", a.ID)) }
+
+// adopt は、前の版で受けたまま、まだ渡していない相談を会話に入れる。同じ話題の以前の相談を引き継いだ会話が
+// あればその中で、無ければ引き継いで始める。方法と読む版は、会話に合わせて決め直す。
+func (e *Engine) adopt(v *view) error {
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		m := v.message
+		all, err := store.Under[domain.Message](t, m.Kind+":"+m.TargetID)
+		if err != nil {
+			return false, err
+		}
+		for _, x := range all {
+			if x.ConversationID == "" && x.ID != m.ID {
+				m.Carry = true
+			} else if x.Carry {
+				m.ConversationID = x.ConversationID
+			}
+		}
+		if m.ConversationID == "" {
+			m.ConversationID = m.ID
+		} else {
+			m.Carry = false
+		}
+		r := &v.run
+		r.Method, r.MethodVersion, r.Base, r.Refs, r.Status, r.Wait, r.RetryAt = "", "", "", nil, domain.Running, "", 0
+		if n := len(v.attempts); n > 0 {
+			r.RetryAt = v.attempts[n-1].RetryAt
+		}
+		return true, store.Update(t, &m)
+	})
+}
+
 // lost は、ハーネスに届いた会話なのに、再開に要る情報が残っていないか、この会話の記録と食い違うかを調べる。
 // 別の会話や新しい会話で黙って続けず、発言を渡す前に知らせて終わらせる。
 func (e *Engine) lost(v *view) (bool, error) {
@@ -136,7 +174,7 @@ func (e *Engine) lost(v *view) (bool, error) {
 				return err
 			}
 			for _, a := range as {
-				if mine && a.SessionID != "" {
+				if mine && a.SessionID != "" && a.ErrorKind != "interrupted" && !e.oneShot(a) {
 					with, last = r, a
 				}
 				if !mine && s.Kept && a.SessionID == s.SessionID {
@@ -187,7 +225,7 @@ func (e *Engine) ahead(v *view) (found bool, err error) {
 				return err
 			}
 			// 前の版で始めた相談を引き継ぐ会話は、その応答も待つ。
-			old := v.message.Carry && m.ConversationID == "" && m.Kind == v.message.Kind && m.TargetID == v.message.TargetID
+			old := v.first.Carry && m.ConversationID == "" && m.Kind == v.message.Kind && m.TargetID == v.message.TargetID
 			if m.Thread() == v.message.Thread() || old {
 				found = true
 			}

@@ -60,6 +60,10 @@ class Memory:
             for _ in range(200):
                 time.sleep(0.05)
                 talk_log("work")
+        if "[[働く]]" in said:
+            for _ in range(15):
+                time.sleep(0.1)
+                talk_log("work")
         if "[[遅い]]" in said:
             time.sleep(2.5)
         return said

@@ -467,14 +467,10 @@ func TestCollectingReplyDoesNotDelaySleep(t *testing.T) {
 	}
 }
 
-// killKeeper は、ただ 1 つの試行を受け持つ番人だけを突然終わらせる。
+// killKeeper は、最初の試行を受け持つ番人だけを突然終わらせる。
 func (a *app) killKeeper() error {
-	files, err := filepath.Glob(filepath.Join(a.dir, "attempts", "*", "started.json"))
-	if err != nil || len(files) != 1 {
-		return fmt.Errorf("試行 = %v %w", files, err)
-	}
 	var x struct{ PID int }
-	raw, err := os.ReadFile(files[0])
+	raw, err := os.ReadFile(filepath.Join(a.dir, "attempts", "A-1", "started.json"))
 	if err = errors.Join(err, json.Unmarshal(raw, &x)); err != nil {
 		return err
 	}
@@ -544,16 +540,20 @@ func TestCrashedKeeperKeepsItsSlot(t *testing.T) {
 			if err := a.killKeeper(); err != nil {
 				return err
 			}
-			time.Sleep(200 * time.Millisecond)
-			n := len(talks(t, bin, "work"))
-			for range 10 {
-				if l, _, err := m.Acquire("chat", "試験"); err != nil || l != nil {
-					return fmt.Errorf("処理が続くのに枠が空いた: %v", err)
+			var l *resource.Lease
+			for end := time.Now().Add(5 * time.Second); l == nil; time.Sleep(5 * time.Millisecond) {
+				var err error
+				if l, _, err = m.Acquire("chat", "試験"); err != nil || time.Now().After(end) {
+					return fmt.Errorf("残ったハーネスが止まらず、枠が空かない: %v", err)
 				}
-				time.Sleep(50 * time.Millisecond)
 			}
-			if len(talks(t, bin, "work")) == n {
-				return errors.New("ハーネスが残っていない")
+			n := len(talks(t, bin, "work"))
+			time.Sleep(500 * time.Millisecond)
+			if got := len(talks(t, bin, "work")); got != n {
+				return fmt.Errorf("枠が空いた後も処理が続く: %d → %d", n, got)
+			}
+			if err := l.Close(); err != nil {
+				return err
 			}
 			return nil
 		})
@@ -575,6 +575,159 @@ func TestCrashedKeeperKeepsItsSlot(t *testing.T) {
 			t.Errorf("発言 %d 回", says)
 		}
 	})
+}
+
+// 枠を返して答えや枠を待つ間に、管理側と番人が突然終わっても、残ったハーネスは枠なしで進まない。
+func TestCrashedKeeperWithoutSlotDoesNotRun(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		for name, say := range map[string]string{"答え待ち": "[[確認]]", "枠待ち": "[[取り下げ]]"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				bin, args := stubs(t)
+				a := start(t, args...)
+				a.advisor(cli)
+				a.do(h{"action": "slots", "slots": map[string]int{"chat": 1}})
+				first := a.say(h{"text": say})
+				a.waitChat("質問", first.ConversationID, func(c chat) bool { return c.Ask != nil })
+				other := a.say(h{"new": true, "text": "[[働く]] [[遅い]]"}) // 空いた枠を使う別の会話
+				a.until("別の会話", func(state) bool { return len(talks(t, bin, "say")) == 2 })
+				if say == "[[取り下げ]]" {
+					must(t, os.WriteFile(filepath.Join(bin, "withdraw"), nil, 0o600))
+					a.waitChat("取り下げ", first.ConversationID, func(c chat) bool { return c.Ask == nil })
+					time.Sleep(200 * time.Millisecond)
+				}
+				pid := talks(t, bin, "launch")[0].PID
+				works := func() (n int) {
+					for _, w := range talks(t, bin, "work") {
+						if w.PID == pid {
+							n++
+						}
+					}
+					return n
+				}
+				a.edit(func(*store.Tx) error { // 管理側はもう居ない
+					n := works()
+					if err := a.killKeeper(); err != nil {
+						return err
+					}
+					time.Sleep(1300 * time.Millisecond)
+					if got := works(); got != n {
+						return fmt.Errorf("枠なしで進んだ: %d → %d", n, got)
+					}
+					return nil
+				})
+				if said, _ := a.heard(first.ID); said.Status != "failed" || said.Cause != domain.CauseUnsure {
+					t.Errorf("途切れた発言 = %+v", said)
+				}
+				if said, _ := a.heard(other.ID); said.Status != "answered" {
+					t.Errorf("別の会話 = %+v", said)
+				}
+				if _, reply := a.talk(h{"conversationId": first.ConversationID, "text": "続き"}); reply.Text != "条件: "+say+" / 発言 2 件" {
+					t.Errorf("続き = %q", reply.Text)
+				}
+			})
+		}
+	})
+}
+
+// 管理側が実行枠の置き場を変えて再起動しても、続いている会話と新しい会話は、同じ枠を分け合う。
+func TestConversationsShareSlotsAfterFleetChange(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, args := stubs(t)
+		a := start(t, args...)
+		a.advisor(cli)
+		one, _ := a.talk(h{"text": "条件は青"})
+		a.kill()
+		fleet := filepath.Join(a.root, "fleet2")
+		must(t, resource.New(fleet).SetLimits(map[string]int{"chat": 1}))
+		a.args = append(a.args, "--fleet", fleet)
+		a.serve()
+		x, y := a.say(h{"conversationId": one.ConversationID, "text": "[[遅い]]"}), a.say(h{"new": true, "text": "[[遅い]]"})
+		a.until("発言", func(state) bool { return len(talks(t, bin, "say")) == 2 })
+		time.Sleep(time.Second)
+		if n := len(talks(t, bin, "say")); n != 2 {
+			t.Errorf("枠を超えて発言が動いた: %d", n)
+		}
+		ss, err := resource.New(fleet).Slots()
+		must(t, err)
+		if i := slices.IndexFunc(ss, func(s resource.SlotState) bool { return s.Name == "chat" }); len(ss[i].Holders) != 1 {
+			t.Errorf("枠 = %+v", ss[i])
+		}
+		a.heard(x.ID)
+		a.heard(y.ID)
+		if c := a.chat(one.ConversationID); c.Launches != 1 {
+			t.Errorf("続いている会話を起動し直した: %+v", c)
+		}
+	})
+}
+
+// 前の版が受けて、枠や利用制限を待っていた相談は、会話に入れて渡す。以前のやり取りを引き継ぎ、質問にも答えられる。
+func TestOldConsultationsNotYetSentBecomeConversations(t *testing.T) {
+	t.Parallel()
+	bin, args := stubs(t)
+	a := start(t, args...)
+	a.talk(h{"kind": "improve", "text": "方法を記録する"})
+	var waiting []string
+	a.edit(func(tx *store.Tx) error {
+		runs, err := store.List[domain.Run](tx)
+		if err != nil {
+			return err
+		}
+		q := domain.Message{Role: "user", Text: "昔の条件は緑", Status: "answered", At: tx.Now()}
+		if err := errors.Join(store.Insert(tx, &q), store.Insert(tx, &domain.Message{Role: "ai", Text: "分かりました", At: tx.Now()})); err != nil {
+			return err
+		}
+		for i, text := range []string{"[[確認]] 枠を待っていた", "制限を待っていた"} {
+			m := domain.Message{Role: "user", Text: text, Status: "pending", At: tx.Now()}
+			if err := store.Insert(tx, &m); err != nil {
+				return err
+			}
+			waiting = append(waiting, m.ID)
+			r := domain.Run{Kind: domain.KindConsult, Status: domain.Waiting, Stage: domain.RoleAdvise, Wait: "待っています", MessageID: m.ID, Method: runs[0].Method, MethodVersion: runs[0].MethodVersion, Base: runs[0].Base, StartedAt: tx.Now()}
+			if err := store.Insert(tx, &r); err != nil || i == 0 {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			x := domain.Attempt{RunID: r.ID, Role: domain.RoleAdvise, Try: 1, Status: domain.AttemptFailed, ErrorKind: "usage_limit", Error: "上限", Harness: "claude", Model: "m", SessionID: "old", StartedAt: tx.Now(), EndedAt: tx.Now()}
+			if err := store.Insert(tx, &x); err != nil {
+				return err
+			}
+			dir := filepath.Join(a.dir, "attempts", x.ID)
+			if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "spec.json"), []byte("{}"), 0o600)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	var c chat
+	a.until("質問", func(state) bool {
+		i := slices.IndexFunc(a.chats(), func(c chat) bool { return c.Ask != nil })
+		if i >= 0 {
+			c = a.chats()[i]
+		}
+		return i >= 0
+	})
+	a.do(h{"action": "consult-answer", "conversationId": c.ID, "id": c.Ask.ID, "answers": h{c.Ask.Questions[0].Key: "甲"}})
+	_, one := a.heard(waiting[0])
+	said, two := a.heard(waiting[1])
+	if one.ConversationID != c.ID || said.ConversationID != c.ID || said.Status != "answered" || !strings.HasSuffix(two.Text, "/ 発言 2 件") {
+		t.Errorf("応答 = %+v %+v %+v", one, said, two)
+	}
+	says := talks(t, bin, "say")
+	if len(says) != 3 || !strings.Contains(says[1].Prompt, "昔の条件は緑") || strings.Contains(says[1].Prompt, "制限を待っていた") || strings.Contains(says[2].Prompt, "昔の条件") {
+		t.Errorf("渡した発言 = %+v", says)
+	}
+	// 続きは、引き継いだ同じ会話になる。
+	if next, reply := a.talk(h{"conversationId": "past::", "text": "続き"}); next.ConversationID != c.ID || !strings.HasSuffix(reply.Text, "/ 発言 3 件") {
+		t.Errorf("続き = %+v %q", next, reply.Text)
+	}
+	if s := a.state(); s.Messages[2].ConversationID != "" || s.Messages[2].Text != "昔の条件は緑" {
+		t.Errorf("前の相談が変わった: %+v", s.Messages[2])
+	}
 }
 
 // 同じ鍵で別の会話の質問へ同時に答えても、受け付けるのは 1 つだけ。断った答えは実行も記録もしない。

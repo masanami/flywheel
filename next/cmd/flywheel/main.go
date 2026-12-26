@@ -58,6 +58,11 @@ func main() {
 			os.Exit(2)
 		}
 		os.Exit(talk.Main(args[1]))
+	case "__leash": // 番人が突然終わったら、残ったハーネスを止める
+		if len(args) != 2 {
+			os.Exit(2)
+		}
+		os.Exit(talk.Leash(args[1]))
 	case "__demo-ai":
 		os.Exit(demo.Main())
 	case "__demo-talk":

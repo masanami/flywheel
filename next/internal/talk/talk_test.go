@@ -19,6 +19,9 @@ import (
 // 時計を差し替え、実際の CLI と同じ入出力の代役を動かして、休止の時間と起動の回数を確かめる。
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "__leash" {
+		os.Exit(Leash(os.Args[2]))
+	}
 	home, err := os.MkdirTemp("", "talk-home-")
 	if err != nil {
 		panic(err)
@@ -397,6 +400,73 @@ func TestStoppingWithoutSlotDoesNotRun(t *testing.T) {
 					b.Errorf("枠が無いのに進んだ: %d → %d", n, got)
 				}
 			})
+		}
+	})
+}
+
+// 管理側が実行枠の置き場を変えたら、動いている番人も新しい置き場の枠で待ち、使う。応答の途中でも移る。
+func TestKeeperFollowsTheFleet(t *testing.T) {
+	t.Parallel()
+	each(t, func(b *bench) {
+		use := func() (*resource.Machine, func() *resource.Lease) {
+			m := resource.New(b.TempDir())
+			b.ok(m.SetLimits(map[string]int{"chat": 1}))
+			return m, func() *resource.Lease {
+				l, _, err := m.Acquire("chat", "別の会話")
+				b.ok(err)
+				return l
+			}
+		}
+		one, takeOne := use()
+		b.spec.Fleet = one.Home()
+		b.talk("一つ目", "発言 1 件")
+
+		two, takeTwo := use()
+		held := takeTwo()
+		b.ok(Use(b.conv, two.Home())) // 休んでいる間に変わった
+		b.spec.Fleet = two.Home()
+		dir := b.say("二つ目")
+		b.until("待つ理由", func() bool { return Waiting(dir) != "" })
+		if len(b.log("say")) != 1 {
+			b.Fatal("新しい置き場の枠を待っていない")
+		}
+
+		three, takeThree := use() // 枠を待つ間に変わった
+		b.ok(Use(b.conv, three.Home()))
+		if o := b.reply(dir); o.Error != nil {
+			b.Fatal(o.Error)
+		}
+		b.ok(held.Close())
+
+		b.spec.Fleet = three.Home()
+		held = takeTwo()
+		dir = b.say("[[働く]]")
+		b.until("処理", func() bool { return len(b.log("work")) > 1 })
+		b.ok(Use(b.conv, two.Home())) // 応答の途中で変わり、空きが無い
+		var free *resource.Lease
+		b.until("前の置き場の枠", func() bool { free = takeThree(); return free != nil })
+		b.ok(free.Close())
+		time.Sleep(200 * time.Millisecond)
+		n := len(b.log("work"))
+		time.Sleep(700 * time.Millisecond)
+		if got := len(b.log("work")); got != n || n > 12 {
+			b.Fatalf("新しい置き場の枠が無いのに進んだ: %d → %d", n, got)
+		}
+		b.ok(held.Close())
+		b.until("続き", func() bool { return len(b.log("work")) > n })
+		if takeTwo() != nil {
+			b.Error("新しい置き場の枠を使っていない")
+		}
+		b.ok(Use(b.conv, one.Home())) // 空きがあれば、止めずに移る
+		b.until("移った枠", func() bool { free = takeTwo(); return free != nil })
+		if takeOne() != nil {
+			b.Error("移った先の枠を使っていない")
+		}
+		if o := b.reply(dir); o.Error != nil || len(b.log("work")) != 15 || len(b.log("launch")) != 1 {
+			b.Errorf("応答 = %+v 処理 %d", o.Error, len(b.log("work")))
+		}
+		if l := takeOne(); l == nil {
+			b.Error("応答の後に枠を返していない")
 		}
 	})
 }

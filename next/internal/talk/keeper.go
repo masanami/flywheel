@@ -63,6 +63,7 @@ type current struct {
 	file   string // 受け口のファイル
 	claim  *attempt.Turn
 	lease  *resource.Lease
+	fleet  string // lease を取った置き場
 	phase  int
 	heard  time.Time // 最後に進みがあった時刻
 	busy   string    // 実行枠を待っている理由
@@ -77,11 +78,10 @@ type keeper struct {
 	spec Spec
 	now  func() time.Time // 試験で置き換える時計
 
-	machine *resource.Machine
-	s       Session
-	c       *child
-	t       *current
-	rested  time.Time // 最後の応答が終わった時刻
+	s      Session
+	c      *child
+	t      *current
+	rested time.Time // 最後の応答が終わった時刻
 }
 
 func (k *keeper) run(stop <-chan struct{}) error {
@@ -113,7 +113,7 @@ func (k *keeper) run(stop <-chan struct{}) error {
 	if k.s, err = Load(k.conv); err != nil {
 		return err
 	}
-	k.machine, k.rested = resource.New(spec.Fleet), k.now()
+	k.rested = k.now()
 	defer k.hangUp()
 
 	tick := time.NewTicker(beat)
@@ -298,6 +298,10 @@ func (k *keeper) advance() {
 	case replying:
 		if d := time.Duration(k.spec.SilenceMS) * time.Millisecond; d > 0 && k.now().Sub(t.heard) > d {
 			k.abort("timeout", fmt.Sprintf("ハーネスの出力が %d 分途絶えたため、止めました", int(d.Minutes())))
+			return
+		}
+		if fleet, err := k.fleet(); err == nil && fleet != t.fleet {
+			k.move(fleet)
 		}
 	case asking:
 		a, err := read[answer](filepath.Join(t.Dir, answerFile))
@@ -314,12 +318,53 @@ func (k *keeper) guard() error { return k.t.lease.Guard(k.c.alive) }
 
 // acquire は実行枠を取る。まだ送っていない発言は、待つ間に分かった利用制限が解けるまで送らない。
 func (k *keeper) acquire(t *current) (*resource.Lease, string, error) {
+	fleet, err := k.fleet()
+	if err != nil {
+		return nil, "", err
+	}
+	t.fleet = fleet
+	m := resource.New(fleet)
 	if t.phase == waitSlot {
-		if l, err := k.machine.Blocked(k.spec.Request.Harness); err != nil || l != nil {
+		if l, err := m.Blocked(k.spec.Request.Harness); err != nil || l != nil {
 			return nil, k.spec.Request.Harness + " の利用制限が解けるのを待っています", err
 		}
 	}
-	return k.machine.Acquire(k.spec.Slot, t.Holder)
+	return m.Acquire(k.spec.Slot, t.Holder)
+}
+
+// fleet は、いまの実行枠の置き場。
+func (k *keeper) fleet() (string, error) {
+	v, err := read[string](filepath.Join(k.conv, fleetFile))
+	if err != nil {
+		return "", err
+	}
+	if v == nil || *v == "" {
+		return "", errors.New("実行枠の置き場が分かりません")
+	}
+	return *v, nil
+}
+
+// move は、応答の途中で実行枠の置き場が変わったときに、新しい置き場の枠へ移る。空いていなければ、空くまで応答を止めておく。
+func (k *keeper) move(fleet string) {
+	t := k.t
+	l, _, err := resource.New(fleet).Acquire(k.spec.Slot, t.Holder)
+	if err != nil {
+		return // 置き場を読めない間は、いまの枠のままにして次に試す
+	}
+	if l == nil {
+		if err := k.freeze(); err != nil {
+			k.abort("lost", err.Error())
+			return
+		}
+		t.free()
+		t.phase = waitResume
+		return
+	}
+	t.free()
+	t.lease, t.fleet = l, fleet
+	if err := k.guard(); err != nil {
+		k.abort("other", err.Error())
+	}
 }
 
 // send は、会話が開いていれば発言を 1 度だけ送る。
@@ -370,6 +415,7 @@ func (k *keeper) line(line []byte) error {
 				return err
 			}
 			k.t.free() // 人を待つ間、ほかの相談を止めない
+			k.thaw()   // 止める前に尋ねていた質問。答えるまで進まず、取り下げを知らせられるようにする
 		case e.Unasked != "" && k.t != nil && k.t.ask != nil && k.t.asked == e.Unasked:
 			// ハーネスは答えを待たずに進み始める。枠を取り直すまでは止めておく。
 			k.t.ask, k.t.phase = nil, waitResume
@@ -481,6 +527,7 @@ func (k *keeper) save() error {
 
 type child struct {
 	group  *attempt.Group
+	leash  *leash
 	talk   harness.Talk
 	ready  bool // 発言を送れる
 	paused bool // 枠を待つ間、止めている
@@ -578,7 +625,11 @@ func (k *keeper) spawn() error {
 	c.in, k.c = inW, c
 	go c.feed()
 	go c.read(outR)
-	if err := write(filepath.Join(k.dir, childFile), c.group.Leftover()); err != nil {
+	left := c.group.Leftover()
+	if err := write(filepath.Join(k.dir, childFile), left); err != nil {
+		return err
+	}
+	if c.leash, err = tie(left, inW); err != nil { // 発言を渡す前に付ける
 		return err
 	}
 	if c.talk, err = harness.NewTalk(req, c, c.stderr); err != nil {
@@ -638,6 +689,9 @@ func (k *keeper) hangUp() {
 	}
 	k.thaw()
 	k.c = nil
+	if c.leash != nil {
+		c.leash.untie() // 入力の口を持っているので、先に放す
+	}
 	close(c.quit)
 	c.group.Watch()
 	select {

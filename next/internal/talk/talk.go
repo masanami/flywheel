@@ -5,6 +5,7 @@
 //
 //	<会話>/session.json  再開に要る情報。書くのは番人だけ
 //	<会話>/lock          番人が持つ。同じ会話のハーネスは同時に 1 つしか動かない
+//	<会話>/fleet         実行枠の置き場。管理側が変えると、動いている番人もこちらを使う
 //	<会話>/gate          発言を渡すことと、番人が終わることの順番を決める一瞬のロック
 //	<会話>/p<n>/         起動ごとの、発言の受け口と設定
 package talk
@@ -36,6 +37,7 @@ const (
 	childFile   = "child.json"
 	lockFile    = "lock"
 	gateFile    = "gate"
+	fleetFile   = "fleet"
 	closedFile  = "closed"
 	quitFile    = "quit"
 	wantedFile  = "wanted"
@@ -66,14 +68,14 @@ type Session struct {
 	Launches      int               `json:"launches"`        // ハーネスを起動した回数
 }
 
-// Spec は、プロセスを起動するときの内容。動いている間は変わらない。
+// Spec は、プロセスを起動するときの内容。Fleet のほかは、動いている間は変わらない。
 type Spec struct {
 	Conversation  string          `json:"conversation"` // ほかのワークスペースの会話とも重ならない名前
 	Request       harness.Request `json:"request"`      // Env は番人の環境として渡し、ここには書かない
 	Method        string          `json:"method"`
 	MethodVersion string          `json:"methodVersion"`
 	Refs          []domain.Ref    `json:"refs"`
-	Fleet         string          `json:"fleet"` // 実行枠の置き場
+	Fleet         string          `json:"-"` // 実行枠の置き場。動いている間も変わりうるので、Use で渡す
 	Slot          string          `json:"slot"`
 	IdleMS        int64           `json:"idleMs"`
 	SilenceMS     int64           `json:"silenceMs"` // 応答の途中で、出力がこれだけ途絶えたら止める
@@ -118,6 +120,9 @@ func Deliver(exe, dir string, spec Spec, turn Turn) error {
 		return err
 	}
 	defer unlock(gate)
+	if err := Use(dir, spec.Fleet); err != nil {
+		return err
+	}
 	alive, err := Alive(dir)
 	if err != nil {
 		return err
@@ -155,6 +160,14 @@ func Deliver(exe, dir string, spec Spec, turn Turn) error {
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// Use は、会話が使う実行枠の置き場を fleet にする。動いている番人も、次に枠を見るときから従う。
+func Use(dir, fleet string) error {
+	if now, err := read[string](filepath.Join(dir, fleetFile)); err == nil && now != nil && *now == fleet {
+		return nil
+	}
+	return write(filepath.Join(dir, fleetFile), fleet)
 }
 
 // Want は、渡す準備をしている発言があることを知らせる。休止までの時間を計り直す。

@@ -462,7 +462,7 @@ func (e *Engine) carried(t *store.Tx, q domain.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	all = slices.DeleteFunc(all, func(x domain.Message) bool { return x.ConversationID != "" })
+	all = slices.DeleteFunc(all, func(x domain.Message) bool { return x.ConversationID != "" || x.Status == "pending" }) // まだ渡していない相談は、この会話の発言になる
 	var b strings.Builder
 	for _, x := range all[max(0, len(all)-12):] {
 		fmt.Fprintf(&b, "- %s: %s\n", map[string]string{"user": "利用者", "ai": "あなた"}[x.Role], clip(x.Text, 2000))

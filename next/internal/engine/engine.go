@@ -58,7 +58,7 @@ func (e *Engine) path(p ...string) string { return filepath.Join(append([]string
 func (e *Engine) Run(ctx context.Context) {
 	e.booted = time.Now()
 	e.busy, e.wake = map[string]bool{}, make(chan struct{}, 1)
-	e.eachChat(talk.Stay)
+	e.eachChat(func(dir string) error { return errors.Join(talk.Stay(dir), talk.Use(dir, e.Machine.Home())) })
 	defer e.eachChat(talk.Quit)
 	defer e.wg.Wait()
 	for {
