@@ -53,6 +53,17 @@ func Open(path string, create bool) (*Store, error) {
 	if fresh && !create {
 		return nil, fmt.Errorf("DB %s が空です", path)
 	}
+	// SQLite に新規作成を任せると、umask によっては他の利用者にも読める。
+	// 既存のファイルの権限は変えず、新しい DB だけを所有者専用で作る。
+	if errors.Is(err, os.ErrNotExist) {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("DB を作成できません: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return nil, err
+		}
+	}
 	q := url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(10000)", "foreign_keys(1)", "synchronous(FULL)"}}
 	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?"+q.Encode())
 	if err != nil {
