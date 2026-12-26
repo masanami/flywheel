@@ -149,7 +149,7 @@ func TestCodexServersMissesNothing(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(c.toml), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if names, complete := codexServers([]string{"HOME=/nowhere", "CODEX_HOME=" + home}); !slices.Equal(names, c.names) || complete != c.complete {
+			if names, complete := codexServers([]string{"HOME=/nowhere", "CODEX_HOME=" + filepath.Base(home)}, filepath.Dir(home)); !slices.Equal(names, c.names) || complete != c.complete {
 				t.Errorf("名前 = %q %v", names, complete)
 			}
 		})
@@ -158,7 +158,7 @@ func TestCodexServersMissesNothing(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "config.toml"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, complete := codexServers([]string{"CODEX_HOME=" + dir}); complete {
+	if _, complete := codexServers([]string{"CODEX_HOME=" + dir}, "/"); complete {
 		t.Error("読めない設定を、無いとみなした")
 	}
 }

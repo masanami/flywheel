@@ -64,6 +64,7 @@ type current struct {
 	lease  *resource.Lease
 	phase  int
 	heard  time.Time // 最後に進みがあった時刻
+	busy   string    // 実行枠を待っている理由
 	ask    *harness.Ask
 	asked  string // ハーネスが付けた質問の ID。使い回されることがあるので、外には ask.ID を見せる
 	answer map[string]string
@@ -123,20 +124,20 @@ func (k *keeper) run(stop <-chan struct{}) error {
 		}
 		select {
 		case <-stop:
-			k.fail("lost", "終了の合図を受けたため、応答を途中でやめました")
-			return k.close()
+			err := k.close()
+			k.abort("lost", "終了の合図を受けたため、応答を途中でやめました")
+			return err
 		case line, ok := <-lines:
 			if !ok {
 				k.gone()
 			} else if err := k.line(line); err != nil {
-				k.fail("lost", err.Error())
-				k.hangUp()
+				k.abort("lost", err.Error())
 			}
 			continue
 		case <-tick.C:
 		}
 		if !exists(k.conv, sessionFile) && k.s.Launches > 0 {
-			k.fail("lost", "保存先が無くなりました")
+			k.abort("lost", "保存先が無くなりました")
 			return nil
 		}
 		if k.t != nil {
@@ -148,6 +149,12 @@ func (k *keeper) run(stop <-chan struct{}) error {
 		}
 		if k.t != nil {
 			continue
+		}
+		if exists(k.dir, wantedFile) {
+			k.rested = k.now()
+			if err := os.Remove(filepath.Join(k.dir, wantedFile)); err != nil {
+				return err
+			}
 		}
 		// 動いているのは応答の合間だけなので、時計が進むのも合間だけ。
 		if k.c == nil || exists(k.dir, quitFile) || k.now().Sub(k.rested) >= time.Duration(k.spec.IdleMS)*time.Millisecond {
@@ -206,6 +213,9 @@ func (k *keeper) retire() (bool, error) {
 	if slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !strings.HasPrefix(e.Name(), ".") }) {
 		return false, nil
 	}
+	if k.c != nil && !exists(k.dir, quitFile) && exists(k.dir, wantedFile) {
+		return false, nil
+	}
 	return true, k.close()
 }
 
@@ -215,19 +225,27 @@ func (k *keeper) close() error { return os.WriteFile(filepath.Join(k.dir, closed
 func (k *keeper) advance() {
 	t := k.t
 	if t.claim.Cancelled() {
-		k.end("cancelled", harness.Outcome{Error: &harness.Failure{Kind: "cancelled", Message: "取り消しました"}})
 		k.hangUp()
+		k.end("cancelled", harness.Outcome{Error: &harness.Failure{Kind: "cancelled", Message: "取り消しました"}})
 		return
 	}
 	switch t.phase {
 	case waitSlot, waitResume:
-		l, _, err := k.machine.Acquire(k.spec.Slot, t.Holder)
+		l, busy, err := k.acquire(t)
 		if err != nil {
-			k.fail("other", err.Error())
+			k.abort("other", err.Error())
 			return
 		}
-		if l == nil {
-			return // 枠が空くまで待つ。待つ時間は応答の時間に数えない
+		if l == nil { // 枠が空くまで待つ。待つ時間は応答の時間に数えない
+			if busy != t.busy {
+				t.busy = busy
+				_ = os.WriteFile(filepath.Join(t.Dir, waitFile), []byte(busy), 0o600)
+			}
+			return
+		}
+		if t.busy != "" {
+			t.busy = ""
+			_ = os.Remove(filepath.Join(t.Dir, waitFile))
 		}
 		t.lease, t.heard = l, k.now()
 		if t.phase == waitResume {
@@ -239,8 +257,7 @@ func (k *keeper) advance() {
 			_ = os.Remove(filepath.Join(t.Dir, askFile))
 			_ = os.Remove(filepath.Join(t.Dir, answerFile))
 			if err := k.c.talk.Answer(t.asked, t.answer); err != nil {
-				k.fail("lost", err.Error())
-				k.hangUp()
+				k.abort("lost", err.Error())
 			}
 			t.ask = nil
 			return
@@ -251,26 +268,23 @@ func (k *keeper) advance() {
 		}
 		if k.c == nil {
 			if err := k.spawn(); err != nil {
-				k.fail("spawn", "ハーネスを起動できませんでした: "+err.Error())
-				k.hangUp()
+				k.abort("spawn", "ハーネスを起動できませんでした: "+err.Error())
 				return
 			}
 		}
 		if err := t.claim.By(k.c.group); err != nil {
-			k.fail("other", err.Error())
+			k.abort("other", err.Error())
 			return
 		}
 		t.phase = opening
 		k.send()
 	case opening:
 		if k.now().Sub(t.heard) > openWait {
-			k.fail("spawn", "ハーネスが会話を開く返事をしませんでした")
-			k.hangUp()
+			k.abort("spawn", "ハーネスが会話を開く返事をしませんでした")
 		}
 	case replying:
 		if d := time.Duration(k.spec.SilenceMS) * time.Millisecond; d > 0 && k.now().Sub(t.heard) > d {
-			k.fail("timeout", fmt.Sprintf("ハーネスの出力が %d 分途絶えたため、止めました", int(d.Minutes())))
-			k.hangUp()
+			k.abort("timeout", fmt.Sprintf("ハーネスの出力が %d 分途絶えたため、止めました", int(d.Minutes())))
 		}
 	case asking:
 		a, err := read[answer](filepath.Join(t.Dir, answerFile))
@@ -282,6 +296,16 @@ func (k *keeper) advance() {
 	}
 }
 
+// acquire は実行枠を取る。まだ送っていない発言は、待つ間に分かった利用制限が解けるまで送らない。
+func (k *keeper) acquire(t *current) (*resource.Lease, string, error) {
+	if t.phase == waitSlot {
+		if l, err := k.machine.Blocked(k.spec.Request.Harness); err != nil || l != nil {
+			return nil, k.spec.Request.Harness + " の利用制限が解けるのを待っています", err
+		}
+	}
+	return k.machine.Acquire(k.spec.Slot, t.Holder)
+}
+
 // send は、会話が開いていれば発言を 1 度だけ送る。
 func (k *keeper) send() {
 	t := k.t
@@ -290,8 +314,7 @@ func (k *keeper) send() {
 	}
 	t.phase, t.heard = replying, k.now()
 	if err := k.c.talk.Send(t.Prompt, t.Task); err != nil {
-		k.fail("lost", err.Error())
-		k.hangUp()
+		k.abort("lost", err.Error())
 	}
 }
 
@@ -338,9 +361,13 @@ func (k *keeper) line(line []byte) error {
 			_ = os.Remove(filepath.Join(k.t.Dir, askFile))
 			_ = os.Remove(filepath.Join(k.t.Dir, answerFile))
 		case e.Done != nil && k.t != nil:
-			k.end("exited", *e.Done)
-			if f := e.Done.Error; f != nil && f.Kind == "session" || !k.c.ready {
+			f := e.Done.Error
+			over := f != nil && f.Kind == "session" || !k.c.ready
+			if over {
 				k.hangUp()
+			}
+			k.end("exited", *e.Done)
+			if over {
 				return nil
 			}
 		}
@@ -355,6 +382,12 @@ func (k *keeper) gone() {
 	if k.t != nil {
 		k.end("exited", harness.Outcome{Error: harness.TalkExit(c.stderr(), k.now())})
 	}
+}
+
+// abort は、ハーネスを止めてから発言を終わらせる。実行枠を返した後まで、処理を残さない。
+func (k *keeper) abort(kind, message string) {
+	k.hangUp()
+	k.fail(kind, message)
 }
 
 func (k *keeper) fail(kind, message string) {
@@ -404,7 +437,10 @@ func (t *current) free() {
 	}
 }
 
-func (k *keeper) save() error { return write(filepath.Join(k.conv, sessionFile), k.s) }
+func (k *keeper) save() error {
+	k.s.Conversation = filepath.Base(k.conv)
+	return write(filepath.Join(k.conv, sessionFile), k.s)
+}
 
 // ---- ハーネスのプロセス ----
 

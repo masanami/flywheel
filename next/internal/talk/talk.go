@@ -38,16 +38,19 @@ const (
 	gateFile    = "gate"
 	closedFile  = "closed"
 	quitFile    = "quit"
+	wantedFile  = "wanted"
 	inboxDir    = "inbox"
 	stderrFile  = "0.err"
 
 	askFile     = "ask.json"
 	answerFile  = "answer.json"
 	outcomeFile = "outcome.json"
+	waitFile    = "wait"
 )
 
 // Session は、会話を再開するための情報。
 type Session struct {
+	Conversation  string            `json:"conversation"` // この情報を持つ会話。別の会話の情報と取り違えない
 	Harness       string            `json:"harness"`
 	Model         string            `json:"model"`
 	Effort        string            `json:"effort"`
@@ -150,6 +153,32 @@ func Deliver(exe, dir string, spec Spec, turn Turn) error {
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// Want は、渡す準備をしている発言があることを知らせる。休止までの時間を計り直す。
+func Want(dir string) error {
+	if !exists(dir, gateFile) {
+		return nil
+	}
+	gate, err := lock(filepath.Join(dir, gateFile))
+	if err != nil {
+		return err
+	}
+	defer unlock(gate)
+	n, err := latest(dir)
+	if err != nil {
+		return err
+	}
+	if alive, err := Alive(dir); err != nil || !alive {
+		return err
+	}
+	return os.WriteFile(filepath.Join(process(dir, n), wantedFile), nil, 0o600)
+}
+
+// Waiting は、応答を始める前に待っている理由。無ければ空。
+func Waiting(attemptDir string) string {
+	b, _ := os.ReadFile(filepath.Join(attemptDir, waitFile))
+	return string(b)
 }
 
 // Quit は、いまの応答が終わったら休止するよう頼む。Stay はそれを取り消す。

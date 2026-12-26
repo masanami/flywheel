@@ -355,7 +355,7 @@ func (t *codexTalk) Open() (bool, error) {
 				return nil, err
 			}
 			// 設定をすべて読めたら尋ねない。答えを返さない Codex でも、読んだ名前を止めて始められる。
-			names, complete := codexServers(t.req.Env)
+			names, complete := codexServers(t.req.Env, t.req.WorkDir)
 			if complete {
 				t.disable(names)
 				return nil, t.open()

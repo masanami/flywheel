@@ -149,15 +149,19 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	} else if why := e.holdCheck(v.settings); why != "" {
 		return e.waiting(v, "", why, 0)
 	}
-	lease, busy, err := e.Machine.Acquire(j.slot, filepath.Base(e.Dir)+" "+v.run.ID+" "+roleName(j.role))
-	if err != nil {
-		return err
+	var held *os.File
+	if j.deliver == nil { // 会話の枠は、発言を渡した先で番人が取る
+		lease, busy, err := e.Machine.Acquire(j.slot, filepath.Base(e.Dir)+" "+v.run.ID+" "+roleName(j.role))
+		if err != nil {
+			return err
+		}
+		if lease == nil {
+			return e.waiting(v, "", busy, 0)
+		}
+		// 渡した子がロックを持ち続けるので、こちらは閉じるだけでよい。
+		defer func() { _ = lease.Close() }()
+		held = lease.File()
 	}
-	if lease == nil {
-		return e.waiting(v, "", busy, 0)
-	}
-	// 渡した子がロックを持ち続けるので、こちらは閉じるだけでよい。
-	defer func() { _ = lease.Close() }()
 
 	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
 		Revision: j.revision, Suite: j.suite, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
@@ -166,7 +170,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	}
 	var cost float64
 	refused, limited := "", false
-	err = e.Store.Write(func(t *store.Tx) error {
+	err := e.Store.Write(func(t *store.Tx) error {
 		now := &view{}
 		if err := now.read(t, v.run.ID); err != nil {
 			return err
@@ -235,7 +239,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	// 記録した起動は、終了の合図が来ても最後まで行う。途中でやめると、始まらなかった処理が失敗として残る。
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
-	if err := e.boot(ctx, v, j, &a, dir, cost, lease.File()); err != nil {
+	if err := e.boot(ctx, v, j, &a, dir, cost, held); err != nil {
 		// 起動前に失敗したと確かめてから、失敗として残す。
 		res, serr := attempt.Settle(dir)
 		if serr != nil {
@@ -258,7 +262,7 @@ func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, di
 		return err
 	}
 	if j.deliver != nil {
-		return j.deliver(a, dir) // 枠は、応答の間だけ番人が取る。ここで取った枠は空きを確かめるためのもの
+		return j.deliver(a, dir)
 	}
 	if j.ai == nil {
 		return e.startCheck(v.run.ID, j, a, dir, lease)

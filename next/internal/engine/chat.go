@@ -42,6 +42,9 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 		if gone, err := e.lost(v); err != nil || gone {
 			return err
 		}
+		if err := talk.Want(e.chatDir(v.message.Thread())); err != nil {
+			return err
+		}
 	}
 	if v.run.MethodVersion == "" {
 		return e.pinChat(ctx, v)
@@ -61,16 +64,24 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 	if err != nil {
 		return err
 	}
+	alive, err := talk.Alive(e.chatDir(id))
+	if err != nil {
+		return err
+	}
 	agent := v.method.Agent(domain.RoleAdvise)
-	if s.Kept { // 会話の途中で相手は変えない
+	if s.Kept || alive { // 会話の途中と、動いているプロセスでは、相手は変えない
 		agent.Harness, agent.Model, agent.Effort = s.Harness, s.Model, s.Effort
 	}
-	return e.launch(ctx, v, job{role: domain.RoleAdvise, slot: "chat", revision: v.run.Base, agent: &agent, session: &s,
+	return e.launch(ctx, v, job{role: domain.RoleAdvise, revision: v.run.Base, agent: &agent, session: &s,
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			return e.Git.Refresh(ctx, mirror, v.run.Base, e.chatRepo(id))
 		},
 		deliver: func(a *domain.Attempt, dir string) error {
 			turn, err := e.turn(v, s, dir)
+			if err != nil {
+				return err
+			}
+			cfg, err := harness.Resolve(a.Harness, e.Harness[a.Harness])
 			if err != nil {
 				return err
 			}
@@ -81,41 +92,78 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 			}
 			cache := e.path("cache", "ai")
 			req := harness.Request{Harness: a.Harness, PrivateDir: e.Dir, Model: a.Model, Effort: a.Effort, Schema: schema("consult"), Access: "read",
-				WorkDir: e.chatRepo(id), ReadDirs: refPaths(e.refDirs(v.run.Refs)), WriteDirs: []string{cache}, Env: isolate.AIEnv(a.Harness, nil, cache, false), Config: e.Harness[a.Harness]}
+				WorkDir: e.chatRepo(id), ReadDirs: refPaths(e.refDirs(v.run.Refs)), WriteDirs: []string{cache}, Env: isolate.AIEnv(a.Harness, nil, cache, false), Config: cfg}
 			return talk.Deliver(e.Exe, e.chatDir(id), talk.Spec{Request: req, Method: v.run.Method, MethodVersion: v.run.MethodVersion, Refs: v.run.Refs,
 				Fleet: e.Machine.Home(), Slot: "chat", IdleMS: idle.Milliseconds(), SilenceMS: int64(minutes) * time.Minute.Milliseconds()}, *turn)
 		}})
 }
 
-// lost は、ハーネスに届いた会話なのに、再開に要る情報が残っていないかを調べる。
-// 新しい会話で黙って続けず、発言を渡す前に知らせて終わらせる。
+// lost は、ハーネスに届いた会話なのに、再開に要る情報が残っていないか、この会話の記録と食い違うかを調べる。
+// 別の会話や新しい会話で黙って続けず、発言を渡す前に知らせて終わらせる。
 func (e *Engine) lost(v *view) (bool, error) {
 	if n := len(v.attempts); n > 0 && v.attempts[n-1].ErrorKind != "interrupted" {
 		return false, nil // もう渡した発言
 	}
-	s, broken := talk.Load(e.chatDir(v.message.Thread()))
-	answered, reached := false, false
+	id := v.message.Thread()
+	s, broken := talk.Load(e.chatDir(id))
+	why := ""
+	if broken != nil {
+		why = "再開に要る情報を読めません: " + broken.Error()
+	}
 	err := e.Store.Read(func(t *store.Tx) error {
-		all, err := store.Under[domain.Message](t, v.message.Kind+":"+v.message.TargetID)
-		for _, m := range all {
-			if m.Role == "user" && m.Thread() == v.message.Thread() {
+		runs, err := store.List[domain.Run](t)
+		if err != nil {
+			return err
+		}
+		answered, reached := false, false
+		var with domain.Run // この会話で、最後に応答を得た実行と試行
+		var last domain.Attempt
+		for _, r := range runs {
+			if r.Kind != domain.KindConsult || r.ID == v.run.ID {
+				continue
+			}
+			m, err := store.Get[domain.Message](t, r.MessageID)
+			if err != nil {
+				return err
+			}
+			mine := m.Thread() == id
+			if mine {
 				answered = answered || m.Status == "answered"
 				reached = reached || m.Status == "failed" && m.Cause != domain.CauseUnsent
 			}
+			as, err := store.Under[domain.Attempt](t, r.ID)
+			if err != nil {
+				return err
+			}
+			for _, a := range as {
+				if mine && a.Status == domain.AttemptOK {
+					with, last = r, a
+				}
+				if !mine && s.Kept && a.SessionID == s.SessionID {
+					why = "保存されていた識別子は、別の会話のものです"
+				}
+			}
 		}
-		return err
+		switch {
+		case why != "":
+		case !s.Kept:
+			if answered || reached && s.Launches == 0 {
+				why = "再開に要る情報が残っていません"
+			}
+		case s.SessionID == "" || s.Conversation != id || last.ID != "" && (last.SessionID != s.SessionID || last.Harness != s.Harness || last.Model != s.Model || last.Effort != s.Effort ||
+			with.Method != s.Method || with.MethodVersion != s.MethodVersion):
+			why = "保存されていた情報が、この会話の記録と合いません"
+		default:
+			if _, err := store.Get[domain.Method](t, s.MethodVersion); errors.Is(err, store.ErrNotFound) {
+				why = "保存されていた開発方法の版が見つかりません"
+			} else if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-	if err != nil {
+	if err != nil || why == "" {
 		return false, err
-	}
-	why := ""
-	switch {
-	case broken != nil:
-		why = "再開に要る情報を読めません: " + broken.Error()
-	case !s.Kept && (answered || reached && s.Launches == 0):
-		why = "再開に要る情報が残っていません"
-	default:
-		return false, nil
 	}
 	return true, e.failChat(v, domain.Attempt{ErrorKind: "session", Error: why})
 }
@@ -161,7 +209,11 @@ func (e *Engine) pinChat(ctx context.Context, v *view) error {
 	}
 	var m *domain.Method
 	name, version := s.Method, s.MethodVersion
-	if !s.Kept {
+	alive, err := talk.Alive(dir)
+	if err != nil {
+		return err
+	}
+	if !s.Kept && !alive {
 		name = v.settings.Method
 		if d := v.req.Delegation; d != nil && d.Method != "" {
 			name = d.Method
@@ -172,10 +224,6 @@ func (e *Engine) pinChat(ctx context.Context, v *view) error {
 		name, version = m.Name, m.Version
 	}
 	refs := s.Refs // 動いているプロセスが読める場所は、起動したときに決まっている
-	alive, err := talk.Alive(dir)
-	if err != nil {
-		return err
-	}
 	base, err := e.head(ctx, v.settings)
 	if err == nil && !alive {
 		refs, err = e.pinRefs(ctx, v.settings)
@@ -275,6 +323,7 @@ type ChatState struct {
 	Launches  int          `json:"launches"` // ハーネスを起動した回数
 	Alive     bool         `json:"alive"`    // プロセスが動いている（応答中か、次の発言を待っている）
 	Lost      string       `json:"lost"`     // 再開できなかった理由
+	Wait      string       `json:"wait"`     // 応答を始める前に待っている理由
 	Ask       *harness.Ask `json:"ask"`      // 答えを待つ質問
 }
 
@@ -293,6 +342,7 @@ func (e *Engine) Chat(conversation string) (ChatState, error) {
 	if err != nil || a == nil {
 		return out, err
 	}
+	out.Wait = talk.Waiting(e.path("attempts", a.ID))
 	out.Ask, err = talk.Asked(e.path("attempts", a.ID))
 	return out, err
 }

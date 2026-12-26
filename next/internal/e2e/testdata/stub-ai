@@ -51,6 +51,10 @@ class Memory:
         json.dump(self.heard, open(self.path, "w"))
         if "[[落ちる]]" in said:
             sys.exit("stub: crashed")
+        if "[[居座る]]" in said:  # 入力が閉じても働き続ける
+            for _ in range(200):
+                time.sleep(0.05)
+                talk_log("work")
         if "[[遅い]]" in said:
             time.sleep(2.5)
         return said

@@ -38,6 +38,11 @@ test("やり直せるのは、応答の無い最後の発言だけ", () => {
 
 test("質問には、全部に答えてから送る", () => {
   const q = [{ key: "a" }, { key: "b" }];
-  expect(answers(q, { a: ["甲"] }, { b: " " })).toBeUndefined();
-  expect(answers(q, { a: ["甲", "乙"] }, { a: "ほか", b: " 自由 " })).toEqual({ a: "甲, 乙, ほか", b: "自由" });
+  expect(answers(q, new Map([["a", ["甲"]]]), new Map([["b", " "]]))).toBeUndefined();
+  expect(answers(q, new Map([["a", ["甲", "乙"]]]), new Map([["a", "ほか"], ["b", " 自由 "]]))).toEqual({ a: "甲, 乙, ほか", b: "自由" });
+});
+
+test.each(["constructor", "toString", "__proto__"])("質問の鍵が %s でも、答えを失わない", (key) => {
+  expect(answers([{ key }], new Map(), new Map())).toBeUndefined();
+  expect(JSON.stringify(answers([{ key }], new Map([[key, ["甲"]]]), new Map()))).toBe(`{"${key}":"甲"}`);
 });

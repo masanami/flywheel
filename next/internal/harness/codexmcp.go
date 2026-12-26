@@ -24,7 +24,7 @@ var (
 
 // codexServers は、利用者の config.toml にある MCP サーバの名前を読む。
 // 読み落としたサーバは動いてしまうので、分からない書き方が 1 つでもあれば complete を偽にする。
-func codexServers(env []string) (names []string, complete bool) {
+func codexServers(env []string, dir string) (names []string, complete bool) {
 	home := ""
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "CODEX_HOME="); ok && v != "" {
@@ -33,6 +33,9 @@ func codexServers(env []string) (names []string, complete bool) {
 		} else if v, ok := strings.CutPrefix(kv, "HOME="); ok {
 			home = filepath.Join(v, ".codex")
 		}
+	}
+	if !filepath.IsAbs(home) {
+		home = filepath.Join(dir, home) // Codex は作業場所から読む
 	}
 	b, err := os.ReadFile(filepath.Join(home, "config.toml"))
 	if err != nil {

@@ -68,8 +68,9 @@ type Action struct {
 	Kind     string `json:"kind"`
 	TargetID string `json:"targetId"`
 
-	ConversationID string `json:"conversationId"` // 続ける会話。空なら、その話題の最後の会話
-	New            bool   `json:"new"`            // 新しい会話で始める
+	// 受け付けた操作は、この形のまま再送と見比べる。後から足す項目は、使わないときに形を変えない。
+	ConversationID string `json:"conversationId,omitempty"` // 続ける会話。空なら、その話題の最後の会話
+	New            bool   `json:"new,omitempty"`            // 新しい会話で始める
 
 	Settings *domain.Settings `json:"settings"`
 }

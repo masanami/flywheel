@@ -121,7 +121,7 @@ export function Chat({ s, send, busy, target, close, draft }: Panel & { target: 
                 </button>
               </div>
             )}
-            {waiting && !chat?.ask && <span className="sub">{wait || "考えています…"}</span>}
+            {waiting && !chat?.ask && <span className="sub">{wait || chat?.wait || "考えています…"}</span>}
             {chat?.ask && <AskForm key={chat.ask.id} chat={chat} send={send} busy={busy} />}
             <div ref={end} />
           </div>
@@ -167,16 +167,16 @@ function Condition({ c }: { c: Conversation }) {
 }
 
 function AskForm({ chat, send, busy }: { chat: Conversation } & Pick<Panel, "send" | "busy">) {
-  const [picked, pick] = useState<Record<string, string[]>>({});
-  const [other, setOther] = useState<Record<string, string>>({});
+  const [picked, pick] = useState(new Map<string, string[]>());
+  const [other, setOther] = useState(new Map<string, string>());
   const ask = chat.ask;
   if (!ask) return null;
   const ready = answers(ask.questions, picked, other);
   const reply = (v: Record<string, string> | null) => send({ action: "consult-answer", conversationId: chat.id, id: ask.id, answers: v });
   const choose = (key: string, label: string, multi: boolean) => {
-    const now = picked[key] || [];
-    pick({ ...picked, [key]: !multi ? [label] : now.includes(label) ? now.filter((x) => x !== label) : [...now, label] });
-    if (!multi) setOther({ ...other, [key]: "" });
+    const now = picked.get(key) || [];
+    pick(new Map(picked).set(key, !multi ? [label] : now.includes(label) ? now.filter((x) => x !== label) : [...now, label]));
+    if (!multi) setOther(new Map(other).set(key, ""));
   };
   return (
     <form className="ask stack" aria-label="あなたへの質問" onSubmit={(e) => { e.preventDefault(); if (ready) reply(ready); }}>
@@ -185,7 +185,7 @@ function AskForm({ chat, send, busy }: { chat: Conversation } & Pick<Panel, "sen
           <legend>{q.text}</legend>
           {q.options.map((o) => (
             <label className="check" key={o.label}>
-              <input type={q.multi ? "checkbox" : "radio"} name={q.key} checked={(picked[q.key] || []).includes(o.label)} onChange={() => choose(q.key, o.label, q.multi)} />
+              <input type={q.multi ? "checkbox" : "radio"} name={q.key} checked={(picked.get(q.key) || []).includes(o.label)} onChange={() => choose(q.key, o.label, q.multi)} />
               <span>
                 {o.label}
                 {o.description && <span className="sub"> {o.description}</span>}
@@ -196,10 +196,10 @@ function AskForm({ chat, send, busy }: { chat: Conversation } & Pick<Panel, "sen
             {q.options.length ? "ほかの答え" : "答え"}
             <input
               type="text"
-              value={other[q.key] || ""}
+              value={other.get(q.key) || ""}
               onChange={(e) => {
-                setOther({ ...other, [q.key]: e.target.value });
-                if (!q.multi) pick({ ...picked, [q.key]: [] });
+                setOther(new Map(other).set(q.key, e.target.value));
+                if (!q.multi) pick(new Map(picked).set(q.key, []));
               }}
             />
           </label>

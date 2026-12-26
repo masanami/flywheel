@@ -29,12 +29,13 @@ export function unanswered(messages: Message[]): Message | undefined {
 }
 
 // 選んだ項目と自由な答えを、質問ごとの 1 つの答えにまとめる。答えの無い質問があれば undefined。
-export function answers(questions: { key: string }[], picked: Record<string, string[]>, other: Record<string, string>): Record<string, string> | undefined {
-  const out: Record<string, string> = {};
+// 質問の鍵はハーネスが決めるので、constructor や __proto__ のような名前でも扱えるようにする。
+export function answers(questions: { key: string }[], picked: Map<string, string[]>, other: Map<string, string>): Record<string, string> | undefined {
+  const out: [string, string][] = [];
   for (const q of questions) {
-    const v = [...(picked[q.key] || []), (other[q.key] || "").trim()].filter(Boolean).join(", ");
+    const v = [...(picked.get(q.key) || []), (other.get(q.key) || "").trim()].filter(Boolean).join(", ");
     if (!v) return;
-    out[q.key] = v;
+    out.push([q.key, v]);
   }
-  return out;
+  return Object.fromEntries(out);
 }

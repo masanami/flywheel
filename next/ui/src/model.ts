@@ -132,6 +132,7 @@ export type Conversation = {
   launches: number;
   alive: boolean;
   lost: string;
+  wait: string;
   ask: Ask | null;
 };
 export type Draft = { title: string; body: string };

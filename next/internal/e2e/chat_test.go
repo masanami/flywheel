@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -291,6 +292,56 @@ func TestLostConversationIsNotReplaced(t *testing.T) {
 	})
 }
 
+// patch は、再開の情報の一部だけを書き換える。
+func patch(change h) func(dir string) error {
+	return func(dir string) error {
+		file, now := filepath.Join(dir, "session.json"), h{}
+		b, err := os.ReadFile(file)
+		if err = errors.Join(err, json.Unmarshal(b, &now)); err != nil {
+			return err
+		}
+		maps.Copy(now, change)
+		b, err = json.Marshal(now)
+		return errors.Join(err, os.WriteFile(file, b, 0o600))
+	}
+}
+
+// 応答の後すぐに話せば、ほかの会話が枠を使っていて待たされても、同じプロセスで続ける。
+func TestConversationWaitingForSlotStaysAwake(t *testing.T) {
+	t.Parallel()
+	bin, args := stubs(t)
+	a := start(t, append(args, "--chat-idle", "1500ms")...)
+	a.do(h{"action": "slots", "slots": map[string]int{"chat": 1}})
+	one, _ := a.talk(h{"text": "条件は青"})
+	busy := a.say(h{"new": true, "text": "[[遅い]] 別の会話"})
+	a.until("枠", func(state) bool { return len(talks(t, bin, "say")) == 2 })
+	next := a.say(h{"conversationId": one.ConversationID, "text": "続き"})
+	if c := a.waitChat("待つ理由", one.ConversationID, func(c chat) bool { return c.Wait != "" }); !c.Alive {
+		t.Errorf("待つ会話 = %+v", c)
+	}
+	a.heard(busy.ID)
+	if _, reply := a.heard(next.ID); reply.Text != "条件: 条件は青 / 発言 2 件" || a.chat(one.ConversationID).Launches != 1 {
+		t.Errorf("続き = %q %+v", reply.Text, a.chat(one.ConversationID))
+	}
+}
+
+// 実行ファイルは、これまでどおり相対パスでも指定できる。
+func TestConversationWithRelativeHarness(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, _ := stubs(t)
+		wd, err := os.Getwd()
+		must(t, err)
+		rel, err := filepath.Rel(wd, bin)
+		must(t, err)
+		a := start(t, "--claude", filepath.Join(rel, "claude"), "--codex", filepath.Join(rel, "codex"))
+		a.advisor(cli)
+		if _, reply := a.talk(h{"text": "条件は青"}); reply.Text != "条件: 条件は青 / 発言 1 件" {
+			t.Errorf("応答 = %q", reply.Text)
+		}
+	})
+}
+
 // 続けるための情報がこちら側で失われたときも、知らせる。ハーネスに会話が残っていても、別の会話を黙って始めない。
 func TestConversationWithoutItsRecordIsNotReplaced(t *testing.T) {
 	t.Parallel()
@@ -298,11 +349,20 @@ func TestConversationWithoutItsRecordIsNotReplaced(t *testing.T) {
 		bin, args := stubs(t)
 		a := start(t, append(args, "--chat-idle", "300ms")...)
 		a.advisor(cli)
+		b, _ := a.talk(h{"text": "条件は赤"})
+		other := a.waitChat("休止", b.ConversationID, func(c chat) bool { return !c.Alive })
 		for i, damage := range []func(dir string) error{
 			func(dir string) error { return os.Remove(filepath.Join(dir, "session.json")) },
 			os.RemoveAll,
 			func(dir string) error { return os.WriteFile(filepath.Join(dir, "session.json"), []byte("{"), 0o600) },
 			func(dir string) error { return os.WriteFile(filepath.Join(dir, "session.json"), []byte("{}"), 0o600) },
+			// 一部だけが欠けた・違う・別の会話のものと入れ替わった情報
+			patch(h{"methodVersion": ""}), patch(h{"methodVersion": "none"}), patch(h{"method": "crosscheck"}), patch(h{"model": ""}), patch(h{"harness": "demo"}), patch(h{"sessionId": ""}), patch(h{"conversation": "M-9"}),
+			func(dir string) error { return patch(h{"sessionId": other.SessionID})(dir) },
+			func(dir string) error {
+				b, err := os.ReadFile(filepath.Join(a.dir, "chats", other.ID, "session.json"))
+				return errors.Join(err, os.WriteFile(filepath.Join(dir, "session.json"), b, 0o600))
+			},
 		} {
 			first, _ := a.talk(h{"new": true, "text": "条件は青"})
 			id := first.ConversationID

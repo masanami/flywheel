@@ -64,6 +64,13 @@ func executable(name string, cfg Config) (string, error) {
 	return filepath.Abs(p)
 }
 
+// Resolve は、実行ファイルを管理側の場所と PATH で決めて固定する。別の作業ディレクトリのプロセスへ設定を渡すときに使う。
+func Resolve(name string, cfg Config) (Config, error) {
+	p, err := executable(name, cfg)
+	cfg.Command = p
+	return cfg, err
+}
+
 func writePrompt(req Request) (string, error) {
 	if err := os.MkdirAll(req.Dir, 0o700); err != nil {
 		return "", err

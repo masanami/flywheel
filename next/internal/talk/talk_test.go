@@ -248,6 +248,78 @@ func TestCodexWithoutConfigRead(t *testing.T) {
 	}
 }
 
+// 渡す準備をしている発言があれば、休止までの時間を計り直す。
+func TestWantedConversationStaysAwake(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "claude", Idle)
+	b.talk("一つ目", "発言 1 件")
+	b.add(29 * time.Minute)
+	b.ok(Want(b.conv))
+	time.Sleep(4 * beat)
+	b.add(29 * time.Minute)
+	if !b.alive() {
+		b.Fatal("発言があるのに休止した")
+	}
+	b.talk("二つ目", "発言 2 件")
+	b.add(30 * time.Minute)
+	b.until("休止", func() bool { return !b.alive() })
+	if n := len(b.log("launch")); n != 1 {
+		b.Errorf("起動 %d 回", n)
+	}
+}
+
+// 枠を待つ間に利用制限が分かれば、解けるまで送らない。
+func TestQueuedTurnWaitsForLimit(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "claude", Idle)
+	m := resource.New(b.spec.Fleet)
+	soon := time.Now().Add(1500 * time.Millisecond)
+	b.ok(m.Block("claude", "上限", &soon))
+	dir := b.say("一つ目")
+	b.until("待つ理由", func() bool { return strings.Contains(Waiting(dir), "利用制限") })
+	if len(b.log("say")) != 0 {
+		b.Fatal("制限中に送った")
+	}
+	if o := b.reply(dir); o.Error != nil || Waiting(dir) != "" {
+		b.Errorf("解けた後 = %+v %q", o.Error, Waiting(dir))
+	}
+}
+
+// 途絶えた応答や取り消した応答の枠は、ハーネスが止まってから返す。
+func TestSlotIsHeldUntilHarnessStops(t *testing.T) {
+	t.Parallel()
+	for name, stop := range map[string]func(b *bench, dir string){
+		"途絶": func(b *bench, _ string) { b.add(21 * time.Minute) },
+		"取消": func(b *bench, dir string) { b.ok(attempt.Cancel(dir)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := newBench(t, "claude", Idle)
+			m := resource.New(b.spec.Fleet)
+			b.ok(m.SetLimits(map[string]int{"chat": 1}))
+			dir := b.say("[[居座る]]")
+			b.until("処理", func() bool { return len(b.log("work")) > 0 })
+			go stop(b, dir)
+			b.until("空いた枠", func() bool {
+				l, _, err := m.Acquire("chat", "別の会話")
+				b.ok(err)
+				if l != nil {
+					t.Cleanup(func() { _ = l.Close() })
+				}
+				return l != nil
+			})
+			n := len(b.log("work"))
+			time.Sleep(400 * time.Millisecond)
+			if got := len(b.log("work")); got != n {
+				b.Errorf("枠を返した後も処理が続いた: %d → %d", n, got)
+			}
+			if o := b.reply(dir); o.Error == nil {
+				b.Errorf("止めた応答 = %+v", o)
+			}
+		})
+	}
+}
+
 // 質問が取り下げられても、実行枠を取り直すまで応答は進まない。
 func TestWithdrawnQuestionWaitsForSlot(t *testing.T) {
 	t.Parallel()
