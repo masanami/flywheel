@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { label, measured, money, span, time } from "./format.ts";
 import { type Run, type RunDetail, call } from "./model.ts";
 import { Rev, Status } from "./parts.tsx";
+
+// Link は、画面がいまつないでいる先の鍵。
+export const Link = createContext("");
 
 function Diff({ text }: { text: string }) {
   if (!text) return <p className="sub">開始版からの変更はありません。</p>;
@@ -19,6 +22,7 @@ function Diff({ text }: { text: string }) {
 
 // RunView は、開いたときに詳しい記録を読む。
 export function RunView({ run, title }: { run: Run; title: string }) {
+  const link = useContext(Link);
   const [open, setOpen] = useState(false);
   const [d, set] = useState<RunDetail>();
   const [fail, setFail] = useState("");
@@ -27,7 +31,7 @@ export function RunView({ run, title }: { run: Run; title: string }) {
   useEffect(() => {
     if (!open) return;
     let on = true;
-    call<RunDetail>(`/api/run?id=${encodeURIComponent(run.id)}`)
+    call<RunDetail>(link, `/api/run?id=${encodeURIComponent(run.id)}`)
       .then((r) => on && r.value && set(r.value))
       .catch((e) => on && setFail(e.message));
     return () => {

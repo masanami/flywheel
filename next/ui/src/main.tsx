@@ -8,6 +8,7 @@ import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
 import { ImprovePage } from "./improve.tsx";
 import { type Ctx, Denied, type Draft, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
+import { Link } from "./run.tsx";
 import { SettingsForm } from "./settings.tsx";
 import { RequestPage, WorkPage } from "./work.tsx";
 import "./style.css";
@@ -24,7 +25,18 @@ function onTop(el: HTMLElement | null) {
   el.showPopover();
 }
 
-function App() {
+// Root は、接続先が変わったら画面の状態をすべて捨てる。会話の ID はワークスペースごとに振るので、
+// 書きかけや選んだ会話を残すと、別のワークスペースの同じ ID の会話に混ざる。
+function Root() {
+  const [link, relink] = useState(() => takeKey());
+  return (
+    <Link.Provider value={link}>
+      <App key={link} link={link} relink={relink} />
+    </Link.Provider>
+  );
+}
+
+function App({ link, relink }: { link: string; relink: (key: string) => void }) {
   const [s, setState] = useState<State>();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [offline, setOffline] = useState(false);
@@ -42,7 +54,7 @@ function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const r = await call<State>("/api/state", undefined, tag.current);
+      const r = await call<State>(link, "/api/state", undefined, tag.current);
       tag.current = r.tag;
       if (r.value) setState(r.value);
       setOffline(false);
@@ -51,14 +63,14 @@ function App() {
       if (e instanceof Denied) setDenied(true);
       else setOffline(true);
     }
-  }, []);
+  }, [link]);
   const loadSetup = useCallback(async () => {
     try {
-      setSetup((await call<Setup>("/api/setup")).value);
+      setSetup((await call<Setup>(link, "/api/setup")).value);
     } catch {
       // 状態の読み込みと同じ理由で失敗する。表示は refresh に任せる
     }
-  }, []);
+  }, [link]);
   useEffect(() => {
     let timer = 0;
     let on = true;
@@ -69,7 +81,8 @@ function App() {
     poll();
     loadSetup();
     const onHash = () => {
-      takeKey();
+      const key = takeKey(link);
+      if (key !== link) return relink(key);
       route(location.hash);
       setFail("");
       window.scrollTo(0, 0);
@@ -83,7 +96,7 @@ function App() {
       removeEventListener("hashchange", onHash);
       document.removeEventListener("visibilitychange", onShow);
     };
-  }, [refresh, loadSetup]);
+  }, [refresh, loadSetup, link, relink]);
 
   const send: Send = async (body) => {
     if (lock.current) return;
@@ -92,7 +105,7 @@ function App() {
     setFail("");
     try {
       // 応答が届かずに送り直しても、同じ操作は 1 度だけ効く。
-      const r = await call<Result>("/api/action", { key: crypto.randomUUID(), ...body });
+      const r = await call<Result>(link, "/api/action", { key: crypto.randomUUID(), ...body });
       await refresh();
       if (body.action === "method") await loadSetup();
       return r.value || undefined;
@@ -204,6 +217,5 @@ function App() {
   );
 }
 
-takeKey();
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root) createRoot(root).render(<Root />);

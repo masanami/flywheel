@@ -48,10 +48,11 @@ class Memory:
 
     def hear(self, prompt):
         said = prompt.split("## 利用者の相談\n\n")[-1]
-        talk_log("say", session=self.session, text=said, prompt=prompt)
         self.heard.append(said)
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        json.dump(self.heard, open(self.path, "w"))
+        with open(self.path, "w") as f:
+            json.dump(self.heard, f)
+        talk_log("say", session=self.session, text=said, prompt=prompt)  # 試験はこれを見て止めるので、覚えてから残す
         if "[[無言]]" in said:
             time.sleep(30)
         if "[[落ちる]]" in said or EARLY.search(said):
@@ -163,6 +164,8 @@ def codex_talk():
             resume = p.get("threadId")
             m = Memory(resume or "thread-%d" % os.getpid())
             talk_log("launch", resume=resume, session=m.session, model=p["model"], config=p.get("config"), env=sorted(os.environ))
+            while os.path.exists(os.path.join(home, "opening")):  # 会話を開く返事を遅らせる
+                time.sleep(0.02)
             if resume and not m.heard:
                 put({"id": o["id"], "error": {"code": -32600, "message": "no rollout found for thread id " + resume}})
                 continue

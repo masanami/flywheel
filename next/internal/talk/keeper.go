@@ -373,6 +373,12 @@ func (k *keeper) send() {
 	if t == nil || t.phase != opening || !k.c.ready {
 		return
 	}
+	// 会話が開くのを待つ間に実行枠の置き場が変わっていたら、渡す前に、いまの置き場で枠を取り直す。
+	if fleet, err := k.fleet(); err != nil || fleet != t.fleet {
+		t.free()
+		t.phase = waitSlot
+		return
+	}
 	// 届いたのに返事を受け取れないことがある。識別子は渡す前に残し、次は別の会話を始めずに、同じ会話の再開を試す。
 	if err := k.keep(); err != nil {
 		k.abort("other", err.Error())

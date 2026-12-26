@@ -471,6 +471,44 @@ func TestKeeperFollowsTheFleet(t *testing.T) {
 	})
 }
 
+// 会話が開くのを待つ間に実行枠の置き場が変わったら、いまの置き場の枠を取るまで発言を渡さない。初めて開くときも、再開するときも。
+func TestOpeningWaitsForTheCurrentFleet(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "codex", time.Minute) // Claude Code は、起動と同時に発言を受け取る
+	opening := filepath.Join(b.bin, "opening")
+	for n := range 2 {
+		old, now := resource.New(b.TempDir()), resource.New(b.TempDir())
+		b.ok(errors.Join(old.SetLimits(map[string]int{"chat": 1}), now.SetLimits(map[string]int{"chat": 1})))
+		b.spec.Fleet = old.Home()
+		b.ok(os.WriteFile(opening, nil, 0o600))
+		dir := b.say("条件")
+		b.until("会話を開く依頼", func() bool { return len(b.log("launch")) == n+1 })
+		held, _, err := now.Acquire("chat", "別の会話")
+		b.ok(err)
+		b.ok(Use(b.conv, now.Home()))
+		b.ok(os.Remove(opening))
+		b.until("待つ理由", func() bool { return Waiting(dir) != "" })
+		time.Sleep(10 * beat)
+		if len(b.log("say")) != n {
+			b.Fatal("いまの置き場の枠を取らずに渡した")
+		}
+		l, _, err := old.Acquire("chat", "別の会話")
+		b.ok(err)
+		if l == nil {
+			b.Fatal("前の置き場の枠を返していない")
+		}
+		b.ok(errors.Join(l.Close(), held.Close()))
+		if o := b.reply(dir); o.Error != nil || len(b.log("say")) != n+1 || len(b.log("launch")) != n+1 {
+			b.Fatalf("応答 = %+v", o)
+		}
+		b.add(time.Minute) // 休止させて、次は再開で開く
+		b.until("休止", func() bool { return !b.alive() })
+	}
+	if x := b.log("launch"); x[1].Resume != x[0].Session {
+		b.Errorf("起動 = %+v", x)
+	}
+}
+
 // 続きの発言を渡した後でも、再開に要る情報が無ければ、新しい会話で続けない。
 func TestTurnNeedsItsSession(t *testing.T) {
 	t.Parallel()

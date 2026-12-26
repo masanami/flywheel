@@ -42,15 +42,13 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 	if ahead {
 		return e.waiting(v, "", "前の発言への応答を待っています", 0)
 	}
-	if n := len(v.attempts); n > 0 {
-		switch a := v.attempts[n-1]; {
+	for _, a := range slices.Backward(v.attempts) {
+		switch {
 		case a.Status == domain.AttemptLive:
 			return e.publish(a)
 		case a.Status == domain.AttemptOK:
 			return e.apply(v, a)
-		case a.ErrorKind == "interrupted": // 渡す前に管理側が終わったものは、まだ誰にも届いていない
-		case e.oneShot(a) && (a.ErrorKind == "usage_limit" || a.ErrorKind == "transient"): // 前の版が、やり直すつもりで待っていたもの
-		default:
+		case a.ErrorKind != "interrupted": // 渡す前に管理側が終わったもののほかは、届いていないと言い切れない
 			return e.failChat(v, a)
 		}
 	}
@@ -132,9 +130,6 @@ func (e *Engine) adopt(v *view) error {
 		}
 		r := &v.run
 		r.Method, r.MethodVersion, r.Base, r.Refs, r.Status, r.Wait, r.RetryAt = "", "", "", nil, domain.Running, "", 0
-		if n := len(v.attempts); n > 0 {
-			r.RetryAt = v.attempts[n-1].RetryAt
-		}
 		return true, store.Update(t, &m)
 	})
 }

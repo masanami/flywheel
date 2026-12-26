@@ -670,6 +670,7 @@ func TestOldConsultationsNotYetSentBecomeConversations(t *testing.T) {
 	a := start(t, args...)
 	a.talk(h{"kind": "improve", "text": "方法を記録する"})
 	var waiting []string
+	tried := [][]string{nil, {"interrupted"}, {"transient"}, {"usage_limit"}, {"transient", "interrupted"}} // 発言ごとの、前の版の試行の終わり方
 	a.edit(func(tx *store.Tx) error {
 		runs, err := store.List[domain.Run](tx)
 		if err != nil {
@@ -679,26 +680,30 @@ func TestOldConsultationsNotYetSentBecomeConversations(t *testing.T) {
 		if err := errors.Join(store.Insert(tx, &q), store.Insert(tx, &domain.Message{Role: "ai", Text: "分かりました", At: tx.Now()})); err != nil {
 			return err
 		}
-		for i, text := range []string{"[[確認]] 枠を待っていた", "制限を待っていた"} {
+		for i, text := range []string{"[[確認]] 枠を待っていた", "起動の前に中断した", "応答の途中で切れた", "制限を待っていた", "切れた後に中断した"} {
 			m := domain.Message{Role: "user", Text: text, Status: "pending", At: tx.Now()}
+			if i == 2 {
+				m.Kind = "improve"
+			} else if i > 2 {
+				m.Kind, m.TargetID = "decision", fmt.Sprint("D-", i)
+			}
 			if err := store.Insert(tx, &m); err != nil {
 				return err
 			}
 			waiting = append(waiting, m.ID)
 			r := domain.Run{Kind: domain.KindConsult, Status: domain.Waiting, Stage: domain.RoleAdvise, Wait: "待っています", MessageID: m.ID, Method: runs[0].Method, MethodVersion: runs[0].MethodVersion, Base: runs[0].Base, StartedAt: tx.Now()}
-			if err := store.Insert(tx, &r); err != nil || i == 0 {
-				if err != nil {
+			if err := store.Insert(tx, &r); err != nil {
+				return err
+			}
+			for n, kind := range tried[i] {
+				x := domain.Attempt{RunID: r.ID, Role: domain.RoleAdvise, Try: n + 1, Status: domain.AttemptFailed, ErrorKind: kind, Error: "前の版の失敗", Harness: "claude", Model: "m", SessionID: "old", StartedAt: tx.Now(), EndedAt: tx.Now(), RetryAt: tx.Now() + 500}
+				if err := store.Insert(tx, &x); err != nil {
 					return err
 				}
-				continue
-			}
-			x := domain.Attempt{RunID: r.ID, Role: domain.RoleAdvise, Try: 1, Status: domain.AttemptFailed, ErrorKind: "usage_limit", Error: "上限", Harness: "claude", Model: "m", SessionID: "old", StartedAt: tx.Now(), EndedAt: tx.Now()}
-			if err := store.Insert(tx, &x); err != nil {
-				return err
-			}
-			dir := filepath.Join(a.dir, "attempts", x.ID)
-			if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "spec.json"), []byte("{}"), 0o600)); err != nil {
-				return err
+				dir := filepath.Join(a.dir, "attempts", x.ID)
+				if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "spec.json"), []byte("{}"), 0o600)); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -718,8 +723,22 @@ func TestOldConsultationsNotYetSentBecomeConversations(t *testing.T) {
 		t.Errorf("応答 = %+v %+v %+v", one, said, two)
 	}
 	says := talks(t, bin, "say")
-	if len(says) != 3 || !strings.Contains(says[1].Prompt, "昔の条件は緑") || strings.Contains(says[1].Prompt, "制限を待っていた") || strings.Contains(says[2].Prompt, "昔の条件") {
+	if len(says) != 3 || !strings.Contains(says[1].Prompt, "昔の条件は緑") || strings.Contains(says[1].Prompt, "起動の前に中断した") || strings.Contains(says[2].Prompt, "昔の条件") {
 		t.Errorf("渡した発言 = %+v", says)
+	}
+	// 届いていないと言い切れない発言は、送り直さずに知らせる。利用者が選べば、引き継ぐ会話で送れる。
+	for i, cause := range []string{domain.CauseUnsure, domain.CauseRefused, domain.CauseUnsure} {
+		m, _ := a.heard(waiting[i+2])
+		if m.Status != "failed" || m.Cause != cause || m.ConversationID != "" {
+			t.Errorf("結果の分からない発言 = %+v", m)
+		}
+	}
+	time.Sleep(time.Second) // 前の版がやり直すつもりだった時刻を過ぎても
+	if n := len(talks(t, bin, "say")); n != 3 {
+		t.Errorf("自動で送り直した: %d 回", n)
+	}
+	if m, _ := a.talk(h{"conversationId": "past:improve:", "text": "応答の途中で切れた"}); m.ConversationID != m.ID {
+		t.Errorf("選んで送り直した発言 = %+v", m)
 	}
 	// 続きは、引き継いだ同じ会話になる。
 	if next, reply := a.talk(h{"conversationId": "past::", "text": "続き"}); next.ConversationID != c.ID || !strings.HasSuffix(reply.Text, "/ 発言 3 件") {

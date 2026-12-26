@@ -117,7 +117,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
                 )}
               </div>
             ))}
-            {failed && !chat?.past && (
+            {failed && !next && (
               <div className="actions" role="alert">
                 {failed.cause === "session" && <span className="sub">新しい会話には、これまでのやり取りは引き継がれません。</span>}
                 <button type="button" className={failed.cause === "session" ? "primary" : ""} disabled={busy} onClick={() => redo(true)}>

@@ -290,19 +290,17 @@ const store = (() => {
     return null; // 保存できない環境では、開いている間だけ覚える
   }
 })();
-let key = "";
 
-// 起動時の URL の # にある鍵を受け取り、履歴に残らないように消す。
-export function takeKey() {
+// 使う接続の鍵。鍵はワークスペースごとに違う。URL の # にあれば受け取り、履歴に残らないように消す。
+export function takeKey(now = "") {
   const h = location.hash.slice(1);
-  if (/^[A-Za-z0-9_-]{32,}$/.test(h)) {
-    key = h;
-    store?.setItem(KEY, h);
-    history.replaceState(null, "", "#home");
-  } else key = store?.getItem(KEY) || "";
+  if (!/^[A-Za-z0-9_-]{32,}$/.test(h)) return store?.getItem(KEY) || now;
+  store?.setItem(KEY, h);
+  history.replaceState(null, "", "#home");
+  return h;
 }
 
-export async function call<T>(path: string, body?: unknown, tag?: string): Promise<{ value: T | null; tag: string }> {
+export async function call<T>(key: string, path: string, body?: unknown, tag?: string): Promise<{ value: T | null; tag: string }> {
   const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
   if (body) headers["Content-Type"] = "application/json";
   if (tag) headers["If-None-Match"] = tag;
