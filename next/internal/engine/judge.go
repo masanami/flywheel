@@ -240,7 +240,7 @@ func (e *Engine) judgeJob(v *view, review domain.Evidence) job {
 					retry = x.Error
 				}
 			}
-			return aiCall{prompt: judgePrompt(v, review, kept, retry, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash)), access: "read",
+			return aiCall{prompt: judgePrompt(v, review, kept, retry, e.suiteDir, refs), workDir: dir, readDirs: slices.Concat(refPaths(refs), e.suiteDirs(v)), access: "read",
 				task: map[string]any{"role": domain.RoleJudge, "title": v.issue.Title, "body": v.issue.Body, "findings": review.Findings}}, nil
 		}}
 }

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/masanami/flywheel/next/internal/attempt"
@@ -227,10 +228,7 @@ type refusal string
 
 func (r refusal) Error() string { return string(r) }
 
-const (
-	statusRefused  = "refused"
-	refusedSummary = "検査を始められませんでした" // 断った理由は Detail に残す
-)
+const statusRefused = "refused"
 
 // layOverlay は、受入テストのファイルを対象の写しに加える。加えるのは新しいファイルだけ。
 // 既存のものの置き換え、リンクの先や Git の管理領域への書き込みになるなら断る。対象の中身を変えると、その版を検査したことにならない。
@@ -330,7 +328,7 @@ func checkResult(v *view, a domain.Attempt, res attempt.Result) (string, *domain
 	case "timeout":
 		ev.Verdict, ev.Summary = domain.Unknown, "制限時間内に終わりませんでした"
 	case statusRefused:
-		ev.Verdict, ev.Summary, ev.Detail = domain.Unknown, refusedSummary, res.Error
+		ev.Verdict, ev.Summary, ev.Detail = domain.Unknown, "検査を始められませんでした", res.Error
 	case "cancelled":
 		return domain.AttemptCancelled, nil
 	default:
@@ -362,7 +360,7 @@ func (e *Engine) reviewJob(v *view) job {
 				return aiCall{}, err
 			}
 			refs := e.refDirs(r.Refs)
-			return aiCall{prompt: reviewPrompt(v, *m, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash), dir+"-diff"), access: "read",
+			return aiCall{prompt: reviewPrompt(v, *m, e.suiteDir, refs), workDir: dir, readDirs: append(slices.Concat(refPaths(refs), e.suiteDirs(v)), dir+"-diff"), access: "read",
 				task: map[string]any{"role": domain.RoleReview, "title": v.issue.Title, "body": v.issue.Body, "previous": m.carried, "judge": v.method.Judge}}, nil
 		}}
 }

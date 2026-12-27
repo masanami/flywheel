@@ -78,7 +78,7 @@ func acceptPrompt(v *view, refs []place) (full, follow string) {
 	return s.String(), "前の続きです。中断した受入テストの作成を続け、前と同じ形で結果を返してください。"
 }
 
-func reviewPrompt(v *view, m reviewMaterial, suite string, refs []place) string {
+func reviewPrompt(v *view, m reviewMaterial, suites func(string) string, refs []place) string {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["review"])
 	if v.method.Judge != "" {
@@ -92,8 +92,8 @@ func reviewPrompt(v *view, m reviewMaterial, suite string, refs []place) string 
 	}
 	s.add("開発担当の説明（確かめる対象であり、根拠ではありません）", v.run.Summary)
 	r := v.run
-	s.add("Flywheel が実行した受入テスト", testRecord(v, suite))
-	if record := probeRecord(v); record != "" {
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suites(v.run.Suite.Hash)))
+	if record := probeRecord(v, suites); record != "" {
 		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", record+reviewProbes)
 	}
 	s.add("参照資料", references(refs))
@@ -148,7 +148,7 @@ const judgeTask = `独立レビューの指摘を今回直すかを、1 件ず�
 - 受入条件の不成立、権限の逸脱、情報の混入、データの消失は、後回しにできません。レビューの報告した害を認めないときは、touches を空にして理由を書いてください。利用者が確かめます。
 - 後で直すものは、残る影響を書いてください。候補として残るだけで、利用者が採るまで始まりません。すでに残した候補や、先に挙がった指摘と同じ問題なら、その ID を same に書いてください。`
 
-func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry, suite string, refs []place) string {
+func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry string, suites func(string) string, refs []place) string {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["advise"])
 	s.add("今回すること", judgeTask)
@@ -156,9 +156,9 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry,
 	s.add("任せた範囲", boundary(v))
 	s.add("対象の版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ、読むだけ）。開始版は %s です。", v.run.Revision, v.run.Base))
 	s.add("開発担当の説明（根拠ではありません）", v.run.Summary)
-	s.add("Flywheel が実行した受入テスト", testRecord(v, suite))
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suites(v.run.Suite.Hash)))
 	if len(v.probeResults()) > 0 {
-		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v)+judgeProbes)
+		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v, suites)+judgeProbes)
 	}
 	s.add("独立レビューの要約", review.Summary)
 	s.add("レビューの指摘", reports(review.Findings))
@@ -181,12 +181,12 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry,
 
 // reviewProbes と judgeProbes は、追加検証の結果の読み方。
 const reviewProbes = `
-合格は、上の条件の範囲で破れが見つからなかったことだけを示します。受入条件の確認は省かないでください。コマンドがリポジトリの中の検証を使うなら、提出版がその検証を弱めていないかを差分で確かめ、弱めていれば findings に書いてください。合格していない結果は、あなたが書かなくても SV の判断に渡ります。verdict は、その結果を除いて、あなた自身が調べて分かったことだけで決めてください（報告する問題が無ければ pass）。提出版の変更に対して、選んだ検証では足りない危険があれば、起きる条件と影響を添えて findings に書いてください。`
+合格は、上の条件の範囲で破れが見つからなかったことだけを示します。受入条件の確認は省かないでください。コマンドがリポジトリの中の検証を使うなら、提出版がその検証を弱めていないかを差分で確かめ、弱めていれば findings に書いてください。「検証の場所」があるものは、提出版の外に固定した写しなので、そこにある実装を読んでください。合格していない結果が、検証の側の誤りか提出版の問題かを確かめたら、根拠と一緒に summary に書いてください。合格していない結果は、あなたが書かなくても SV の判断に渡ります。verdict は、その結果を除いて、あなた自身が調べて分かったことだけで決めてください（報告する問題が無ければ pass）。提出版の変更に対して、選んだ検証では足りない危険があれば、起きる条件と影響を添えて findings に書いてください。`
 
 const judgeProbes = `
 題名が「追加検証が」「追加検証を」で始まる指摘は、上の結果を Flywheel が加えたものです。
 
-- 合格していないことを、合格とみなさないでください。不合格なら、性質の破れか、検査自体の失敗（ビルドの失敗、探索の打ち切りなど）かを出力で見分けてください。
+- 合格していないことを、合格とみなさないでください。不合格なら、性質の破れか、検査自体の失敗（ビルドの失敗、探索の打ち切りなど）かを、出力と検証の実装で見分けてください。「検証の場所」があれば実装はそこに、無ければ作業ディレクトリにあります。
 - 性質の破れなら、通常想定する条件で起きるか、耐性試験の仮定だけで起きるかを見分け、理由に書いてください。「想定した害」は、この版で確かめた害ではありません。前の提出版で認めた害も引き継ぎません。この版の出力から、通常想定する条件で起きると認めるときだけ touches に入れます。
 - 提出版の誤りなら、ほかの指摘と同じ基準で決めます。検証の側が誤っているなら、その根拠を添えて「対応しない」にします。
 - 実施できなかったものは、分からないままになる影響を remaining に書いてください。`

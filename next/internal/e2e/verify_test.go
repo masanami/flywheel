@@ -384,9 +384,37 @@ func TestRemakeKeepsCounterexample(t *testing.T) {
 	if strings.Join(got, " ") != "V1:fail V2:unknown V2:pass" {
 		t.Errorf("結果 = %q", got)
 	}
+	claude := 0
 	f := only(t, "指摘", only(t, "レビュー", of(d, domain.EvidenceReview)).Findings)
 	if !strings.Contains(f.Title, "甲") || !strings.Contains(f.Basis, "反例 7") || !strings.Contains(calls("judge")[0].Prompt, "反例 7") || !strings.Contains(only(t, "未確認", run.Unconfirmed), "甲") {
 		t.Errorf("指摘 = %+v 未確認 = %q", f, run.Unconfirmed)
+	}
+	// レビュー担当と SV は、動かした写しの中身を読める。作り直しで分かれた写しも、それぞれ渡る。
+	for _, e := range []domain.Evidence{of(d, domain.EvidenceProbe)[0], of(d, domain.EvidenceProbe)[2]} {
+		dir, id := filepath.Join(a.dir, "suites", e.Suite), e.Probes[0].ID
+		body, err := os.ReadFile(filepath.Join(dir, id+".sh"))
+		must(t, err)
+		if want := map[string]string{"V1": "反例 7", "V2": "確かめた数 2"}[id]; !strings.Contains(string(body), want) {
+			t.Errorf("%s の写し = %s", id, body)
+		}
+		for _, role := range []string{domain.RoleReview, domain.RoleJudge} {
+			if !strings.Contains(calls(role)[0].Prompt, "FLYWHEEL_TESTS はここを指す）: "+dir) {
+				t.Errorf("%s に %s の場所が伝わっていない", role, id)
+			}
+			x := attempts(d, role)[0]
+			set, err := os.ReadFile(filepath.Join(a.dir, "attempts", x.ID, "claude-settings.json"))
+			if x.Harness != "claude" {
+				continue // 読み取りの許可を 1 つずつ渡すのは Claude Code だけ
+			}
+			must(t, err)
+			if !strings.Contains(string(set), "Read(/"+dir+"/**)") || !strings.Contains(string(set), "Edit(/"+dir+"/**)") {
+				t.Errorf("%s に %s を読む許可が無い: %s", role, id, set)
+			}
+			claude++
+		}
+	}
+	if claude == 0 {
+		t.Error("読み取りの許可を確かめていない")
 	}
 	if p := calls("kit"); len(p) != 2 || !strings.Contains(p[1].Prompt, "乙") || strings.Contains(p[1].Prompt, "甲") {
 		t.Errorf("作り直しの依頼 = %d 回", len(p))
@@ -464,29 +492,40 @@ func TestRiskQuestionShowsUnprovenProbes(t *testing.T) {
 	}
 }
 
-// 用意できなかった理由は、長くても、行が分かれていても、残存リスクの判断と完了後の「未確認のこと」に全部出る。
+// 合格していない理由は、作れなかったときも、動かして分かったときも、残存リスクの判断と完了後の「未確認のこと」に全部出る。
 func TestUnprovenReasonIsNotCut(t *testing.T) {
 	t.Parallel()
-	judge := []h{call("F1", "now"), call("F2", "later")}
-	a, _ := limitedTo(t, "1", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains")))}, [][]h{judge, judge})
-	bin := filepath.Dir(a.args[1])
-	last := "代わりに確かめる方法は無い"
-	why := []string{"1 行目の理由", strings.Repeat("通信先を再現できない。", 60) + "ここまで", last}
-	write(t, filepath.Join(bin, "picks.json"), []h{{"reason": "組み合わせが多いため", "probes": []h{probe(domain.ProbeProperty, h{"aim": "乙の性質", "impact": "乙の影響"})}}})
-	write(t, filepath.Join(bin, "kits.json"), []h{{"files": h{}, "items": []h{{"id": "V1", "command": []string{}, "proof": "", "blocked": strings.Join(why, "\n")}}}})
-	r := a.do(fix(nil))
-	q := a.limit()
-	_, rest, _ := strings.Cut(q.Why, "未確認のこと（SV が選んだ追加検証の結果）")
-	a.do(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept})
-	run := a.done(r.IssueID).runs(r.IssueID)[0]
-	for where, got := range map[string]string{"判断": rest, "完了後": only(t, "未確認", run.Unconfirmed)} {
-		for _, line := range why {
-			if !strings.Contains(got, line) {
-				t.Errorf("%sに「%s」が無い: %s", where, line, got)
+	long := []string{"1 行目の理由", strings.Repeat("通信先を再現できない。", 60) + "ここまで", "代わりに確かめる方法は無い"}
+	ran := func(script string) h { return h{"command": []string{"sh", "-c", script}, "proof": "全件を確認"} }
+	for name, c := range map[string]struct {
+		probe h
+		want  []string
+	}{
+		"作れない":   {h{}, long},
+		"動かない":   {ran("echo 準備; echo 必要な入力データが無い >&2; exit 3"), []string{"終了コード 3", "準備", "必要な入力データが無い"}},
+		"印が無い":   {ran("echo 対象が見つからず 0 件"), []string{"出力に無いもの", "全件を確認", "対象が見つからず 0 件"}},
+		"不合格の出力": {ran("echo 反例 7; exit 1"), []string{"終了コード 1", "反例 7"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			judge := []h{call("F1", "now"), call("F2", "later")}
+			a, _ := limitedTo(t, "1", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains")))}, [][]h{judge, judge})
+			bin := filepath.Dir(a.args[1])
+			c.probe["aim"], c.probe["impact"] = "乙の性質", "乙の影響"
+			write(t, filepath.Join(bin, "picks.json"), []h{{"reason": "組み合わせが多いため", "probes": []h{probe(domain.ProbeProperty, c.probe)}}})
+			write(t, filepath.Join(bin, "kits.json"), []h{{"files": h{}, "items": []h{{"id": "V1", "command": []string{}, "proof": "", "blocked": strings.Join(long, "\n")}}}})
+			r := a.do(fix(nil))
+			q := a.limit()
+			_, rest, _ := strings.Cut(q.Why, "未確認のこと（SV が選んだ追加検証の結果）")
+			a.do(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept})
+			run := a.done(r.IssueID).runs(r.IssueID)[0]
+			for where, got := range map[string]string{"判断": rest, "完了後": only(t, "未確認", run.Unconfirmed)} {
+				for _, line := range append(c.want, "乙の性質", "破れていた場合の影響: 乙の影響") {
+					if !strings.Contains(got, line) {
+						t.Errorf("%sに「%s」が無い: %s", where, line, got)
+					}
+				}
 			}
-		}
-		if !strings.Contains(got, last+"）。破れていた場合の影響: 乙の影響") {
-			t.Errorf("%sで、理由の後の影響が続いていない: %s", where, got)
-		}
+		})
 	}
 }

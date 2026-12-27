@@ -216,13 +216,18 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 		return err
 	}
 	if d.Kind == domain.AskFinding {
-		run.ReworkFloor = before.ReworkFloor // 指摘を 1 件決めただけなので、自動で直す回数は数え直さない
+		run.Floor, run.ReworkFloor = before.Floor, before.ReworkFloor // 指摘を 1 件決めただけなので、どの回数も数え直さない
 		if err := answerFinding(t, d); err != nil {
 			return err
 		}
 	}
 	if d.Kind == domain.AskStuck && (d.Role == domain.RolePick || d.Role == domain.RoleKit || d.Role == domain.RoleProbe) {
-		run.ReworkFloor = before.ReworkFloor // 追加検証の用意をもう一度任せただけで、直す回数は増やさない
+		// もう一度任せたのは、この担当の処理だけ。直す回数や、受入テストの作り直し、ほかの担当の失敗は数え直さない。
+		floor := map[string]int{d.Role: run.Floor[d.Role]}
+		for role, n := range before.Floor {
+			floor[role] = max(floor[role], n)
+		}
+		run.Floor, run.ReworkFloor = floor, before.ReworkFloor
 	}
 	if d.Answer == domain.AnswerAccept {
 		run.ReworkFloor = before.ReworkFloor // 直し続けることは認めていない

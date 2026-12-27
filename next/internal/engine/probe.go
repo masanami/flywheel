@@ -399,8 +399,20 @@ func (v *view) carried() []domain.Finding {
 	return slices.DeleteFunc(all, func(f domain.Finding) bool { _, ok := known[f.ID]; return ok })
 }
 
+// suiteDirs は、レビュー担当と SV が読む、固定した検証の場所。受入テストと、結果を渡す追加検証の写し。
+func (e *Engine) suiteDirs(v *view) []string {
+	out := []string{e.suiteDir(v.run.Suite.Hash)}
+	for _, x := range v.probeResults() {
+		if d := e.suiteDir(x.Suite); x.Suite != "" && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // probeRecord は、選択と結果を、レビュー担当と SV に伝える文章。
-func probeRecord(v *view) string {
+// place は、固定した写しの場所を返す。
+func probeRecord(v *view, place func(string) string) string {
 	pick := domain.Find(v.evidence, v.run, domain.EvidencePick)
 	if v.method.Verify == "" || pick == nil {
 		return ""
@@ -412,6 +424,9 @@ func probeRecord(v *view) string {
 	}
 	for _, e := range v.probeResults() {
 		b.WriteString("\n" + describeProbe(e.Probes[0]))
+		if e.Suite != "" {
+			fmt.Fprintf(&b, "  - 検証の場所（新しく作って固定した写し。コマンドの FLYWHEEL_TESTS はここを指す）: %s\n", place(e.Suite))
+		}
 		fmt.Fprintf(&b, "  - 結果（版 %s）: %s。%s\n```\n%s\n```\n", short(e.Revision), verdictName(e.Verdict), e.Summary, clip(e.Detail, 3000))
 	}
 	return b.String()
@@ -442,12 +457,12 @@ func verdictName(verdict string) string {
 func (v *view) unproven() (out []string) {
 	for _, e := range v.probeResults() {
 		if e.Verdict != domain.Pass {
-			why := cmp.Or(e.Probes[0].Blocked, e.Summary)
-			if why == refusedSummary {
-				why += "。" + e.Detail
+			why := e.Probes[0].Blocked
+			if why == "" { // 何が足りずに終わったかは、要約ではなく、出力や断った理由にある
+				why = strings.TrimSpace(e.Summary + "\n" + e.Detail)
 			}
-			why = strings.ReplaceAll(why, "\n", "\n    ") // 理由は省かない。2 行目からは、一覧の次の項目に見えないように下げる
-			out = append(out, "追加検証「"+e.Probes[0].Aim+"」は合格していません（"+verdictName(e.Verdict)+"。"+why+"）。破れていた場合の影響: "+e.Probes[0].Impact)
+			text := "追加検証「" + e.Probes[0].Aim + "」は合格していません（" + verdictName(e.Verdict) + "）。破れていた場合の影響: " + e.Probes[0].Impact + "\n合格していない理由: " + why
+			out = append(out, strings.ReplaceAll(text, "\n", "\n    ")) // 理由は省かない。2 行目からは、一覧の次の項目に見えないように下げる
 		}
 	}
 	return out
