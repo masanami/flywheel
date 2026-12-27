@@ -290,6 +290,7 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			}
 		}
 		next, hs := out.Next, considered(v)
+		var keep []domain.HeldProposal
 		if r.Kind == domain.KindReconsider {
 			if len(hs) == 0 {
 				return done("確かめ直す候補がなくなったため、この結果は使いませんでした")
@@ -300,7 +301,7 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 				return done("確かめ直す間に別の課題が終わったため、この結果は使わず、いまの記録で確かめ直します")
 			}
 			var ok bool
-			if next, ok = matchHeld(v, hs, next); !ok {
+			if next, keep, ok = matchHeld(v, hs, next); !ok {
 				return done("確かめ直す間に候補の一部が保留から外れ、どの候補への答えか決められないため、残りを確かめ直します")
 			}
 			if err := release(t, v); err != nil {
@@ -312,6 +313,12 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			return false, err
 		}
 		if r.Kind == domain.KindReconsider {
+			if err := putBack(t, v, keep, len(next) > 0); err != nil {
+				return false, err
+			}
+			for _, h := range keep {
+				left += "\n- 「" + h.Title + "」は、答えの題名がほかの候補と重なり、どの候補への答えか決められないため、保留に残します。"
+			}
 			if err := noteDropped(t, v, hs, next); err != nil {
 				return false, err
 			}
@@ -422,6 +429,7 @@ func suggest(t *store.Tx, v *view, next []nextOut) (string, error) {
 			continue
 		}
 		// 同じ仕事を保留していたら、新しい記録に基づく内容に置き換える。最初に挙げた実行の種類と時刻は引き継ぐ。
+		// 振り返りが書き直した内容は、照合から挙がったものとして扱わない。
 		h, had := domain.HeldProposal{Proposal: p, Kind: v.run.Kind, At: t.Now()}, len(v.req.Held)
 		if n.held != nil {
 			h.Kind, h.At = n.held.Kind, n.held.At
@@ -430,9 +438,15 @@ func suggest(t *store.Tx, v *view, next []nextOut) (string, error) {
 			if titleKey(x.Title) != titleKey(p.Title) {
 				return false
 			}
-			h.Kind, h.At = x.Kind, x.At
+			if h.At = x.At; domain.Addable(h.Kind) {
+				h.Kind = x.Kind
+			}
 			return true
 		})
+		// 依頼した後に委譲が変わっていたら、AI は新しい除外事項を知らない。任された範囲とはみなさず、いつも尋ねる。
+		if d := v.req.Delegation; d == nil || d.Version != v.run.Delegation {
+			h.Kind = ""
+		}
 		if supervising && domain.Addable(h.Kind) && domain.MayAdd(v.settings, v.req) {
 			v.req.Added++
 			if err := store.Update(t, &v.req); err != nil {

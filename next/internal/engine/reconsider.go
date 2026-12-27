@@ -129,21 +129,37 @@ func newerDone(t *store.Tx, v *view) (bool, error) {
 // matchHeld は、確かめ直しの答えを、いまも保留中の候補 hs に題名で結び付ける。
 // 確かめ直す間に保留から外れた候補（頼まれて提案した、見送ったなど）への答えは使わない。新しい案も足さない。
 // 題名を変えた答えは、答えの無い候補の代わりとみなす。外れた候補の言い換えかもしれないときは ok を false にする。
-func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut, ok bool) {
-	rest := slices.Clone(hs)
+// 題名が、今回は確かめていない保留中の候補や、ほかの答えと重なるものは、別の候補の内容かもしれないので使わない。
+// そのとき答えの無かった候補は、要らないと答えたのか分からないので、keep として保留に残す。
+func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut, keep []domain.HeldProposal, ok bool) {
+	rest, asked := slices.Clone(hs), slices.Clone(v.run.Considers)
 	var renamed []nextOut
+	mixed := false // 使えない題名の答えがある
 	for _, n := range next {
 		k := titleKey(n.Title)
-		if i := slices.IndexFunc(rest, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }); i >= 0 {
-			h := rest[i]
-			n.held, rest = &h, slices.Delete(rest, i, i+1)
-			out = append(out, n)
-		} else if !v.considers(n.Title) {
+		if i := slices.IndexFunc(asked, func(x string) bool { return titleKey(x) == k }); i >= 0 {
+			asked = slices.Delete(asked, i, i+1)
+			if i := slices.IndexFunc(rest, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }); i >= 0 {
+				h := rest[i]
+				n.held, rest = &h, slices.Delete(rest, i, i+1)
+				out = append(out, n)
+			}
+		} else if k == "" || v.considers(n.Title) || slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }) {
+			mixed = true
+		} else {
 			renamed = append(renamed, n)
 		}
 	}
 	if len(renamed) > 0 && len(hs) < len(v.run.Considers) {
-		return nil, false
+		return nil, nil, false
+	}
+	if slices.ContainsFunc(rest, func(h domain.HeldProposal) bool { return !domain.Addable(h.Kind) }) {
+		for i := range out { // 答えの無い振り返りの案が、ほかの候補の題名で書かれているかもしれない
+			out[i].held.Kind = ""
+		}
+	}
+	if mixed {
+		return out, rest, true
 	}
 	for i, n := range renamed[:min(len(renamed), len(rest))] {
 		h := rest[i]
@@ -151,13 +167,25 @@ func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut
 		n.held = &h
 		out = append(out, n)
 	}
-	return out, true
+	return out, nil, true
 }
 
 // release は、確かめ直した候補を保留から外す。
 func release(t *store.Tx, v *view) error {
 	v.req.Held = slices.DeleteFunc(v.req.Held, func(h domain.HeldProposal) bool { return v.considers(h.Title) })
 	v.req.HeldUntil = 0
+	return store.Update(t, &v.req)
+}
+
+// putBack は、答えを決められなかった候補を、元の内容と出どころのまま保留に戻す。1 件も進まなかったら、続けては試さない。
+func putBack(t *store.Tx, v *view, keep []domain.HeldProposal, moved bool) error {
+	if len(keep) == 0 {
+		return nil
+	}
+	v.req.Held = append(v.req.Held, keep...)
+	if !moved {
+		v.req.HeldUntil = t.Now() + reconsiderAfter.Milliseconds()
+	}
 	return store.Update(t, &v.req)
 }
 

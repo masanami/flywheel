@@ -71,6 +71,19 @@ func (b *table) pause(on bool) {
 	})
 }
 
+// scope は、任せた範囲を利用者の操作で変える。
+func (b *table) scope(action string) {
+	b.Helper()
+	var a work.Action
+	if err := json.Unmarshal([]byte(action), &a); err != nil {
+		b.Fatal(err)
+	}
+	a.ID = b.req
+	if _, err := (&work.Service{Store: b.e.Store}).Do(a); err != nil {
+		b.Fatal(err)
+	}
+}
+
 // begin は SV の実行を始める。確かめ直しでは、製品と同じ手順で候補を選ぶ。
 func (b *table) begin(kind string) string {
 	b.Helper()
@@ -271,6 +284,107 @@ func TestReconsiderRenamed(t *testing.T) {
 	b.expect("", "", "B", "")
 	b.advise(domain.KindReconsider, "B の別名", "頼んでいない案")
 	b.expect("", "B の別名", "", "") // 新しい案は足さない
+}
+
+// AI に頼んだ後で委譲が変わったら、照合でも確かめ直しでも、その答えからは課題を始めずに尋ねる。
+// 空きが無くて保留に戻しても、始めてよい案には戻らない。
+func TestScopeChangedWhileAsking(t *testing.T) {
+	exclude := func(b *table) {
+		b.scope(`{"action":"scope","scope":"request","exclusions":"A は本人が採用するまで課題にしない"}`)
+	}
+	b := newTable(t, domain.ScopeRequest)
+	run := b.begin(domain.KindAssess)
+	exclude(b)
+	b.answer(run, "A")
+	b.expect("", "A", "", "")
+
+	for _, paused := range []bool{false, true} {
+		b = newTable(t, domain.ScopeIssue)
+		b.pause(true)
+		b.advise(domain.KindAssess, "A")
+		b.scope(`{"action":"scope","scope":"request"}`)
+		b.pause(false)
+		run = b.begin(domain.KindReconsider)
+		exclude(b)
+		if paused {
+			b.pause(true)
+			b.answer(run, "A")
+			b.expect("", "", "A", "")
+			b.pause(false)
+			run = b.begin(domain.KindReconsider)
+		}
+		b.answer(run, "A")
+		b.expect("", "A", "", "")
+	}
+}
+
+// 確かめ直しの答えの題名が、ほかの保留中の候補や別の答えと重なったら、その答えは使わない。
+// 振り返りの案を照合の案として始めず、どちらの候補も元の内容と出どころのまま残す。
+func TestReconsiderRenamedToAnother(t *testing.T) {
+	mixed := func(low bool, retro ...string) *table {
+		b := newTable(t, domain.ScopeIssue)
+		b.pause(true)
+		b.advise(domain.KindAssess, "D")
+		b.advise(domain.KindRetrospect, retro...)
+		b.write(func(t *store.Tx) error {
+			r, err := store.Get[domain.Request](t, b.req)
+			if err != nil {
+				return err
+			}
+			if low {
+				r.Held[0].Need = "low"
+			}
+			return store.Update(t, r)
+		})
+		b.scope(`{"action":"scope","scope":"request"}`)
+		b.pause(false)
+		return b
+	}
+	same := func(b *table, title, from string) {
+		t.Helper()
+		for _, h := range b.request().Held {
+			if h.Title == title && h.Kind == from && h.Body == title+"の内容" {
+				return
+			}
+		}
+		t.Errorf("%s が元のまま残っていない: %+v", title, b.request().Held)
+	}
+
+	b := mixed(true, "A", "B", "C")
+	b.answer(b.begin(domain.KindReconsider), "D", "B", "C") // A を、対象外の D の題名で答えた
+	b.expect("", "B,C", "A,D", "")
+	same(b, "A", domain.KindRetrospect)
+	same(b, "D", domain.KindAssess)
+	b.advise(domain.KindReconsider, "A", "D") // 次は両方を確かめ、出どころのとおりに扱う
+	b.expect("D", "A,B,C", "", "")
+
+	b = mixed(true, "A", "B", "C")
+	b.answer(b.begin(domain.KindReconsider), "D") // 使える答えが無ければ、間を置く
+	b.expect("", "", "A,B,C,D", "")
+	if b.request().HeldUntil == 0 {
+		t.Error("続けて確かめ直す")
+	}
+
+	b = mixed(false, "A")
+	b.answer(b.begin(domain.KindReconsider), "D", "D") // 同じ回の中で題名が重なった
+	b.expect("", "D", "A", "")
+	same(b, "A", domain.KindRetrospect)
+
+	b = mixed(false, "A")
+	b.advise(domain.KindReconsider, "D") // A が要らないのか、D の題名で書いたのか分からない
+	b.expect("", "D", "", "A")
+}
+
+// 照合から挙がった候補でも、振り返りが内容を書き直したら尋ねる。
+func TestRetrospectRewritesHeld(t *testing.T) {
+	b := newTable(t, domain.ScopeIssue)
+	b.pause(true)
+	b.advise(domain.KindAssess, "A")
+	b.advise(domain.KindRetrospect, "A")
+	b.scope(`{"action":"scope","scope":"request"}`)
+	b.pause(false)
+	b.advise(domain.KindReconsider, "A")
+	b.expect("", "A", "", "")
 }
 
 // 出荷検証は、ほかの課題の記録がどれだけ長くても、対象の版と結果が残る。課題も、どの版で終わったかは全部残る。
