@@ -1,8 +1,7 @@
 import { useState } from "react";
+import { slotName } from "./format.ts";
 import type { Ctx, Setup } from "./model.ts";
 import { Dialog } from "./parts.tsx";
-
-const slotNames: Record<string, string> = { ai: "AI の同時実行", chat: "相談の同時実行", check: "受入テストの同時実行", heavy: "フル検査の同時実行" };
 
 export function SettingsForm({ s, send, busy, close, setup }: Omit<Ctx, "consult"> & { close: () => void; setup: Setup | null }) {
   const [v, set] = useState({ ...s.settings, refs: s.settings.refs || [] });
@@ -79,11 +78,12 @@ export function SettingsForm({ s, send, busy, close, setup }: Omit<Ctx, "consult
             <div className="pair">
               {s.slots.map((x) => (
                 <label key={x.name}>
-                  {slotNames[x.name] || x.name}
+                  {slotName(x.name)}
                   <input type="number" min="1" max="32" value={slots[x.name] ?? x.limit} onChange={(e) => setSlots({ ...slots, [x.name]: Number(e.target.value) })} />
                 </label>
               ))}
             </div>
+            {s.unknown?.includes("slots") && <p className="note">実行枠の設定を読めないため、いまは変えられません。</p>}
             {setup && <p className="sub">実行枠は {setup.fleet} を使うワークスペースの間で共有します。</p>}
           </div>
         </details>

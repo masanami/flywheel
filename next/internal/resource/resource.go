@@ -66,6 +66,9 @@ type Holder struct {
 	Holder string    `json:"holder"`
 	Since  time.Time `json:"since"`
 	Guard  string    `json:"guard,omitempty"` // これもロックされている間は、枠を使っている
+	Owner  string    `json:"owner,omitempty"` // 使うワークスペースを見分ける値。Holder の名前は、別のワークスペースと重なることがある
+	Run    string    `json:"run,omitempty"`
+	Role   string    `json:"role,omitempty"`
 }
 
 type SlotState struct {
@@ -94,8 +97,13 @@ func (m *Machine) limits() (map[string]int, error) {
 	return out, nil
 }
 
-// Acquire は枠を 1 つ取る。埋まっていれば nil と待ちの理由を返す（待たない）。
+// Acquire は、説明だけを添えて枠を取る。
 func (m *Machine) Acquire(slot, holder string) (*Lease, string, error) {
+	return m.Hold(slot, Holder{Holder: holder})
+}
+
+// Hold は枠を 1 つ取る。埋まっていれば nil と待ちの理由を返す（待たない）。
+func (m *Machine) Hold(slot string, by Holder) (*Lease, string, error) {
 	limits, err := m.limits()
 	if err != nil {
 		return nil, "", err
@@ -130,7 +138,8 @@ func (m *Machine) Acquire(slot, holder string) (*Lease, string, error) {
 				}
 				return nil, "", err
 			}
-			l := &Lease{f: f, path: m.path(slot, i, ".json"), owner: Holder{Holder: holder, Since: m.now().UTC()}}
+			l := &Lease{f: f, path: m.path(slot, i, ".json"), owner: by}
+			l.owner.Since, l.owner.Guard = m.now().UTC(), ""
 			if err := writeJSON(l.path, l.owner); err != nil {
 				_ = f.Close()
 				return nil, "", err
@@ -138,17 +147,8 @@ func (m *Machine) Acquire(slot, holder string) (*Lease, string, error) {
 			return l, "", nil
 		}
 	}
-	var who []string
-	for _, i := range slices.Sorted(maps.Keys(held)) {
-		if h := held[i].Holder; h != "" {
-			who = append(who, h)
-		}
-	}
-	reason := fmt.Sprintf("PC 全体の枠 %s（%d 本）が空くのを待っています", slot, limit)
-	if len(who) > 0 {
-		reason += "。使用中: " + strings.Join(who, "、")
-	}
-	return nil, reason, nil
+	// 理由は記録と画面に残るので、別のワークスペースの名前や仕事は書かない。
+	return nil, fmt.Sprintf("PC 全体の枠 %s（%d 本）がすべて使用中のため、空くのを待っています", slot, limit), nil
 }
 
 // Slots は枠の使用状況。

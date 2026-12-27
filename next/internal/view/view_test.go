@@ -27,3 +27,34 @@ func TestAnswersDoNotHideLostConversation(t *testing.T) {
 		t.Errorf("続けられた会話 = %+v", c)
 	}
 }
+
+// 動き始めた担当と、照合が済んだ処理の古い理由は見せない。
+func TestOnlyCurrentWaitsAreShown(t *testing.T) {
+	slot := domain.Wait{Role: domain.RoleAccept, Kind: domain.WaitSlot, On: "ai", Text: "枠"}
+	unsure := domain.Wait{Role: domain.RoleDevelop, Kind: domain.WaitUnsure, Text: "照合"}
+	whole := domain.Wait{Kind: domain.WaitPaused, Text: "停止"}
+	run := func(ws ...domain.Wait) domain.Run {
+		x := domain.Run{Status: domain.Running}
+		x.SetWaits(ws)
+		return x
+	}
+	live := func(role string, unsure bool) domain.Attempt {
+		return domain.Attempt{Role: role, Status: domain.AttemptLive, Unsure: unsure}
+	}
+	for name, c := range map[string]struct {
+		run  domain.Run
+		as   []domain.Attempt
+		want int
+	}{
+		"待っている":   {run(slot), []domain.Attempt{live(domain.RoleDevelop, false)}, 1},
+		"動き始めた":   {run(slot), []domain.Attempt{live(domain.RoleAccept, false)}, 0},
+		"照合中":     {run(unsure), []domain.Attempt{live(domain.RoleDevelop, true)}, 1},
+		"照合が済んだ":  {run(unsure), nil, 0},
+		"実行の全体":   {run(whole), []domain.Attempt{live(domain.RoleDevelop, false)}, 1},
+		"待ちが終わった": {domain.Run{Waits: []domain.Wait{slot}}, nil, 0},
+	} {
+		if got := BuildRun(c.run, c.as, nil).Waits; len(got) != c.want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}

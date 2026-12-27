@@ -233,11 +233,22 @@ func BuildRun(x domain.Run, attempts []domain.Attempt, evidence []domain.Evidenc
 		}
 		v.Mock = v.Mock || a.Harness == "demo"
 	}
+	v.Waits = waits(x, attempts)
 	for _, e := range evidence {
 		c := domain.Find(evidence, x, e.Kind)
 		v.Evidence = append(v.Evidence, Evidence{Kind: e.Kind, Verdict: e.Verdict, Revision: e.Revision, Summary: e.Summary, Current: c != nil && c.ID == e.ID})
 	}
 	return v
+}
+
+// waits は、いまも当てはまる待つ理由。動き始めた担当の古い理由と、照合が済んだ処理の理由は残さない。
+func waits(x domain.Run, attempts []domain.Attempt) []domain.Wait {
+	return slices.DeleteFunc(slices.Clone(x.Waiting()), func(w domain.Wait) bool {
+		live := slices.ContainsFunc(attempts, func(a domain.Attempt) bool {
+			return a.Status == domain.AttemptLive && a.Role == w.Role && (a.Unsure || w.Kind != domain.WaitUnsure)
+		})
+		return w.Role != "" && live != (w.Kind == domain.WaitUnsure)
+	})
 }
 
 func home(r Records, runs []Run) Home {

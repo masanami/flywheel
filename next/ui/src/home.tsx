@@ -1,4 +1,6 @@
 import { Icon, Ridge } from "./art.tsx";
+import { BoardView } from "./board-view.tsx";
+import { limitNote } from "./board.ts";
 import { DecisionCard, openDecisions } from "./decisions.tsx";
 import { count, measured, time } from "./format.ts";
 import type { Ctx, State } from "./model.ts";
@@ -66,11 +68,10 @@ function Remaining({ s }: { s: State }) {
   );
 }
 
-export function HomePage(p: Ctx) {
+export function HomePage({ compose, ...p }: Ctx & { compose: () => void }) {
   const { s, send, busy, consult } = p;
   const h = s.home;
   const open = openDecisions(s);
-  const slots = Object.fromEntries(s.slots.map((x) => [x.name, x]));
   const fresh = s.events.some((e) => e.seq > s.settings.seen);
   return (
     <div className="grid home">
@@ -99,6 +100,7 @@ export function HomePage(p: Ctx) {
             )}
           </div>
         </section>
+        <BoardView s={s} consult={consult} compose={compose} />
         {open.length > 0 && (
           <div className="spread">
             <h2>あなたの判断</h2>
@@ -139,15 +141,10 @@ export function HomePage(p: Ctx) {
         <Remaining s={s} />
         <section className="box">
           <h3>
-            <Icon name="pulse" />
-            リソース
+            <Icon name="stats" />
+            使用量
           </h3>
           <dl>
-            <dt>稼働中の AI</dt>
-            <dd>
-              {slots.ai?.holders?.length || 0} / {slots.ai?.limit ?? "—"}
-              <small>ワークスペースの間で共有する枠</small>
-            </dd>
             <Measure name="消費トークン" m={measured(h.usage, "tokens")} />
             <Measure name="従量費用" m={measured(h.usage, "cost")} />
             <dt>契約枠の利用率</dt>
@@ -159,7 +156,7 @@ export function HomePage(p: Ctx) {
           <p className="sub">{h.first ? "これまでに" : "前回の確認から"}終わった処理の集計</p>
           {s.limits.map((l) => (
             <p className="note" key={l.harness}>
-              {l.harness} は利用制限中です。{time(Date.parse(l.until))} 頃に試し直します。
+              {l.harness} は利用制限中です。{limitNote(l)}
             </p>
           ))}
         </section>

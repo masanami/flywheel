@@ -40,7 +40,7 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 		return err
 	}
 	if ahead {
-		return e.waiting(v, "", "前の発言への応答を待っています", 0)
+		return e.waiting(v, "", domain.Wait{Kind: domain.WaitOther, Text: "前の発言への応答を待っています"})
 	}
 	for _, a := range slices.Backward(v.attempts) {
 		switch {
@@ -248,7 +248,7 @@ func (e *Engine) pinChat(ctx context.Context, v *view) error {
 			name = d.Method
 		}
 		if m, err = method.Load(e.path("methods"), name); err != nil {
-			return e.waiting(v, "", err.Error(), 0)
+			return e.waiting(v, "", domain.Wait{Kind: domain.WaitSetup, Text: err.Error()})
 		}
 		name, version = m.Name, m.Version
 	}
@@ -258,7 +258,7 @@ func (e *Engine) pinChat(ctx context.Context, v *view) error {
 		refs, err = e.pinRefs(ctx, v.settings)
 	}
 	if err != nil {
-		return e.waiting(v, "", "読む版を用意できません。時間を置いてやり直します: "+firstLine(err.Error()), time.Now().Add(15*time.Second).UnixMilli())
+		return e.waiting(v, "", domain.Wait{Kind: domain.WaitRetry, Text: "読む版を用意できません。時間を置いてやり直します: " + firstLine(err.Error()), RetryAt: time.Now().Add(15 * time.Second).UnixMilli()})
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
@@ -282,7 +282,8 @@ func (e *Engine) turn(v *view, s talk.Session, dir string) (*talk.Turn, error) {
 	if s.Kept {
 		session = s.SessionID
 	}
-	t := &talk.Turn{Dir: dir, Session: session, Holder: filepath.Base(e.Dir) + " " + v.run.ID + " " + roleName(domain.RoleAdvise), Facts: map[string]string{}}
+	by := e.holder(v.run.ID, domain.RoleAdvise)
+	t := &talk.Turn{Dir: dir, Session: session, Holder: by.Holder, Owner: by.Owner, Run: by.Run, Facts: map[string]string{}}
 	known := s.Kept && len(s.Facts) > 0 // 応答を得たことのない会話には、届いたか分からないので全部を伝え直す
 	var changed []fact
 	for _, f := range facts {

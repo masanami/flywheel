@@ -305,12 +305,18 @@ func (e *Engine) update(id string, fn func(*store.Tx, *view) (bool, error)) erro
 	})
 }
 
-// state は、実行の表示上の状態を変える。変わらなければ書かない。
-func (e *Engine) state(id, status, stage, wait string, retryAt int64) error {
+// state は、実行の表示上の状態を変える。変わらなければ書かない。担当のある理由は、ほかの担当の理由を残して置き換える。
+func (e *Engine) state(id, status, stage string, waits ...domain.Wait) error {
 	return e.update(id, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
 		stage := cmp.Or(stage, r.Stage)
-		if r.Status == status && r.Stage == stage && r.Wait == wait && r.RetryAt == retryAt {
+		next := *r
+		if len(waits) == 1 && waits[0].Role != "" {
+			next.SetWaits(append(r.WaitsBut(waits[0].Role), waits[0]))
+		} else {
+			next.SetWaits(waits)
+		}
+		if r.Status == status && r.Stage == stage && r.Wait == next.Wait && r.RetryAt == next.RetryAt && slices.Equal(r.Waiting(), next.Waits) {
 			return false, nil
 		}
 		if status == domain.Paused && r.Status != domain.Paused {
@@ -318,17 +324,17 @@ func (e *Engine) state(id, status, stage, wait string, retryAt int64) error {
 				return false, err
 			}
 		}
-		r.Status, r.Stage, r.Wait, r.RetryAt = status, stage, wait, retryAt
+		r.Status, r.Stage, r.Wait, r.Waits, r.RetryAt = status, stage, next.Wait, next.Waits, next.RetryAt
 		return true, nil
 	})
 }
 
-func (e *Engine) waiting(v *view, stage, why string, retryAt int64) error {
+func (e *Engine) waiting(v *view, stage string, w domain.Wait) error {
 	status := domain.Waiting
 	if len(v.live()) > 0 && v.ask() == nil {
 		status = domain.Running // ほかの担当は動いている
 	}
-	return e.state(v.run.ID, status, stage, why, retryAt)
+	return e.state(v.run.ID, status, stage, w)
 }
 
 // ---- 着手 ----
@@ -358,7 +364,7 @@ func (e *Engine) start(issueID string) error {
 			if f.Issue.Status != domain.Todo || f.Issue.Wait == now.Wait {
 				return nil
 			}
-			f.Issue.Wait = now.Wait
+			f.Issue.Wait, f.Issue.WaitKind = now.Wait, ""
 			return store.Update(t, &f.Issue)
 		})
 	}
@@ -383,7 +389,7 @@ func (e *Engine) start(issueID string) error {
 			return err
 		}
 		i := f.Issue
-		i.Status, i.RunID, i.Wait = domain.Running, run.ID, ""
+		i.Status, i.RunID, i.Wait, i.WaitKind = domain.Running, run.ID, "", ""
 		if i.StartedAt == 0 {
 			i.StartedAt = t.Now()
 		}
@@ -411,13 +417,14 @@ func voidStart(t *store.Tx, f *domain.StartFacts) error {
 	return nil
 }
 
+// issueWait は、始められる課題なのに、設定を直すまで着手できない理由を残す。
 func (e *Engine) issueWait(id, why string) error {
 	return e.Store.Write(func(t *store.Tx) error {
 		i, err := store.Get[domain.Issue](t, id)
-		if err != nil || i.Wait == why || i.Status != domain.Todo {
+		if err != nil || (i.Wait == why && i.WaitKind == domain.WaitSetup) || i.Status != domain.Todo {
 			return err
 		}
-		i.Wait = why
+		i.Wait, i.WaitKind = why, domain.WaitSetup
 		return store.Update(t, i)
 	})
 }

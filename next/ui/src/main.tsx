@@ -204,7 +204,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
                   仕事を依頼
                 </button>
               </div>
-              {page === "work" ? <WorkPage {...ctx} /> : page === "inbox" ? <Inbox {...ctx} /> : page === "stats" ? <ImprovePage {...ctx} setup={setup} /> : <HomePage {...ctx} />}
+              {page === "work" ? <WorkPage {...ctx} /> : page === "inbox" ? <Inbox {...ctx} at={id} /> : page === "stats" ? <ImprovePage {...ctx} setup={setup} /> : <HomePage {...ctx} compose={() => compose()} />}
             </>
           )}
         </main>
