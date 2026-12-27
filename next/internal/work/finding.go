@@ -37,7 +37,9 @@ func KeptFindings(t *store.Tx, requestID string) ([]domain.Decision, error) {
 // 同じ指摘の候補がすでにあれば加えずに nil を返す。same は、SV が同じ問題とみなした候補の ID。
 func KeepFinding(t *store.Tx, same string, d domain.Decision) (*domain.Decision, error) {
 	kept, err := KeptFindings(t, d.RequestID)
-	if err != nil || slices.ContainsFunc(kept, func(k domain.Decision) bool { return k.FindingKey == d.FindingKey || k.ID == same }) {
+	if err != nil || slices.ContainsFunc(kept, func(k domain.Decision) bool {
+		return k.ID == same || (k.FindingKey == d.FindingKey && k.Evidence != d.Evidence) // 1 つのレビューの中で同じかは、SV の判断に従う
+	}) {
 		return nil, err
 	}
 	d.Status, d.CreatedAt = domain.Kept, t.Now()

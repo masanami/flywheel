@@ -186,8 +186,16 @@ type planOut struct {
 type adviceOut struct {
 	Summary    string             `json:"summary"`
 	Conditions []domain.Condition `json:"conditions"`
-	Next       []domain.Proposal  `json:"next"`
+	Next       []nextOut          `json:"next"`
 }
+
+type nextOut struct {
+	domain.Proposal
+	Same string `json:"same"` // 同じ仕事を残している後続候補
+}
+
+// titleKey は、題名が同じ仕事かを比べる値。勝手に始めないための比較なので、空白と大文字小文字の違いは同じとみなす。
+func titleKey(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
 
 type consultOut struct {
 	Reply string        `json:"reply"`
@@ -311,18 +319,18 @@ func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
 }
 
 // suggest は次の課題の案を扱う。委譲に含まれるなら加え、含まれないなら提案として答えを待つ。
-func suggest(t *store.Tx, v *view, next []domain.Proposal) error {
+func suggest(t *store.Tx, v *view, next []nextOut) error {
 	issues, err := store.Under[domain.Issue](t, v.req.ID)
 	if err != nil {
 		return err
 	}
 	var titles []string
 	for _, i := range issues {
-		titles = append(titles, i.Title)
+		titles = append(titles, titleKey(i.Title))
 	}
 	for _, d := range v.open {
 		if d.Proposal != nil {
-			titles = append(titles, d.Proposal.Title)
+			titles = append(titles, titleKey(d.Proposal.Title))
 		}
 	}
 	kept, err := work.KeptFindings(t, v.req.ID) // 後続候補は、利用者が採るまで課題にしない
@@ -330,13 +338,15 @@ func suggest(t *store.Tx, v *view, next []domain.Proposal) error {
 		return err
 	}
 	for _, d := range kept {
-		titles = append(titles, d.Proposal.Title)
+		titles = append(titles, titleKey(d.Proposal.Title))
 	}
-	for _, p := range next[:min(len(next), 3)] {
-		if p.Title = strings.TrimSpace(p.Title); p.Title == "" || slices.Contains(titles, p.Title) {
+	for _, n := range next[:min(len(next), 3)] {
+		p := n.Proposal
+		if p.Title = strings.TrimSpace(p.Title); p.Title == "" || slices.Contains(titles, titleKey(p.Title)) ||
+			slices.ContainsFunc(kept, func(d domain.Decision) bool { return d.ID == n.Same }) {
 			continue
 		}
-		titles = append(titles, p.Title)
+		titles = append(titles, titleKey(p.Title))
 		if domain.Points(p.Size) == 0 {
 			p.Size = "S"
 		}

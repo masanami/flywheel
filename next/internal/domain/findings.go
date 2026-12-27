@@ -142,6 +142,8 @@ type Check struct {
 	Title string `json:"title,omitempty"`
 	State string `json:"state"` // resolved|remains|unknown
 	Basis string `json:"basis"`
+
+	Touches []string `json:"touches,omitempty"` // この版でも起きると確かめた害
 }
 
 // Carried は、これまでの版で見つかり、まだ解消を確かめていない指摘。対応しないと決めたものは除く。
@@ -185,7 +187,8 @@ func Carried(evidence []Evidence) []Finding {
 //   - 害を確かめた指摘は、解消したという答えに説明が無ければ、解消したとみなさない。害の無い指摘は SV の判断だけでも残せるので、
 //     解消を確かめたという答えだけで足り、説明が無かったことを記録に残す。
 //   - 同じ問題が found に改めて報告されていれば、解消したという答えがあっても残っているとみなし、元の指摘にまとめる。
-//   - 残る指摘では、前に確かめた害も残っているものとして扱う。レビューが害を減らすには、解消したと答えて、残りを新しい指摘にする。
+//   - 直ったという答えでも、この版で起きる害が挙がっていれば、残っているとみなす。
+//   - 残る指摘では、この版で新しく分かった害を加え、前に確かめた害も残っているものとして扱う。レビューが害を減らすには、解消したと答えて、残りを新しい指摘にする。
 //
 // fresh は、まとめたものを除いた新しい指摘。
 func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []Finding, checks []Check, fresh []Finding) {
@@ -198,6 +201,8 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 		c.ID, c.Title = f.ID, f.Title
 		c.Basis = strings.TrimSpace(c.Basis)
 		switch {
+		case c.State == StateResolved && len(c.Touches) > 0:
+			c.State, c.Basis = StateRemains, "直ったという答えですが、この版でも害が起きると報告されています。"+c.Basis
 		case c.State == StateResolved && c.Basis == "" && len(f.Touches) > 0:
 			c.State, c.Basis = Unknown, "直ったという答えですが、確かめ方の説明がありません"
 		case c.State == StateResolved && c.Basis == "":
@@ -205,6 +210,7 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 		case c.State != StateResolved && c.State != StateRemains:
 			c.State = Unknown
 		}
+		f.Touches = union(f.Touches, c.Touches) // 前は分からなかった害も、ここから先送りできなくなる
 		fresh = slices.DeleteFunc(fresh, func(x Finding) bool {
 			if FindingKey(x) != FindingKey(f) {
 				return false
@@ -271,13 +277,13 @@ func JudgeOf(all []Evidence, r Run, review Evidence) *Evidence {
 	return nil
 }
 
-// FindingKey は、別の実行でも同じ指摘だと分かる値。行番号と空白の違いは無視する。
-// 場所と題名が同じでも発生条件が違えば、別の問題かもしれないので分ける。言い回しだけの違いは SV が見分ける（Call.Same）。
+// FindingKey は、別の実行でも同じ指摘だと分かる値。行番号と、空白の数や改行の違いだけを無視する。
+// 発生条件や大文字と小文字の違い（-R と -r など）は、別の問題かもしれないので分ける。言い回しだけの違いは SV が見分ける（Call.Same）。
 func FindingKey(f Finding) string {
 	where, _, _ := strings.Cut(f.Where, ":")
 	var parts []string
 	for _, s := range []string{where, f.Title, f.Condition} {
-		parts = append(parts, strings.Join(strings.Fields(s), ""))
+		parts = append(parts, strings.Join(strings.Fields(s), " "))
 	}
-	return strings.ToLower(strings.Join(parts, "|"))
+	return strings.Join(parts, "\n")
 }

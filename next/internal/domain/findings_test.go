@@ -104,8 +104,8 @@ func TestReportedAgain(t *testing.T) {
 
 // 再報告をまとめても、どちらかが報告した害と事実を失わない。条件が違えば、題名が同じでも別の指摘のまま判断する。
 func TestMergingKeepsHarm(t *testing.T) {
-	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Condition: "空の入力", Impact: "元の影響", Touches: []string{TouchLoss, TouchSecret}, Was: ActNow}}
-	same := Finding{Title: "甲", Where: "a.py:4", Condition: "空の 入力", Impact: "別の書き方の影響", Basis: "見た", Touches: []string{TouchAcceptance}}
+	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Condition: "空の 入力", Impact: "元の影響", Touches: []string{TouchLoss, TouchSecret}, Was: ActNow}}
+	same := Finding{Title: "甲", Where: "a.py:4", Condition: "空の\n入力", Impact: "別の書き方の影響", Basis: "見た", Touches: []string{TouchAcceptance}}
 	for name, got := range map[string]Check{
 		"残る":     {State: StateRemains, Basis: "消えた"},
 		"直ったと矛盾": {State: StateResolved, Basis: "直った"},
@@ -161,6 +161,17 @@ func TestResolvedWithHarmNeedsBasis(t *testing.T) {
 	}
 }
 
+// 前は軽く見えた指摘でも、再レビューで分かった害は、SV の先送りだけでは残らない。「直った」という答えと食い違っても同じ。
+func TestHarmFoundOnRecheck(t *testing.T) {
+	was := []Finding{{ID: "F1", Title: "甲", Was: ActLater}}
+	for _, state := range []string{StateRemains, StateResolved, Unknown} {
+		open, _, _ := Recheck(was, map[string]Check{"F1": {State: state, Basis: "保存した行が消えた", Touches: []string{TouchLoss}}}, nil)
+		if calls, verdict := Judge(open, []Call{{ID: "F1", Action: ActLater}}); len(open) != 1 || verdict != Unknown || calls[0].Outcome != ActAsk {
+			t.Errorf("%s: %+v %+v", state, open, calls)
+		}
+	}
+}
+
 func TestCheckCalls(t *testing.T) {
 	fs := []Finding{{ID: "F1"}, {ID: "F2"}}
 	ok := func(id string) Call { return Call{ID: id, Action: ActLater, Reason: "x", Remaining: "y"} }
@@ -174,8 +185,11 @@ func TestCheckCalls(t *testing.T) {
 			t.Errorf("%s を受け入れた", name)
 		}
 	}
-	if FindingKey(Finding{Title: "A  b", Where: "x.py:3"}) != FindingKey(Finding{Title: "a b", Where: "x.py:99"}) {
+	if FindingKey(Finding{Title: "a  b", Where: "x.py:3"}) != FindingKey(Finding{Title: "a b", Where: "x.py:99"}) {
 		t.Error("行番号や空白の違いで別の指摘になる")
+	}
+	if FindingKey(Finding{Title: "a", Where: "x.py", Condition: "-R を指定"}) == FindingKey(Finding{Title: "a", Where: "x.py", Condition: "-r を指定"}) {
+		t.Error("大文字と小文字の違う条件を同じ指摘とみなした")
 	}
 	if FindingKey(Finding{Title: "a", Where: "x.py", Condition: "空"}) == FindingKey(Finding{Title: "a", Where: "x.py", Condition: "長い"}) {
 		t.Error("発生条件の違う問題を同じ指摘とみなした")

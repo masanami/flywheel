@@ -294,10 +294,14 @@ func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 		if c.Outcome != domain.ActLater {
 			continue
 		}
-		if slices.ContainsFunc(calls[:i], func(x domain.Call) bool { return x.ID == c.Same && x.Outcome == domain.ActLater }) {
-			continue // 同じ問題を先の指摘で残した。判断と理由は証拠に残る
+		f, seen := review.Findings[i], false
+		for k, x := range calls[:i] { // SV が同じとみなしたものと、場所の行まで同じ報告は、先の指摘で残した。判断と理由は証拠に残る
+			g := review.Findings[k]
+			seen = seen || x.Outcome == domain.ActLater && (x.ID == c.Same || g.Where == f.Where && domain.FindingKey(g) == domain.FindingKey(f))
 		}
-		f := review.Findings[i]
+		if seen {
+			continue
+		}
 		size := c.Size
 		if domain.Points(size) == 0 {
 			size = "S"

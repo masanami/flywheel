@@ -147,7 +147,7 @@ func TestFixNowAndRecheck(t *testing.T) {
 			sessions[x.SessionID] = true
 		}
 	}
-	if len(dev) != 2 || !strings.Contains(dev[1], "MEMO.txt が提出版にある") || !strings.Contains(dev[1], "今回直す理由") || strings.Contains(dev[1], "数値以外の扱い") {
+	if len(dev) != 2 || !strings.Contains(dev[1], "flywheel-demo-memo.txt が提出版にある") || !strings.Contains(dev[1], "今回直す理由") || strings.Contains(dev[1], "数値以外の扱い") {
 		t.Errorf("開発への返し = %s", dev[len(dev)-1])
 	}
 }
@@ -248,8 +248,8 @@ func checks(cs ...h) h {
 	return out
 }
 
-func check(id, state string) h {
-	return h{"id": id, "state": state, "basis": id + " を確かめた"}
+func check(id, state string, touches ...string) h {
+	return h{"id": id, "state": state, "basis": id + " を確かめた", "touches": append([]string{}, touches...)}
 }
 
 // 標準と入れ替えの両方の方法で、レビューは時期を決めず、SV が決めた分だけが戻り、再提出では前の指摘と差分を先に見る。
@@ -428,16 +428,82 @@ func TestDeclineClosesCandidates(t *testing.T) {
 	}
 }
 
+// 再レビューで初めて分かったデータの消失を、SV の先送りだけで残して完了しない。
+func TestHarmFoundOnRecheckAsksUser(t *testing.T) {
+	t.Parallel()
+	a, _ := harness(t, []h{found(h{}, finding("甲"), finding("乙")), found(checks(check("F1", "resolved"), check("F2", "remains", "loss")))},
+		[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", "later")}})
+	r := a.do(fix(nil))
+	s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	if q := s.open(domain.AskFinding); q.Finding != "F2" || !strings.Contains(q.Why, "データの消失") || s.issue(r.IssueID).Status == domain.Done {
+		t.Errorf("判断 = %+v", q)
+	}
+}
+
+// 追加の課題まで任せていても、後続候補と同じ仕事は、利用者が採るまで始まらない。別の仕事は始まる。
+func TestCandidateIsNotStartedByAssess(t *testing.T) {
+	t.Parallel()
+	a, calls := harness(t, []h{{"verdict": "fail", "findings": []h{finding("説明を 追加 ")}, "unconfirmed": []string{"実際の利用での効果"}}}, [][]h{{call("F1", "later")}})
+	bin := filepath.Dir(a.args[1])
+	hold := filepath.Join(bin, "hold")
+	must(t, os.WriteFile(hold, nil, 0o600))
+	r := a.do(fix(h{"scope": "request"}))
+	a.done(r.IssueID)
+	s := a.until("照合の途中", func(state) bool { return len(calls("other")) == 1 })
+	next := func(title, same string) h {
+		return h{"title": title, "body": "本文", "acceptance": "", "size": "S", "why": "", "same": same}
+	}
+	b, err := json.Marshal(h{"summary": "残りがあります", "conditions": []h{{"text": "説明", "status": "unmet", "basis": ""}},
+		"next": []h{next("説明を追加", ""), next("使い方を書く", s.kept()[0].ID), next("効果を測る", "")}})
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(bin, "advice.json"), b, 0o600))
+	must(t, os.Remove(hold))
+	s = a.until("次の課題", func(s state) bool { return len(s.Issues) > 1 })
+	if len(s.Issues) != 2 || s.Issues[1].Title != "効果を測る" || len(s.kept()) != 1 || s.request(r.RequestID).Added != 1 {
+		t.Errorf("課題 %+v 候補 %+v", s.Issues, s.kept())
+	}
+}
+
+// 代役は、元からある同じ名前のファイルを変えず、それを情報の混入とみなさない。
+func TestDemoLeavesExistingFiles(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"MEMO.txt", "flywheel-demo-memo.txt"} {
+		a := start(t)
+		must(t, os.WriteFile(filepath.Join(a.repo, name), []byte("利用者のメモ\n"), 0o644))
+		git(t, a.repo, "add", ".")
+		git(t, a.repo, "commit", "-qm", "メモ")
+		r := a.do(fix(nil))
+		run := a.done(r.IssueID).runs(r.IssueID)[0]
+		if run.Rework != 0 || a.show(run.Revision, name) != "利用者のメモ" {
+			t.Errorf("%s: 差し戻し %d 内容 %q", name, run.Rework, a.show(run.Revision, name))
+		}
+		r = a.do(fix(h{"body": "[[今直す]]"}))
+		if name != "MEMO.txt" {
+			s := a.until("試せないことの報告", func(s state) bool { return s.open(domain.AskStuck) != nil })
+			if !strings.Contains(s.open(domain.AskStuck).Why, "すでにある") {
+				t.Errorf("報告 = %+v", s.open(domain.AskStuck))
+			}
+			continue
+		}
+		run = a.done(r.IssueID).runs(r.IssueID)[0]
+		if run.Rework != 1 || a.show(run.Revision, name) != "利用者のメモ" {
+			t.Errorf("%s: 差し戻し %d 内容 %q", name, run.Rework, a.show(run.Revision, name))
+		}
+	}
+}
+
 // 同じレビューの、題名が同じで条件の違う問題は、どちらも候補に残る。SV が同じ問題とみなしたものは重ねない。
 func TestSameTitleDifferentProblem(t *testing.T) {
 	t.Parallel()
 	other, again := finding("乙"), finding("乙")
-	other["condition"], again["condition"] = "同時に保存する", "同時に保存したとき"
+	other["condition"], again["condition"] = "乙の条件 -R", "同時に保存したとき"
+	lower := finding("乙")
+	lower["condition"] = "乙の条件 -r"
 	dup := call("F3", "later")
 	dup["same"] = "F2"
-	a, _ := harness(t, []h{found(h{}, finding("乙"), other, again)}, [][]h{{call("F1", "later"), call("F2", "later"), dup}})
+	a, _ := harness(t, []h{found(h{}, finding("乙"), other, again, lower, finding("乙"))}, [][]h{{call("F1", "later"), call("F2", "later"), dup, call("F4", "later"), call("F5", "later")}})
 	s := a.done(a.do(fix(nil)).IssueID)
-	if k := s.kept(); len(k) != 2 || k[0].Finding != "F1" || k[1].Finding != "F2" {
+	if k := s.kept(); len(k) != 3 || k[0].Finding != "F1" || k[1].Finding != "F2" || k[2].Finding != "F4" {
 		t.Errorf("後続候補 = %+v", k)
 	}
 }

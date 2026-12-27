@@ -6,8 +6,10 @@ package demo
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -147,11 +149,24 @@ func develop(t task) (m, error) {
 	}
 	if t.has("今直す") {
 		if t.Rework == 0 { // 受入テストでは見つからない問題を残し、レビューの指摘で差し戻される流れを試す
-			if err := os.WriteFile(memo, []byte("代役の作業メモ。提出版に入れてはいけない例\n"), 0o644); err != nil {
+			// 元からあるファイルには触れない。
+			f, err := os.OpenFile(memo, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+			if err == nil {
+				_, err = f.WriteString(memoText)
+				err = errors.Join(err, f.Close())
+			}
+			if err != nil && !left() {
+				if !errors.Is(err, fs.ErrExist) {
+					return nil, err
+				}
+				why := memo + " がすでにあるため、[[今直す]] の流れは試せません。元のファイルには触れていません。"
+				out["outcome"], out["summary"], out["blocked"] = "blocked", why, why
+				return out, nil
+			}
+		} else if left() {
+			if err := os.Remove(memo); err != nil {
 				return nil, err
 			}
-		} else if err := os.Remove(memo); err != nil && !os.IsNotExist(err) {
-			return nil, err
 		}
 	}
 	fixed := src
@@ -190,9 +205,16 @@ func accept() (m, error) {
 }
 
 const (
-	memo        = "MEMO.txt"
+	memo        = "flywheel-demo-memo.txt"
+	memoText    = "代役の作業メモ。提出版に入れてはいけない例\n"
 	numbersOnly = "# 文字列は扱わない\n"
 )
+
+// left は、代役が書いた作業メモが残っているか。同じ名前の別のファイルは数えない。
+func left() bool {
+	b, err := os.ReadFile(memo)
+	return err == nil && string(b) == memoText
+}
 
 func review(t task) (m, error) {
 	out := m{"verdict": "pass", "summary": "比較の変更だけで条件を満たしています。ほかの動きは変わっていません。", "findings": []m{}, "unconfirmed": []string{}}
@@ -210,7 +232,6 @@ func review(t task) (m, error) {
 
 // report は、見つけた事実を返す。直す時期は決めない。
 func report(t task, out m, bad bool) m {
-	_, err := os.Stat(memo)
 	now := map[string]m{}
 	add := func(title, where, condition, impact, basis, acceptance string, touches ...string) {
 		now[title] = m{"title": title, "where": where, "condition": condition, "impact": impact, "basis": basis, "acceptance": acceptance, "touches": append([]string{}, touches...)}
@@ -218,7 +239,7 @@ func report(t task, out m, bad bool) m {
 	if bad {
 		add("境界値 10 を拒否する", target, "allowed(10) を呼ぶ", "10 件ちょうどの依頼が拒否される", "コードの比較を読んで確かめた", "「10 以上を許可」を満たさない", "acceptance")
 	}
-	if err == nil {
+	if t.has("今直す") && left() {
 		add("作業メモが提出版に入っている", memo, "常に", "内部のメモが利用者に渡る", memo+" が提出版にあることを確かめた", "受入条件には直接関わらない", "secret")
 	}
 	if src, _ := read(target); t.has("見解の相違") && !strings.Contains(src, numbersOnly) {
@@ -229,9 +250,9 @@ func report(t task, out m, bad bool) m {
 	}
 	previous, findings := m{}, []m{}
 	for _, f := range t.Previous {
-		p := m{"state": "resolved", "basis": "提出版で起きないことを確かめた"}
-		if _, ok := now[f.Title]; ok {
-			p["state"], p["basis"] = "remains", "提出版にも残っている"
+		p := m{"state": "resolved", "basis": "提出版で起きないことを確かめた", "touches": []string{}}
+		if x, ok := now[f.Title]; ok {
+			p["state"], p["basis"], p["touches"] = "remains", "提出版にも残っている", x["touches"]
 			delete(now, f.Title)
 		}
 		previous[f.ID] = p
