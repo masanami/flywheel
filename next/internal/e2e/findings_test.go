@@ -249,7 +249,7 @@ func checks(cs ...h) h {
 }
 
 func check(id, state string) h {
-	return h{"id": id, "state": state, "how": "ran", "basis": id + " を確かめた"}
+	return h{"id": id, "state": state, "basis": id + " を確かめた"}
 }
 
 // 標準と入れ替えの両方の方法で、レビューは時期を決めず、SV が決めた分だけが戻り、再提出では前の指摘と差分を先に見る。
@@ -325,11 +325,11 @@ func TestFindingReportedAgainIsTheSame(t *testing.T) {
 	}
 }
 
-// 確かめていない「直った」では、判断を挟まずに完了しない。
-func TestUncheckedResolutionIsJudged(t *testing.T) {
+// 害を確かめた指摘は、説明の無い「直った」では、判断を挟まずに完了しない。
+func TestUnexplainedResolutionOfHarmIsJudged(t *testing.T) {
 	t.Parallel()
 	c := check("F1", "resolved")
-	c["how"] = "none"
+	c["basis"] = ""
 	a, calls := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass", "previous": checks(c)}}, [][]h{{call("F1", "now", "loss")}, {call("F1", "later")}})
 	r := a.do(fix(nil))
 	s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
@@ -338,16 +338,16 @@ func TestUncheckedResolutionIsJudged(t *testing.T) {
 	}
 }
 
-// 受入条件を破る指摘を直し、軽い指摘が残る再レビュー。確かめ方だけを答え、説明の文章が空でも、直ったものを SV に聞き直さずに完了する。
+// 今回直す指摘を直し、軽い指摘が残る再レビュー。害の無い指摘なら、「直った」に説明が無くても SV に聞き直さずに完了する。
 func TestBriefResolutionCompletes(t *testing.T) {
 	t.Parallel()
 	one, two := check("F1", "resolved"), check("F2", "resolved")
 	one["basis"], two["basis"] = "", ""
-	a, calls := harness(t, []h{found(h{}, finding("甲", "acceptance"), finding("乙")), found(checks(one, two), finding("乙"))},
-		[][]h{{call("F1", "now", "acceptance"), call("F2", "later")}, {call("F2", "later")}})
+	a, calls := harness(t, []h{found(h{}, finding("甲"), finding("乙")), found(checks(one, two), finding("乙"))},
+		[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", "later")}})
 	s := a.done(a.do(fix(nil)).IssueID)
 	d := a.detail(s.Runs[0].ID)
-	if c := of(d, "review")[1].Checks; c[0].State != domain.StateResolved || !strings.Contains(c[0].Basis, "動かして確かめました") || c[1].State != domain.StateRemains {
+	if c := of(d, "review")[1].Checks; c[0].State != domain.StateResolved || !strings.Contains(c[0].Basis, "説明はありません") || c[1].State != domain.StateRemains {
 		t.Errorf("再確認 = %+v", c)
 	}
 	if len(calls("judge")) != 2 || len(calls("develop")) != 2 || len(s.kept()) != 1 {

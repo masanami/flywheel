@@ -283,7 +283,7 @@ export type RunDetail = {
     summary: string;
     detail: string;
     findings?: Finding[]; // この版に残る指摘
-    checks?: { id: string; title?: string; state: string; how?: string; basis: string }[]; // 前の版の指摘を確かめた結果
+    checks?: { id: string; title?: string; state: string; basis: string }[]; // 前の版の指摘を確かめた結果
     calls?: { id: string; title: string; reason: string; remaining?: string; by: string; outcome: string; why?: string }[]; // 指摘への対応の判断
     model?: string;
     unconfined?: boolean;

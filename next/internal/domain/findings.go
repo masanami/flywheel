@@ -140,13 +140,9 @@ func CheckCalls(fs []Finding, calls []Call) error {
 type Check struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
-	State string `json:"state"`         // resolved|remains|unknown
-	How   string `json:"how,omitempty"` // 確かめ方: ran|read|none
+	State string `json:"state"` // resolved|remains|unknown
 	Basis string `json:"basis"`
 }
-
-// checkedBy は、解消の根拠になる確かめ方。
-var checkedBy = map[string]string{"ran": "提出版を動かして確かめました", "read": "提出版のコードをたどって確かめました"}
 
 // Carried は、これまでの版で見つかり、まだ解消を確かめていない指摘。対応しないと決めたものは除く。
 func Carried(evidence []Evidence) []Finding {
@@ -175,7 +171,7 @@ func Carried(evidence []Evidence) []Finding {
 				if i := at(c.ID); i >= 0 && c.Outcome == ActNone {
 					out = slices.Delete(out, i, i+1)
 				} else if i >= 0 {
-					out[i].Was = c.Outcome
+					out[i].Was, out[i].Touches = c.Outcome, union(out[i].Touches, c.Touches) // SV が認めた害も、解消を確かめる対象になる
 				}
 			}
 		}
@@ -185,7 +181,9 @@ func Carried(evidence []Evidence) []Finding {
 
 // Recheck は、前の指摘のうち新しい版にも残るもの（確かめられなかったものを含む）と、確かめた結果を返す。
 //
-//   - 解消したとみなすのは、確かめ方のある答えだけ。答えの無い指摘と、確かめていない答えは、解消したとみなさない。
+//   - 答えの無い指摘は、解消したとみなさない。
+//   - 害を確かめた指摘は、解消したという答えに説明が無ければ、解消したとみなさない。害の無い指摘は SV の判断だけでも残せるので、
+//     解消を確かめたという答えだけで足り、説明が無かったことを記録に残す。
 //   - 同じ問題が found に改めて報告されていれば、解消したという答えがあっても残っているとみなし、元の指摘にまとめる。
 //   - 残る指摘では、前に確かめた害も残っているものとして扱う。レビューが害を減らすには、解消したと答えて、残りを新しい指摘にする。
 //
@@ -198,15 +196,14 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 			c = Check{State: Unknown, Basis: "レビューの報告にありませんでした"}
 		}
 		c.ID, c.Title = f.ID, f.Title
-		by := checkedBy[c.How]
+		c.Basis = strings.TrimSpace(c.Basis)
 		switch {
-		case c.State == StateResolved && by == "":
-			c.State, c.Basis = Unknown, strings.TrimSpace("直ったという答えですが、確かめていません。"+c.Basis)
+		case c.State == StateResolved && c.Basis == "" && len(f.Touches) > 0:
+			c.State, c.Basis = Unknown, "直ったという答えですが、確かめ方の説明がありません"
+		case c.State == StateResolved && c.Basis == "":
+			c.Basis = "レビュー担当は解消を確かめたと答えました（説明はありません）"
 		case c.State != StateResolved && c.State != StateRemains:
 			c.State = Unknown
-		}
-		if by != "" { // 確かめ方は説明と別に必ず残す。説明が空でも、何を根拠にしたかをたどれる
-			c.Basis = strings.TrimSpace(by + "。" + c.Basis)
 		}
 		fresh = slices.DeleteFunc(fresh, func(x Finding) bool {
 			if FindingKey(x) != FindingKey(f) {

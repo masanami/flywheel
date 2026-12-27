@@ -7,12 +7,7 @@
    "enum": ["resolved", "remains", "unknown"],
    "description": "resolved 解消を確かめた。remains 全部か一部が残る。unknown 確かめられない"
   },
-  "how": {
-   "type": "string",
-   "enum": ["ran", "read", "none"],
-   "description": "state の根拠。ran 前と同じ条件で提出版を動かした。read 前と同じ条件を提出版のコードでたどった。none 確かめていない"
-  },
-  "basis": {"type": "string", "description": "確かめた内容と結果。残るなら、何が残るか"}
+  "basis": {"type": "string", "description": "確かめ方と結果。残るなら、何が残るか"}
  },
- "required": ["state", "how", "basis"]
+ "required": ["state", "basis"]
 }

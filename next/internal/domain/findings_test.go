@@ -79,7 +79,7 @@ func TestCarriedFindings(t *testing.T) {
 	if len(was) != 3 || was[0].ID != "F1" || was[0].Was != ActNow || was[1].Was != ActLater {
 		t.Fatalf("残り = %+v", was)
 	}
-	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "一部は直った"}, "F2": {State: StateResolved, How: "ran", Basis: "直った"}, "F7": {State: StateResolved}}, []Finding{{Title: "e"}})
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "一部は直った"}, "F2": {State: StateResolved, Basis: "直った"}, "F7": {State: StateResolved}}, []Finding{{Title: "e"}})
 	if len(fresh) != 1 || len(checks) != 3 || len(open) != 2 || open[0].State != StateRemains || len(open[0].Touches) != 1 || open[1].ID != "F4" || open[1].State != Unknown {
 		t.Errorf("確認 = %+v %+v", open, checks)
 	}
@@ -92,7 +92,7 @@ func TestCarriedFindings(t *testing.T) {
 // 残った問題が新しい指摘として報告されても、元の指摘のまま数える。直ったという答えと食い違えば、残っているとみなす。
 func TestReportedAgain(t *testing.T) {
 	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Was: ActNow}, {ID: "F2", Title: "乙", Where: "a.py:9", Was: ActLater}}
-	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateResolved, How: "read", Basis: "直った"}, "F2": {State: StateResolved, How: "read", Basis: "直った"}},
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateResolved, Basis: "直った"}, "F2": {State: StateResolved, Basis: "直った"}},
 		[]Finding{{Title: "丙", Where: "a.py:1"}, {Title: "甲", Where: "a.py:4", Basis: "再現した", Touches: []string{TouchLoss}}})
 	if len(open) != 1 || open[0].ID != "F1" || open[0].Was != ActNow || open[0].State != StateRemains || len(open[0].Touches) != 1 || checks[0].State != StateRemains || checks[1].State != StateResolved {
 		t.Errorf("残り = %+v %+v", open, checks)
@@ -107,9 +107,9 @@ func TestMergingKeepsHarm(t *testing.T) {
 	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Condition: "空の入力", Impact: "元の影響", Touches: []string{TouchLoss, TouchSecret}, Was: ActNow}}
 	same := Finding{Title: "甲", Where: "a.py:4", Condition: "空の 入力", Impact: "別の書き方の影響", Basis: "見た", Touches: []string{TouchAcceptance}}
 	for name, got := range map[string]Check{
-		"残る":     {State: StateRemains, How: "ran", Basis: "消えた"},
-		"直ったと矛盾": {State: StateResolved, How: "ran", Basis: "直った"},
-		"不明":     {State: Unknown, How: "none", Basis: "動かせない"},
+		"残る":     {State: StateRemains, Basis: "消えた"},
+		"直ったと矛盾": {State: StateResolved, Basis: "直った"},
+		"不明":     {State: Unknown, Basis: "動かせない"},
 	} {
 		open, _, fresh := Recheck(was, map[string]Check{"F1": got}, []Finding{same})
 		if len(fresh) != 0 || len(open) != 1 || open[0].State != StateRemains || !slices.Equal(open[0].Touches, []string{TouchLoss, TouchSecret, TouchAcceptance}) {
@@ -133,26 +133,31 @@ func TestMergingKeepsHarm(t *testing.T) {
 	}
 }
 
-// 直ったという答えは、確かめ方があるときだけ受け入れる。残るものでは、前に確かめた害を減らさない。
-func TestResolvedNeedsCheck(t *testing.T) {
-	was := []Finding{{ID: "F1", Title: "甲", Touches: []string{TouchLoss}, Was: ActNow}}
+// 害を確かめた指摘は、説明の無い「直った」では消えない。害の無い指摘なら消え、説明が無かったことが残る。
+func TestResolvedWithHarmNeedsBasis(t *testing.T) {
 	for name, c := range map[string]struct {
-		got   Check
-		state string
+		touches []string
+		got     Check
+		state   string
 	}{
-		"確かめていない":    {Check{State: StateResolved, How: "none", Basis: "直ったはず"}, Unknown},
-		"確かめ方が無い":    {Check{State: StateResolved, Basis: "直った"}, Unknown},
-		"残る":         {Check{State: StateRemains, How: "ran"}, StateRemains},
-		"知らない答え":     {Check{State: "ok", How: "ran", Basis: "直った"}, Unknown},
-		"直った":        {Check{State: StateResolved, How: "ran", Basis: "起きない"}, StateResolved},
-		"説明は無いが確かめた": {Check{State: StateResolved, How: "read"}, StateResolved},
+		"害があり説明なし": {[]string{TouchLoss}, Check{State: StateResolved, Basis: " \n"}, Unknown},
+		"害があり説明あり": {[]string{TouchLoss}, Check{State: StateResolved, Basis: "起きない"}, StateResolved},
+		"害が無く説明なし": {nil, Check{State: StateResolved}, StateResolved},
+		"害が無く不明":   {nil, Check{State: Unknown}, Unknown},
+		"害があり残る":   {[]string{TouchLoss}, Check{State: StateRemains}, StateRemains},
+		"知らない答え":   {nil, Check{State: "ok", Basis: "直った"}, Unknown},
 	} {
-		open, checks, _ := Recheck(was, map[string]Check{"F1": c.got}, nil)
-		if checks[0].State != c.state || checks[0].Basis == "" || (len(open) == 0) != (c.state == StateResolved) {
+		open, checks, _ := Recheck([]Finding{{ID: "F1", Title: "甲", Touches: c.touches, Was: ActNow}}, map[string]Check{"F1": c.got}, nil)
+		if checks[0].State != c.state || (len(open) == 0) != (c.state == StateResolved) || (c.state == StateResolved && checks[0].Basis == "") {
 			t.Errorf("%s: %+v %+v", name, open, checks)
-		} else if len(open) > 0 && (!slices.Contains(open[0].Touches, TouchLoss) || open[0].Now == "") {
-			t.Errorf("%s: 害か理由を失った %+v", name, open[0])
+		} else if len(open) > 0 && len(open[0].Touches) != len(c.touches) {
+			t.Errorf("%s: 害を失った %+v", name, open[0])
 		}
+	}
+	// レビューが挙げず、SV が認めた害も同じに扱う。
+	was := Carried([]Evidence{{Kind: EvidenceReview, Findings: []Finding{{ID: "F1"}}}, {Kind: EvidenceJudge, Calls: []Call{{ID: "F1", Outcome: ActNow, Touches: []string{TouchSecret}}}}})
+	if open, _, _ := Recheck(was, map[string]Check{"F1": {State: StateResolved}}, nil); len(open) != 1 {
+		t.Errorf("SV が認めた害を、説明なしで消した: %+v", was)
 	}
 }
 
