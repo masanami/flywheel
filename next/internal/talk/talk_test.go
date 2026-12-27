@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,11 +38,17 @@ func TestMain(m *testing.M) {
 }
 
 type clock struct {
-	mu sync.Mutex
-	at time.Time
+	mu    sync.Mutex
+	at    time.Time
+	reads atomic.Uint64
 }
 
-func (c *clock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.at }
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads.Add(1)
+	return c.at
+}
 
 // add は時計を進め、番人が新しい時刻を見るまで待つ。
 func (c *clock) add(d time.Duration) {
@@ -126,7 +133,10 @@ func (b *bench) reply(dir string) harness.Outcome {
 	b.until("応答", func() bool { return exists(dir, outcomeFile) })
 	o, err := Outcome(dir, attempt.Result{})
 	b.ok(err)
-	time.Sleep(4 * beat) // 番人が応答の終わりの時刻を記すまで
+	// 結果ファイルが見えても、番人はまだ休止の起点を記録していないことがある。
+	// 結果公開後に番人が時計を読むか、終了するまで仮想時刻を進めない。
+	before := b.reads.Load()
+	b.until("応答後の時刻確認", func() bool { return b.reads.Load() != before || !b.alive() })
 	return o
 }
 
