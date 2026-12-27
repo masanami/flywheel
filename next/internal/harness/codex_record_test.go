@@ -16,9 +16,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/masanami/flywheel/next/internal/attempt"
 )
 
 // 実際の codex-cli を手元の模擬モデルにつなぎ、送ってくる知らせの並びを記録する。
@@ -213,7 +214,7 @@ type rig struct {
 	sent   map[string]int64 // 発言 → その終わりまでに、模擬モデルが送った使用量の累計
 	proc   int
 	talk   *codexTalk
-	cmd    *exec.Cmd
+	group  *attempt.Group // 製品と同じ、起動と停止の部品
 	in     io.WriteCloser
 	errs   *bytes.Buffer
 	lines  chan []byte
@@ -325,25 +326,27 @@ func (r *rig) start() {
 	if err != nil {
 		r.Fatal(err)
 	}
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		r.Fatal(err)
+	}
+	out, outW, err := os.Pipe()
+	if err != nil {
+		r.Fatal(err)
+	}
 	r.proc++
-	r.cmd, r.errs, r.lines, r.opened = exec.Command(argv[0], argv[1:]...), &bytes.Buffer{}, make(chan []byte, 1000), false
-	r.cmd.Env, r.cmd.Dir, r.cmd.Stderr = env, r.req.WorkDir, r.errs
-	r.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // codex は node から起動される。止めるときは全体を止める
-	in, err := r.cmd.StdinPipe()
+	r.in, r.errs, r.lines, r.opened = inW, &bytes.Buffer{}, make(chan []byte, 1000), false
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env, cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = env, r.req.WorkDir, inR, outW, r.errs
+	r.group, err = attempt.Spawn(cmd)
+	_, _ = inR.Close(), outW.Close()
 	if err != nil {
-		r.Fatal(err)
-	}
-	r.in = in
-	out, err := r.cmd.StdoutPipe()
-	if err != nil {
-		r.Fatal(err)
-	}
-	if err := r.cmd.Start(); err != nil {
 		r.Fatal(err)
 	}
 	r.Cleanup(r.kill)
 	go func(lines chan []byte) {
 		defer close(lines)
+		defer func() { _ = out.Close() }()
 		sc := bufio.NewScanner(out)
 		sc.Buffer(nil, 32<<20)
 		for sc.Scan() {
@@ -362,9 +365,12 @@ func (r *rig) start() {
 	r.rest()
 }
 
+// kill は、待たずに強制終了する。製品がこの形で止めるのは、答えや枠を待って実行枠を返している間など。
 func (r *rig) kill() {
-	if r.cmd.ProcessState == nil {
-		_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
+	select {
+	case <-r.group.Done():
+	default:
+		r.group.Kill()
 	}
 }
 
@@ -378,10 +384,40 @@ func (r *rig) stop() {
 	for line := range r.lines {
 		r.read(line)
 	}
-	_ = r.cmd.Wait()
+	<-r.group.Done()
 	if !late.Stop() {
 		r.Error("入力を閉じても Codex が終わらない")
 	}
+	r.req.Resume, r.req.SessionID = true, r.talk.thread
+}
+
+// hangUp は internal/talk の同じ名前の値。
+const hangUp = 3 * time.Second
+
+// cancel は、実行枠を持つ応答を製品が取り消すとき（internal/talk の keeper.hangUp）と同じ手順で止める。
+// 入力を閉じて hangUp まで待ち、残れば TERM、KILL の順に止める。止め始めた後の知らせは、製品は読まないので、写すだけにする。
+func (r *rig) cancel() {
+	r.Helper()
+	mark := func(s string) { r.notes = append(r.notes, note{dir: "・", method: s, proc: r.proc}) }
+	mark("入力を閉じる")
+	_ = r.in.Close()
+	r.group.Watch()
+	how := make(chan string, 1)
+	go func() {
+		s := "自分で終わった"
+		select {
+		case <-r.group.Done():
+		case <-time.After(hangUp):
+			s = "待っても終わらず、信号で止めた"
+		}
+		r.group.Stop()
+		how <- s
+	}()
+	for line := range r.lines {
+		r.note("←", line)
+	}
+	mark(<-how)
+	r.count()
 	r.req.Resume, r.req.SessionID = true, r.talk.thread
 }
 
@@ -543,7 +579,10 @@ func showNotes(notes []note) string {
 
 // 調べること。
 const (
-	seenLate    = "完了の後に、その発言の使用量が届いた"
+	seenLate    = "完了の後に、その発言の使用量が、同じプロセスから届いた"
+	seenReplay  = "再開の後に、前のプロセスの発言の累計が、前に届いたのと同じ値でもう一度届いた"
+	seenMoved   = "再開の後に、前のプロセスの発言の累計が、前に届いたのと違う値で届いた"
+	seenBehind  = "再開の後の、前のプロセスの発言の累計が、次の発言（turn/start）を送った後に届いた"
 	seenShort   = "模擬モデルが送った使用量の一部が、その発言の累計に入らなかった"
 	seenGrown   = "前の発言で累計に入らなかった分が、この発言の累計に現れた"
 	seenOver    = "製品が、その発言で送られた量より多い使用量を伝えた"
@@ -553,7 +592,7 @@ const (
 	seenRestart = "起動し直した後の質問が、前のプロセスと同じ要求の番号を使った"
 )
 
-var sights = []string{seenLate, seenShort, seenGrown, seenOver, seenAgain, seenBack, seenReused, seenRestart}
+var sights = []string{seenLate, seenReplay, seenMoved, seenBehind, seenShort, seenGrown, seenOver, seenAgain, seenBack, seenReused, seenRestart}
 
 // inspect は、記録の並びから、調べることが起きた発言を探す。sent は、発言の終わりまでに模擬モデルが送った使用量の累計。
 func inspect(notes []note, sent map[string]int64) map[string][]string {
@@ -568,7 +607,8 @@ func inspect(notes []note, sent map[string]int64) map[string][]string {
 		key  string
 	}
 	ended, texts, used := map[spot]bool{}, map[spot][]note{}, map[spot]note{}
-	total, gap := int64(0), int64(0) // 届いた累計と、前の発言の終わりまでに累計へ入らなかった量
+	total, gap := int64(0), int64(0)                   // 届いた累計と、前の発言の終わりまでに累計へ入らなかった量
+	began, sending := map[string]int{}, map[int]bool{} // 発言 → 始まったプロセス、発言を送ったプロセス
 	judged := map[string]bool{}
 	judge := func(turn string) {
 		now := sent[turn] - total
@@ -587,13 +627,26 @@ func inspect(notes []note, sent map[string]int64) map[string][]string {
 				add(seenOver, n.turn)
 			}
 			judge(n.turn)
+		case n.dir == "→" && n.method == "turn/start":
+			sending[n.proc] = true
 		case n.dir != "←":
 		case n.method == "thread/tokenUsage/updated":
+			if was, ok := began[n.turn]; ok && was < n.proc { // 完了していてもいなくても、前のプロセスの発言
+				if n.total == total {
+					add(seenReplay, n.turn)
+				} else {
+					add(seenMoved, n.turn)
+				}
+				if sending[n.proc] {
+					add(seenBehind, n.turn)
+				}
+			}
 			if ended[at] {
 				add(seenLate, n.turn)
 			}
 			total = max(total, n.total)
-		case n.method == "turn/started": // 前の発言が強制終了で終わりを迎えていなければ、再開で届いた累計までで比べる
+		case n.method == "turn/started": // 前の発言がプロセスごと止められて終わりを迎えていなければ、再開で届いた累計までで比べる
+			began[n.turn] = n.proc
 			if last := before(n.turn); sent[last] > 0 && !judged[last] {
 				judge(last)
 			}
@@ -640,6 +693,13 @@ func TestCodexRecordNotices(t *testing.T) {
 	use := func(turn string, total int64) note {
 		return note{dir: "←", method: "thread/tokenUsage/updated", turn: turn, total: total, proc: 1}
 	}
+	start := func(proc int, turn string) note {
+		return note{dir: "←", method: "turn/started", turn: turn, proc: proc}
+	}
+	again := func(total int64) note { // 再開したプロセスから届く、T1 の累計
+		return note{dir: "←", method: "thread/tokenUsage/updated", turn: "T1", total: total, proc: 2}
+	}
+	send := note{dir: "→", method: "turn/start", proc: 2}
 	end := func(turn string) note { return note{dir: "←", method: "turn/completed", turn: turn, proc: 1} }
 	told := func(turn string, n int64) note {
 		return note{dir: "＝", method: "応答の終わり", turn: turn, total: n, proc: 1}
@@ -655,16 +715,20 @@ func TestCodexRecordNotices(t *testing.T) {
 		notes []note
 		want  []string
 	}{
-		"ふつう":           {[]note{text("i1", "a"), use("T1", 80), text("i2", "b"), use("T1", 100), end("T1"), told("T1", 100), use("T2", 150), end("T2"), told("T2", 50)}, nil},
-		"遅れて届き、次に上乗せ":   {[]note{use("T1", 80), end("T1"), told("T1", 80), use("T1", 100), use("T2", 150), end("T2"), told("T2", 70)}, []string{seenLate, seenShort, seenGrown, seenOver}},
-		"知らせずに次の累計へ入る":  {[]note{use("T1", 80), end("T1"), told("T1", 80), use("T2", 150), end("T2"), told("T2", 70)}, []string{seenShort, seenGrown, seenOver}},
-		"届かないまま":        {[]note{use("T1", 80), end("T1"), told("T1", 80), use("T2", 130), end("T2"), told("T2", 50)}, []string{seenShort}},
-		"同じ文章が続けて届く":    {[]note{text("i1", "a"), text("i1", "a")}, []string{seenAgain}},
-		"途中の文章が後で届く":    {[]note{text("i1", "a"), text("i2", "b"), text("i1", "a")}, []string{seenAgain, seenBack}},
-		"別の項目として後で届く":   {[]note{text("i1", "a"), text("i2", "b"), text("i3", "a")}, []string{seenBack}},
-		"番号の使い回し":       {[]note{ask(1, "T1", "i1", "0"), ask(1, "T2", "i2", "0")}, []string{seenReused}},
-		"番号の使い回し（起動の後）": {[]note{ask(1, "T1", "i1", "0"), ask(2, "T2", "i2", "0")}, []string{seenRestart}},
-		"同じ質問の再送":       {[]note{ask(1, "T1", "i1", "0"), ask(1, "T1", "i1", "0")}, nil},
+		"ふつう":                 {[]note{text("i1", "a"), use("T1", 80), text("i2", "b"), use("T1", 100), end("T1"), told("T1", 100), use("T2", 150), end("T2"), told("T2", 50)}, nil},
+		"遅れて届き、次に上乗せ":         {[]note{use("T1", 80), end("T1"), told("T1", 80), use("T1", 100), use("T2", 150), end("T2"), told("T2", 70)}, []string{seenLate, seenShort, seenGrown, seenOver}},
+		"知らせずに次の累計へ入る":        {[]note{use("T1", 80), end("T1"), told("T1", 80), use("T2", 150), end("T2"), told("T2", 70)}, []string{seenShort, seenGrown, seenOver}},
+		"届かないまま":              {[]note{use("T1", 80), end("T1"), told("T1", 80), use("T2", 130), end("T2"), told("T2", 50)}, []string{seenShort}},
+		"同じ文章が続けて届く":          {[]note{text("i1", "a"), text("i1", "a")}, []string{seenAgain}},
+		"途中の文章が後で届く":          {[]note{text("i1", "a"), text("i2", "b"), text("i1", "a")}, []string{seenAgain, seenBack}},
+		"別の項目として後で届く":         {[]note{text("i1", "a"), text("i2", "b"), text("i3", "a")}, []string{seenBack}},
+		"番号の使い回し":             {[]note{ask(1, "T1", "i1", "0"), ask(1, "T2", "i2", "0")}, []string{seenReused}},
+		"番号の使い回し（起動の後）":       {[]note{ask(1, "T1", "i1", "0"), ask(2, "T2", "i2", "0")}, []string{seenRestart}},
+		"再開で同じ累計が届く":          {[]note{start(1, "T1"), use("T1", 100), end("T1"), told("T1", 100), again(100), send}, []string{seenReplay}},
+		"再開で、発言を送った後に届く":      {[]note{start(1, "T1"), use("T1", 100), end("T1"), told("T1", 100), send, again(100)}, []string{seenReplay, seenBehind}},
+		"再開で、知らされなかった分も届く":    {[]note{start(1, "T1"), use("T1", 80), again(100), send, start(2, "T2")}, []string{seenMoved}},
+		"取り消した発言の分が、再開でも足りない": {[]note{start(1, "T1"), use("T1", 80), again(80), send, start(2, "T2")}, []string{seenReplay, seenShort}},
+		"同じ質問の再送":             {[]note{ask(1, "T1", "i1", "0"), ask(1, "T1", "i1", "0")}, nil},
 	} {
 		got := inspect(c.notes, sent)
 		for _, s := range sights {
@@ -753,7 +817,7 @@ var scenes = []struct {
 	{"5-question-default", "質問（製品の起動のまま）。製品と同じ引数で、モデルが質問の道具を呼ぶ", nil, func(r *rig) {
 		r.turn(whole(says("T1途中"), inquires("a1")), whole(says("T1最後")))
 	}},
-	{"6-resume", "再開。発言のたびに起動し直す。T1 と T2 はふつうに終える。T3 は 2 回目の返事の途中で中断。T5 は 2 回目の返事の途中でプロセスを強制終了する（製品が応答を止めるときの形）。T4 と T6 はその後の再開", nil, func(r *rig) {
+	{"6-resume", "再開。発言のたびに起動し直す。T1 と T2 はふつうに終える。T3 は 2 回目の返事の途中で中断。T5 は 2 回目の返事の途中で、待たずにプロセスを強制終了する（製品がふつうに応答を取り消す手順ではない。それは 8-resume-cancel）。T4 と T6 はその後の再開", nil, func(r *rig) {
 		r.turn(whole(says("T1途中"), runs("p1")), whole(says("T1最後")))
 		r.restart()
 		r.turn(whole(says("T2途中"), runs("p2")), whole(says("T2最後")))
@@ -782,6 +846,35 @@ var scenes = []struct {
 				r.turn(whole(says(fmt.Sprintf("T%d最後", n+1))))
 			}
 		}},
+	{"8-resume-cancel", "応答の取り消しと再開。奇数の発言は、製品が応答を取り消すときと同じ手順（入力を閉じて 3 秒待ち、残れば TERM、KILL）で止め、起動し直して偶数の発言をふつうに終える。" +
+		"T1 は 2 回目の返事の途中、T3 は 1 回目の返事の途中、T5 は途中の文章が届いた直後、T7 は 1 回目の使用量が届いた直後に止める", nil, func(r *rig) {
+		for n := 1; n < 8; n += 2 {
+			text := func(s string) object { return says(fmt.Sprintf("T%d%s", n, s)) }
+			first := whole(text("途中"), runs(fmt.Sprintf("p%d", n)))
+			switch n {
+			case 1:
+				r.send(first, hang(text("未完")))
+				r.stuck()
+			case 3:
+				r.send(hang(text("未完")))
+				r.stuck()
+			case 5, 7:
+				r.send(first, whole(text("最後")))
+				r.until("発言が受け取られる", func() bool { return r.talk.turn != "" })
+				if n == 5 {
+					r.heard("item/completed", "T5途中")
+				} else {
+					r.heard("thread/tokenUsage/updated", "")
+				}
+			}
+			r.cancel()
+			r.start()
+			r.turn(whole(says(fmt.Sprintf("T%d最後", n+1))))
+			if n < 7 {
+				r.restart()
+			}
+		}
+	}},
 }
 
 // recordModel は、codex-cli が道具と設定を決めるのに使う名前。応答するのは模擬モデル。
@@ -839,49 +932,55 @@ func TestCodexRecord(t *testing.T) {
 			t.Parallel()
 			var orders []*order
 			seen, other, version := map[string]map[string]int{}, map[string]int{}, ""
-			for i := range times {
-				t.Run(fmt.Sprint(i+1), func(t *testing.T) {
-					m := newFakeModel()
-					defer m.Close()
-					r := newRig(t, m, s.args)
-					r.brisk = i%2 == 1
-					v := exec.Command(r.req.Config.Command, "--version")
-					v.Env = r.req.Env
-					out, err := v.Output()
-					if err != nil {
-						t.Fatal(err)
-					}
-					version = strings.TrimSpace(string(out))
-					r.start()
-					s.play(r)
-					r.brisk = false // 最後だけは、いつも遅れて届くものを待つ
-					r.rest()
-					r.stop()
+			var mu sync.Mutex
+			t.Run("回", func(t *testing.T) { // 全部の回が終わるのを待つ
+				for i := range times {
+					t.Run(fmt.Sprint(i+1), func(t *testing.T) {
+						t.Parallel()
+						m := newFakeModel()
+						defer m.Close()
+						r := newRig(t, m, s.args)
+						r.brisk = i%2 == 1
+						v := exec.Command(r.req.Config.Command, "--version")
+						v.Env = r.req.Env
+						out, err := v.Output()
+						if err != nil {
+							t.Fatal(err)
+						}
+						r.start()
+						s.play(r)
+						r.brisk = false // 最後だけは、いつも遅れて届くものを待つ
+						r.rest()
+						r.stop()
 
-					key := showNotes(slices.DeleteFunc(slices.Clone(r.notes), note.aside))
-					at := slices.IndexFunc(orders, func(o *order) bool { return o.key == key })
-					if at < 0 {
-						at = len(orders)
-						orders = append(orders, &order{key: key, shown: r.show() + "\n模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容\n" + strings.Join(m.heard, "\n") + "\n"})
-					}
-					if i%2 == 1 {
-						orders[at].brisk++
-					} else {
-						orders[at].calm++
-					}
-					for what, turns := range inspect(r.notes, r.sent) {
-						if seen[what] == nil {
-							seen[what] = map[string]int{}
+						mu.Lock()
+						defer mu.Unlock()
+						version = strings.TrimSpace(string(out))
+						key := showNotes(slices.DeleteFunc(slices.Clone(r.notes), note.aside))
+						at := slices.IndexFunc(orders, func(o *order) bool { return o.key == key })
+						if at < 0 {
+							at = len(orders)
+							orders = append(orders, &order{key: key, shown: r.show() + "\n模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容\n" + strings.Join(m.heard, "\n") + "\n"})
 						}
-						for _, turn := range turns {
-							seen[what][turn]++
+						if i%2 == 1 {
+							orders[at].brisk++
+						} else {
+							orders[at].calm++
 						}
-					}
-					for k, n := range m.other {
-						other[k] += n
-					}
-				})
-			}
+						for what, turns := range inspect(r.notes, r.sent) {
+							if seen[what] == nil {
+								seen[what] = map[string]int{}
+							}
+							for _, turn := range turns {
+								seen[what][turn]++
+							}
+						}
+						for k, n := range m.other {
+							other[k] += n
+						}
+					})
+				}
+			})
 			if t.Failed() {
 				return // 途中までの記録を、全部の記録と取り違えない
 			}
