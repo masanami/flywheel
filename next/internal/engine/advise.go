@@ -547,7 +547,7 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		}
 		fmt.Fprintf(b, "  - 結果: %s（差し戻し %d 回、方法 %s）\n", orNone(run.Summary), run.Rework, run.MethodVersion)
 		for _, u := range run.Unconfirmed {
-			fmt.Fprintf(b, "  - 未確認: %s\n", u)
+			fmt.Fprintf(b, "  - 未確認: %s\n", clip(u, 2000))
 		}
 		for _, c := range run.Choices {
 			fmt.Fprintf(b, "  - 担当の判断: %s（理由: %s）\n", c.What, c.Why)
