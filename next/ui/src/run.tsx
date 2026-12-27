@@ -28,7 +28,7 @@ export function Report({ f }: { f: Finding }) {
     ["再現性と根拠", f.basis],
     ["受入条件との関係", f.acceptance],
     ["起きると確かめた害", f.touches?.filter((t) => !f.supposed?.includes(t)).map(label).join("、")],
-    ["選んだときに想定した害（通常想定する条件で破れた場合。どちらの条件での不合格かは、まだ確かめていない）", f.supposed?.map(label).join("、")],
+    ["想定した害（通常想定する条件で性質が破れた場合。この版で起きるとは、まだ確かめていない）", f.supposed?.map(label).join("、")],
     [`この版での確認（${f.state === "remains" ? "残っている" : "確かめられない"}）`, f.now],
   ];
   return (

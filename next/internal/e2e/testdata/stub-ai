@@ -4,7 +4,7 @@
 知らない引数を断り、呼ばれ方を STUB の置き場（実行ファイルの隣の calls.jsonl）に残す。
 会話を続ける形（claude の stream-json / codex app-server）では、発言を sessions/ に保存し、起動・発言・終了を talks.jsonl に残す。
 """
-import json, os, re, subprocess, sys, threading, time
+import json, os, re, shutil, subprocess, sys, threading, time
 
 me = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
@@ -401,6 +401,8 @@ elif role == "kit":  # 隣の kits.json には、置くファイルと答えを�
     kit = plan[n - 1]
     for name, body in kit["files"].items():
         open(os.path.join("tests", name), "w").write(body)
+    if kit.get("gone"):  # 後片付けで、置き場ごと消してしまう
+        shutil.rmtree("tests")
     out = {"summary": "作りました", "items": kit["items"]}
 elif role == "judge":
     plan, n = json.loads(hook("judges.json") or "[]"), sum(json.loads(l)["role"] == "judge" for l in open(os.path.join(home, "calls.jsonl")))

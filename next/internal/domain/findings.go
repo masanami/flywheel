@@ -72,10 +72,10 @@ func Settle(f Finding, c Call) (outcome, why string) {
 	if len(c.Touches) > 0 {
 		return ActNow, "SV が認めた問題（" + touchNames(c.Touches) + "）は先送りできないため、今回直します"
 	}
-	if len(f.Supposed) > 0 && len(f.Supposed) == len(f.Touches) {
-		return ActAsk, "追加検証が不合格です。通常想定する条件で性質が破れたのなら「" + touchNames(f.Supposed) + "」につながりますが、どちらの条件での不合格かは記録だけでは決まらず、SV はその害を認めていません"
+	if len(f.Supposed) > 0 && len(f.Supposed) == len(f.Touches) && f.State != Unknown {
+		return ActAsk, "追加検証が不合格です。通常想定する条件で性質が破れたのなら「" + touchNames(f.Supposed) + "」につながりますが、どちらの条件での不合格かは記録だけでは決まらず、SV はこの版でその害を認めていません"
 	}
-	if len(f.Touches) > 0 {
+	if len(f.Touches) > len(f.Supposed) {
 		return ActAsk, "レビューは「" + touchNames(f.Touches) + "」と報告し、SV はそう見ていません"
 	}
 	if f.State == Unknown && f.Probe != "" {

@@ -449,7 +449,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
       {kept.length > 0 && (
         <details className="box">
           <summary>後で直す候補 {kept.length} 件</summary>
-          <p className="sub">レビューで見つかり、今回は直さなかった問題です。採るまで始まりません。判断の根拠は「版・差分・証拠を見る」にも残っています。</p>
+          <p className="sub">レビューか追加検証で分かり、今回は直さなかった指摘です。採るまで始まりません。判断の根拠は「版・差分・証拠を見る」にも残っています。</p>
           <div className="stack">
             {kept.map((x) => (
               <DecisionCard key={x.id} d={x} {...p} compact />

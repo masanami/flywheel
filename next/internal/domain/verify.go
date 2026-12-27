@@ -179,6 +179,25 @@ func orNothing(s string) string {
 	return s
 }
 
+// Renew は、前の版の追加検証の指摘のうち、新しい提出版でも合格しなかったものを、その版の結果に合わせる。
+// 前の反例と同じとは限らないので、前の版で確かめた害は、この版で確かめ直すまで想定した害に戻す。害そのものは消さず、SV だけで先送りできるようにはしない。
+func Renew(carried []Finding, results []Evidence) []Finding {
+	out := slices.Clone(carried)
+	for i := range out {
+		f := &out[i]
+		for _, e := range results {
+			if f.Probe != ProbeKey(e) || e.Verdict == Pass {
+				continue
+			}
+			f.Supposed = slices.Clone(f.Touches)
+			if e.Verdict == f.Result {
+				f.Basis = e.Summary + "\n" + e.Detail
+			}
+		}
+	}
+	return out
+}
+
 // ProbeChecks は、前の版の追加検証の指摘が、この版で動かした結果からどうなったか。レビュー担当の答えではなく、結果だけで決める。
 // fresh は、この版で新しく分かった、合格しなかった結果。
 func ProbeChecks(carried []Finding, results []Evidence) (known map[string]Check, fresh []Finding) {
@@ -195,6 +214,7 @@ func ProbeChecks(carried []Finding, results []Evidence) (known map[string]Check,
 				c.State, c.Basis = StateResolved, "追加検証「"+p.Aim+"」を提出版で実施しました。"+e.Summary
 			case e.Verdict == Fail:
 				c.State, seen = StateRemains, true // 想定した害は、元の指摘に残っている
+				c.Basis = "追加検証「" + p.Aim + "」は、この提出版でも不合格でした。反例が前の版と同じとは限りません。この版の出力で確かめてください。\n" + e.Detail
 			case f.Result == Unknown && len(p.Touches) == 0:
 				c.State, seen = StateRemains, true
 			default:

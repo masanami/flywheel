@@ -151,10 +151,17 @@ func (e *Engine) takeKit(v *view, pick domain.Evidence, a domain.Attempt) error 
 	if err != nil {
 		return err
 	}
-	from := e.path("work", v.run.ID, fmt.Sprintf("kit-%d", a.Round), "tests")
+	from, missing := e.path("work", v.run.ID, fmt.Sprintf("kit-%d", a.Round), "tests"), "tests/ にファイルがありません"
 	hash, files, err := hashTree(from, string(extra))
-	if err != nil {
-		return err
+	if d, serr := os.Lstat(from); err != nil || serr != nil || !d.IsDir() { // 担当が消したか、読めない。何も無いものとして、報告は受け取る
+		missing = "tests/ が無いか、読めません"
+		if from, err = os.MkdirTemp(e.path("work", v.run.ID), "kit-none-"); err != nil {
+			return err
+		}
+		defer func() { _ = os.Remove(from) }()
+		if hash, files, err = hashTree(from, string(extra)); err != nil {
+			return err
+		}
 	}
 	kit, bad := &domain.Kit{About: pick.ID, Round: a.Round, Hash: hash}, ""
 	for _, p := range unmade(v.run, pick) {
@@ -169,7 +176,7 @@ func (e *Engine) takeKit(v *view, pick domain.Evidence, a domain.Attempt) error 
 			if err := domain.CheckCommand(x); err != nil {
 				x.Blocked = err.Error()
 			} else if files == 0 {
-				x.Blocked = "tests/ にファイルがありません"
+				x.Blocked = missing
 			}
 		}
 		if x.Blocked != "" {
@@ -435,7 +442,7 @@ func verdictName(verdict string) string {
 func (v *view) unproven() (out []string) {
 	for _, e := range v.probeResults() {
 		if e.Verdict != domain.Pass {
-			out = append(out, "追加検証「"+e.Probes[0].Aim+"」は合格していません（"+verdictName(e.Verdict)+"。"+e.Summary+"）")
+			out = append(out, "追加検証「"+e.Probes[0].Aim+"」は合格していません（"+verdictName(e.Verdict)+"。"+firstLine(cmp.Or(e.Probes[0].Blocked, e.Summary))+"）。破れていた場合の影響: "+e.Probes[0].Impact)
 		}
 	}
 	return out

@@ -95,7 +95,7 @@ func TestPropertyRoute(t *testing.T) {
 	}
 	prompt, err := os.ReadFile(filepath.Join(a.dir, "attempts", attempts(d, domain.RoleDevelop)[1].ID, "prompt.md"))
 	must(t, err)
-	if !strings.Contains(string(prompt), "allowed(50)") || !strings.Contains(string(prompt), "今回直す理由") || !strings.Contains(string(prompt), "起きると確かめた害: 受入条件を満たさない") || strings.Contains(string(prompt), "選んだときに想定した害") {
+	if !strings.Contains(string(prompt), "allowed(50)") || !strings.Contains(string(prompt), "今回直す理由") || !strings.Contains(string(prompt), "起きると確かめた害: 受入条件を満たさない") || strings.Contains(string(prompt), "想定した害:") {
 		t.Errorf("開発に反例が伝わっていない:\n%s", prompt)
 	}
 }
@@ -118,6 +118,10 @@ func TestBlockedProbeIsNotPass(t *testing.T) {
 	}
 	if !strings.Contains(only(t, "未確認", run.Unconfirmed), "合格していません") || len(a.state().kept()) != 1 {
 		t.Errorf("未確認 = %q 候補 = %+v", run.Unconfirmed, a.state().kept())
+	}
+	k := a.state().kept()[0]
+	if text := k.Question + k.Reason + k.Proposal.Body; !strings.Contains(text, "追加検証を実施できず") || strings.Contains(text, "独立レビューで見つかり") || strings.Contains(text, "独立レビューが根拠") || !strings.Contains(q.Question, "追加検証の指摘") {
+		t.Errorf("独立レビューの報告に見える: %s\n%s", q.Question, text)
 	}
 }
 
@@ -386,5 +390,76 @@ func TestRemakeKeepsCounterexample(t *testing.T) {
 	}
 	if p := calls("kit"); len(p) != 2 || !strings.Contains(p[1].Prompt, "乙") || strings.Contains(p[1].Prompt, "甲") {
 		t.Errorf("作り直しの依頼 = %d 回", len(p))
+	}
+}
+
+// 前の版で認めた害は、別の反例で不合格になった次の版へ、確かめた害として引き継がない。SV だけで先送りもできない。
+func TestNewCounterexampleIsJudgedAnew(t *testing.T) {
+	t.Parallel()
+	check := probe(domain.ProbeProperty, h{"touches": []string{"loss"}, "proof": "合格", "command": []string{"sh", "-c", "grep -q 初版 limit.py && echo 通常の反例 || echo 仮定だけの反例; exit 1"}})
+	a, calls := scripted(t, [][]h{{call("F1", "now", "loss")}, {call("F1", "later")}}, map[string]any{
+		"picks.json": []h{{"reason": "組み合わせが多いため", "probes": []h{check}}},
+		"edits.json": [][]h{{{"file": "limit.py", "from": "n >= 10", "to": "n >= 10  # 初版"}}, {{"file": "limit.py", "from": "# 初版", "to": "# 直した版"}}}})
+	r := a.do(fix(nil))
+	q := a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil }).open(domain.AskFinding)
+	if !strings.Contains(q.Why, "\n仮定だけの反例") || strings.Contains(q.Why, "\n通常の反例") || !strings.Contains(q.Why, "起きると確かめた害: なし") || !strings.Contains(q.Why, "想定した害: データの消失") {
+		t.Errorf("判断 = %s", q.Why)
+	}
+	if p := calls("develop")[1].Prompt; !strings.Contains(p, "起きると確かめた害: データの消失") || !strings.Contains(p, "追加検証の指摘") {
+		t.Errorf("初版の差し戻し = %.3000s", p)
+	}
+	a.do(h{"action": "answer", "id": q.ID, "answer": "later"})
+	d := a.detail(a.done(r.IssueID).runs(r.IssueID)[0].ID)
+	rev := of(d, domain.EvidenceReview)
+	if len(rev) != 2 || only(t, "指摘", rev[1].Findings).ID != "F1" || !slices.Equal(rev[1].Findings[0].Supposed, []string{"loss"}) {
+		t.Errorf("レビュー = %+v", rev)
+	}
+}
+
+// 作る担当が置き場ごと消しても止まらない。作れない理由は判断に届き、理由が無ければ上限まで作り直す。
+func TestMissingKitDirectoryIsNotStuck(t *testing.T) {
+	t.Parallel()
+	item := func(blocked string, argv ...string) h {
+		return h{"files": h{}, "gone": true, "items": []h{{"id": "V1", "command": append([]string{}, argv...), "proof": "合格", "blocked": blocked}}}
+	}
+	for name, c := range map[string]struct {
+		kits []h
+		made int
+		want string
+	}{
+		"作れないと報告": {[]h{item("要る環境がありません")}, 1, "要る環境がありません"},
+		"黙って消した":  {[]h{item("", "sh", "x"), item("", "sh", "x"), item("", "sh", "x")}, 3, "tests/ が無い"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, calls := scripted(t, [][]h{{call("F1", "later")}}, map[string]any{"picks.json": []h{{"reason": "組み合わせが多いため", "probes": []h{probe(domain.ProbeProperty, nil)}}}, "kits.json": c.kits})
+			r := a.do(fix(nil))
+			run := a.done(r.IssueID).runs(r.IssueID)[0]
+			got := only(t, "結果", of(a.detail(run.ID), domain.EvidenceProbe))
+			if got.Verdict != domain.Unknown || len(calls("kit")) != c.made || !strings.Contains(calls("judge")[0].Prompt, c.want) || !strings.Contains(only(t, "未確認", run.Unconfirmed), c.want) {
+				t.Errorf("作成 %d 回 結果 = %+v 未確認 = %q", len(calls("kit")), got, run.Unconfirmed)
+			}
+		})
+	}
+}
+
+// 残存リスクを受け入れるかを決める前に、合格していない追加検証とその影響を示す。後で直す候補でも、レビューの指摘と出所を分ける。
+func TestRiskQuestionShowsUnprovenProbes(t *testing.T) {
+	t.Parallel()
+	judge := []h{call("F1", "now"), call("F2", "later")}
+	a, _ := limitedTo(t, "1", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains")))}, [][]h{judge, judge})
+	write(t, filepath.Join(filepath.Dir(a.args[1]), "picks.json"), []h{{"reason": "組み合わせが多いため", "probes": []h{
+		probe(domain.ProbeProperty, h{"aim": "乙の性質", "impact": "乙の影響", "command": []string{"sh", "-c", "exit 3"}, "proof": "合格"})}}})
+	r := a.do(fix(nil))
+	q := a.limit()
+	_, rest, ok := strings.Cut(q.Why, "未確認のこと（SV が選んだ追加検証の結果）")
+	if !offered(q) || !ok || !strings.Contains(rest, "乙の性質") || !strings.Contains(rest, "実施できていない") || !strings.Contains(rest, "乙の影響") {
+		t.Fatalf("判断 = %s", q.Why)
+	}
+	a.do(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept})
+	run := a.done(r.IssueID).runs(r.IssueID)[0]
+	k := only(t, "候補", a.state().kept())
+	if !strings.Contains(only(t, "未確認", run.Unconfirmed), "乙の性質") || !strings.Contains(k.Reason, "確かめたものではなく") || strings.Contains(k.Proposal.Body, "独立レビューで見つかり") {
+		t.Errorf("未確認 = %q 候補 = %+v", run.Unconfirmed, k)
 	}
 }

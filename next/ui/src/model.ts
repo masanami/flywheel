@@ -118,7 +118,7 @@ export type Decision = {
   proposal?: { title: string; body: string; acceptance: string; size: string; why: string };
   paths?: string[];
   revision: string;
-  findingKey?: string; // レビューの指摘から残した後続候補
+  findingKey?: string; // レビューか追加検証の指摘から残した後続候補
   adopted?: string; // 採用して作った課題
   status: string; // open|answered|cancelled|kept（後続候補。答えなくても何も待たせない）
   answer: string;

@@ -123,6 +123,9 @@ func outputSchema(v *view, role string) json.RawMessage {
 func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence {
 	carried, answers := domain.Carried(v.evidence), maps.Clone(out.Previous)
 	known, failed := domain.ProbeChecks(carried, v.probeResults())
+	if last := domain.LastReview(v.evidence, v.run); last.Revision != ev.Revision { // 同じ版の調べ直しでは、その版で確かめた害を残す
+		carried = domain.Renew(carried, v.probeResults())
+	}
 	if answers == nil {
 		answers = map[string]domain.Check{}
 	}
@@ -151,9 +154,9 @@ func report(f domain.Finding) string {
 	fmt.Fprintf(&b, "%s %s（%s）\n", f.ID, f.Title, f.Where)
 	confirmed, supposed := f.Harms()
 	if supposed != "" {
-		supposed += "（通常想定する条件で破れた場合。どちらの条件での不合格かは、まだ確かめていない）"
+		supposed += "（通常想定する条件で性質が破れた場合。この版で起きるとは、まだ確かめていない）"
 	}
-	for _, x := range [][2]string{{"発生条件", f.Condition}, {"利用者への影響", f.Impact}, {"再現性と根拠", f.Basis}, {"受入条件との関係", f.Acceptance}, {"起きると確かめた害", orNone(confirmed)}, {"選んだときに想定した害", supposed}, {"この版での確認（" + map[string]string{domain.StateRemains: "残っている", domain.Unknown: "確かめられない"}[f.State] + "）", f.Now}} {
+	for _, x := range [][2]string{{"発生条件", f.Condition}, {"利用者への影響", f.Impact}, {"再現性と根拠", f.Basis}, {"受入条件との関係", f.Acceptance}, {"起きると確かめた害", orNone(confirmed)}, {"想定した害", supposed}, {"この版での確認（" + map[string]string{domain.StateRemains: "残っている", domain.Unknown: "確かめられない"}[f.State] + "）", f.Now}} {
 		if x[1] != "" {
 			fmt.Fprintf(&b, "  - %s: %s\n", x[0], x[1])
 		}
@@ -185,17 +188,20 @@ func (e *Engine) judge(ctx context.Context, v *view, review domain.Evidence) err
 	}
 	calls, _ := domain.Judge(review.Findings, j.Calls)
 	var fix strings.Builder
-	n := 0
+	n, from := 0, "独立レビューの指摘"
 	for i, c := range calls {
 		if c.Outcome == domain.ActNow {
 			n++
 			f := review.Findings[i]
+			if f.Probe != "" {
+				from = "独立レビューと追加検証の指摘"
+			}
 			f.Confirm(c.Touches) // SV が認めた害は、想定ではなく確かめた害として伝える
 			fmt.Fprintf(&fix, "\n- %s  - 今回直す理由: %s\n", report(f), strings.TrimSpace(c.Reason+" "+c.Why))
 		}
 	}
 	if n > 0 {
-		return e.rework(v, fmt.Sprintf("提出版 %s の独立レビューの指摘のうち、%d 件を今回直します。\n%s", short(v.run.Revision), n, fix.String()))
+		return e.rework(v, fmt.Sprintf("提出版 %s の%sのうち、%d 件を今回直します。\n%s", short(v.run.Revision), from, n, fix.String()))
 	}
 	i := slices.IndexFunc(calls, func(c domain.Call) bool { return c.Outcome == domain.ActAsk })
 	if i < 0 {
@@ -275,7 +281,7 @@ func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c doma
 		v.run.Status, v.run.Wait = domain.Waiting, "あなたの判断を待っています"
 		_, err := work.Ask(t, domain.Decision{Kind: domain.AskFinding, RequestID: v.req.ID, IssueID: v.issue.ID, RunID: v.run.ID, Role: domain.RoleJudge,
 			Delegation: v.req.Delegation.Version, Revision: v.run.Revision, Evidence: j.ID, Finding: f.ID,
-			Question:    fmt.Sprintf("レビューの指摘「%s」を、今回直しますか？", f.Title),
+			Question:    fmt.Sprintf("%s「%s」を、今回直しますか？", map[bool]string{true: "レビューの指摘", false: "追加検証の指摘"}[f.Probe == ""], f.Title),
 			Why:         c.Why + "。課題を完了にする前に決める必要があります。\n\n" + clip(report(f), 6000) + "\nSV の見方: " + clip(c.Reason, 2000),
 			Recommend:   "approve",
 			Reason:      "受入条件、権限、情報、データに関わる問題や、確かめられない問題は、SV の判断だけで先送りしません。",
@@ -324,9 +330,9 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 	for _, x := range []struct {
 		who  string
 		list []string
-	}{{"開発担当", developer}, {"レビュー担当", reviewer}} {
+	}{{"開発担当の報告", developer}, {"レビュー担当の報告", reviewer}, {"SV が選んだ追加検証の結果", v.unproven()}} {
 		if len(x.list) > 0 {
-			left.WriteString("\n未確認のこと（" + x.who + "の報告）:\n  - " + strings.Join(x.list, "\n  - ") + "\n")
+			left.WriteString("\n未確認のこと（" + x.who + "）:\n  - " + strings.Join(x.list, "\n  - ") + "\n")
 		}
 	}
 	later := 0
@@ -346,7 +352,7 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 	r.Status, r.Wait, r.RetryAt = domain.Waiting, "あなたの判断を待っています", 0
 	_, err = work.Ask(t, domain.Decision{Kind: domain.AskStuck, RequestID: v.req.ID, IssueID: r.IssueID, RunID: r.ID, Role: domain.RoleDevelop,
 		Delegation: v.req.Delegation.Version, Revision: r.Revision, Evidence: j.ID,
-		Question: fmt.Sprintf("「%s」にレビューの指摘が %d 件残っています。どう進めますか？", v.issue.Title, len(risks)),
+		Question: fmt.Sprintf("「%s」に指摘が %d 件残っています。どう進めますか？", v.issue.Title, len(risks)),
 		Why: fmt.Sprintf("自動で直す回数の上限（%d 回）に達しました。提出版 %s は受入テストに合格し、独立レビューも終えています。残っている問題:\n%s",
 			v.method.Rework, short(r.Revision), left.String()),
 		Recommend:   recommend,
@@ -386,17 +392,27 @@ func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 		if domain.Points(size) == 0 {
 			size = "S"
 		}
+		ask, reason, from := "レビューで見つかった「%s」を直す課題を始めますか？", "独立レビューが根拠とともに報告した問題です。", "独立レビューで見つかり、後で直すことにした問題です"
+		goal := "次の条件でも問題が起きないことを確かめられる: "
+		if f.Probe != "" { // Flywheel が検証の結果から加えた指摘を、独立した裏付けのあるものに見せない
+			ask, from = "追加検証の指摘「%s」に対応する課題を始めますか？", "SV が選んだ追加検証の結果から加え、後で直すことにした指摘です。独立レビューが見つけた問題ではありません"
+			reason = "SV が選んだ追加検証が不合格でした。独立レビューが見つけた問題ではありません。性質の破れか検査自体の失敗かは、根拠の出力で確かめてください。"
+			if f.Result == domain.Unknown || f.State == domain.Unknown {
+				reason = "SV が選んだ追加検証を実施できず、性質が保たれているか分かっていません。問題があると確かめたものではなく、独立レビューが見つけた問題でもありません。"
+				goal = "次の条件で追加検証を実施し、結果を確かめられる: "
+			}
+		}
 		d, err := work.KeepFinding(t, c.Same, domain.Decision{Kind: domain.AskProposal, RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Delegation: r.Delegation, Revision: r.Revision,
 			Evidence: j.ID, Finding: f.ID, FindingKey: domain.FindingKey(f),
-			Question:    fmt.Sprintf("レビューで見つかった「%s」を直す課題を始めますか？", f.Title),
+			Question:    fmt.Sprintf(ask, f.Title),
 			Why:         "課題「" + v.issue.Title + "」の提出版 " + short(r.Revision) + " に残っています。\n後で直すと決めた理由: " + c.Reason,
 			Recommend:   "approve",
-			Reason:      "独立レビューが根拠とともに報告した問題です。",
+			Reason:      reason,
 			Alternative: "残る影響を受け入れられるなら、見送って記録だけを残せます。急がなければ、このまま置いておけます。",
 			Impact:      "残る影響: " + cmp.Or(c.Remaining, f.Impact) + "\n規模の目安は " + size + "（" + fmt.Sprint(domain.Points(size)) + " pt）。始めると AI の使用量が発生します。",
 			Proposal: &domain.Proposal{Title: f.Title, Size: size, Why: c.Reason,
-				Body:       "独立レビューで見つかり、後で直すことにした問題です（対象の版 " + short(r.Revision) + "）。\n\n" + report(f) + "  - 後で直すと決めた理由: " + c.Reason,
-				Acceptance: "次の条件でも問題が起きないことを確かめられる: " + f.Condition},
+				Body:       from + "（対象の版 " + short(r.Revision) + "）。\n\n" + report(f) + "  - 後で直すと決めた理由: " + c.Reason,
+				Acceptance: goal + f.Condition},
 			Options: []domain.Option{{ID: "approve", Label: "採用して始める", Effect: "課題に加えて、すぐに着手します。元の課題の成果の上で直します。"},
 				{ID: "reject", Label: "見送る", Effect: "始めません。指摘と理由は記録に残ります。"}}})
 		if err != nil {

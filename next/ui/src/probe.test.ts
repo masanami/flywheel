@@ -40,10 +40,10 @@ test("選んだ追加検証が全部終わるまで、合格と示さない", ()
   expect(stepsOf({ active: [], evidence: [e("pick", "plain", 0)] }).some((x) => x.k === "probe")).toBe(false);
 });
 
-test("選んだときに想定した害を、起きると確かめた害として示さない", () => {
+test("想定した害を、起きると確かめた害として示さない", () => {
   render(createElement(Report, { f: { title: "甲", where: "a", touches: ["loss", "secret"], supposed: ["loss"] } }));
   expect(screen.getByText("起きると確かめた害: 情報の混入")).toBeTruthy();
-  expect(screen.getByText(/^選んだときに想定した害.*まだ確かめていない）: データの消失$/)).toBeTruthy();
+  expect(screen.getByText(/^想定した害.*まだ確かめていない）: データの消失$/)).toBeTruthy();
 });
 
 test("追加検証の選び方は、担当を変えずに保存できる", () => {

@@ -334,7 +334,7 @@ type Finding struct {
 	Basis      string   `json:"basis,omitempty"`      // 再現性と根拠
 	Acceptance string   `json:"acceptance,omitempty"` // 受入条件との関係
 	Touches    []string `json:"touches,omitempty"`    // 起きると確かめた害。追加検証の結果では、想定した害も含む
-	Supposed   []string `json:"supposed,omitempty"`   // Touches のうち、追加検証を選んだときに想定しただけで、起きると確かめていないもの
+	Supposed   []string `json:"supposed,omitempty"`   // Touches のうち、この版で起きると確かめていないもの。追加検証を選んだときの想定か、前の版で認めたもの
 	State      string   `json:"state,omitempty"`      // 前の版からの指摘なら remains|unknown
 	Now        string   `json:"now,omitempty"`        // この版で確かめ直したこと
 	Probe      string   `json:"probe,omitempty"`      // 追加検証の結果なら ProbeKey。レビュー担当の報告では空

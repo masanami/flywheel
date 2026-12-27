@@ -86,7 +86,7 @@ func TestProbeFindingIsSettledLikeOthers(t *testing.T) {
 	}
 }
 
-// 選んだときに想定した害は、確かめた害と分ける。分けても、SV だけで先送りできる範囲は広がらない。
+// 想定した害は、確かめた害と分ける。分けても、SV だけで先送りできる範囲は広がらない。
 func TestSupposedHarmIsNotConfirmed(t *testing.T) {
 	e := Evidence{About: "P", Verdict: Fail, Probes: []Probe{{ID: "V1", Aim: "性質", Normal: "通常", Impact: "影響", Touches: []string{TouchLoss}}}}
 	f := Number(nil, []Finding{ProbeFinding(e)})[0]
@@ -108,6 +108,37 @@ func TestSupposedHarmIsNotConfirmed(t *testing.T) {
 	}
 	if got, why := Settle(judged[0], Call{Action: ActLater, By: "sv"}); got != ActAsk || strings.Contains(why, "どちらの条件") {
 		t.Errorf("認めた害の扱い = %s %s", got, why)
+	}
+}
+
+// 前の版で確かめた害は、新しい版の不合格や実施不能だけでは、その版で確かめたことにならない。先送りできるようにもならない。
+func TestRenewedProbeFindingForgetsProof(t *testing.T) {
+	result := func(verdict, detail string) Evidence {
+		return Evidence{About: "P", Verdict: verdict, Detail: detail, Probes: []Probe{{ID: "V1", Aim: "性質"}}}
+	}
+	f := ProbeFinding(result(Fail, "前の反例"))
+	f.ID = "F1"
+	f.Confirm([]string{TouchLoss}) // 選んだときには想定していなかった害を、前の版で SV が認めた
+	other := Finding{ID: "F2", Touches: []string{TouchSecret}}
+	for _, now := range []Evidence{result(Fail, "別の反例"), result(Unknown, "")} {
+		carried := []Finding{f, other}
+		known, fresh := ProbeChecks(carried, []Evidence{now})
+		open, _, _ := Recheck(Renew(carried, []Evidence{now}), known, nil)
+		if sure, maybe := open[0].Harms(); sure != "" || maybe != "データの消失" || len(fresh) != 0 {
+			t.Errorf("%s: 確かめた害 %q 想定した害 %q", now.Verdict, sure, maybe)
+		}
+		if now.Verdict == Fail && (!strings.Contains(open[0].Basis, "別の反例") || strings.Contains(open[0].Basis+open[0].Now, "前の反例")) {
+			t.Errorf("根拠 = %q %q", open[0].Basis, open[0].Now)
+		}
+		if got, _ := Settle(open[0], Call{Action: ActLater, By: "sv"}); got != ActAsk {
+			t.Errorf("%s: SV だけで先送りできる", now.Verdict)
+		}
+		if sure, _ := open[1].Harms(); sure != "情報の混入" { // レビュー担当の指摘の扱いは変えない
+			t.Errorf("レビューの害 = %q", sure)
+		}
+		if sure, _ := carried[0].Harms(); sure != "データの消失" {
+			t.Errorf("前の版の記録を書き換えた: %q", sure)
+		}
 	}
 }
 
