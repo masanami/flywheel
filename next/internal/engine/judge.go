@@ -278,13 +278,13 @@ func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c doma
 }
 
 // askRisk は、修正の上限で残った指摘を示し、直し続けるか、残存リスクを受け入れて完了するかを利用者に尋ねる。
-// 続きと見送りの選択肢は、ほかの行き詰まりと同じにする。
+// 続きと見送りの選択肢は、ほかの行き詰まりと同じにする。読んでから選ぶための内容なので、どれだけ長くても省かない。
 func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) error {
 	if v.ask() != nil {
 		return nil
 	}
 	r := &v.run
-	unconfirmed, err := v.unconfirmed()
+	developer, reviewer, err := v.unconfirmed()
 	if err != nil {
 		return err
 	}
@@ -292,14 +292,14 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 	j := domain.JudgeOf(v.evidence, *r, *review)
 	var left, sv, own strings.Builder
 	for _, x := range risks {
-		fmt.Fprintf(&left, "\n%s %s（%s）\n  - 発生条件: %s\n  - 利用者への影響: %s\n", x.ID, x.Title, x.Where, clip(x.Condition, 1500), clip(x.Impact, 1500))
+		fmt.Fprintf(&left, "\n%s %s（%s）\n  - 発生条件: %s\n  - 利用者への影響: %s\n", x.ID, x.Title, x.Where, x.Condition, x.Impact)
 		if x.Now != "" {
-			fmt.Fprintf(&left, "  - この版での確認: %s\n", clip(x.Now, 1500))
+			fmt.Fprintf(&left, "  - この版での確認: %s\n", x.Now)
 		}
 		if x.By == "user" {
-			fmt.Fprintf(&own, "\n- %s: %s\n  - SV が決められなかった理由: %s", x.ID, clip(x.Reason, 1500), clip(cmp.Or(x.View, "記録にありません"), 1500))
+			fmt.Fprintf(&own, "\n- %s: %s\n  - SV が決められなかった理由: %s", x.ID, x.Reason, cmp.Or(x.View, "記録にありません"))
 		} else {
-			fmt.Fprintf(&sv, "\n- %s: %s", x.ID, clip(x.Reason, 1500))
+			fmt.Fprintf(&sv, "\n- %s: %s", x.ID, x.Reason)
 		}
 	}
 	// 推奨は SV のものだけを示す。利用者が決めた分を、SV の勧めに見せない。
@@ -310,8 +310,13 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 	if own.Len() > 0 {
 		reason = strings.TrimSpace(reason + "\n次の指摘は、SV が今回直すかを決められず、前にあなたが今回直すと決めたものです。" + own.String())
 	}
-	if len(unconfirmed) > 0 {
-		left.WriteString("\n未確認のこと: " + clip(strings.Join(unconfirmed, "、"), 1500) + "\n")
+	for _, x := range []struct {
+		who  string
+		list []string
+	}{{"開発担当", developer}, {"レビュー担当", reviewer}} {
+		if len(x.list) > 0 {
+			left.WriteString("\n未確認のこと（" + x.who + "の報告）:\n  - " + strings.Join(x.list, "\n  - ") + "\n")
+		}
 	}
 	later := 0
 	for _, c := range j.Calls {

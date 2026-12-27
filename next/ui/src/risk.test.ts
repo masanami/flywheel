@@ -26,6 +26,7 @@ test("残存リスクの受け入れは推奨と分けて示し、押したと�
   expect(within(screen.getByRole("button", { name: /残存リスク/ })).queryByText("推奨")).toBeNull();
   expect(screen.getByText("SV の理由")).toBeTruthy();
   expect(screen.getByText("abcdef12")).toBeTruthy();
+  expect(screen.getByText("F1 甲").className).toBe("pre"); // 高さを抑えて続きを隠さない
   expect(sent).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: /残存リスク/ }));
   expect(sent).toEqual([{ action: "answer", id: "D-1", answer: "accept-risk", note: "" }]);

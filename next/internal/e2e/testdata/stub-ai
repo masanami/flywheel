@@ -363,7 +363,7 @@ elif role == "develop":
         open("fixed.txt", "a").write("直した\n")
     if "[[長い差分]]" in prompt:
         open("big.txt", "w").write("長い行の内容\n" * 9000)
-    out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": []}
+    out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": json.loads(hook("unconfirmed.json") or "[]")}
 elif role == "accept":
     open("tests/t.py", "w").write("import sys,os\nsys.path.insert(0,os.environ['FLYWHEEL_TARGET'])\nfrom limit import allowed\n"
                                   "r=[allowed(9),allowed(10),allowed(11)]\nprint(r)\nsys.exit(0 if r==[False,True,True] else 1)\n")

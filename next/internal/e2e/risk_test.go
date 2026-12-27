@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -321,5 +322,51 @@ func TestRevertedRiskIsNotOffered(t *testing.T) {
 	a.refused(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept}, 400)
 	if i := a.state().issue(r.IssueID); i.Status != domain.Running || i.Accepted != nil {
 		t.Errorf("課題 = %+v", i)
+	}
+}
+
+// 判断に要る内容は、どれだけ長くても判断画面に全部出る。未確認のことは、どの担当の報告かを分ける。
+func TestRiskIsShownInFull(t *testing.T) {
+	t.Parallel()
+	long := func(name string) string { return name + strings.Repeat("長い説明。", 1000) + name + "の結び" }
+	for _, action := range []string{"now", "unknown"} { // SV が勧めた指摘と、利用者が決めた指摘
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			x := finding("甲")
+			x["condition"], x["impact"] = long("条件"), long("影響")
+			again := check("F1", "remains")
+			again["basis"] = long("確認")
+			report := found(checks(again))
+			report["unconfirmed"] = []string{long("レビューの未確認"), "負荷を掛けたときの動き"}
+			sv := call("F1", action)
+			sv["reason"] = long("理由")
+			a, _ := limitedTo(t, "1", []h{found(h{}, x), report}, [][]h{{call("F1", "now")}, {sv}})
+			b, err := json.Marshal([]string{long("開発の未確認"), "実際の利用での効果"})
+			must(t, err)
+			must(t, os.WriteFile(filepath.Join(filepath.Dir(a.args[1]), "unconfirmed.json"), b, 0o600))
+			r := a.do(fix(nil))
+			if action == "unknown" {
+				ask := a.until("指摘の判断", func(s state) bool { return s.open(domain.AskFinding) != nil }).open(domain.AskFinding)
+				a.do(h{"action": "answer", "id": ask.ID, "answer": "approve", "note": long("補足")})
+			}
+			q := a.limit()
+			for _, want := range []string{long("条件"), long("影響"), long("確認")} {
+				if !strings.Contains(q.Why, want) {
+					t.Errorf("%.6s が途中で切れた", want)
+				}
+			}
+			if !strings.Contains(q.Reason, long("理由")) || (action == "unknown" && !strings.Contains(q.Reason, long("補足"))) {
+				t.Error("判断の理由が途中で切れた")
+			}
+			_, rest, _ := strings.Cut(q.Why, "未確認のこと（開発担当の報告）")
+			dev, rev, ok := strings.Cut(rest, "未確認のこと（レビュー担当の報告）")
+			if !offered(q) || !ok || !strings.Contains(dev, long("開発の未確認")) || !strings.Contains(dev, "実際の利用での効果") || !strings.Contains(rev, long("レビューの未確認")) || !strings.Contains(rev, "負荷を掛けたときの動き") {
+				t.Errorf("未確認のことが揃っていない（%d バイト、%d バイト）", len(dev), len(rev))
+			}
+			a.do(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept})
+			if u := a.done(r.IssueID).runs(r.IssueID)[0].Unconfirmed; len(u) != 4 || u[0] != long("開発の未確認") || u[3] != "負荷を掛けたときの動き" {
+				t.Errorf("完了後の未確認 %d 件", len(u))
+			}
+		})
 	}
 }

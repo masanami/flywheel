@@ -16,6 +16,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
   const [adding, add] = useState(false);
   const request = s.requests.find((r) => r.id === d.requestId);
   const kept = d.status === "kept";
+  const risky = d.options.some((o) => o.id === "accept-risk"); // リスクを読んでから選ぶ判断では、続きを枠の中に隠さない
   if (d.status !== "open" && !kept)
     return (
       <div className="box settled">
@@ -44,7 +45,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         <span className="sub">{time(d.createdAt)}</span>
       </div>
       <h2>{d.question}</h2>
-      <p className="pre background">{d.why}</p>
+      <p className={risky ? "pre" : "pre background"}>{d.why}</p>
       {d.proposal && (
         <div className="candidate">
           <p className="pre">{d.proposal.body}</p>

@@ -448,10 +448,11 @@ func (e *Engine) complete(v *view) error {
 		if missing := domain.Missing(v.facts()); len(missing) > 0 {
 			return true, askStuck(t, v, "", "完了に必要なものが揃っていません", "足りないもの: "+strings.Join(missing, "、"), nil)
 		}
-		var err error
-		if r.Unconfirmed, err = v.unconfirmed(); err != nil {
+		developer, reviewer, err := v.unconfirmed()
+		if err != nil {
 			return false, err
 		}
+		r.Unconfirmed = clean(append(developer, reviewer...))
 		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
 		i := &v.issue
 		i.Status, i.Revision, i.Wait, i.EndedAt = domain.Done, r.Revision, "", t.Now()
@@ -486,9 +487,8 @@ func (v *view) facts() domain.CompletionFacts {
 	return domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Developer: domain.DeveloperOf(v.run, v.attempts), Evidence: v.evidence, Open: v.open}
 }
 
-// unconfirmed は、開発担当とレビュー担当が、提出版について確かめられなかったと報告したこと。
-func (v *view) unconfirmed() ([]string, error) {
-	out := slices.Clone(v.run.Unconfirmed)
+// unconfirmed は、提出版について確かめられなかったと、開発担当とレビュー担当がそれぞれ報告したこと。
+func (v *view) unconfirmed() (developer, reviewer []string, err error) {
 	ev := domain.Find(v.evidence, v.run, domain.EvidenceReview)
 	for _, a := range v.attempts {
 		if ev == nil || a.ID != ev.AttemptID {
@@ -496,11 +496,11 @@ func (v *view) unconfirmed() ([]string, error) {
 		}
 		var o reviewOut
 		if err := json.Unmarshal(a.Output, &o); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out = append(out, o.Unconfirmed...)
+		reviewer = clean(o.Unconfirmed)
 	}
-	return clean(out), nil
+	return clean(v.run.Unconfirmed), reviewer, nil
 }
 
 func clean(list []string) []string {
