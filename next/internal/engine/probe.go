@@ -80,14 +80,9 @@ func pickEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
 
 // ---- 作成 ----
 
-// unmade は、対象の版に無いので新しく作る追加検証。
-func unmade(pick domain.Evidence) []domain.Probe {
-	return slices.DeleteFunc(slices.Clone(pick.Probes), func(p domain.Probe) bool { return len(p.Command) > 0 })
-}
-
-// kitReady は、この選択のための追加検証が揃っているか。
-func kitReady(v *view, pick domain.Evidence) bool {
-	return !slices.ContainsFunc(unmade(pick), func(p domain.Probe) bool { _, _, ok := v.run.Resolve(pick, p); return !ok })
+// unmade は、これから作る追加検証。対象の版にあるものと、もう固定したものは除く。
+func unmade(r domain.Run, pick domain.Evidence) []domain.Probe {
+	return slices.DeleteFunc(slices.Clone(pick.Probes), func(p domain.Probe) bool { _, _, ok := r.Resolve(pick, p); return ok })
 }
 
 // arrange は、追加検証の選択と作成を、開発の進み方に関わらず進める。
@@ -100,7 +95,7 @@ func (e *Engine) arrange(ctx context.Context, v *view) error {
 		_, err := e.ensure(ctx, v, e.pickJob(v))
 		return err
 	}
-	if kitReady(v, *pick) {
+	if len(unmade(v.run, *pick)) == 0 {
 		return nil
 	}
 	a, err := e.ensure(ctx, v, e.kitJob(v, *pick))
@@ -135,9 +130,9 @@ func (e *Engine) kitJob(v *view, pick domain.Evidence) job {
 		},
 		ai: func(*domain.Attempt) (aiCall, error) {
 			refs := e.refDirs(r.Refs)
-			full, follow := kitPrompt(v, unmade(pick), refs)
+			full, follow := kitPrompt(v, unmade(r, pick), refs)
 			return aiCall{prompt: full, followUp: follow, workDir: dir, readDirs: refPaths(refs), access: "write",
-				task: map[string]any{"role": domain.RoleKit, "title": v.issue.Title, "body": v.issue.Body, "probes": unmade(pick)}}, nil
+				task: map[string]any{"role": domain.RoleKit, "title": v.issue.Title, "body": v.issue.Body, "probes": unmade(r, pick)}}, nil
 		}}
 }
 
@@ -162,10 +157,10 @@ func (e *Engine) takeKit(v *view, pick domain.Evidence, a domain.Attempt) error 
 		return err
 	}
 	kit, bad := &domain.Kit{About: pick.ID, Round: a.Round, Hash: hash}, ""
-	for _, p := range unmade(pick) {
-		x := domain.Probe{ID: p.ID, Blocked: "作る担当の結果に含まれていません"}
+	for _, p := range unmade(v.run, pick) {
+		x := domain.Probe{ID: p.ID, Suite: hash, Blocked: "作る担当の結果に含まれていません"}
 		if i := slices.IndexFunc(out.Items, func(x domain.Probe) bool { return x.ID == p.ID }); i >= 0 {
-			x = domain.Probe{ID: p.ID, Command: out.Items[i].Command, Proof: out.Items[i].Proof, Blocked: strings.TrimSpace(out.Items[i].Blocked)}
+			x = domain.Probe{ID: p.ID, Command: out.Items[i].Command, Proof: out.Items[i].Proof, Suite: hash, Blocked: strings.TrimSpace(out.Items[i].Blocked)}
 			if x.Blocked != "" { // 作れないという報告は、作り直しを頼まずに受け取る
 				x.Command, x.Proof = nil, ""
 				kit.Items = append(kit.Items, x)
@@ -183,7 +178,7 @@ func (e *Engine) takeKit(v *view, pick domain.Evidence, a domain.Attempt) error 
 		kit.Items = append(kit.Items, x)
 	}
 	if bad != "" && kits(v, pick) < maxKits {
-		return e.redoKit(v, a.Round, bad)
+		return e.redoKit(v, a.Round, nil, bad)
 	}
 	if err := freeze(from, e.suiteDir(hash)); err != nil {
 		return err
@@ -192,6 +187,9 @@ func (e *Engine) takeKit(v *view, pick domain.Evidence, a domain.Attempt) error 
 		r := &v.run
 		if r.Kit != nil && r.Kit.Round >= a.Round || r.KitRound > a.Round {
 			return false, nil
+		}
+		if r.Kit != nil && r.Kit.About == kit.About { // 作り直していないものは、前の写しと結果をそのまま使う
+			kit.Items = append(slices.Clone(r.Kit.Items), kit.Items...)
 		}
 		r.Kit, r.KitRound, r.KitNote = kit, a.Round, ""
 		return true, t.Emit(domain.Event{Kind: "run.probes_fixed", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: "追加検証を固定しました: " + firstLine(out.Summary)})
@@ -208,12 +206,18 @@ func kits(v *view, pick domain.Evidence) (n int) {
 	return n
 }
 
-func (e *Engine) redoKit(v *view, round int, note string) error {
+// redoKit は、作り直しを頼む。drop は、固定した中から外して作り直すもの。
+func (e *Engine) redoKit(v *view, round int, drop []string, note string) error {
 	return e.update(v.run.ID, func(_ *store.Tx, v *view) (bool, error) {
 		if v.run.KitRound > round {
 			return false, nil
 		}
 		v.run.KitRound, v.run.KitNote = round+1, clip(note, 8000)
+		if len(drop) > 0 {
+			kit := *v.run.Kit
+			kit.Items = slices.DeleteFunc(slices.Clone(kit.Items), func(x domain.Probe) bool { return slices.Contains(drop, x.ID) })
+			v.run.Kit = &kit
+		}
 		return true, nil
 	})
 }
@@ -230,7 +234,7 @@ func (e *Engine) probe(ctx context.Context, v *view) (bool, error) {
 		return true, nil
 	}
 	next := func() error { return nil } // 選択と作成が揃うまでは、arrange が進めている
-	if pick != nil && kitReady(v, *pick) {
+	if pick != nil && len(unmade(v.run, *pick)) == 0 {
 		if next = e.nextProbe(ctx, v, *pick); next == nil {
 			return true, nil
 		}
@@ -242,7 +246,10 @@ func (e *Engine) probe(ctx context.Context, v *view) (bool, error) {
 }
 
 // nextProbe は、まだ終わっていない追加検証の次の一手。全部の結果が揃っていれば nil。
+// 作り直すのは、動かなかったものだけ。結果の出たものまで入れ替えると、出た反例が判断に渡らなくなる。
 func (e *Engine) nextProbe(ctx context.Context, v *view, pick domain.Evidence) func() error {
+	var drop []string
+	var note strings.Builder
 	for _, p := range pick.Probes {
 		ev := domain.ProbeResult(v.evidence, v.run, pick, p.ID)
 		p, suite, _ := v.run.Resolve(pick, p)
@@ -254,11 +261,13 @@ func (e *Engine) nextProbe(ctx context.Context, v *view, pick domain.Evidence) f
 				_, err := e.ensure(ctx, v, e.probeJob(v, pick, p, suite))
 				return err
 			}
-		case ev.Verdict == domain.Unknown && suite != "" && p.Blocked == "" && kits(v, pick) < maxKits:
-			return func() error {
-				return e.redoKit(v, v.run.Kit.Round, p.ID+": 提出版で動かせませんでした。"+ev.Summary+"\n"+ev.Detail)
-			}
+		case ev.Verdict == domain.Unknown && suite != "" && p.Blocked == "" && !domain.ProbeFailed(v.evidence, pick, p.ID):
+			drop = append(drop, p.ID)
+			fmt.Fprintf(&note, "%s: 提出版で動かせませんでした。%s\n%s\n", p.ID, ev.Summary, clip(ev.Detail, 2500))
 		}
+	}
+	if len(drop) > 0 && kits(v, pick) < maxKits {
+		return func() error { return e.redoKit(v, v.run.Kit.Round, drop, note.String()) }
 	}
 	return nil
 }
@@ -313,6 +322,9 @@ func (e *Engine) probeEvidence(v *view, a domain.Attempt, ev *domain.Evidence) e
 	if p.ID == "" { // どの選択の結果か言えないものは、合格にしない
 		ev.Verdict, ev.Summary = domain.Unknown, "動かした追加検証と、選択の記録が一致しません"
 		return nil
+	}
+	if ev.Verdict == domain.Fail { // 道具によっては、ビルドの失敗や探索の打ち切りも 1 で終わる
+		ev.Summary = "不合格でした（終了コード 1）。性質の破れか、検査自体の失敗かは、出力で確かめてください"
 	}
 	if ev.Verdict != domain.Pass {
 		return nil
@@ -402,7 +414,7 @@ func describeProbe(p domain.Probe) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "- %s %s: %s\n", p.ID, domain.ProbeName(p.Kind), p.Aim)
 	for _, x := range [][2]string{{"選んだ理由", p.Why}, {"通常想定する条件", p.Normal}, {"耐性試験の仮定（起きると確かめたものではない）", cmp.Or(strings.TrimSpace(p.Assumed), "なし")},
-		{"合格しても未確認の範囲", p.Uncovered}, {"コマンド", strings.Join(p.Command, " ")}} {
+		{"合格しても未確認の範囲", p.Uncovered}, {"通常想定する条件で破れたときに想定した害", touches(p.Touches)}, {"コマンド", strings.Join(p.Command, " ")}} {
 		if x[1] != "" {
 			fmt.Fprintf(&b, "  - %s: %s\n", x[0], x[1])
 		}
@@ -410,8 +422,13 @@ func describeProbe(p domain.Probe) string {
 	return b.String()
 }
 
+func touches(ts []string) string {
+	confirmed, _ := domain.Finding{Touches: ts}.Harms()
+	return confirmed
+}
+
 func verdictName(verdict string) string {
-	return cmp.Or(map[string]string{domain.Pass: "合格", domain.Fail: "性質が破れた", domain.Unknown: "実施できていない（合格ではない）", domain.Plain: "追加検証なし", domain.Chosen: "追加検証を選択"}[verdict], verdict)
+	return cmp.Or(map[string]string{domain.Pass: "合格", domain.Fail: "不合格（性質の破れか検査自体の失敗かは、出力で確かめる）", domain.Unknown: "実施できていない（合格ではない）", domain.Plain: "追加検証なし", domain.Chosen: "追加検証を選択"}[verdict], verdict)
 }
 
 // unproven は、合格していない追加検証。完了しても、未確認のこととして残す。

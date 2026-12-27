@@ -1258,7 +1258,7 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 			Test: "TestFinishModel", Breaks: propHarm},
 		"害のある指摘を SV だけで先送りする": {File: "../domain/findings.go", From: "	if len(f.Touches) > 0 {\n		return ActAsk", To: "	if false {\n		return ActAsk",
 			Test: "TestFinishModel", Breaks: propHarm},
-		"害が残る版でも受け入れを選べる": {File: "../domain/risk.go", From: "len(touches) > 0 {", To: "len(touches) > 99 {",
+		"害が残る版でも受け入れを選べる": {File: "../domain/risk.go", From: "if confirmed != \"\" {", To: "if false {",
 			Test: "TestFinishModel", Breaks: propRisk},
 		"後の版のレビューを見ずに受け入れる": {File: "../domain/risk.go", From: "last.ID != review.ID {", To: "false && last.ID != review.ID {",
 			Test: "TestFinishModel", Breaks: propRisk},

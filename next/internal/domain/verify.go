@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -40,19 +41,20 @@ type Probe struct {
 	Assumed   string   `json:"assumed"`   // 耐性試験の仮定。起きると確かめたものではない。無ければ空
 	Uncovered string   `json:"uncovered"` // 合格しても未確認のまま残る範囲
 	Impact    string   `json:"impact"`    // 性質が破れたときの利用者への影響
-	Touches   []string `json:"touches"`   // 性質が破れると起きる害
+	Touches   []string `json:"touches"`   // 通常想定する条件で性質が破れると起きると、選んだときに想定した害
 	Minutes   int      `json:"minutes"`   // かけてよい時間
 	Command   []string `json:"command"`   // 選択では、対象の版にある検証を使うときだけ。空なら新しく作る
 	Proof     string   `json:"proof"`     // 実際に確かめたときだけ出力に現れる文字列
 	Blocked   string   `json:"blocked,omitempty"`
+	Suite     string   `json:"suite,omitempty"` // 作ったものを固定した写し（Kit.Items だけ）
 }
 
 // Kit は、新しく作って固定した追加検証。
 type Kit struct {
 	About string  `json:"about"` // 対象の選択の証拠
 	Round int     `json:"round"`
-	Hash  string  `json:"hash"`
-	Items []Probe `json:"items"` // ID と、Command・Proof か Blocked だけを使う
+	Hash  string  `json:"hash"`  // 最後に固定した写し
+	Items []Probe `json:"items"` // ID・Suite と、Command・Proof か Blocked だけを使う。作り直すものだけが入れ替わる
 }
 
 // ProbeName は種類の名前。
@@ -106,13 +108,13 @@ func (r Run) Resolve(pick Evidence, p Probe) (out Probe, suite string, ok bool) 
 	if len(p.Command) > 0 {
 		return p, "", true
 	}
-	if r.Kit == nil || r.Kit.About != pick.ID || r.Kit.Round < r.KitRound {
+	if r.Kit == nil || r.Kit.About != pick.ID {
 		return p, "", false
 	}
 	for _, x := range r.Kit.Items {
 		if x.ID == p.ID {
 			p.Command, p.Proof, p.Blocked = x.Command, x.Proof, x.Blocked
-			return p, r.Kit.Hash, true
+			return p, cmp.Or(x.Suite, r.Kit.Hash), true
 		}
 	}
 	return p, "", false
@@ -138,6 +140,14 @@ func ProbeResult(all []Evidence, r Run, pick Evidence, id string) *Evidence {
 	return nil
 }
 
+// ProbeFailed は、この選択のこの追加検証が、どの提出版かで不合格になったことがあるか。
+// あれば作り直さない。作り直した検証の合格では、前の検証が示した反例の解消を確かめられないため。
+func ProbeFailed(all []Evidence, pick Evidence, id string) bool {
+	return slices.ContainsFunc(all, func(e Evidence) bool {
+		return e.Kind == EvidenceProbe && e.About == pick.ID && e.Verdict == Fail && len(e.Probes) == 1 && e.Probes[0].ID == id
+	})
+}
+
 // ProbeKey は、どの選択のどの追加検証かを示す値。
 func ProbeKey(result Evidence) string { return result.About + "/" + result.Probes[0].ID }
 
@@ -152,7 +162,7 @@ func ProbeFinding(e Evidence) Finding {
 	}
 	f.Basis = e.Summary + "\n" + e.Detail
 	if e.Verdict == Fail {
-		f.Title, f.Touches = "追加検証で性質が破れた: "+p.Aim, p.Touches
+		f.Title, f.Touches, f.Supposed = "追加検証が不合格: "+p.Aim, p.Touches, p.Touches
 		return f
 	}
 	f.Title = "追加検証を実施できていない: " + p.Aim
@@ -181,10 +191,10 @@ func ProbeChecks(carried []Finding, results []Evidence) (known map[string]Check,
 			}
 			c := Check{Basis: "追加検証「" + p.Aim + "」を提出版で実施しました。" + e.Summary + "\n" + e.Detail}
 			switch {
-			case e.Verdict == Pass, e.Verdict == Fail && f.Result == Unknown: // 実施できるようになった。破れたことは、別の指摘にする
+			case e.Verdict == Pass, e.Verdict == Fail && f.Result == Unknown: // 実施できるようになった。不合格は、別の指摘にする
 				c.State, c.Basis = StateResolved, "追加検証「"+p.Aim+"」を提出版で実施しました。"+e.Summary
 			case e.Verdict == Fail:
-				c.State, c.Touches, seen = StateRemains, p.Touches, true
+				c.State, seen = StateRemains, true // 想定した害は、元の指摘に残っている
 			case f.Result == Unknown && len(p.Touches) == 0:
 				c.State, seen = StateRemains, true
 			default:

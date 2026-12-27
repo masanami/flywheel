@@ -77,8 +77,13 @@ func ResidualRisks(f CompletionFacts) (risks []Risk, blocks []string) {
 	calls, _ := Judge(review.Findings, j.Calls)
 	for i, c := range calls {
 		x := review.Findings[i]
-		if touches := union(x.Touches, c.Touches); len(touches) > 0 {
-			blocks = append(blocks, "「"+x.Title+"」に、受け入れられない問題（"+touchNames(touches)+"）が残っています")
+		x.Confirm(c.Touches)
+		confirmed, supposed := x.Harms()
+		if confirmed != "" {
+			blocks = append(blocks, "「"+x.Title+"」に、受け入れられない問題（"+confirmed+"）が残っています")
+		}
+		if supposed != "" {
+			blocks = append(blocks, "「"+x.Title+"」が、想定した害（"+supposed+"）につながらないことを確かめられていません")
 		}
 		if x.State == Unknown {
 			blocks = append(blocks, "「"+x.Title+"」が直ったかを確かめられていません")

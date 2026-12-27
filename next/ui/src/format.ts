@@ -101,7 +101,7 @@ export const label = (k: string) => labels[k] || k;
 // 指摘への判断は合否ではないので、結果を言葉で示す。
 const judged: Record<string, string> = { pass: "今回直す指摘なし", fail: "今回直す指摘あり", unknown: "決めきれない指摘あり" };
 // 追加検証を動かせなかったことを、合格と見分けられる言葉で示す。
-const probed: Record<string, string> = { fail: "性質が破れた", unknown: "実施できていない" };
+const probed: Record<string, string> = { fail: "不合格（性質の破れか検査自体の失敗かは、出力で確かめる）", unknown: "実施できていない" };
 export const verdict = (kind: string, v: string): string | undefined => (kind === "judge" ? judged[v] : kind === "probe" ? probed[v] : undefined);
 
 const events: Record<string, string> = {

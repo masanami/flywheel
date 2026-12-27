@@ -21,13 +21,14 @@ function Diff({ text }: { text: string }) {
 }
 
 // Report は、レビューが報告した事実。直す時期は、この下の「指摘への判断」にある。
-function Report({ f }: { f: Finding }) {
+export function Report({ f }: { f: Finding }) {
   const rows = [
     ["発生条件", f.condition],
     ["利用者への影響", f.impact],
     ["再現性と根拠", f.basis],
     ["受入条件との関係", f.acceptance],
-    ["起きると確かめた害", f.touches?.map(label).join("、")],
+    ["起きると確かめた害", f.touches?.filter((t) => !f.supposed?.includes(t)).map(label).join("、")],
+    ["選んだときに想定した害（通常想定する条件で破れた場合。どちらの条件での不合格かは、まだ確かめていない）", f.supposed?.map(label).join("、")],
     [`この版での確認（${f.state === "remains" ? "残っている" : "確かめられない"}）`, f.now],
   ];
   return (

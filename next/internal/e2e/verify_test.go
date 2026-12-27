@@ -87,7 +87,7 @@ func TestPropertyRoute(t *testing.T) {
 	}
 	f := only(t, "指摘", rev[0].Findings)
 	if probes[0].Verdict != domain.Fail || !strings.Contains(probes[0].Detail, "allowed(50)") || probes[1].Verdict != domain.Pass || probes[1].Revision != run.Revision || probes[0].Revision == run.Revision ||
-		rev[0].Verdict != domain.Found || f.Probe == "" || !slices.Equal(f.Touches, []string{"acceptance"}) || !strings.Contains(f.Condition, "耐性試験の仮定") || j[0].Calls[0].Outcome != domain.ActNow {
+		!strings.Contains(probes[0].Summary, "検査自体の失敗か") || !slices.Equal(f.Supposed, f.Touches) || rev[0].Verdict != domain.Found || f.Probe == "" || !slices.Equal(f.Touches, []string{"acceptance"}) || !strings.Contains(f.Condition, "耐性試験の仮定") || j[0].Calls[0].Outcome != domain.ActNow {
 		t.Errorf("破れ = %+v 指摘 = %+v 判断 = %+v", probes, f, j)
 	}
 	if c := only(t, "再確認", rev[1].Checks); c.State != domain.StateResolved || c.ID != f.ID || len(rev[1].Findings) != 0 {
@@ -95,7 +95,7 @@ func TestPropertyRoute(t *testing.T) {
 	}
 	prompt, err := os.ReadFile(filepath.Join(a.dir, "attempts", attempts(d, domain.RoleDevelop)[1].ID, "prompt.md"))
 	must(t, err)
-	if !strings.Contains(string(prompt), "allowed(50)") || !strings.Contains(string(prompt), "今回直す理由") {
+	if !strings.Contains(string(prompt), "allowed(50)") || !strings.Contains(string(prompt), "今回直す理由") || !strings.Contains(string(prompt), "起きると確かめた害: 受入条件を満たさない") || strings.Contains(string(prompt), "選んだときに想定した害") {
 		t.Errorf("開発に反例が伝わっていない:\n%s", prompt)
 	}
 }
@@ -201,38 +201,63 @@ func snapshotNext(t *testing.T, repo string) {
 }
 
 // 通知の順番が重要な課題には先行課題の性質テストを、実行枠と完了判定の課題には先行課題のモデル検査を選び、提出版で動かす。
+// 模擬の SV は、どの経路でも同じ選び方（policy）を持ち、依頼の課題と受入条件に書かれた危険から選ぶ。危険の無い依頼では選ばない。
+// 開発と受入テストの代役は、どの依頼でも limit.py を直して確かめる。
 // 最初の提出に入れた誤りは受入テストを通るが、選んだ検証が操作列を示して見つけ、直した版で合格する。
 func TestEarlierVerificationRoutes(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
-		pick           h
-		file, from, to string
-		shows          string // 反例として伝わるもの
-	}{
-		"通知の順番": {probe(domain.ProbeProperty, h{"aim": "いまの発言の完了だけで終わる", "normal": "1〜4 回の発言の知らせが、一度ずつ起きた順に届く", "assumed": "再送、遅れ、番号の使い回し。実機で起きると確かめたものではない",
+	type route struct {
+		title, body, acceptance string
+		risk                    []string // 依頼から読み取る危険
+		pick                    h
+		file, from, to          string
+		shows                   string // 反例として伝わるもの
+	}
+	routes := map[string]route{
+		"通知の順番": {"会話の応答が途中で終わる不具合を直して", "Codex の知らせは、前の発言の完了が遅れて届くことがある。", "知らせの順番が入れ替わっても、重複しても、いまの発言の完了だけで応答を終える。", []string{"知らせの順番", "重複"}, probe(domain.ProbeProperty, h{"aim": "いまの発言の完了だけで終わる", "normal": "1〜4 回の発言の知らせが、一度ずつ起きた順に届く", "assumed": "再送、遅れ、番号の使い回し。実機で起きると確かめたものではない",
 			"command": []string{"go", "test", "-count=1", "./internal/harness", "-run", "^TestCodexSequences$", "-v"}, "proof": "--- PASS: TestCodexSequences/耐性"}),
 			"internal/harness/talk.go", "if !t.active || p.Turn.ID != t.turn {", "if !t.active /* 誤り */ {", "CODEX_SEQ="},
-		"実行枠": {probe(domain.ProbeModel, h{"aim": "上限を超えて枠を渡さない",
+		"実行枠": {"PC で共有する実行枠の取り方を変えて", "複数の処理が同時に枠を取得し、返却し、異常終了もする。", "どの順序で取得と返却が重なっても、枠の上限を超えて渡さない。", []string{"同時に枠を取得", "上限を超えて渡さない"}, probe(domain.ProbeModel, h{"aim": "上限を超えて枠を渡さない",
 			"command": []string{"go", "test", "-count=1", "./internal/resource", "-run", "^TestSlotModel$", "-v"}, "proof": "--- PASS: TestSlotModel "}),
 			"internal/resource/resource.go", "if len(held) < limit {", "if true /* 誤り */ {", "MODEL_OPS="},
-		"完了判定": {probe(domain.ProbeModel, h{"aim": "必須の証拠が揃った版だけを完了にする", "touches": []string{"acceptance"},
+		"完了判定": {"課題を完了にする条件の照合を整理して", "提出、差し戻し、範囲の変更、停止がどの順序でも起きる。", "必須の証拠が揃っていない提出版を、状態がどう移っても完了にしない。", []string{"完了にしない", "範囲の変更"}, probe(domain.ProbeModel, h{"aim": "必須の証拠が揃った版だけを完了にする", "touches": []string{"acceptance"},
 			"command": []string{"go", "test", "-count=1", "./internal/engine", "-run", "^TestFinishModel$", "-v"}, "proof": "--- PASS: TestFinishModel "}),
 			"internal/domain/rules.go", "if e := Find(f.Evidence, r, EvidenceAfter); e == nil || e.Verdict != Pass {", "if false /* 誤り */ {", "MODEL_OPS="},
-	} {
+	}
+	policy := []h{}
+	for name, c := range routes {
+		policy = append(policy, h{"risk": c.risk, "pick": h{"reason": name + "が結果を変えるため", "probes": []h{c.pick}}})
+	}
+	t.Run("危険の無い依頼", func(t *testing.T) {
+		t.Parallel()
+		a, _ := scripted(t, []h{}, map[string]any{"policy.json": policy})
+		r := a.do(fix(nil))
+		d := a.detail(a.done(r.IssueID).runs(r.IssueID)[0].ID)
+		if got := only(t, "選択", of(d, domain.EvidencePick)); got.Verdict != domain.Plain || len(of(d, domain.EvidenceProbe)) != 0 {
+			t.Errorf("選択 = %+v", got)
+		}
+	})
+	for name, c := range routes {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			touches := c.pick["touches"].([]string)
 			a, calls := scripted(t, [][]h{{call("F1", "now", touches...)}}, map[string]any{
-				"picks.json": []h{{"reason": name + "が結果を変えるため", "probes": []h{c.pick}}},
-				"edits.json": [][]h{{{"file": c.file, "from": c.from, "to": c.to}}, {{"file": c.file, "from": c.to, "to": c.from}}}})
+				"policy.json": policy,
+				"edits.json":  [][]h{{{"file": c.file, "from": c.from, "to": c.to}}, {{"file": c.file, "from": c.to, "to": c.from}}}})
 			snapshotNext(t, a.repo)
-			r := a.do(fix(nil))
+			r := a.do(h{"action": "delegate", "title": c.title, "body": c.body, "acceptance": c.acceptance})
 			s := a.state()
 			for end := time.Now().Add(8 * time.Minute); s.issue(r.IssueID).Status != domain.Done && len(s.Decisions) == 0 && time.Now().Before(end); s = a.state() {
 				time.Sleep(200 * time.Millisecond)
 			}
 			run := s.runs(r.IssueID)[0]
 			d := a.detail(run.ID)
+			if asked := only(t, "選択の依頼", calls("pick")).Prompt; !strings.Contains(asked, c.title) || !strings.Contains(asked, c.body) || !strings.Contains(asked, c.acceptance) {
+				t.Errorf("課題の危険が選択の担当に伝わっていない:\n%s", asked)
+			}
+			if pick := only(t, "選択", of(d, domain.EvidencePick)); pick.Summary != name+"が結果を変えるため" || only(t, "選んだ検証", pick.Probes).Kind != c.pick["kind"] {
+				t.Errorf("選択 = %+v", pick)
+			}
 			got, rev := of(d, domain.EvidenceProbe), of(d, domain.EvidenceReview)
 			if s.issue(r.IssueID).Status != domain.Done || len(got) != 2 || got[0].Verdict != domain.Fail || got[1].Verdict != domain.Pass || got[1].Revision != run.Revision || got[0].Revision == run.Revision {
 				t.Fatalf("実行 = %+v\n結果 = %+v\n判断 = %+v", run, got, s.Decisions)
@@ -309,4 +334,57 @@ func TestProbeMustProveItRan(t *testing.T) {
 			t.Errorf("判断 = %+v 差し戻し %d", q, run.Rework)
 		}
 	})
+}
+
+// 独立レビューが問題ありとしながら内容を書かなければ、追加検証の指摘があっても、調べ終えたレビューとして扱わない。
+func TestProbeDoesNotCompleteEmptyReview(t *testing.T) {
+	t.Parallel()
+	bad := probe(domain.ProbeProperty, h{"command": []string{"sh", "-c", "echo 反例; exit 1"}, "proof": "合格"})
+	a, calls := scripted(t, [][]h{{call("F1", "later")}}, map[string]any{
+		"picks.json":   []h{{"reason": "組み合わせが多いため", "probes": []h{bad}}},
+		"reviews.json": []h{{"verdict": "fail", "findings": []h{}}}})
+	r := a.do(fix(nil))
+	s := a.until("レビューの行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	run := s.runs(r.IssueID)[0]
+	if rev := only(t, "レビュー", of(a.detail(run.ID), domain.EvidenceReview)); rev.Verdict != domain.Unknown || !strings.Contains(rev.Summary, "指摘の内容がありません") || s.issue(r.IssueID).Status == domain.Done || len(calls("judge")) != 0 {
+		t.Errorf("レビュー = %+v 判断 %d 回", rev, len(calls("judge")))
+	}
+	a.do(h{"action": "answer", "id": s.open(domain.AskStuck).ID, "answer": "approve"}) // 調べ直して、問題が無いと分かれば、追加検証の指摘だけを判断する
+	d := a.detail(a.done(r.IssueID).runs(r.IssueID)[0].ID)
+	if rev := of(d, domain.EvidenceReview); len(rev) != 2 || rev[1].Verdict != domain.Found || only(t, "指摘", rev[1].Findings).Probe == "" || len(calls("judge")) != 1 {
+		t.Errorf("調べ直し = %+v", rev)
+	}
+}
+
+// 動かなかった検証を作り直しても、同じ版ですでに出た反例は残り、判断に渡る。
+func TestRemakeKeepsCounterexample(t *testing.T) {
+	t.Parallel()
+	kit := func(first, second string, ids ...string) h {
+		items := []h{}
+		for _, id := range ids {
+			items = append(items, h{"id": id, "command": []string{"sh", "-c", `exec sh "$FLYWHEEL_TESTS/` + id + `.sh"`}, "proof": "確かめた数", "blocked": ""})
+		}
+		return h{"files": h{"V1.sh": first, "V2.sh": second}, "items": items}
+	}
+	a, calls := scripted(t, [][]h{{call("F1", "later")}}, map[string]any{
+		"picks.json": []h{{"reason": "組み合わせが多いため", "probes": []h{probe(domain.ProbeProperty, h{"aim": "甲"}), probe(domain.ProbeProperty, h{"aim": "乙"})}}},
+		// 作り直した一式では、反例を出した検証も合格するように書き換える
+		"kits.json": []h{kit("echo 反例 7; exit 1", "exit 3", "V1", "V2"), kit("echo 確かめた数 1", "echo 確かめた数 2", "V1", "V2")}})
+	r := a.do(fix(nil))
+	run := a.done(r.IssueID).runs(r.IssueID)[0]
+	d := a.detail(run.ID)
+	var got []string
+	for _, e := range of(d, domain.EvidenceProbe) {
+		got = append(got, e.Probes[0].ID+":"+e.Verdict)
+	}
+	if strings.Join(got, " ") != "V1:fail V2:unknown V2:pass" {
+		t.Errorf("結果 = %q", got)
+	}
+	f := only(t, "指摘", only(t, "レビュー", of(d, domain.EvidenceReview)).Findings)
+	if !strings.Contains(f.Title, "甲") || !strings.Contains(f.Basis, "反例 7") || !strings.Contains(calls("judge")[0].Prompt, "反例 7") || !strings.Contains(only(t, "未確認", run.Unconfirmed), "甲") {
+		t.Errorf("指摘 = %+v 未確認 = %q", f, run.Unconfirmed)
+	}
+	if p := calls("kit"); len(p) != 2 || !strings.Contains(p[1].Prompt, "乙") || strings.Contains(p[1].Prompt, "甲") {
+		t.Errorf("作り直しの依頼 = %d 回", len(p))
+	}
 }

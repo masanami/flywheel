@@ -3,7 +3,7 @@ import { Icon } from "./art.tsx";
 import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
 import { Confirm, ScopeForm, methodTitle } from "./forms.tsx";
-import type { Acceptance, Candidate, Ctx, Issue, Method, Request, State } from "./model.ts";
+import type { Acceptance, Candidate, Ctx, Issue, Method, Request, Run, State } from "./model.ts";
 import { Feed, Rev, Status } from "./parts.tsx";
 import { RunView } from "./run.tsx";
 
@@ -136,17 +136,27 @@ export function WorkPage(p: Ctx) {
   );
 }
 
+// stepsOf は、いまの提出版の検証の段。追加検証は、選んだ数の結果が揃うまで合格と示さない。
+export function stepsOf(run?: Pick<Run, "evidence" | "active">) {
+  const now = (k: string) => run?.evidence.filter((x) => x.kind === k && x.current) || [];
+  const chosen = now("pick").at(-1)?.probes?.length || 0;
+  return ["before", "after", "pick", "probe", "review", "judge"]
+    .map((k) => {
+      const all = now(k);
+      const bad = all.find((x) => x.verdict === "fail") || all.find((x) => x.verdict === "unknown"); // 合格していないものを先に示す
+      const left = k === "probe" && all.length < chosen;
+      return { k, e: bad || (left ? undefined : all.at(-1)), active: !!run?.active.includes(k), part: left ? `${chosen} 件中 ${all.length} 件が終了` : "" };
+    })
+    .filter((x) => !["judge", "pick", "probe"].includes(x.k) || x.e || x.active || x.part); // 指摘が無ければ判断の段は無く、選ばなければ追加検証の段は無い
+}
+
 function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods: Method[]; single: boolean; show: (i: Issue) => void }) {
   const { s, send, busy } = p;
   const runs = s.runs.filter((r) => r.issueId === i.id).reverse();
   const run = runs[0];
   const live = i.status === "todo" || i.status === "running";
   const by: Record<string, string> = { provisional: "仮の規模", ai: "担当の見積もり", user: "指定の規模" };
-  const steps = ["before", "after", "pick", "probe", "review", "judge"].map((k) => {
-    const all = run?.evidence.filter((x) => x.kind === k && x.current) || [];
-    const e = all.find((x) => x.verdict === "fail") || all.find((x) => x.verdict === "unknown") || all.at(-1); // 追加検証が複数あれば、合格していないものを先に示す
-    return { k, e, active: run?.active.includes(k) };
-  }).filter((x) => !["judge", "pick", "probe"].includes(x.k) || x.e || x.active); // 指摘が無ければ判断の段は無く、選ばなければ追加検証の段は無い
+  const steps = stepsOf(run);
   return (
     <section className="stack" aria-label={i.title}>
       <div className="spread">
@@ -194,7 +204,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
           )}
           {run.wait && i.status === "running" && <p className="sub">{run.wait}</p>}
           <div className="steps">
-            {steps.map(({ k, e, active }) => (
+            {steps.map(({ k, e, active, part }) => (
               <div key={k}>
                 <span className="sub">{label(k)}</span>
                 {k === "before" && e ? (
@@ -202,6 +212,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
                 ) : (
                   <Status value={e ? e.verdict : active ? "running" : "todo"} text={e ? verdict(k, e.verdict) : active ? undefined : "まだ"} />
                 )}
+                {part && <span className="sub">{part}</span>}
                 {e && (
                   <span className="sub">
                     版 <Rev v={e.revision} />

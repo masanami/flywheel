@@ -130,10 +130,12 @@ func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence
 	open, checks, fresh := domain.Recheck(carried, answers, out.Findings)
 	ev.Summary, ev.Checks = out.Summary, checks
 	ev.Findings = append(open, domain.Number(v.evidence, append(fresh, failed...))...)
+	// レビューの報告に中身があるかは、追加検証の結果から Flywheel が加えた指摘を除いて見る。
+	reported := len(out.Findings) > 0 || slices.ContainsFunc(open, func(f domain.Finding) bool { _, ok := known[f.ID]; return !ok })
 	switch {
 	case out.Verdict == domain.Unknown:
 		// 調べきれていない。見つけた分は、次のレビューで確かめ直すまで残す
-	case len(ev.Findings) > 0:
+	case (out.Verdict == domain.Pass || reported) && len(ev.Findings) > 0:
 		ev.Verdict = domain.Found
 	case out.Verdict == domain.Pass:
 		ev.Verdict = domain.Pass
@@ -147,11 +149,11 @@ func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence
 func report(f domain.Finding) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s（%s）\n", f.ID, f.Title, f.Where)
-	var touches []string
-	for _, t := range f.Touches {
-		touches = append(touches, domain.TouchName(t))
+	confirmed, supposed := f.Harms()
+	if supposed != "" {
+		supposed += "（通常想定する条件で破れた場合。どちらの条件での不合格かは、まだ確かめていない）"
 	}
-	for _, x := range [][2]string{{"発生条件", f.Condition}, {"利用者への影響", f.Impact}, {"再現性と根拠", f.Basis}, {"受入条件との関係", f.Acceptance}, {"起きると確かめた害", orNone(strings.Join(touches, "、"))}, {"この版での確認（" + map[string]string{domain.StateRemains: "残っている", domain.Unknown: "確かめられない"}[f.State] + "）", f.Now}} {
+	for _, x := range [][2]string{{"発生条件", f.Condition}, {"利用者への影響", f.Impact}, {"再現性と根拠", f.Basis}, {"受入条件との関係", f.Acceptance}, {"起きると確かめた害", orNone(confirmed)}, {"選んだときに想定した害", supposed}, {"この版での確認（" + map[string]string{domain.StateRemains: "残っている", domain.Unknown: "確かめられない"}[f.State] + "）", f.Now}} {
 		if x[1] != "" {
 			fmt.Fprintf(&b, "  - %s: %s\n", x[0], x[1])
 		}
@@ -187,7 +189,9 @@ func (e *Engine) judge(ctx context.Context, v *view, review domain.Evidence) err
 	for i, c := range calls {
 		if c.Outcome == domain.ActNow {
 			n++
-			fmt.Fprintf(&fix, "\n- %s  - 今回直す理由: %s\n", report(review.Findings[i]), strings.TrimSpace(c.Reason+" "+c.Why))
+			f := review.Findings[i]
+			f.Confirm(c.Touches) // SV が認めた害は、想定ではなく確かめた害として伝える
+			fmt.Fprintf(&fix, "\n- %s  - 今回直す理由: %s\n", report(f), strings.TrimSpace(c.Reason+" "+c.Why))
 		}
 	}
 	if n > 0 {

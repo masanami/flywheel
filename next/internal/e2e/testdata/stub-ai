@@ -388,6 +388,11 @@ elif role == "review":
     # 隣の reviews.json に並べた報告を、呼ばれるたびに順に返す。
     plan, n = json.loads(hook("reviews.json") or "[]"), sum(json.loads(l)["role"] == "review" for l in open(os.path.join(home, "calls.jsonl")))
     out.update(plan[n - 1] if n <= len(plan) else {})
+elif role == "pick" and hook("policy.json"):  # 依頼の危険を読んで選ぶ。Flywheel が添える基準の文章ではなく、課題と受入条件だけを見る
+    asked = "".join(x for x in re.split(r"(?m)^(?=## )", prompt) if x.startswith(("## 今回の課題", "## 受入条件")))
+    hit = [x for x in json.loads(hook("policy.json")) if all(w in asked for w in x["risk"])]
+    assert len(hit) < 2, hit
+    out = hit[0]["pick"] if hit else {"reason": "順番や状態の危険が読み取れないので、受入テストとレビューで足ります", "probes": []}
 elif role == "pick":  # 隣の picks.json に並べた選択を、呼ばれるたびに順に返す。無ければ、追加検証なし
     plan, n = json.loads(hook("picks.json") or "[]"), sum(json.loads(l)["role"] == "pick" for l in open(os.path.join(home, "calls.jsonl")))
     out = plan[n - 1] if n <= len(plan) else {"reason": "局所的な変更なので、受入テストとレビューで足ります", "probes": []}

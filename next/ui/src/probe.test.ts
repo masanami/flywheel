@@ -5,7 +5,8 @@ import { afterEach, beforeAll, expect, test } from "vitest";
 import { verdict } from "./format.ts";
 import { MethodForm } from "./improve.tsx";
 import type { Method, Setup } from "./model.ts";
-import { ProbeView } from "./run.tsx";
+import { ProbeView, Report } from "./run.tsx";
+import { stepsOf } from "./work.tsx";
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal ||= () => {};
@@ -22,8 +23,27 @@ test("追加検証は、通常想定する条件と耐性試験の仮定、未�
 
 test("動かせなかった追加検証を、合格と同じ言葉で示さない", () => {
   expect(verdict("probe", "unknown")).toBe("実施できていない");
-  expect(verdict("probe", "fail")).toBe("性質が破れた");
+  expect(verdict("probe", "fail")).toContain("検査自体の失敗か");
   expect(verdict("probe", "pass")).toBeUndefined();
+});
+
+test("選んだ追加検証が全部終わるまで、合格と示さない", () => {
+  const e = (kind: string, verdict: string, probes: number) => ({ kind, verdict, revision: "r", summary: "", current: true, probes: Array(probes).fill({ kind: "model", aim: "" }) });
+  const step = (active: string[], ...done: string[]) => stepsOf({ active, evidence: [e("pick", "chosen", 2), ...done.map((v) => e("probe", v, 1))] }).find((x) => x.k === "probe");
+  for (const active of [[], ["probe"]]) {
+    expect(step(active, "pass")).toMatchObject({ e: undefined, active: active.length > 0, part: "2 件中 1 件が終了" });
+    expect(step(active)?.e).toBeUndefined();
+  }
+  expect(step([], "fail")?.e?.verdict).toBe("fail");
+  expect(step([], "unknown", "pass")?.e?.verdict).toBe("unknown");
+  expect(step([], "pass", "pass")).toMatchObject({ e: { verdict: "pass" }, part: "" });
+  expect(stepsOf({ active: [], evidence: [e("pick", "plain", 0)] }).some((x) => x.k === "probe")).toBe(false);
+});
+
+test("選んだときに想定した害を、起きると確かめた害として示さない", () => {
+  render(createElement(Report, { f: { title: "甲", where: "a", touches: ["loss", "secret"], supposed: ["loss"] } }));
+  expect(screen.getByText("起きると確かめた害: 情報の混入")).toBeTruthy();
+  expect(screen.getByText(/^選んだときに想定した害.*まだ確かめていない）: データの消失$/)).toBeTruthy();
 });
 
 test("追加検証の選び方は、担当を変えずに保存できる", () => {

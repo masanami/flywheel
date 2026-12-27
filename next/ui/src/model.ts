@@ -72,7 +72,7 @@ export type Probe = {
   minutes: number;
   command: string[] | null;
 };
-export type EvidenceShort = { kind: string; verdict: string; revision: string; summary: string; current: boolean };
+export type EvidenceShort = { kind: string; verdict: string; revision: string; summary: string; current: boolean; probes?: { kind: string; aim: string }[] };
 export type Run = {
   id: string;
   kind: string;
@@ -277,6 +277,7 @@ export type Finding = {
   basis?: string;
   acceptance?: string;
   touches?: string[];
+  supposed?: string[]; // touches のうち、想定しただけで、起きると確かめていない害
   state?: string;
   now?: string;
   severity?: string; // severity と detail は、レビュー担当が重大判定をしていた頃の記録にだけある

@@ -86,6 +86,31 @@ func TestProbeFindingIsSettledLikeOthers(t *testing.T) {
 	}
 }
 
+// 選んだときに想定した害は、確かめた害と分ける。分けても、SV だけで先送りできる範囲は広がらない。
+func TestSupposedHarmIsNotConfirmed(t *testing.T) {
+	e := Evidence{About: "P", Verdict: Fail, Probes: []Probe{{ID: "V1", Aim: "性質", Normal: "通常", Impact: "影響", Touches: []string{TouchLoss}}}}
+	f := Number(nil, []Finding{ProbeFinding(e)})[0]
+	if sure, maybe := f.Harms(); sure != "" || maybe != "データの消失" {
+		t.Errorf("確かめた害 %q 想定した害 %q", sure, maybe)
+	}
+	if got, why := Settle(f, Call{Action: ActNone, By: "sv"}); got != ActAsk || !strings.Contains(why, "どちらの条件での不合格か") {
+		t.Errorf("%s %s", got, why)
+	}
+	known, _ := ProbeChecks([]Finding{f}, []Evidence{e})
+	open, _, _ := Recheck([]Finding{f}, known, nil)
+	if sure, _ := open[0].Harms(); sure != "" {
+		t.Errorf("動かし直しただけで害を確かめたことになった: %+v", open)
+	}
+	review := Evidence{Kind: EvidenceReview, Findings: open}
+	judged := Carried([]Evidence{review, {Kind: EvidenceJudge, Calls: []Call{{ID: f.ID, Outcome: ActNow, Touches: []string{TouchLoss}}}}})
+	if sure, maybe := judged[0].Harms(); sure != "データの消失" || maybe != "" {
+		t.Errorf("SV が認めた後の害 %q %q", sure, maybe)
+	}
+	if got, why := Settle(judged[0], Call{Action: ActLater, By: "sv"}); got != ActAsk || strings.Contains(why, "どちらの条件") {
+		t.Errorf("認めた害の扱い = %s %s", got, why)
+	}
+}
+
 // 前の版の結果は、新しい版で動かした結果だけで見直す。
 func TestProbeChecks(t *testing.T) {
 	result := func(v string, touches ...string) Evidence {
