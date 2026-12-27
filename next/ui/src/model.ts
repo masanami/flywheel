@@ -25,6 +25,15 @@ export type Request = {
   assess: boolean;
   createdAt: number;
 };
+// 残存リスクを受け入れて完了した記録。
+export type Acceptance = {
+  decision: string;
+  revision: string;
+  risks: { id: string; title: string; where: string; condition: string; impact: string; now?: string; reason: string; by: string; view?: string }[];
+  by: string;
+  note?: string;
+  at: number;
+};
 export type Issue = {
   id: string;
   requestId: string;
@@ -41,6 +50,7 @@ export type Issue = {
   revision: string;
   wait: string;
   merged: boolean;
+  accepted?: Acceptance;
 };
 export type UsageT = {
   tokens: number | null;
@@ -95,7 +105,9 @@ export type Decision = {
   proposal?: { title: string; body: string; acceptance: string; size: string; why: string };
   paths?: string[];
   revision: string;
-  status: string;
+  findingKey?: string; // レビューの指摘から残した後続候補
+  adopted?: string; // 採用して作った課題
+  status: string; // open|answered|cancelled|kept（後続候補。答えなくても何も待たせない）
   answer: string;
   note: string;
   voidReason?: string;
@@ -172,6 +184,7 @@ export type MethodStats = {
   mock: boolean;
   runs: number;
   done: number;
+  accepted: number; // 完了のうち、残存リスクを受け入れたもの
   ended: number;
   firstPass: number;
   handsOff: number;
@@ -189,6 +202,7 @@ export type Home = {
   headline: string;
   outlook: string;
   completed: string[];
+  accepted: number;
   remaining: { size: string; points: number; todo: number; running: number; done: number }[];
   left: number;
   todo: number;
@@ -240,6 +254,20 @@ export type Setup = {
   fleet: string;
   confined: boolean;
 };
+export type Finding = {
+  id?: string;
+  title: string;
+  where: string;
+  condition?: string;
+  impact?: string;
+  basis?: string;
+  acceptance?: string;
+  touches?: string[];
+  state?: string;
+  now?: string;
+  severity?: string; // severity と detail は、レビュー担当が重大判定をしていた頃の記録にだけある
+  detail?: string;
+};
 export type RunDetail = {
   run: Run;
   attempts: {
@@ -266,7 +294,9 @@ export type RunDetail = {
     verdict: string;
     summary: string;
     detail: string;
-    findings?: { severity: string; title: string; detail: string; where: string }[];
+    findings?: Finding[]; // この版に残る指摘
+    checks?: { id: string; title?: string; state: string; basis: string }[]; // 前の版の指摘を確かめた結果
+    calls?: { id: string; title: string; reason: string; remaining?: string; by: string; outcome: string; why?: string }[]; // 指摘への対応の判断
     model?: string;
     unconfined?: boolean;
     at: number;

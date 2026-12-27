@@ -66,13 +66,28 @@ func (e *Engine) supervise(id string) error {
 			r.Assess = false
 			return store.Update(t, r)
 		case domain.AssessReuse:
-			r.Conditions = []domain.Condition{{Text: r.Title, Status: "met", Basis: "提出版 " + short(last.Revision) + " が受入テストと別モデルのレビューに合格"}}
+			basis := "提出版 " + short(last.Revision) + " が受入テストに合格し、別モデルのレビューで今回直す問題は残っていません"
+			if x := last.Accepted; x != nil {
+				basis = fmt.Sprintf("提出版 %s が受入テストに合格しました。別モデルのレビューの指摘 %d 件は直っておらず、利用者が残存リスクとして受け入れました", short(last.Revision), len(x.Risks))
+			}
+			if n, err := waitingFindings(t, id); err != nil {
+				return err
+			} else if n > 0 {
+				basis += fmt.Sprintf("。後で直す指摘 %d 件を後続候補に残しています", n)
+			}
+			r.Conditions = []domain.Condition{{Text: r.Title, Status: "met", Basis: basis}}
 			return work.Achieve(t, r, "sv")
 		case domain.AssessReview:
 			return begin(t, domain.KindAssess, r)
 		}
 		return nil
 	})
+}
+
+// waitingFindings は、利用者がまだ採否を決めていない、レビューの指摘の後続候補の数。
+func waitingFindings(t *store.Tx, requestID string) (int, error) {
+	kept, err := work.KeptFindings(t, requestID)
+	return len(slices.DeleteFunc(kept, func(d domain.Decision) bool { return d.Status != domain.Kept })), err
 }
 
 func begin(t *store.Tx, kind string, r *domain.Request) error {
@@ -174,8 +189,16 @@ type planOut struct {
 type adviceOut struct {
 	Summary    string             `json:"summary"`
 	Conditions []domain.Condition `json:"conditions"`
-	Next       []domain.Proposal  `json:"next"`
+	Next       []nextOut          `json:"next"`
 }
+
+type nextOut struct {
+	domain.Proposal
+	Same string `json:"same"` // 同じ仕事を残している後続候補
+}
+
+// titleKey は、題名が同じ仕事かを比べる値。勝手に始めないための比較なので、空白と大文字小文字の違いは同じとみなす。
+func titleKey(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
 
 type consultOut struct {
 	Reply string        `json:"reply"`
@@ -232,6 +255,13 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 		if r.Kind == domain.KindAssess {
 			if v.req.Status != domain.Adopted {
 				return done(out.Summary)
+			}
+			issues, err := store.Under[domain.Issue](t, v.req.ID)
+			if err != nil {
+				return false, err
+			}
+			if domain.AssessStale(*r, issues) { // 印を残し、加わった課題が終わってから照合し直す
+				return done("照合の途中で課題が加わったため、この結果は使わず、その課題が終わってから照合し直します")
 			}
 			v.req.Conditions, v.req.Assess = out.Conditions, false
 			if domain.AllMet(out.Conditions) {
@@ -292,25 +322,39 @@ func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
 }
 
 // suggest は次の課題の案を扱う。委譲に含まれるなら加え、含まれないなら提案として答えを待つ。
-func suggest(t *store.Tx, v *view, next []domain.Proposal) error {
+func suggest(t *store.Tx, v *view, next []nextOut) error {
 	issues, err := store.Under[domain.Issue](t, v.req.ID)
 	if err != nil {
 		return err
 	}
 	var titles []string
 	for _, i := range issues {
-		titles = append(titles, i.Title)
+		titles = append(titles, titleKey(i.Title))
+		if i.Accepted != nil && v.run.Kind == domain.KindAssess { // 受け入れたリスクを、頼まれないまま直し始めない
+			for _, x := range i.Accepted.Risks {
+				titles = append(titles, titleKey(x.Title))
+			}
+		}
 	}
 	for _, d := range v.open {
 		if d.Proposal != nil {
-			titles = append(titles, d.Proposal.Title)
+			titles = append(titles, titleKey(d.Proposal.Title))
 		}
 	}
-	for _, p := range next[:min(len(next), 3)] {
-		if p.Title = strings.TrimSpace(p.Title); p.Title == "" || slices.Contains(titles, p.Title) {
+	kept, err := work.KeptFindings(t, v.req.ID) // 後続候補は、利用者が採るまで課題にしない
+	if err != nil {
+		return err
+	}
+	for _, d := range kept {
+		titles = append(titles, titleKey(d.Proposal.Title))
+	}
+	for _, n := range next[:min(len(next), 3)] {
+		p := n.Proposal
+		if p.Title = strings.TrimSpace(p.Title); p.Title == "" || slices.Contains(titles, titleKey(p.Title)) ||
+			slices.ContainsFunc(kept, func(d domain.Decision) bool { return d.ID == n.Same }) {
 			continue
 		}
-		titles = append(titles, p.Title)
+		titles = append(titles, titleKey(p.Title))
 		if domain.Points(p.Size) == 0 {
 			p.Size = "S"
 		}
@@ -488,6 +532,12 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 			continue
 		}
 		fmt.Fprintf(b, "- 課題 %s「%s」: %s、%d pt。%s\n", i.ID, i.Title, statusName(i.Status), i.Points, i.Wait)
+		if a := i.Accepted; a != nil {
+			fmt.Fprintf(b, "  - 利用者が残存リスクを受け入れて完了（判断 %s、版 %s）。直っていないが、直す課題は利用者が頼むまで始めない。%s\n", a.Decision, short(a.Revision), clip(a.Note, 1000))
+			for _, x := range a.Risks {
+				fmt.Fprintf(b, "    - 残存リスク「%s」: %s（条件: %s）\n", x.Title, clip(x.Impact, 600), clip(x.Condition, 600))
+			}
+		}
 		if i.RunID == "" {
 			continue
 		}
@@ -508,6 +558,9 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		}
 		for _, x := range evidence {
 			fmt.Fprintf(b, "  - 証拠 %s（版 %s）: %s %s\n", x.Kind, short(x.Revision), x.Verdict, firstLine(x.Summary))
+			for _, c := range x.Calls {
+				fmt.Fprintf(b, "    - 指摘「%s」: %s（%s）\n", c.Title, actionName(c.Outcome), clip(c.Reason, 600))
+			}
 		}
 	}
 	decisions, err := store.Under[domain.Decision](t, r.ID)
@@ -515,9 +568,17 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		return err
 	}
 	for _, d := range decisions {
+		if d.Status == domain.Kept {
+			fmt.Fprintf(b, "- 後続候補 %s「%s」: 利用者が採るまで始めない。%s\n  %s\n", d.ID, d.Proposal.Title, clip(d.Why, 1000), clip(d.Impact, 1000))
+			continue
+		}
 		fmt.Fprintf(b, "- 判断: %s → %s %s\n", d.Question, statusName(d.Status), domain.OptionLabel(d, d.Answer))
 	}
 	return nil
+}
+
+func actionName(a string) string {
+	return map[string]string{domain.ActNow: "今回直す", domain.ActLater: "後で直す", domain.ActNone: "対応しない", domain.ActAsk: "利用者の判断が必要"}[a]
 }
 
 func orNone(s string) string {
@@ -529,7 +590,7 @@ func orNone(s string) string {
 
 func statusName(s string) string {
 	if n, ok := map[string]string{domain.Considering: "検討中", domain.Adopted: "採用", domain.Achieved: "達成", domain.Declined: "見送り", domain.Todo: "未着手", domain.Running: "実行中",
-		domain.Done: "完了", domain.Withdrawn: "取り下げ", domain.Open: "未回答", domain.Answered: "回答済み", domain.Void: "取消"}[s]; ok {
+		domain.Done: "完了", domain.Withdrawn: "取り下げ", domain.Open: "未回答", domain.Answered: "回答済み", domain.Void: "取消", domain.Kept: "後続候補"}[s]; ok {
 		return n
 	}
 	return s

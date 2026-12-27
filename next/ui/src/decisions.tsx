@@ -8,11 +8,16 @@ import { Status } from "./parts.tsx";
 export const openDecisions = (s: State) =>
   s.decisions.filter((d) => d.status === "open").sort((a, b) => Number(a.kind === "proposal") - Number(b.kind === "proposal") || a.createdAt - b.createdAt);
 
+// 後で直す指摘の候補。何も待たせないので、判断が必要なものとは分けて示す。
+export const keptDecisions = (s: State) => s.decisions.filter((d) => d.status === "kept");
+
 export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: Decision; compact?: boolean }) {
   const [note, setNote] = useState("");
   const [adding, add] = useState(false);
   const request = s.requests.find((r) => r.id === d.requestId);
-  if (d.status !== "open")
+  const kept = d.status === "kept";
+  const risky = d.options.some((o) => o.id === "accept-risk"); // リスクを読んでから選ぶ判断では、続きを枠の中に隠さない
+  if (d.status !== "open" && !kept)
     return (
       <div className="box settled">
         <div className="spread">
@@ -21,6 +26,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         </div>
         <p className="sub">
           {time(d.endedAt)}
+          {d.revision ? `・対象の版 ${short(d.revision)}` : ""}
           {d.voidReason ? `・${d.voidReason}` : ""}
           {d.note ? `・補足: ${d.note}` : ""}
         </p>
@@ -28,9 +34,9 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
       </div>
     );
   return (
-    <section className="box waiting-card stack" aria-label={`判断依頼: ${d.question}`}>
+    <section className={kept ? "box stack" : "box waiting-card stack"} aria-label={`${kept ? "後続候補" : "判断依頼"}: ${d.question}`}>
       <div className="row">
-        <Status value="open" text={d.kind === "proposal" ? "提案" : "判断が必要"} />
+        <Status value={d.status} text={kept ? "後で直す候補" : d.kind === "proposal" ? "提案" : "判断が必要"} />
         {!compact && request && (
           <a className="sub under" href={`#work/${request.id}`}>
             {request.title}
@@ -39,7 +45,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         <span className="sub">{time(d.createdAt)}</span>
       </div>
       <h2>{d.question}</h2>
-      <p className="pre background">{d.why}</p>
+      <p className={risky ? "pre" : "pre background"}>{d.why}</p>
       {d.proposal && (
         <div className="candidate">
           <p className="pre">{d.proposal.body}</p>
@@ -47,8 +53,8 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         </div>
       )}
       <dl className="basis">
-        <dt>推奨の根拠</dt>
-        <dd>{d.reason}</dd>
+        <dt>{kept ? "根拠" : d.recommend ? "推奨の根拠" : "これまでの判断"}</dt>
+        <dd className="pre">{d.reason}</dd>
         <dt>別の案が向く条件</dt>
         <dd>{d.alternative}</dd>
         <dt>影響</dt>
@@ -68,12 +74,12 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
             type="button"
             key={o.id}
             disabled={busy}
-            className={o.id === d.recommend ? "primary choice" : "choice"}
+            className={o.id === d.recommend && !kept ? "primary choice" : "choice"}
             onClick={() => send({ action: "answer", id: d.id, answer: o.id, note })}
           >
             <span>
               {o.label}
-              {o.id === d.recommend && <small>推奨</small>}
+              {o.id === d.recommend && !kept && <small>推奨</small>}
             </span>
             <small>{o.effect}</small>
           </button>
@@ -103,10 +109,20 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
 
 export function Inbox(p: Ctx) {
   const open = openDecisions(p.s);
-  const past = p.s.decisions.filter((d) => d.status !== "open").reverse();
+  const kept = keptDecisions(p.s);
+  const past = p.s.decisions.filter((d) => d.status !== "open" && d.status !== "kept").reverse();
   return (
     <>
       {open.length ? open.map((d) => <DecisionCard key={d.id} d={d} {...p} />) : <p className="box empty">いま回答が必要な判断はありません。</p>}
+      {kept.length > 0 && (
+        <>
+          <h2>後で直す候補</h2>
+          <p className="sub">レビューで見つかり、今回は直さなかった問題です。急いで答える必要はなく、採るまで始まりません。</p>
+        </>
+      )}
+      {kept.map((d) => (
+        <DecisionCard key={d.id} d={d} {...p} />
+      ))}
       {past.length > 0 && <h2>これまでの判断</h2>}
       {past.map((d) => (
         <DecisionCard key={d.id} d={d} {...p} />

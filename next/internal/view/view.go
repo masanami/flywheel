@@ -141,6 +141,7 @@ type Home struct {
 	Headline    string     `json:"headline"`  // 何が進んだか
 	Outlook     string     `json:"outlook"`   // 判断待ちと残り
 	Completed   []string   `json:"completed"` // 確認済みより後に完了した課題
+	Accepted    int        `json:"accepted"`  // Completed のうち、残存リスクを受け入れて完了したもの
 	Remaining   []SizeLeft `json:"remaining"` // 規模ごとの残り
 	Left        int        `json:"left"`      // 残りのポイント
 	Todo        int        `json:"todo"`
@@ -173,6 +174,7 @@ type MethodStats struct {
 	Runs      int    `json:"runs"`
 	Done      int    `json:"done"`
 	Ended     int    `json:"ended"`     // 完了・失敗・取り下げ・切り替え
+	Accepted  int    `json:"accepted"`  // 完了のうち、残存リスクを受け入れたもの
 	FirstPass int    `json:"firstPass"` // 差し戻しなしで完了
 	HandsOff  int    `json:"handsOff"`  // 着手後に人の回答なしで完了
 	Rework    int    `json:"rework"`
@@ -259,6 +261,9 @@ func home(r Records, runs []Run) Home {
 			if fresh[i.ID] {
 				h.Gained += i.Points
 				h.Completed = append(h.Completed, i.Title)
+				if i.Accepted != nil {
+					h.Accepted++
+				}
 			}
 			continue
 		case domain.Todo:
@@ -291,6 +296,10 @@ func home(r Records, runs []Run) Home {
 
 func headline(r Records, h Home) string {
 	switch n := len(h.Completed); {
+	case n == 1 && h.Accepted == 1:
+		return "「" + h.Completed[0] + "」が、受入テストに合格し、残存リスクを受け入れて完了しました。"
+	case n > 1 && h.Accepted > 0:
+		return fmt.Sprintf("「%s」ほか %d 件が完了しました。このうち %d 件は、残存リスクを受け入れた完了です。", h.Completed[n-1], n-1, h.Accepted)
 	case n == 1:
 		return "「" + h.Completed[0] + "」が、受入テストと別モデルのレビューを終えて完了しました。"
 	case n > 1:
@@ -307,8 +316,11 @@ func headline(r Records, h Home) string {
 
 func outlook(r Records, h Home, runs []Run) string {
 	var parts []string
-	asks, proposals := 0, 0
+	asks, proposals, later, kept := 0, 0, 0, ""
 	for _, d := range r.Decisions {
+		if d.Status == domain.Kept {
+			later++
+		}
 		if d.Status != domain.Open {
 			continue
 		}
@@ -323,6 +335,9 @@ func outlook(r Records, h Home, runs []Run) string {
 	}
 	if proposals > 0 {
 		parts = append(parts, fmt.Sprintf("次の課題の提案が %d 件あります。", proposals))
+	}
+	if later > 0 {
+		kept = fmt.Sprintf("後で直す候補を %d 件残しています。", later)
 	}
 	moving, stopped := 0, 0
 	for _, x := range runs {
@@ -345,9 +360,9 @@ func outlook(r Records, h Home, runs []Run) string {
 		if len(r.Requests) == 0 {
 			return ""
 		}
-		return "残っている課題はありません。"
+		return "残っている課題はありません。" + kept
 	}
-	return strings.Join(parts, "")
+	return strings.Join(parts, "") + kept
 }
 
 func improve(r Records, runs []Run, attempts map[string][]domain.Attempt) []MethodStats {
@@ -355,9 +370,10 @@ func improve(r Records, runs []Run, attempts map[string][]domain.Attempt) []Meth
 	for _, m := range r.Methods {
 		methods[m.Version] = m
 	}
-	points := map[string]int{}
+	points, accepted := map[string]int{}, map[string]bool{}
 	for _, i := range r.Issues {
 		points[i.ID] = i.Points
+		accepted[i.ID] = i.Accepted != nil
 	}
 	stats := map[string]*MethodStats{}
 	leads := map[string][]int64{}
@@ -378,7 +394,7 @@ func improve(r Records, runs []Run, attempts map[string][]domain.Attempt) []Meth
 		}
 		answers := 0
 		for _, d := range r.Decisions {
-			if d.RunID != x.ID || d.Status != domain.Answered {
+			if d.RunID != x.ID || d.Status != domain.Answered || d.Kind == domain.AskProposal { // 後続候補への答えは、この実行を待たせていない
 				continue
 			}
 			answers++
@@ -400,6 +416,9 @@ func improve(r Records, runs []Run, attempts map[string][]domain.Attempt) []Meth
 		}
 		s.Done++
 		s.Points += points[x.IssueID]
+		if accepted[x.IssueID] {
+			s.Accepted++
+		}
 		if x.Rework == 0 {
 			s.FirstPass++
 		}

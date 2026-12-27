@@ -131,6 +131,20 @@ func TestSameModel(t *testing.T) {
 	}
 }
 
+// 照合の途中で加わった課題があれば、それが終わっていても、その照合の結果は使わない。
+func TestAssessStale(t *testing.T) {
+	r := Run{StartedAt: 100}
+	seen := []Issue{{Status: Done, EndedAt: 100}, {Status: Withdrawn, EndedAt: 90}}
+	if AssessStale(r, seen) {
+		t.Error("照合に入っている課題だけなのに使わない")
+	}
+	for _, i := range []Issue{{Status: Todo}, {Status: Running}, {Status: Done, EndedAt: 101}, {Status: Withdrawn, EndedAt: 101}} {
+		if !AssessStale(r, append([]Issue{i}, seen...)) {
+			t.Errorf("加わった課題を見落とした: %+v", i)
+		}
+	}
+}
+
 func TestAssess(t *testing.T) {
 	one := []Issue{{Status: Done}}
 	for name, c := range map[string]struct {

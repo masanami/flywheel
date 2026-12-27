@@ -454,11 +454,14 @@ func Decline(t *store.Tx, r *domain.Request) error {
 	if err := store.Update(t, r); err != nil {
 		return err
 	}
-	open, err := OpenDecisions(t, r.ID)
+	all, err := store.Under[domain.Decision](t, r.ID)
 	if err != nil {
 		return err
 	}
-	for _, q := range open {
+	for _, q := range all {
+		if q.Status != domain.Open && q.Status != domain.Kept { // 後続候補も、見送った要求では採れなくなる
+			continue
+		}
 		if err := Void(t, q, "要求を見送りました"); err != nil {
 			return err
 		}
