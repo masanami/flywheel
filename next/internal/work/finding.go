@@ -64,7 +64,7 @@ func answerFinding(t *store.Tx, d *domain.Decision) error {
 		if c.ID != d.Finding {
 			continue
 		}
-		c.By, c.Action = "user", domain.ActNow
+		c.By, c.Action = "user", domain.ActNow // 当てた規則（Rule）は、判断を求めたときのまま残す
 		if d.Answer == "later" {
 			c.Action = domain.ActLater
 			c.Remaining = cmp.Or(c.Remaining, d.Impact)

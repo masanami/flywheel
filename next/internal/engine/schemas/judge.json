@@ -14,7 +14,7 @@
      "action": {
       "type": "string",
       "enum": ["now", "later", "none", "unknown"],
-      "description": "now 今回直す。later 後続候補に残す。none 対応しない（事実と違う、直す必要が無い）。unknown いまの記録では決められない"
+      "description": "now 今回直す。later 後続候補に残す。none 対応しない（事実と違う、直す必要が無い）。unknown いまの記録では決められないか、要求の変更や任せた範囲を越える判断が要る"
      },
      "touches": {
       "type": "array",

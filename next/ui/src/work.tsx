@@ -3,7 +3,7 @@ import { Icon } from "./art.tsx";
 import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
 import { Confirm, ScopeForm, methodTitle } from "./forms.tsx";
-import type { Acceptance, Candidate, Ctx, Issue, Method, Request, Run, State } from "./model.ts";
+import type { Acceptance, Breach, Candidate, Ctx, Issue, Method, Request, Run, State } from "./model.ts";
 import { Feed, Rev, Status } from "./parts.tsx";
 import { RunView } from "./run.tsx";
 
@@ -14,7 +14,7 @@ function progress(s: State, r: Request): { status: string; text: string } {
   const done = issues.filter((i) => i.status === "done").length;
   const parts = issues.length > 1 ? `${done}/${issues.length} 件完了` : "";
   if (r.status === "considering") return { status: r.status, text: "記録だけ。まだ任せていません" };
-  if (r.status !== "adopted") return { status: r.status, text: parts || (r.status !== "achieved" ? "" : issues.some((i) => i.accepted) ? "受入テストに合格し、残存リスクを受け入れて完了" : "受入テストに合格し、レビューを終えた") };
+  if (r.status !== "adopted") return { status: r.status, text: parts || (r.status !== "achieved" ? "" : issues.some((i) => i.accepted) ? "受入テストに合格し、残存リスクを受け入れて完了" : issues.some((i) => i.breaches?.length) ? "受入テストに合格し、受入条件の指摘を残して完了" : "受入テストに合格し、レビューを終えた") };
   if (waiting) return { status: "open", text: ["あなたの判断を待っています", parts].filter(Boolean).join("・") };
   if (r.paused || s.settings.paused) return { status: "paused", text: ["停止中", parts].filter(Boolean).join("・") };
   if (r.plan && !r.planned) return { status: "running", text: "課題に分けています" };
@@ -85,9 +85,35 @@ function Accepted({ a }: { a: Acceptance }) {
   );
 }
 
+// Breaches は、受入条件の違反の報告を、直さずに残したことの記録。
+function Breaches({ list }: { list: Breach[] }) {
+  return (
+    <section className="note" aria-label="残した受入条件の指摘">
+      <strong>受入条件の指摘を残して完了</strong>
+      {list.map((x) => (
+        <div className="candidate" key={x.id}>
+          <strong>
+            {x.title} <Status value={x.outcome} />
+          </strong>
+          <span className="pre">発生条件: {x.condition}</span>
+          <span className="pre">残る影響: {x.remaining}</span>
+          <span className="pre">
+            {x.by === "user" ? "あなたの判断" : "SV の理由"}: {x.reason}
+          </span>
+          <span className="sub">
+            {x.reported ? "独立レビューは違反と報告" : "独立レビューの違反の報告は無し"}・{x.admitted ? "SV も違反と認めた" : "SV は違反と認めていない"}・提出版 <Rev v={x.revision} />
+          </span>
+        </div>
+      ))}
+      <p className="sub">課題の完了は、出荷の許可ではありません。出荷できるかは、出荷候補を固定して別に検証します。証拠は「版・差分・証拠を見る」に残っています。</p>
+    </section>
+  );
+}
+
 function CandidateCard({ c, s, latest }: { c: Candidate; s: State; latest: boolean }) {
   const run = s.activities.find((r) => r.id === c.runId);
   const risky = c.issues.filter((x) => s.issues.find((i) => i.id === x.id)?.accepted);
+  const breached = c.issues.filter((x) => s.issues.find((i) => i.id === x.id)?.breaches?.length);
   return (
     <div className="box stack">
       <div className="spread">
@@ -106,6 +132,7 @@ function CandidateCard({ c, s, latest }: { c: Candidate; s: State; latest: boole
         {(c.refs || []).map((r) => `・参照 ${r.name} ${short(r.version)}`).join("")}
       </p>
       {risky.length > 0 && <p className="note">残存リスクを受け入れて完了した課題を含みます: {risky.map((x) => x.title).join("、")}</p>}
+      {breached.length > 0 && <p className="note">受入条件の指摘を残して完了した課題を含みます。直してから出荷するかは、課題の記録で確かめてください: {breached.map((x) => x.title).join("、")}</p>}
       {run?.wait && <p className="note">{run.wait}</p>}
       {run && <RunView run={run} title="検査の証拠" />}
     </div>
@@ -165,10 +192,11 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
           <span className="sub">
             {i.size}・{i.points} pt（{by[i.sizeBy]}）
           </span>
-          <Status value={i.status} text={i.accepted ? "完了（残存リスクあり）" : undefined} />
+          <Status value={i.status} text={i.accepted ? "完了（残存リスクあり）" : i.breaches?.length ? "完了（受入条件の指摘あり）" : undefined} />
         </div>
       </div>
       {i.accepted && <Accepted a={i.accepted} />}
+      {!!i.breaches?.length && <Breaches list={i.breaches} />}
       {!single && i.body && <p className="pre">{i.body}</p>}
       {i.acceptance && <p className="sub pre">受入条件: {i.acceptance}</p>}
       {(i.dependsOn || []).map((id) => {
