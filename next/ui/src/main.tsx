@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
+import { type Drafts, enter, type Form, type Keys, type Picks, start } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
 import { ImprovePage } from "./improve.tsx";
 import { type Ctx, Denied, type Draft, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
+import { Link } from "./run.tsx";
 import { SettingsForm } from "./settings.tsx";
 import { RequestPage, WorkPage } from "./work.tsx";
 import "./style.css";
@@ -23,7 +25,18 @@ function onTop(el: HTMLElement | null) {
   el.showPopover();
 }
 
-function App() {
+// Root は、接続先が変わったら画面の状態をすべて捨てる。会話の ID はワークスペースごとに振るので、
+// 書きかけや選んだ会話を残すと、別のワークスペースの同じ ID の会話に混ざる。
+function Root() {
+  const [link, relink] = useState(() => takeKey());
+  return (
+    <Link.Provider value={link}>
+      <App key={link} link={link} relink={relink} />
+    </Link.Provider>
+  );
+}
+
+function App({ link, relink }: { link: string; relink: (key: string) => void }) {
   const [s, setState] = useState<State>();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [offline, setOffline] = useState(false);
@@ -34,12 +47,15 @@ function App() {
   const [modal, show] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [target, setTarget] = useState<Target | null>(null);
+  const [drafts, edit] = useState<Drafts>(new Map());
+  const [picks, choose] = useState<Picks>(new Map());
+  const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), flight: { at: "" } });
   const tag = useRef("");
   const lock = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
-      const r = await call<State>("/api/state", undefined, tag.current);
+      const r = await call<State>(link, "/api/state", undefined, tag.current);
       tag.current = r.tag;
       if (r.value) setState(r.value);
       setOffline(false);
@@ -48,14 +64,14 @@ function App() {
       if (e instanceof Denied) setDenied(true);
       else setOffline(true);
     }
-  }, []);
+  }, [link]);
   const loadSetup = useCallback(async () => {
     try {
-      setSetup((await call<Setup>("/api/setup")).value);
+      setSetup((await call<Setup>(link, "/api/setup")).value);
     } catch {
       // 状態の読み込みと同じ理由で失敗する。表示は refresh に任せる
     }
-  }, []);
+  }, [link]);
   useEffect(() => {
     let timer = 0;
     let on = true;
@@ -66,7 +82,8 @@ function App() {
     poll();
     loadSetup();
     const onHash = () => {
-      takeKey();
+      const key = takeKey(link);
+      if (key !== link) return relink(key);
       route(location.hash);
       setFail("");
       window.scrollTo(0, 0);
@@ -80,7 +97,7 @@ function App() {
       removeEventListener("hashchange", onHash);
       document.removeEventListener("visibilitychange", onShow);
     };
-  }, [refresh, loadSetup]);
+  }, [refresh, loadSetup, link, relink]);
 
   const send: Send = async (body) => {
     if (lock.current) return;
@@ -89,7 +106,7 @@ function App() {
     setFail("");
     try {
       // 応答が届かずに送り直しても、同じ操作は 1 度だけ効く。
-      const r = await call<Result>("/api/action", { key: crypto.randomUUID(), ...body });
+      const r = await call<Result>(link, "/api/action", { key: crypto.randomUUID(), ...body });
       await refresh();
       if (body.action === "method") await loadSetup();
       return r.value || undefined;
@@ -112,11 +129,17 @@ function App() {
   if (!s) return <p className="empty">{offline ? "Flywheel に接続できません。再試行しています。" : "読み込んでいます…"}</p>;
 
   const [page = "home", id] = hash.slice(1).split("/");
-  const ctx: Ctx = { s, send, busy, consult: setTarget };
+  const consult = (t: Target) => {
+    const id = start(drafts, t, kept.current.flight.at);
+    choose((p) => enter(p, s, t, id));
+    setTarget(t);
+  };
+  const ctx: Ctx = { s, send, busy, consult };
   const request = page === "work" ? s.requests.find((r) => r.id === id) : undefined;
   const open = openDecisions(s);
   const methods = setup?.methods || [];
   const paused = s.settings.paused;
+  const asked = s.conversations.filter((c) => c.ask).length;
   const compose = (d?: Draft) => {
     setDraft(d);
     show("compose");
@@ -150,8 +173,9 @@ function App() {
               <button type="button" className="icon" aria-label="設定" onClick={() => { loadSetup(); show("settings"); }}>
                 <Icon name="gear" size={20} />
               </button>
-              <button type="button" className="icon" aria-label="相談" onClick={() => setTarget(target ? null : request ? { kind: "request", id: request.id } : { kind: "", id: "" })}>
+              <button type="button" className="icon bell" aria-label={asked ? `相談（あなたへの質問 ${asked} 件）` : "相談"} onClick={() => (target ? setTarget(null) : consult(request ? { kind: "request", id: request.id } : { kind: "", id: "" }))}>
                 <Icon name="chat" size={20} />
+                {!!asked && <span>{asked}</span>}
               </button>
             </div>
           </div>
@@ -185,7 +209,7 @@ function App() {
           )}
         </main>
       </div>
-      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} />}
+      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, picks, choose, ...kept.current }} />}
       {modal === "compose" && <Compose s={s} send={send} busy={busy} close={() => show("")} draft={draft} methods={methods} />}
       {modal === "settings" && <SettingsForm s={s} send={send} busy={busy} close={() => show("")} setup={setup} />}
       {fail && (
@@ -199,6 +223,5 @@ function App() {
   );
 }
 
-takeKey();
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root) createRoot(root).render(<Root />);

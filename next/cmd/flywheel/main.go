@@ -27,6 +27,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/method"
 	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/server"
+	"github.com/masanami/flywheel/next/internal/talk"
 	"github.com/masanami/flywheel/next/internal/work"
 	"github.com/masanami/flywheel/next/internal/workspace"
 )
@@ -52,8 +53,20 @@ func main() {
 			os.Exit(2)
 		}
 		os.Exit(attempt.Main(args[1]))
+	case "__talk": // 会話を続けるハーネスの番人。応答の途中で管理側が終わっても動き続ける
+		if len(args) != 2 {
+			os.Exit(2)
+		}
+		os.Exit(talk.Main(args[1]))
+	case "__leash": // 番人が突然終わったら、残ったハーネスを止める
+		if len(args) != 2 {
+			os.Exit(2)
+		}
+		os.Exit(talk.Leash(args[1]))
 	case "__demo-ai":
 		os.Exit(demo.Main())
+	case "__demo-talk":
+		os.Exit(demo.Talk(args[1:]))
 	case "serve":
 		err = serve(args[1:])
 	case "state", "do":
@@ -79,8 +92,12 @@ func serve(args []string) error {
 	fleet := f.String("fleet", "", "実行枠と利用制限を PC の中で共有する置き場")
 	claude := f.String("claude", "", "Claude Code の実行ファイル（既定は PATH の claude）")
 	codex := f.String("codex", "", "Codex の実行ファイル（既定は PATH の codex）")
+	chatIdle := f.Duration("chat-idle", talk.Idle, "応答の後に次の発言が無い会話のプロセスを止めるまでの時間。短い値は試験用")
 	if err := f.Parse(args); err != nil {
 		return err
+	}
+	if *chatIdle <= 0 {
+		return errors.New("--chat-idle は 0 より長くしてください")
 	}
 	if f.NArg() > 0 {
 		return fmt.Errorf("余分な引数があります: %q", f.Args())
@@ -102,7 +119,7 @@ func serve(args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	e := &engine.Engine{Store: w.Store, Git: w.Git, Repo: w.Repo, Machine: resource.New(home), Dir: w.Dir, Exe: exe, Demo: w.Demo, Log: log,
+	e := &engine.Engine{Store: w.Store, Git: w.Git, Repo: w.Repo, Machine: resource.New(home), Dir: w.Dir, Exe: exe, Demo: w.Demo, ChatIdle: *chatIdle, Log: log,
 		Harness: map[string]harness.Config{"claude": {Enabled: true, Sandbox: true, Command: *claude}, "codex": {Enabled: true, Sandbox: true, Command: *codex}}}
 	if w.Demo {
 		// 試験モードから実際の AI を起動できないようにする。

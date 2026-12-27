@@ -10,15 +10,16 @@ import (
 const module = "github.com/masanami/flywheel/next"
 
 // 外の世界に触れる部品。
-var outside = []string{"internal/store", "internal/gitx", "internal/harness", "internal/attempt", "internal/isolate", "internal/resource", "internal/engine", "internal/server",
+var outside = []string{"internal/store", "internal/gitx", "internal/harness", "internal/attempt", "internal/isolate", "internal/resource", "internal/talk", "internal/engine", "internal/server",
 	"database/sql", "modernc.org/sqlite", "os", "os/exec", "net", "net/http", "time"}
 
 var rules = []Rule{
 	{"internal/domain", outside, "業務規則は、与えられた事実だけで判断する"},
 	{"internal/view", outside, "集計は、与えられた記録だけで行う"},
-	{"internal/work", []string{"internal/engine", "internal/harness", "internal/gitx", "internal/attempt", "internal/server"}, "操作の受付は記録を変えるだけで、実行には触れない"},
+	{"internal/work", []string{"internal/engine", "internal/harness", "internal/gitx", "internal/attempt", "internal/talk", "internal/server"}, "操作の受付は記録を変えるだけで、実行には触れない"},
 	{"internal/store", []string{"internal/work", "internal/engine", "internal/harness"}, "保存は、使う側を知らない"},
 	{"internal/engine", []string{"internal/server", "internal/demo"}, "実行の管理は、画面と代役を知らない"},
+	{"internal/talk", []string{"internal/store", "internal/work", "internal/engine", "internal/server", "internal/demo"}, "会話を続ける仕組みは、仕事の記録を知らない"},
 	{"internal/harness", []string{"internal/store", "internal/work", "internal/engine", "internal/demo"}, "接続は、進め方を知らない"},
 }
 

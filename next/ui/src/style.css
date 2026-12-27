@@ -852,6 +852,7 @@ select.fit {
 }
 /* 「未確認」は失敗ではないので、赤にしない。 */
 .status.unknown,
+.status.found,
 .status.waiting {
   background: #f5ecd2;
   color: #725213;
@@ -1070,4 +1071,33 @@ summary {
   .home .inbox {
     display: none;
   }
+}
+.threads {
+  overflow: auto;
+}
+.threads button {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  border-color: transparent transparent var(--edge);
+  border-radius: 0;
+  box-shadow: none;
+}
+.threads button[aria-current] {
+  background: #fff5e7;
+}
+.threads b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.chat .ask {
+  margin-top: 0;
+}
+.chat .spread > .sub {
+  flex: 1;
 }

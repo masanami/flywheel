@@ -2,8 +2,9 @@
 """実際の CLI（claude -p / codex exec）の入出力の形をまねる代役。通信はしない。
 
 知らない引数を断り、呼ばれ方を STUB の置き場（実行ファイルの隣の calls.jsonl）に残す。
+会話を続ける形（claude の stream-json / codex app-server）では、発言を sessions/ に保存し、起動・発言・終了を talks.jsonl に残す。
 """
-import json, os, re, sys, time
+import json, os, re, subprocess, sys, threading, time
 
 me = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
@@ -30,6 +31,303 @@ def values(known, flags):
     return out, rest
 
 
+def talk_log(event, **more):
+    with open(os.path.join(home, "talks.jsonl"), "a") as f:
+        f.write(json.dumps({"cli": me, "event": event, "pid": os.getpid(), "cwd": os.getcwd(), **more}, ensure_ascii=False) + "\n")
+
+
+EARLY = re.compile(r"\[\[(すぐ落ちる|無言)\]\]")  # 発言を受け取ったと知らせる前に、終わるか黙る
+
+
+class Memory:
+    """ハーネスが持つ会話の記憶。同じ識別子で開いたときだけ、前の発言を思い出せる。"""
+
+    def __init__(self, session):
+        self.session, self.path = session, os.path.join(home, "sessions", session + ".json")
+        self.heard = json.load(open(self.path)) if os.path.exists(self.path) else []
+
+    def hear(self, prompt):
+        said = prompt.split("## 利用者の相談\n\n")[-1]
+        self.heard.append(said)
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "w") as f:
+            json.dump(self.heard, f)
+        talk_log("say", session=self.session, text=said, prompt=prompt)  # 試験はこれを見て止めるので、覚えてから残す
+        if "[[無言]]" in said:
+            time.sleep(30)
+        if "[[落ちる]]" in said or EARLY.search(said):
+            sys.exit("stub: crashed")
+        if "[[居座る]]" in said:  # 入力が閉じても働き続ける
+            for _ in range(200):
+                time.sleep(0.05)
+                talk_log("work")
+        if "[[働く]]" in said:
+            for _ in range(15):
+                time.sleep(0.1)
+                talk_log("work")
+        if "[[遅い]]" in said:
+            time.sleep(2.5)
+        return said
+
+    def reply(self, more=""):
+        return {"reply": "条件: %s / 発言 %d 件%s" % (self.heard[0], len(self.heard), more)}
+
+
+def hook(name):
+    """試験が実行ファイルの隣に置いた、ふるまいを変える指定。"""
+    path = os.path.join(home, name)
+    return open(path).read() if os.path.exists(path) else ""
+
+
+def strayed(resume):
+    """stray に識別子があれば、再開を頼まれた会話ではなく、その会話を開く。"""
+    return resume and (hook("stray") or resume)
+
+
+def noisy():
+    """会話を開く返事をせずに、関係のない出力を続ける。"""
+    def run():
+        while True:
+            put({"type": "system", "subtype": "status", "method": "warning", "params": {}})
+            time.sleep(0.05)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def put(o):
+    print(json.dumps(o, ensure_ascii=False), flush=True)
+
+
+ASK = {"question": "どちらにしますか？", "options": [{"label": "甲", "description": "早い"}, {"label": "乙", "description": "確実"}]}
+
+
+def replied():
+    """質問への答え。答えが来ないまま入力が閉じたら、少し働いてから終わる。"""
+    line = sys.stdin.readline()
+    if not line:
+        for _ in range(10):
+            time.sleep(0.1)
+            talk_log("work")
+        sys.exit("stub: closed")
+    return line
+
+
+def withdraw(cancel):
+    """[[取り下げ]]: 隣に withdraw があれば、答えを待たずに質問を取り下げ、1 秒働いてから応える。"""
+    while not os.path.exists(os.path.join(home, "withdraw")):
+        time.sleep(0.02)
+    put(cancel)
+    for _ in range(10):
+        time.sleep(0.1)
+        talk_log("work")
+
+
+def claude_talk():
+    opt, _ = values({"--input-format", "--output-format", "--settings", "--setting-sources", "--permission-prompts", "--permission-prompt-tool", "--permission-mode",
+                     "--tools", "--model", "--effort", "--json-schema", "--resume", "--session-id"}, {"-p", "--strict-mcp-config", "--verbose"})
+    settings = json.load(open(opt["--settings"][0]))
+    assert settings["sandbox"]["enabled"] and settings["disableAllHooks"] and "Edit" not in opt["--tools"][0] and "Write" not in opt["--tools"][0], opt
+    assert os.path.realpath(os.getcwd()) in settings["sandbox"]["filesystem"]["denyWrite"], settings
+    resume = (opt.get("--resume") or [None])[0]
+    m = Memory(strayed(resume) or opt["--session-id"][0])
+    talk_log("launch", resume=resume, session=m.session, model=opt["--model"][0], env=sorted(os.environ))
+    if resume and not m.heard:
+        put({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": resume, "errors": ["No conversation found with session ID: " + resume]})
+        sys.exit("No conversation found with session ID: " + resume)
+    cost, late = 0, None
+    def asks(tool):
+        put({"type": "control_request", "request_id": "early", "request": {"subtype": "can_use_tool", "tool_name": tool, "input": {"questions": [ASK]}}})
+
+    def told(id, sid):
+        put({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": {"sections": [{"title": "Session", "rows": [{"label": "Session ID", "value": sid}]}]}}})
+
+    for line in iter(sys.stdin.readline, ""):
+        o = json.loads(line)
+        if o["type"] == "control_response":  # 渡す前や合間の質問に、答えが届いた
+            talk_log("answered")
+            continue
+        if o["type"] == "control_request" and o["request"]["subtype"] == "get_status":
+            how = hook("status")
+            if how in ("", "wrong"):  # wrong は、頼まれた会話を開いたと誤って答える
+                told(o["request_id"], resume if how else m.session)
+            elif how.startswith("late"):  # 先に init で頼まれた会話だと知らせ、応えた後で、別の会話だと分かるか、尋ねる
+                put({"type": "system", "subtype": "init", "session_id": resume})
+                late = o["request_id"]
+            elif how in ("AskUserQuestion", "Write"):  # 識別子を答える前に、質問か許可を求める
+                asks(how)
+                time.sleep(0.3)
+                told(o["request_id"], m.session)
+            elif how == "noisy":
+                noisy()
+            elif how == "unsupported":
+                put({"type": "control_response", "response": {"subtype": "error", "request_id": o["request_id"], "error": "Unsupported control request subtype: get_status"}})
+            continue
+        assert o["type"] == "user", o
+        if EARLY.search(o["message"]["content"]):
+            m.hear(o["message"]["content"])
+        put({"type": "system", "subtype": "init", "session_id": m.session})
+        said, more = m.hear(o["message"]["content"]), ""
+        if "[[許可]]" in said:
+            put({"type": "control_request", "request_id": "q0", "request": {"subtype": "can_use_tool", "tool_name": "Write", "input": {"file_path": "/x"}}})
+            more += " / 許可 " + json.loads(sys.stdin.readline())["response"]["response"]["behavior"]
+        if "[[確認]]" in said:
+            put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [dict(ASK, multiSelect=False)]}}})
+            r = json.loads(replied())["response"]["response"]
+            more += " / 答え " + (r["updatedInput"]["answers"][ASK["question"]] if r["behavior"] == "allow" else "なし")
+        if "[[取り下げ]]" in said:
+            put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [ASK]}}})
+            withdraw({"type": "control_cancel_request", "request_id": "q1"})
+        cost += 0.000004
+        put({"type": "assistant", "parent_tool_use_id": None, "message": {"model": opt["--model"][0]}})
+        put({"type": "result", "subtype": "success", "is_error": False, "session_id": m.session, "result": "", "structured_output": m.reply(more), "total_cost_usd": cost,
+             "usage": {"input_tokens": 100, "output_tokens": 20, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 1}})
+        if late:
+            while os.path.exists(os.path.join(home, "hold")):
+                time.sleep(0.02)
+            if how == "late-error":
+                put({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": "other", "errors": ["API Error: 529 overloaded"]})
+            elif how == "late-ask":
+                asks("AskUserQuestion")
+            elif how == "late-approval":
+                asks("Write")
+            elif how == "late-odd":  # ほかの項目の形が変わっても、識別子は読める
+                put({"type": "system", "subtype": "status", "session_id": "other", "message": "notice"})
+            else:
+                told(late, "other")
+            late = None
+    talk_log("exit", session=m.session)
+
+
+def codex_talk():
+    joined = " ".join(args)
+    for need in ('approval_policy="never"', 'sandbox_mode="read-only"', 'web_search="disabled"', "features.apps=false", "project_root_markers=[]"):
+        assert need in joined, args
+    m, total, n, late = None, 0, 0, ""
+
+    def asks(method, turn, id=901):
+        put({"id": id, "method": method, "params": {"threadId": m.session, "turnId": turn, "itemId": "i", "questions": [dict(ASK, id="k", isSecret=False)]}})
+
+    for line in iter(sys.stdin.readline, ""):
+        o = json.loads(line)
+        method, p = o.get("method"), o.get("params") or {}
+        answer = lambda r: put({"id": o["id"], "result": r})
+        if not method:  # 発言の外の質問に、答えか断りが届いた
+            talk_log("answered")
+        elif method == "initialize":
+            answer({"userAgent": "stub"})
+        elif method == "config/read":
+            if os.path.exists(os.path.join(home, "silent")):
+                pass
+            elif os.path.exists(os.path.join(home, "no-config-read")):
+                put({"id": o["id"], "error": {"code": -32601, "message": "unknown method"}})
+            else:
+                answer({"config": {"mcp_servers": {"mail": {"command": "x"}}}})
+        elif method in ("thread/start", "thread/resume"):
+            assert p["sandbox"] == "read-only" and p["approvalPolicy"] == "never", p
+            if os.path.exists(os.path.join(home, "broken")):
+                put({"id": o["id"], "error": {"code": -32603, "message": "boom"}})
+                continue
+            resume = p.get("threadId")
+            m = Memory(strayed(resume) or "thread-%d" % os.getpid())
+            talk_log("launch", resume=resume, session=m.session, model=p["model"], config=p.get("config"), env=sorted(os.environ))
+            while os.path.exists(os.path.join(home, "opening")):  # 会話を開く返事を遅らせる
+                time.sleep(0.02)
+            if resume and not m.heard:
+                put({"id": o["id"], "error": {"code": -32600, "message": "no rollout found for thread id " + resume}})
+                continue
+            how = resume and hook("status")
+            if how == "noisy":
+                noisy()
+            if how in ("noisy", "silent"):
+                continue
+            if how == "unsupported":
+                answer({"model": p["model"]})
+                continue
+            if how == "broken":
+                put({"id": o["id"], "error": {"code": -32603, "message": "boom"}})
+                continue
+            if how == "exit":
+                sys.exit("stub: exit")
+            if how and how.startswith("item/"):  # 識別子を答える前に、質問か許可を求める
+                asks(how, "old")
+                time.sleep(0.3)
+            late = how
+            answer({"thread": {"id": m.session}, "model": p["model"]})
+            if resume:
+                total = 180 * len(m.heard)
+                put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": "old", "tokenUsage": {"total": tokens(total)}}})
+        elif method == "turn/start":
+            n += 1
+            turn = {"id": "turn-%d" % n, "status": "inProgress"}
+            if EARLY.search(p["input"][0]["text"]):
+                m.hear(p["input"][0]["text"])
+            if "[[前の通知]]" in p["input"][0]["text"]:  # 発言への返事より先に、前のターンの知らせがもう一度届く
+                old = {"id": "turn-%d" % (n - 1), "status": "completed", "items": [{"type": "agentMessage", "text": json.dumps({"reply": "前の応答", "draft": None})}]}
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": dict(old, status="inProgress", items=[])}})
+                asks("item/tool/requestUserInput", old["id"], 900)  # いまの質問と同じ番号
+                put({"method": "turn/completed", "params": {"threadId": m.session, "turn": old}})
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": turn}})
+                time.sleep(0.3)
+            if "[[先着]]" in p["input"][0]["text"]:  # 完了が発言への返事より先に届き、その間に前のターンの知らせが混ざる
+                m.hear(p["input"][0]["text"])
+                total += 180
+                old = "turn-%d" % (n - 1)
+                put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": turn["id"], "tokenUsage": {"total": tokens(total)}}})
+                put({"method": "item/completed", "params": {"threadId": m.session, "turnId": turn["id"], "item": {"type": "agentMessage", "text": json.dumps(dict(m.reply(""), draft=None), ensure_ascii=False)}}})
+                put({"method": "turn/completed", "params": {"threadId": m.session, "turn": dict(turn, status="completed", items=[])}})
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": {"id": old, "status": "inProgress"}}})
+                asks("item/tool/requestUserInput", old, 900)
+                answer({"turn": turn})
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": {"id": old, "status": "inProgress"}}})
+                asks("item/commandExecution/requestApproval", old, 900)
+                continue
+            again = "[[再送]]" in p["input"][0]["text"]  # 同じ質問が、発言への返事の前、後、答えの後に届く
+            if again:
+                asks("item/tool/requestUserInput", turn["id"], 900)
+            answer({"turn": turn})
+            said, more = m.hear(p["input"][0]["text"]), ""
+            if "[[確認]]" in said:
+                put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "itemId": "i", "questions": [dict(ASK, id="k", isSecret=False)]}})
+                if "[[前の取り下げ]]" in said:  # 前の質問の取り下げが、同じ番号で、もう一度届く
+                    put({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})
+                got = json.loads(replied())["result"]["answers"]
+                more += " / 答え " + (got["k"]["answers"][0] if got else "なし")
+                if again:
+                    asks("item/tool/requestUserInput", turn["id"], 900)
+                    for _ in range(10):
+                        time.sleep(0.1)
+                        talk_log("work")
+            if "[[取り下げ]]" in said:
+                put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
+                withdraw({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})
+            if "[[古い質問]]" in said or "[[前の通知]]" in said:
+                if "[[古い質問]]" in said:  # いまの応答とは別の、前の応答からの質問
+                    asks("item/tool/requestUserInput", "old")
+                for _ in range(10):
+                    time.sleep(0.1)
+                    talk_log("work")
+            total += 180
+            put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": turn["id"], "tokenUsage": {"total": tokens(total)}}})
+            put({"method": "item/completed", "params": {"threadId": m.session, "turnId": turn["id"], "item": {"type": "agentMessage", "text": json.dumps(dict(m.reply(more), draft=None), ensure_ascii=False)}}})
+            put({"method": "turn/completed", "params": {"threadId": m.session, "turn": dict(turn, status="completed", items=[])}})
+            if late in ("late-ask", "late-approval"):
+                while os.path.exists(os.path.join(home, "hold")):
+                    time.sleep(0.02)
+                asks("item/tool/requestUserInput" if late == "late-ask" else "item/commandExecution/requestApproval", "unasked")  # 頼んでいないターン
+                late = ""
+    talk_log("exit", session=m and m.session)
+
+
+def tokens(n):
+    return {"totalTokens": n, "inputTokens": n * 5 // 6, "cachedInputTokens": n // 3, "cacheWriteInputTokens": 0, "outputTokens": n // 6}
+
+
+if "--input-format" in args:
+    claude_talk()
+    sys.exit()
+if args[:1] == ["app-server"]:
+    codex_talk()
+    sys.exit()
+
 if me == "claude":
     opt, rest = values({"--output-format", "--settings", "--setting-sources", "--permission-prompts", "--permission-mode", "--tools", "--model",
                         "--effort", "--json-schema", "--resume", "--session-id"}, {"-p", "--strict-mcp-config"})
@@ -49,16 +347,23 @@ else:
 
 prompt = sys.stdin.read()
 props = schema["properties"]
-role = "develop" if "choices" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
+role = "develop" if "choices" in props else "judge" if "calls" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
 os.chdir(cwd)
 with open(os.path.join(home, "calls.jsonl"), "a") as f:
     f.write(json.dumps({"cli": me, "role": role, "model": model, "resumed": resumed, "session": session, "prompt": prompt, "env": sorted(os.environ)}) + "\n")
 
-if role == "develop":
+if role == "develop" and hook("revert") and sum(json.loads(l)["role"] == "develop" for l in open(os.path.join(home, "calls.jsonl"))) == 3:
+    subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], check=True)  # 3 回目の提出で、最初の提出版に戻す
+    out = {"outcome": "submitted", "summary": "前の版に戻しました", "size": "M", "choices": [], "unconfirmed": []}
+elif role == "develop":
     src = open("limit.py").read()
     first = "[[手戻り]]" in prompt and "前回の提出への証拠" not in prompt
     open("limit.py", "w").write(re.sub(r"n >=? 1[01]", "n >= 11" if first else "n >= 10", src))
-    out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": []}
+    if hook("reviews.json") and "前回の提出への証拠" in prompt:  # 指摘を受けて、何かを直した
+        open("fixed.txt", "a").write("直した\n")
+    if "[[長い差分]]" in prompt:
+        open("big.txt", "w").write("長い行の内容\n" * 9000)
+    out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": json.loads(hook("unconfirmed.json") or "[]")}
 elif role == "accept":
     open("tests/t.py", "w").write("import sys,os\nsys.path.insert(0,os.environ['FLYWHEEL_TARGET'])\nfrom limit import allowed\n"
                                   "r=[allowed(9),allowed(10),allowed(11)]\nprint(r)\nsys.exit(0 if r==[False,True,True] else 1)\n")
@@ -75,8 +380,20 @@ elif role == "accept":
 elif role == "review":
     ok = "n >= 10" in open("limit.py").read()
     out = {"verdict": "pass" if ok else "fail", "summary": "確認しました", "findings": [], "unconfirmed": []}
+    # 隣の reviews.json に並べた報告を、呼ばれるたびに順に返す。
+    plan, n = json.loads(hook("reviews.json") or "[]"), sum(json.loads(l)["role"] == "review" for l in open(os.path.join(home, "calls.jsonl")))
+    out.update(plan[n - 1] if n <= len(plan) else {})
+elif role == "judge":
+    plan, n = json.loads(hook("judges.json") or "[]"), sum(json.loads(l)["role"] == "judge" for l in open(os.path.join(home, "calls.jsonl")))
+    out = {"summary": "決めました", "calls": plan[n - 1] if n <= len(plan) else []}
 else:
+    if "[[遅い]]" in prompt:
+        time.sleep(2.5)
     out = {"reply": "代役の応答", "summary": "", "conditions": [], "next": [], "issues": []}
+    if "conditions" in props:  # 隣の advice.json は照合の答え
+        while os.path.exists(os.path.join(home, "hold")):
+            time.sleep(0.02)
+        out.update(json.loads(hook("advice.json") or "{}"))
     out = {k: v for k, v in out.items() if k in props}
 
 if me == "claude":

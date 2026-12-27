@@ -68,6 +68,10 @@ type Action struct {
 	Kind     string `json:"kind"`
 	TargetID string `json:"targetId"`
 
+	// 受け付けた操作は、この形のまま再送と見比べる。後から足す項目は、使わないときに形を変えない。
+	ConversationID string `json:"conversationId,omitempty"` // 続ける会話。空なら、その話題の最後の会話。past:<種類>:<対象> は、会話を分ける前の相談の続き
+	New            bool   `json:"new,omitempty"`            // 新しい会話で始める
+
 	Settings *domain.Settings `json:"settings"`
 }
 
@@ -78,7 +82,9 @@ type Result struct {
 	RequestID  string `json:"requestId,omitempty"`
 	IssueID    string `json:"issueId,omitempty"`
 	DecisionID string `json:"decisionId,omitempty"`
-	Already    bool   `json:"already,omitempty"` // すでに同じ状態で、何も変えていない
+
+	ConversationID string `json:"conversationId,omitempty"`
+	Already        bool   `json:"already,omitempty"` // すでに同じ状態で、何も変えていない
 }
 
 type Service struct {
@@ -448,11 +454,14 @@ func Decline(t *store.Tx, r *domain.Request) error {
 	if err := store.Update(t, r); err != nil {
 		return err
 	}
-	open, err := OpenDecisions(t, r.ID)
+	all, err := store.Under[domain.Decision](t, r.ID)
 	if err != nil {
 		return err
 	}
-	for _, q := range open {
+	for _, q := range all {
+		if q.Status != domain.Open && q.Status != domain.Kept { // 後続候補も、見送った要求では採れなくなる
+			continue
+		}
 		if err := Void(t, q, "要求を見送りました"); err != nil {
 			return err
 		}
@@ -664,6 +673,48 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 	if text == "" || len(text) > 50_000 {
 		return Result{}, invalid("相談の内容を入力してください（長すぎるときは分けてください）")
 	}
+	m := &domain.Message{Role: "user", Text: text, Status: "pending", At: t.Now()}
+	if a.ConversationID != "" {
+		if a.New {
+			return Result{}, invalid("新しい会話には、続ける会話を指定できません")
+		}
+	}
+	if topic, ok := strings.CutPrefix(a.ConversationID, "past:"); ok {
+		// 会話を分ける前の相談の続き。引き継いだ会話があればそれを続け、無ければ引き継いで始める。
+		kind, target, _ := strings.Cut(topic, ":")
+		if (a.Kind != "" || a.TargetID != "") && (a.Kind != kind || a.TargetID != target) {
+			return Result{}, conflict("この会話は別の話題のものです")
+		}
+		past, err := store.Under[domain.Message](t, topic)
+		if err != nil {
+			return Result{}, err
+		}
+		old := false
+		for _, x := range past {
+			if x.ConversationID == "" {
+				old = true
+			} else if x.Carry { // 前の相談がすべて会話に入っていても、引き継いだ会話へつなぐ
+				m.ConversationID = x.ConversationID
+			}
+		}
+		if !old && m.ConversationID == "" {
+			return Result{}, &Error{404, a.ConversationID + " がありません"}
+		}
+		a.Kind, a.TargetID, m.Carry = kind, target, m.ConversationID == ""
+	} else if a.ConversationID != "" {
+		// 会話の話題は最初の発言で決まる。別の話題へは、指定が食い違ってもつながない。
+		first, err := store.Get[domain.Message](t, a.ConversationID)
+		if err != nil {
+			return Result{}, err
+		}
+		if first.ConversationID != first.ID {
+			return Result{}, invalid("%s は会話ではありません", a.ConversationID)
+		}
+		if (a.Kind != "" || a.TargetID != "") && (a.Kind != first.Kind || a.TargetID != first.TargetID) {
+			return Result{}, conflict("この会話は別の話題のものです")
+		}
+		a.Kind, a.TargetID, m.ConversationID = first.Kind, first.TargetID, first.ID
+	}
 	run := &domain.Run{Kind: domain.KindConsult, Status: domain.Running, Stage: domain.RoleAdvise, StartedAt: t.Now()}
 	var err error
 	switch a.Kind {
@@ -688,15 +739,31 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	m := &domain.Message{Kind: a.Kind, TargetID: a.TargetID, Role: "user", Text: text, Status: "pending", At: t.Now()}
+	m.Kind, m.TargetID = a.Kind, a.TargetID
+	if m.ConversationID == "" && !m.Carry && !a.New {
+		past, err := store.Under[domain.Message](t, a.Kind+":"+a.TargetID)
+		if err != nil {
+			return Result{}, err
+		}
+		for _, x := range past {
+			m.ConversationID = cmp.Or(x.ConversationID, m.ConversationID)
+		}
+		m.Carry = m.ConversationID == "" && len(past) > 0
+	}
 	if err := store.Insert(t, m); err != nil {
 		return Result{}, err
+	}
+	if m.ConversationID == "" {
+		m.ConversationID = m.ID // 新しい会話の ID は、最初の発言の ID
+		if err := store.Update(t, m); err != nil {
+			return Result{}, err
+		}
 	}
 	run.MessageID = m.ID
 	if err := store.Insert(t, run); err != nil {
 		return Result{}, err
 	}
-	return Result{ID: m.ID}, t.Emit(domain.Event{Kind: "consult.asked", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: text})
+	return Result{ID: m.ID, ConversationID: m.ConversationID}, t.Emit(domain.Event{Kind: "consult.asked", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: text})
 }
 
 // advise は、次の課題の提案（propose）か振り返り（retrospect）を頼む。結果は提案と文書で、仕事は始めない。

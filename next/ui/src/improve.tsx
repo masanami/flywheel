@@ -28,7 +28,7 @@ function Stats({ m }: { m: MethodStats }) {
         {m.mock ? "・試験用の代役による実績（実際の AI の参考になりません）" : ""}
       </p>
       <div className="metrics">
-        <Stat name="完了 / 着手" value={`${m.done} / ${m.runs} 件`} note={`${count(m.points)} pt`} />
+        <Stat name="完了 / 着手" value={`${m.done} / ${m.runs} 件`} note={`${count(m.points)} pt${m.accepted ? `・残存リスクを受け入れた完了 ${m.accepted} 件` : ""}`} />
         <Stat name="差し戻しなし" value={rate(m.firstPass, m.done)} note={`完了 ${m.done} 件のうち ${m.firstPass} 件`} />
         <Stat name="着手後の回答なし" value={rate(m.handsOff, m.done)} note={`完了 ${m.done} 件のうち ${m.handsOff} 件`} />
         <Stat name="所要時間の中央値" value={m.done ? span(m.lead) : "—"} note="着手から完了まで" />

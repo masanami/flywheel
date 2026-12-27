@@ -23,6 +23,7 @@ const (
 	stageWork    = "work"    // 開発と受入テストの作成
 	stageVerify  = "verify"  // 固定した版での受入テスト
 	stageReview  = "review"  // 別モデルのレビュー
+	stageJudge   = "judge"   // レビューの指摘を今回直すかの判断
 	stageRework  = "rework"  // 修正
 )
 
@@ -101,7 +102,7 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 		return e.rework(v, "提出版 "+short(r.Revision)+" が受入テストに合格しませんでした。\n"+after.Detail)
 	}
 	review := domain.Find(v.evidence, r, domain.EvidenceReview)
-	if review == nil {
+	if review == nil || (review.Verdict == domain.Unknown && v.retried(*review)) {
 		if r.Stage != stageReview {
 			return e.state(r.ID, domain.Running, stageReview, "", 0)
 		}
@@ -110,9 +111,12 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	}
 	switch review.Verdict {
 	case domain.Fail:
-		return e.rework(v, "提出版 "+short(r.Revision)+" の独立レビューで、直す必要がある指摘がありました。\n"+review.Summary+"\n"+review.Detail)
+		return e.rework(v, "提出版 "+short(r.Revision)+" の独立レビューで、直す必要がある指摘がありました。\n"+clip(review.Summary+"\n"+review.Detail, maxEvidence))
 	case domain.Unknown:
-		return e.stuck(v, domain.RoleReview, "独立レビューで合否を決められませんでした", review.Summary+"\n"+review.Detail, nil)
+		return e.stuck(v, domain.RoleReview, "独立レビューで合否を決められませんでした", review.Summary+"\n"+review.Detail+reports(review.Findings), nil)
+	}
+	if !domain.Judged(v.evidence, r, *review) && !domain.RiskAccepted(v.facts()) {
+		return e.judge(ctx, v, *review)
 	}
 	return e.complete(v)
 }
@@ -308,7 +312,7 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 	dir := e.path("work", v.run.ID, "develop")
 	commit, _, err := e.Git.CommitAll(ctx, dir, v.issue.Title)
 	if err != nil {
-		return e.rework(v, "提出版を固定できませんでした。作業場所を直してください。\n"+err.Error())
+		return e.rework(v, "提出版を固定できませんでした。作業場所を直してください。\n"+clip(err.Error(), maxEvidence))
 	}
 	ref := fmt.Sprintf("flywheel/%s/%s-%d", v.issue.ID, v.run.ID, a.Round+1)
 	if err := e.Git.Import(ctx, mirror, dir, commit, ref); err != nil {
@@ -383,7 +387,10 @@ func (e *Engine) askPaths(v *view, hits []string) error {
 	})
 }
 
+const maxEvidence = 60_000 // 道具の出力など、要点が先頭にある証拠の長さ
+
 // rework は、失敗の証拠を開発担当に返す。決めた回数を超えたら、続ける前に人に確かめる。
+// 証拠は省かずに渡す。今回直す指摘が途中で切れると、依頼していない修正の回数だけが減る。
 func (e *Engine) rework(v *view, evidence string) error {
 	revision, round := v.run.Revision, v.run.Round
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
@@ -393,13 +400,27 @@ func (e *Engine) rework(v *view, evidence string) error {
 		}
 		r.Rework++
 		r.Round++
-		r.Feedback = clip(evidence, 12_000)
+		// テストの再作成で提出時の回に戻った後は、それ以降に受けた質問や行き詰まりを再利用しない。
+		for _, a := range v.attempts {
+			if a.Role == domain.RoleDevelop {
+				r.Round = max(r.Round, a.Round+1)
+			}
+		}
+		r.Feedback = evidence
 		if err := t.Emit(domain.Event{Kind: "run.rework", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: firstLine(evidence)}); err != nil {
 			return false, err
 		}
 		if r.Rework-r.ReworkFloor > v.method.Rework {
-			return true, askStuck(t, v, domain.RoleDevelop, fmt.Sprintf("%d 回直しても検証に合格しません", r.Rework-1), evidence,
-				[]domain.Option{{ID: "retest", Label: "受入テストを作り直す", Effect: "提出版はそのままにして、テストの方を作り直して確かめます。"}})
+			title := fmt.Sprintf("%d 回直しても検証に合格しません", r.Rework-1)
+			extra := []domain.Option{{ID: "retest", Label: "受入テストを作り直す", Effect: "提出版はそのままにして、テストの方を作り直して確かめます。"}}
+			if round == r.Submitted-1 { // 戻すのは、いまの提出版の問題。提出を固定できなかったときは、前の版の受け入れを尋ねない
+				risks, blocks := domain.ResidualRisks(v.facts())
+				if len(blocks) == 0 {
+					return true, askRisk(t, v, risks, extra)
+				}
+				title += "。この提出版は、残存リスクを受け入れて完了にはできません（" + clip(strings.Join(blocks, "、"), 1500) + "）"
+			}
+			return true, askStuck(t, v, domain.RoleDevelop, title, evidence, extra)
 		}
 		return true, nil
 	})
@@ -430,35 +451,62 @@ func (e *Engine) redoSuite(v *view, note string) error {
 func (e *Engine) complete(v *view) error {
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
-		var dev, review domain.Attempt
-		for _, a := range v.attempts {
-			if a.Role == domain.RoleDevelop && a.Status == domain.AttemptOK && a.Round == r.Submitted-1 {
-				dev = a
-			}
-			if ev := domain.Find(v.evidence, *r, domain.EvidenceReview); ev != nil && ev.AttemptID == a.ID {
-				review = a
-			}
-		}
-		if missing := domain.Missing(domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: *r, Developer: dev, Evidence: v.evidence, Open: v.open}); len(missing) > 0 {
+		if missing := domain.Missing(v.facts()); len(missing) > 0 {
 			return true, askStuck(t, v, "", "完了に必要なものが揃っていません", "足りないもの: "+strings.Join(missing, "、"), nil)
 		}
-		var out reviewOut
-		if err := json.Unmarshal(review.Output, &out); err != nil {
+		developer, reviewer, err := v.unconfirmed()
+		if err != nil {
 			return false, err
 		}
-		for _, u := range clean(out.Unconfirmed) {
-			if !slices.Contains(r.Unconfirmed, u) {
-				r.Unconfirmed = append(r.Unconfirmed, u)
-			}
-		}
+		r.Unconfirmed = clean(append(developer, reviewer...))
 		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
 		i := &v.issue
 		i.Status, i.Revision, i.Wait, i.EndedAt = domain.Done, r.Revision, "", t.Now()
+		if review := domain.Find(v.evidence, *r, domain.EvidenceReview); !domain.Judged(v.evidence, *r, *review) {
+			i.Accepted = r.Accepted // 指摘が片付いた通常の完了と区別する
+		}
 		if err := store.Update(t, i); err != nil {
 			return false, err
 		}
+		// 課題を終えてから残す。候補を採ったこの課題でまた後回しにした指摘は、採った候補と重なるとみなさず、新しい候補にする。
+		kept, err := keepFindings(t, v)
+		if err != nil {
+			return false, err
+		}
+		for _, d := range kept {
+			if err := t.Emit(domain.Event{Kind: "finding.kept", Actor: "sv", RequestID: r.RequestID, IssueID: i.ID, RunID: r.ID, Text: d.Proposal.Title}); err != nil {
+				return false, err
+			}
+		}
+		if a := i.Accepted; a != nil {
+			if err := t.Emit(domain.Event{Kind: "issue.risk_accepted", Actor: a.By, RequestID: r.RequestID, IssueID: i.ID, RunID: r.ID,
+				Text: fmt.Sprintf("%s（提出版 %s、指摘 %d 件、判断 %s）", i.Title, short(a.Revision), len(a.Risks), a.Decision)}); err != nil {
+				return false, err
+			}
+		}
 		return true, t.Emit(domain.Event{Kind: "issue.done", RequestID: r.RequestID, IssueID: i.ID, RunID: r.ID, Text: i.Title})
 	})
+}
+
+// facts は、完了にしてよいかを決める事実。
+func (v *view) facts() domain.CompletionFacts {
+	return domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Developer: domain.DeveloperOf(v.run, v.attempts), Evidence: v.evidence, Open: v.open}
+}
+
+// unconfirmed は、提出版について確かめられなかったと、開発担当とレビュー担当がそれぞれ報告したこと。
+func (v *view) unconfirmed() (developer, reviewer []string, err error) {
+	ev := domain.Find(v.evidence, v.run, domain.EvidenceReview)
+	for _, a := range v.attempts {
+		if ev == nil || a.ID != ev.AttemptID {
+			continue
+		}
+		var o reviewOut
+		if err := json.Unmarshal(a.Output, &o); err != nil {
+			return nil, nil, err
+		}
+		reviewer = clean(o.Unconfirmed)
+	}
+	return clean(v.run.Unconfirmed), reviewer, nil
 }
 
 func clean(list []string) []string {

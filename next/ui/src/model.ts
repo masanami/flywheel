@@ -25,6 +25,15 @@ export type Request = {
   assess: boolean;
   createdAt: number;
 };
+// 残存リスクを受け入れて完了した記録。
+export type Acceptance = {
+  decision: string;
+  revision: string;
+  risks: { id: string; title: string; where: string; condition: string; impact: string; now?: string; reason: string; by: string; view?: string }[];
+  by: string;
+  note?: string;
+  at: number;
+};
 export type Issue = {
   id: string;
   requestId: string;
@@ -41,6 +50,7 @@ export type Issue = {
   revision: string;
   wait: string;
   merged: boolean;
+  accepted?: Acceptance;
 };
 export type UsageT = {
   tokens: number | null;
@@ -56,6 +66,7 @@ export type Run = {
   requestId: string;
   issueId: string;
   candidateId?: string;
+  messageId?: string;
   status: string;
   stage: string;
   method: string;
@@ -94,7 +105,9 @@ export type Decision = {
   proposal?: { title: string; body: string; acceptance: string; size: string; why: string };
   paths?: string[];
   revision: string;
-  status: string;
+  findingKey?: string; // レビューの指摘から残した後続候補
+  adopted?: string; // 採用して作った課題
+  status: string; // open|answered|cancelled|kept（後続候補。答えなくても何も待たせない）
   answer: string;
   note: string;
   voidReason?: string;
@@ -110,7 +123,31 @@ export type Message = {
   text: string;
   draft?: Draft;
   status: string;
+  cause?: string;
+  reason?: string;
+  conversationId?: string;
+  answer?: boolean; // 質問への答え
+  carry?: boolean; // 会話を分ける前の相談を引き継いで始めた、最初の発言
   at: number;
+};
+export type Question = { key: string; text: string; options: { label: string; description: string }[]; multi: boolean };
+export type Ask = { id: string; questions: Question[] };
+export type Conversation = {
+  id: string;
+  kind: string;
+  targetId: string;
+  title: string;
+  count: number;
+  pending: boolean;
+  past: boolean; // 会話を分ける前の相談。読み返すだけ
+  at: number;
+  harness: string;
+  sessionId: string;
+  launches: number;
+  alive: boolean;
+  lost: string;
+  wait: string;
+  ask: Ask | null;
 };
 export type Draft = { title: string; body: string };
 export type Settings = {
@@ -147,6 +184,7 @@ export type MethodStats = {
   mock: boolean;
   runs: number;
   done: number;
+  accepted: number; // 完了のうち、残存リスクを受け入れたもの
   ended: number;
   firstPass: number;
   handsOff: number;
@@ -164,6 +202,7 @@ export type Home = {
   headline: string;
   outlook: string;
   completed: string[];
+  accepted: number;
   remaining: { size: string; points: number; todo: number; running: number; done: number }[];
   left: number;
   todo: number;
@@ -185,6 +224,7 @@ export type State = {
   events: EventT[];
   candidates: Candidate[];
   messages: Message[];
+  conversations: Conversation[]; // 新しい順
   settings: Settings;
   home: Home;
   improve: MethodStats[];
@@ -214,6 +254,20 @@ export type Setup = {
   fleet: string;
   confined: boolean;
 };
+export type Finding = {
+  id?: string;
+  title: string;
+  where: string;
+  condition?: string;
+  impact?: string;
+  basis?: string;
+  acceptance?: string;
+  touches?: string[];
+  state?: string;
+  now?: string;
+  severity?: string; // severity と detail は、レビュー担当が重大判定をしていた頃の記録にだけある
+  detail?: string;
+};
 export type RunDetail = {
   run: Run;
   attempts: {
@@ -240,7 +294,9 @@ export type RunDetail = {
     verdict: string;
     summary: string;
     detail: string;
-    findings?: { severity: string; title: string; detail: string; where: string }[];
+    findings?: Finding[]; // この版に残る指摘
+    checks?: { id: string; title?: string; state: string; basis: string }[]; // 前の版の指摘を確かめた結果
+    calls?: { id: string; title: string; reason: string; remaining?: string; by: string; outcome: string; why?: string }[]; // 指摘への対応の判断
     model?: string;
     unconfined?: boolean;
     at: number;
@@ -250,7 +306,7 @@ export type RunDetail = {
   tests: { name: string; body: string }[];
   fetch: string;
 };
-export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; already?: boolean };
+export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
 export type Ctx = { s: State; send: Send; busy: boolean; consult: (t: Target) => void };
@@ -265,25 +321,26 @@ const store = (() => {
     return null; // 保存できない環境では、開いている間だけ覚える
   }
 })();
-let key = "";
 
-// 起動時の URL の # にある鍵を受け取り、履歴に残らないように消す。
-export function takeKey() {
+// 使う接続の鍵。鍵はワークスペースごとに違う。URL の # にあれば受け取り、履歴に残らないように消す。
+export function takeKey(now = "") {
   const h = location.hash.slice(1);
-  if (/^[A-Za-z0-9_-]{32,}$/.test(h)) {
-    key = h;
-    store?.setItem(KEY, h);
-    history.replaceState(null, "", "#home");
-  } else key = store?.getItem(KEY) || "";
+  if (!/^[A-Za-z0-9_-]{32,}$/.test(h)) return store?.getItem(KEY) || now;
+  store?.setItem(KEY, h);
+  history.replaceState(null, "", "#home");
+  return h;
 }
 
-export async function call<T>(path: string, body?: unknown, tag?: string): Promise<{ value: T | null; tag: string }> {
+export async function call<T>(key: string, path: string, body?: unknown, tag?: string): Promise<{ value: T | null; tag: string }> {
   const headers: Record<string, string> = { Authorization: `Bearer ${key}` };
   if (body) headers["Content-Type"] = "application/json";
   if (tag) headers["If-None-Match"] = tag;
   const r = await fetch(path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 304) return { value: null, tag: tag || "" };
-  const v = await r.json().catch(() => ({}));
+  const v = await r.json().catch(() => {
+    if (r.ok) throw new Error("応答を最後まで受け取れませんでした"); // 受け付けられたかは、同じ鍵で送り直せば分かる
+    return {};
+  });
   if (r.status === 401) throw new Denied(v.error);
   if (!r.ok) throw new Error(v.error || `操作に失敗しました（${r.status}）`);
   return { value: v as T, tag: r.headers.get("ETag") || "" };

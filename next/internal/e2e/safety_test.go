@@ -256,7 +256,9 @@ func TestRealHarnessPath(t *testing.T) {
 	}
 	// 相談も、実際の経路で読むだけの依頼になる。
 	a.do(h{"action": "consult", "kind": "", "text": "いまの状況は？"})
-	a.until("相談の返事", func(s state) bool { return len(s.Messages) == 2 && s.Messages[1].Text == "代役の応答" })
+	a.until("相談の返事", func(s state) bool {
+		return len(s.Messages) == 2 && s.Messages[1].Text == "条件: いまの状況は？ / 発言 1 件"
+	})
 }
 
 // 開発と検証の担当を入れ替えた方法でも、同じ証拠が揃うまで進む。始めた後に方法を変えても、進行中の版は変わらない。

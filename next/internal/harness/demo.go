@@ -28,12 +28,16 @@ func (Demo) Spec(req Request) (attempt.Spec, error) {
 	if err := os.WriteFile(task, req.Task, 0o600); err != nil {
 		return attempt.Spec{}, err
 	}
-	env := append([]string{}, req.Env...)
+	return attempt.Spec{AttemptID: req.AttemptID, Env: demoEnv(req.Env), StdinFile: task, TimeoutS: req.TimeoutS,
+		Commands: []attempt.Command{{Label: "demo", Argv: []string{exe, "__demo-ai"}, Dir: req.WorkDir}}}, nil
+}
+
+func demoEnv(env []string) []string {
+	env = append([]string{}, env...)
 	if d := os.Getenv("FLYWHEEL_DEMO_DELAY_MS"); d != "" {
 		env = append(env, "FLYWHEEL_DEMO_DELAY_MS="+d)
 	}
-	return attempt.Spec{AttemptID: req.AttemptID, Env: env, StdinFile: task, TimeoutS: req.TimeoutS,
-		Commands: []attempt.Command{{Label: "demo", Argv: []string{exe, "__demo-ai"}, Dir: req.WorkDir}}}, nil
+	return env
 }
 
 func (Demo) Parse(req Request, res attempt.Result) Outcome {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { measured, money, rate, span } from "./format.ts";
+import { label, measured, money, rate, span, verdict } from "./format.ts";
 
 test("未計測・ゼロ・微小な額を区別する", () => {
   expect(money(null)).toBe("未計測");
@@ -42,4 +42,11 @@ test.each([
   [3600000, "1時間"],
 ])("0.0秒に丸まらない所要時間 %i ミリ秒は %s と表示する", (ms, text) => {
   expect(span(ms)).toBe(text);
+});
+
+test("指摘への判断を、検査の合否と同じ言葉で示さない", () => {
+  expect(verdict("review", "fail")).toBeUndefined();
+  expect(verdict("judge", "fail")).toBe("今回直す指摘あり");
+  expect(label("found")).toBe("指摘あり");
+  expect(label("kept")).toBe("後続候補");
 });

@@ -119,7 +119,7 @@ func goModCache() string {
 func SecretPaths(private string) []string {
 	var out []string
 	if private != "" {
-		for _, n := range []string{"token", "flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "attempts"} {
+		for _, n := range []string{"token", "flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "attempts", "chats"} {
 			out = append(out, filepath.Join(private, n))
 		}
 	}

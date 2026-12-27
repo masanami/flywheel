@@ -71,6 +71,17 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 		return Result{}, err
 	}
 	out := Result{ID: d.ID, RequestID: d.RequestID, IssueID: d.IssueID, DecisionID: d.ID}
+	if a.Answer == "retest" && d.Status == domain.Open && d.RunID != "" {
+		run, err := store.Get[domain.Run](t, d.RunID)
+		if err != nil {
+			return Result{}, err
+		}
+		evidence, err := store.Under[domain.Evidence](t, d.RunID)
+		if err != nil {
+			return Result{}, err
+		}
+		*d = domain.WithRetest(*d, *run, evidence)
+	}
 	again, err := domain.CheckAnswer(*d, *r, a.Answer)
 	if err == domain.ErrOption {
 		return Result{}, invalid("%s", err)
@@ -79,6 +90,9 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 	}
 	if again {
 		out.Already = true
+		if d.Adopted != "" {
+			out.IssueID = d.Adopted // 採ったときと同じ課題を返す。元の課題との関連は判断の記録に残る
+		}
 		return out, nil
 	}
 	d.Status, d.Answer, d.Note, d.EndedAt = domain.Answered, a.Answer, strings.TrimSpace(a.Note), t.Now()
@@ -127,13 +141,21 @@ func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decis
 		return err
 	}
 	p := d.Proposal
-	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv",
+	var deps []string
+	if d.FindingKey != "" {
+		deps = []string{d.IssueID} // 指摘は、その課題の成果の中にある
+	}
+	body := p.Body
+	if d.Note != "" { // 課題に入れて、開発・受入テスト・レビューの全員に同じ条件を伝える
+		body += "\n\n採用したときの利用者の補足:\n" + d.Note
+	}
+	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv", DependsOn: deps,
 		Approved: r.Delegation.Version}) // 提案の承認は、その課題への着手の許可を兼ねる
 	if err != nil {
 		return err
 	}
-	out.IssueID = i.ID
-	return nil
+	out.IssueID, d.Adopted = i.ID, i.ID
+	return store.Update(t, d)
 }
 
 // answerRequest は、課題の無い判断（計画や達成の照合の行き詰まり）への回答。
@@ -185,17 +207,39 @@ func liftLimit(t *store.Tx, r *domain.Request) error {
 
 // answerRun は、止まっていた実行を続けられるようにする。続きは engine が進める。
 func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) error {
+	before, err := store.Get[domain.Run](t, d.RunID)
+	if err != nil {
+		return err
+	}
 	run, err := release(t, d.RunID)
 	if err != nil {
 		return err
+	}
+	if d.Kind == domain.AskFinding {
+		run.ReworkFloor = before.ReworkFloor // 指摘を 1 件決めただけなので、自動で直す回数は数え直さない
+		if err := answerFinding(t, d); err != nil {
+			return err
+		}
+	}
+	if d.Answer == domain.AnswerAccept {
+		run.ReworkFloor = before.ReworkFloor // 直し続けることは認めていない
+		return acceptRisk(t, r, d, run)
 	}
 	if d.Kind == domain.AskLimit {
 		if err := liftLimit(t, r); err != nil {
 			return err
 		}
 	}
+	if (d.Kind == domain.AskStuck || d.Kind == domain.AskQuestion) && d.Answer == "retest" {
+		run.SuiteRound++
+		run.SuiteNote = strings.TrimSpace("受入テストの前提を確認し、受入条件を緩めずに作り直してください。\n" + d.Note)
+		run.Round = max(0, run.Submitted-1)
+		return store.Update(t, run)
+	}
 	note := d.Note
 	switch d.Kind {
+	case domain.AskFinding:
+		note = "" // 判断の証拠に残し、直すなら指摘と一緒に担当へ返す
 	case domain.AskQuestion:
 		note = fmt.Sprintf("問い: %s\n回答: %s", d.Question, domain.OptionLabel(*d, d.Answer))
 		if d.Note != "" {
@@ -209,16 +253,8 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 			run.Feedback = "次のファイルは変更を認められませんでした。開始版の内容に戻し、触れずに受入条件を満たしてください: " + strings.Join(d.Paths, "、")
 		}
 	case domain.AskStuck:
-		switch d.Answer {
-		case "retest": // 提出版はそのままで、受入テストを作り直す
-			run.SuiteRound++
-			run.SuiteNote = strings.TrimSpace("前の受入テストを作り直すよう依頼がありました。\n" + d.Note)
-			run.Round = max(0, run.Submitted-1)
-			note = ""
-		case "preserve":
-			if run.Suite != nil {
-				run.Suite.Expect = "preserve"
-			}
+		if d.Answer == "preserve" && run.Suite != nil {
+			run.Suite.Expect = "preserve"
 		}
 	}
 	if note != "" {

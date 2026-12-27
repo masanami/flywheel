@@ -21,6 +21,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/method"
 	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/store"
+	"github.com/masanami/flywheel/next/internal/talk"
 	"github.com/masanami/flywheel/next/internal/work"
 )
 
@@ -35,6 +36,8 @@ type Engine struct {
 	Dir     string // ワークスペースの保存先
 	Exe     string // 見張りとして起動する、この実行ファイル
 	Demo    bool
+	// ChatIdle は、応答の後に次の発言が無い会話を休止するまでの時間。0 なら talk.Idle。
+	ChatIdle time.Duration
 	// Harness は、名前ごとの起動の設定。無い名前は使えない。
 	Harness map[string]harness.Config
 	Log     *slog.Logger
@@ -51,9 +54,12 @@ type Engine struct {
 func (e *Engine) path(p ...string) string { return filepath.Join(append([]string{e.Dir}, p...)...) }
 
 // Run は ctx が終わるまで仕事を進める。起動した AI や検査のプロセスは、ここが終わっても動き続ける。
+// 会話のプロセスだけは、応答を終えてから休止する。次の発言で続きから開ける。
 func (e *Engine) Run(ctx context.Context) {
 	e.booted = time.Now()
 	e.busy, e.wake = map[string]bool{}, make(chan struct{}, 1)
+	e.eachChat(func(dir string) error { return errors.Join(talk.Stay(dir), talk.Use(dir, e.Machine.Home())) })
+	defer e.eachChat(talk.Quit)
 	defer e.wg.Wait()
 	for {
 		changed := e.Store.Changed()
@@ -155,6 +161,8 @@ func (e *Engine) step(ctx context.Context, id string) error {
 		return e.develop(ctx, v)
 	case domain.KindRelease:
 		return e.release(ctx, v)
+	case domain.KindConsult:
+		return e.consult(ctx, v)
 	}
 	return e.advise(ctx, v)
 }
@@ -192,6 +200,8 @@ type view struct {
 	evidence []domain.Evidence
 	open     []domain.Decision
 	spent    []domain.Attempt // 要求全体の試行（上限の照合に使う）
+	message  domain.Message   // 相談の発言
+	first    domain.Message   // その会話の最初の発言
 }
 
 func (e *Engine) load(id string) (*view, error) {
@@ -237,6 +247,17 @@ func (v *view) read(t *store.Tx, id string) error {
 			return err
 		}
 		v.issue = *i
+	}
+	if v.run.Kind == domain.KindConsult {
+		m, err := store.Get[domain.Message](t, v.run.MessageID)
+		if err != nil {
+			return err
+		}
+		v.message = *m
+		if m, err = store.Get[domain.Message](t, m.Thread()); err != nil {
+			return err
+		}
+		v.first = *m
 	}
 	if v.run.MethodVersion != "" {
 		m, err := store.Get[domain.Method](t, v.run.MethodVersion)

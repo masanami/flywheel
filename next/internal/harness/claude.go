@@ -1,12 +1,14 @@
 package harness
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/masanami/flywheel/next/internal/attempt"
 )
@@ -18,25 +20,44 @@ func (Claude) Name() string               { return "claude" }
 func (Claude) Available(cfg Config) error { return available("claude", cfg) }
 
 func (Claude) Spec(req Request) (attempt.Spec, error) {
-	exe, err := executable("claude", req.Config)
-	if err != nil {
-		return attempt.Spec{}, err
-	}
 	prompt, err := writePrompt(req)
 	if err != nil {
 		return attempt.Spec{}, err
 	}
-	settings := filepath.Join(req.Dir, settingsFile)
-	b, err := json.MarshalIndent(claudeSettings(req), "", " ")
+	argv, err := claudeArgs(req, false)
 	if err != nil {
 		return attempt.Spec{}, err
 	}
-	if err := os.WriteFile(settings, b, 0o600); err != nil {
-		return attempt.Spec{}, err
+	return attempt.Spec{
+		AttemptID: req.AttemptID, Env: claudeEnv(req.Env), StdinFile: prompt, TimeoutS: req.TimeoutS,
+		Commands: []attempt.Command{{Label: "claude", Argv: argv, Dir: req.WorkDir}},
+	}, nil
+}
+
+// claudeEnv は、並列の試行の途中で実行ファイルを入れ替えさせない。
+func claudeEnv(env []string) []string { return append(slices.Clone(env), "DISABLE_AUTOUPDATER=1") }
+
+// claudeArgs は起動の引数を作り、設定を req.Dir に書く。talk なら、起動したまま標準入力から発言を受ける形にする。
+func claudeArgs(req Request, talk bool) ([]string, error) {
+	exe, err := executable("claude", req.Config)
+	if err != nil {
+		return nil, err
 	}
-	argv := []string{exe, "-p", "--output-format", "json",
-		"--settings", settings, "--setting-sources", "project", "--strict-mcp-config",
-		"--permission-prompts", "none"}
+	settings := filepath.Join(req.Dir, settingsFile)
+	b, err := json.MarshalIndent(claudeSettings(req), "", " ")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(settings, b, 0o600); err != nil {
+		return nil, err
+	}
+	argv := []string{exe, "-p"}
+	if talk {
+		argv = append(argv, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
+	} else {
+		argv = append(argv, "--output-format", "json", "--permission-prompts", "none")
+	}
+	argv = append(argv, "--settings", settings, "--setting-sources", "project", "--strict-mcp-config")
 	mode, tools := "dontAsk", "" // 答える人がいないので、許していない操作は拒否にする
 	switch req.Access {
 	case "none":
@@ -45,11 +66,15 @@ func (Claude) Spec(req Request) (attempt.Spec, error) {
 		if req.Config.Sandbox {
 			tools += ",Bash" // 書き込みはサンドボックスの denyWrite が止める。サンドボックスが無ければ止められないので渡さない
 		}
+		if talk {
+			// dontAsk は利用者への質問も断るので使わない。質問のほかの確認は claudeTalk がすべて断り、許す操作は変わらない。
+			mode, tools = "manual", tools+","+questionTool
+		}
 	case "write":
 		// 内部の分担や計画の道具はハーネスの既定に任せる。通信と書き込みの範囲はサンドボックスと許可の設定で限る。
 		mode, tools = "acceptEdits", "default"
 	default:
-		return attempt.Spec{}, fmt.Errorf("access %q は使えません", req.Access)
+		return nil, fmt.Errorf("access %q は使えません", req.Access)
 	}
 	argv = append(argv, "--permission-mode", mode, "--tools", tools)
 	if req.Model != "" {
@@ -61,25 +86,20 @@ func (Claude) Spec(req Request) (attempt.Spec, error) {
 	if len(req.Schema) > 0 {
 		wire, err := claudeSchema(req.Schema)
 		if err != nil {
-			return attempt.Spec{}, fmt.Errorf("出力のスキーマ: %w", err)
+			return nil, fmt.Errorf("出力のスキーマ: %w", err)
 		}
 		argv = append(argv, "--json-schema", wire)
 	}
 	switch {
 	case req.Resume && req.SessionID == "":
-		return attempt.Spec{}, fmt.Errorf("続ける会話の ID がありません")
+		return nil, fmt.Errorf("続ける会話の ID がありません")
 	case req.Resume:
 		argv = append(argv, "--resume", req.SessionID)
 	case req.SessionID != "":
 		argv = append(argv, "--session-id", req.SessionID)
 	}
 	argv = append(argv, "--disallowedTools", "Bash(git push:*)", "Bash(gh:*)", "WebFetch", "WebSearch")
-	argv = append(argv, req.Config.ExtraArgs...)
-	env := append(slices.Clone(req.Env), "DISABLE_AUTOUPDATER=1") // 並列の試行の途中で実行ファイルを入れ替えない
-	return attempt.Spec{
-		AttemptID: req.AttemptID, Env: env, StdinFile: prompt, TimeoutS: req.TimeoutS,
-		Commands: []attempt.Command{{Label: "claude", Argv: argv, Dir: req.WorkDir}},
-	}, nil
+	return append(argv, req.Config.ExtraArgs...), nil
 }
 
 // claudeSettings は、この試行だけに効かせる設定（--settings で渡す）。
@@ -177,6 +197,27 @@ type claudeResult struct {
 	} `json:"modelUsage"`
 }
 
+func (r claudeResult) usage() *Usage {
+	if r.Usage == nil {
+		return nil
+	}
+	return &Usage{InputTokens: r.Usage.Input, OutputTokens: r.Usage.Output, CacheReadTokens: r.Usage.CacheRead, CacheWriteTokens: r.Usage.CacheWrite}
+}
+
+// failure は、ハーネスが失敗を報告した結果の種類。
+func (r claudeResult) failure(stderr string, at time.Time) *Failure {
+	status := 0
+	if r.APIStatus != nil {
+		status = *r.APIStatus
+	}
+	text := strings.TrimSpace(r.Result + "\n" + strings.Join(r.Errors, "\n"))
+	f := classify(status, cmp.Or(text, stderr, r.Subtype), at)
+	if r.Subtype == "error_max_structured_output_retries" {
+		f.Kind = "schema"
+	}
+	return f
+}
+
 func (Claude) Parse(req Request, res attempt.Result) Outcome {
 	out := Outcome{SessionID: req.SessionID}
 	stderr := strings.TrimSpace(string(readCapped(filepath.Join(req.Dir, stderrFile))))
@@ -191,11 +232,7 @@ func (Claude) Parse(req Request, res attempt.Result) Outcome {
 	if r.SessionID != "" {
 		out.SessionID = r.SessionID
 	}
-	out.Text = r.Result
-	if r.Usage != nil {
-		out.Usage = &Usage{InputTokens: r.Usage.Input, OutputTokens: r.Usage.Output, CacheReadTokens: r.Usage.CacheRead, CacheWriteTokens: r.Usage.CacheWrite}
-	}
-	out.CostUSD = r.CostUSD
+	out.Text, out.Usage, out.CostUSD = r.Result, r.usage(), r.CostUSD
 	if req.Resume && r.CostUSD != nil && *r.CostUSD >= req.SessionCostUSD {
 		own := *r.CostUSD - req.SessionCostUSD
 		out.CostUSD = &own
@@ -214,21 +251,7 @@ func (Claude) Parse(req Request, res attempt.Result) Outcome {
 		return out
 	}
 	if !ok {
-		status := 0
-		if r.APIStatus != nil {
-			status = *r.APIStatus
-		}
-		text := strings.TrimSpace(r.Result + "\n" + strings.Join(r.Errors, "\n"))
-		if text == "" {
-			text = stderr
-		}
-		if text == "" {
-			text = r.Subtype
-		}
-		out.Error = classify(status, text, res.EndedAt)
-		if r.Subtype == "error_max_structured_output_retries" {
-			out.Error.Kind = "schema"
-		}
+		out.Error = r.failure(stderr, res.EndedAt)
 		return out
 	}
 	if len(req.Schema) == 0 {
@@ -253,6 +276,7 @@ func (Claude) Limits(cfg Config) (enforced, notEnforced []string) {
 		"上位のディレクトリの CLAUDE.md・AGENTS.md を読み込ませない",
 		"フックを動かさない（リポジトリの .claude/settings.json に書かれたものを含む）",
 		"出力の形（JSON Schema）",
+		"会話の途中の確認は、利用者への質問だけを画面に出し、ほかはすべて拒否",
 	}
 	notEnforced = []string{
 		"リポジトリ自身の .claude/settings.json の、フック以外の設定は有効のまま",

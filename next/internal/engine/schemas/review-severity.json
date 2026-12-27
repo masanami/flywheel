@@ -1,0 +1,60 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "verdict": {
+   "type": "string",
+   "enum": [
+    "pass",
+    "fail",
+    "unknown"
+   ]
+  },
+  "summary": {
+   "type": "string"
+  },
+  "findings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "severity": {
+      "type": "string",
+      "enum": [
+       "critical",
+       "minor"
+      ]
+     },
+     "title": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "where": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "severity",
+     "title",
+     "detail",
+     "where"
+    ]
+   }
+  },
+  "unconfirmed": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ },
+ "required": [
+  "verdict",
+  "summary",
+  "findings",
+  "unconfirmed"
+ ]
+}

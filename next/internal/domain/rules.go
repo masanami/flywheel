@@ -228,14 +228,23 @@ type CompletionFacts struct {
 // Missing は完了に足りないもの。空なら完了にしてよい。
 // 未実施・判定不能・対象違いは合格に数えない。
 func Missing(f CompletionFacts) []string {
+	out := missingProof(f)
+	if p := pausedBy(f.Settings, f.Request); p != "" {
+		out = append(out, p)
+	}
+	if e := Find(f.Evidence, f.Run, EvidenceReview); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
+		out = append(out, "レビューの指摘のうち、今回直すものの解消と、判断の残りの決着")
+	}
+	return out
+}
+
+// missingProof は、利用者がどう判断しても省けない条件のうち、足りないもの。
+func missingProof(f CompletionFacts) []string {
 	var out []string
 	add := func(s string) { out = append(out, s) }
 	r := f.Run
 	if f.Request.Delegation == nil || r.Delegation != f.Request.Delegation.Version || f.Request.Status == Declined {
 		add("いまの委譲と一致する実行")
-	}
-	if p := pausedBy(f.Settings, f.Request); p != "" {
-		add(p)
 	}
 	if !r.Active() || f.Issue.Status != Running || f.Issue.RunID != r.ID {
 		add("進行中の実行")
@@ -252,7 +261,7 @@ func Missing(f CompletionFacts) []string {
 	if e := Find(f.Evidence, r, EvidenceAfter); e == nil || e.Verdict != Pass {
 		add("提出版での受入テストの合格")
 	}
-	if e := Find(f.Evidence, r, EvidenceReview); e == nil || e.Verdict != Pass {
+	if e := Find(f.Evidence, r, EvidenceReview); e == nil || (e.Verdict != Pass && e.Verdict != Found) {
 		add("提出版の独立レビューの合格")
 	} else {
 		dev := f.Developer.ModelActual
@@ -361,6 +370,14 @@ func Assess(f AssessFacts) string {
 	return AssessReview
 }
 
+// AssessStale は、照合を始めた後に課題が加わったか。後続候補や提案は、照合の途中でも採れる。
+// 照合は、終わっていない課題が無いときにだけ始めるので、いま残っているか、その後に終わった課題は、照合に入っていない。
+func AssessStale(r Run, issues []Issue) bool {
+	return slices.ContainsFunc(issues, func(i Issue) bool {
+		return i.Status == Todo || i.Status == Running || i.EndedAt > r.StartedAt
+	})
+}
+
 // AllMet は、目安が 1 つ以上あり、すべて確認できたか。
 func AllMet(cs []Condition) bool {
 	return len(cs) > 0 && !slices.ContainsFunc(cs, func(c Condition) bool { return c.Status != "met" })
@@ -397,10 +414,32 @@ func CheckAnswer(d Decision, r Request, answer string) (again bool, err error) {
 	if r.Status == Declined {
 		return false, fmt.Errorf("%w（元の要求は見送られました）", ErrClosed)
 	}
-	if r.Delegation != nil && d.Delegation != r.Delegation.Version {
+	if r.Delegation != nil && d.Delegation != r.Delegation.Version && d.Status != Kept { // 後続候補は、範囲の変更で意味が変わらない
 		return false, ErrStale
 	}
 	return false, nil
+}
+
+// WithRetest は、提出版の受入に失敗して開発担当が止まったときだけ、テスト担当にも戻せるようにする。
+// 既に開いている判断依頼も、表示と回答の時点で同じ記録を照合する。
+func WithRetest(d Decision, r Run, evidence []Evidence) Decision {
+	if d.Status != Open || d.Role != RoleDevelop || (d.Kind != AskStuck && d.Kind != AskQuestion) ||
+		r.Kind != KindDevelop || !r.Active() || r.ID != d.RunID || r.IssueID != d.IssueID || r.RequestID != d.RequestID ||
+		r.Delegation != d.Delegation || r.Submitted == 0 || r.Revision == "" || (d.Revision != "" && d.Revision != r.Revision) ||
+		r.Suite == nil || r.Suite.Round != r.SuiteRound || slices.ContainsFunc(d.Options, func(o Option) bool { return o.ID == "retest" }) {
+		return d
+	}
+	if after := Find(evidence, r, EvidenceAfter); after == nil || after.Verdict != Fail {
+		return d
+	}
+	d.Revision = r.Revision
+	option := Option{ID: "retest", Label: "受入テスト担当に差し戻す", Effect: "提出版は維持します。補足をテスト担当に渡し、修正したテストで変更前と提出版を検証します。"}
+	at := slices.IndexFunc(d.Options, func(o Option) bool { return o.ID == "reject" })
+	if at < 0 {
+		at = len(d.Options)
+	}
+	d.Options = slices.Insert(slices.Clone(d.Options), at, option)
+	return d
 }
 
 func OptionLabel(d Decision, id string) string {
