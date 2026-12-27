@@ -177,7 +177,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
                   <textarea rows={3} value={text} onChange={(e) => { const v = e.target.value; memo.edit((d) => write(d, at, v)); }} />
                 </label>
                 <div className="spread top">
-                  <span className="sub">{chat ? hint(chat) : ""}</span>
+                  <span className="sub">{chat ? hint(chat, !!failed) : ""}</span>
                   <button type="submit" className="primary" disabled={busy || !text.trim()}>
                     <Icon name="send" size={16} />
                     送る
@@ -195,9 +195,10 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
 // 会話 id への発言。始めていない会話なら、話題を指定して始める。
 const consult = (id: string, on: Target, text: string) => ({ action: "consult", ...(unborn(id) ? { kind: on.kind, targetId: on.id, new: true } : { conversationId: id }), text });
 
-function hint(c: Conversation): string {
+function hint(c: Conversation, told: boolean): string {
   if (c.past) return "直近のやり取りを引き継いで、新しい会話を始めます。";
-  if (c.pending || c.lost || c.alive) return "";
+  if (c.pending || c.alive) return "";
+  if (c.lost) return told ? "" : `${c.lost}。次の発言で、もう一度同じ会話の再開を試します。`;
   return "休止中です。次の発言で、同じ会話を再開します。";
 }
 

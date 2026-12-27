@@ -316,13 +316,13 @@ func TestConversationResumedElsewhereIsReported(t *testing.T) {
 		if said.Cause != domain.CauseSession || !strings.Contains(said.Reason, "実行していません") || len(talks(t, bin, "say")) != 2 {
 			t.Fatalf("渡す前 = %+v", said)
 		}
-		if cli != "claude" {
-			return
-		}
 		must(t, os.WriteFile(filepath.Join(bin, "status"), []byte("unsupported"), 0o600))
 		said, _ = a.heard(a.say(h{"conversationId": mine.ConversationID, "text": "[[すぐ落ちる]]"}).ID)
-		if said.Cause != domain.CauseSession || !strings.Contains(said.Reason, "確かめられません") || len(talks(t, bin, "say")) != 2 {
-			t.Errorf("確かめられない = %+v", said)
+		if said.Cause != domain.CauseSession || !strings.Contains(said.Reason, "識別子") && !strings.Contains(said.Reason, "確かめられません") || len(talks(t, bin, "say")) != 2 || a.chat(mine.ConversationID).Lost == "" {
+			t.Errorf("確かめられない = %+v %+v", said, a.chat(mine.ConversationID))
+		}
+		if cli != "claude" {
+			return
 		}
 		must(t, os.WriteFile(filepath.Join(bin, "status"), []byte("wrong"), 0o600))
 		said, _ = a.heard(a.say(h{"conversationId": mine.ConversationID, "text": "続き"}).ID)

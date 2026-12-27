@@ -10,13 +10,14 @@ const conversation = (title: string) => ({ id: "M-1", kind: "", targetId: "", ti
 // 2 つのワークスペースに、同じ ID の会話がある。
 const state = (key: string) => ({
   requests: [], issues: [], runs: [], activities: [], decisions: [], events: [], candidates: [], messages: key === OLD ? [lost] : key === F ? [{ ...lost, text: "待っていた話", status: "pending", cause: "", reason: "", ...(adopted ? { conversationId: "M-1", carry: true } : {}) }] : [], improve: [], slots: [], limits: [], seq: 0,
-  conversations: key === F && !adopted ? [{ ...conversation("待っていた話"), id: "past::", past: true }] : key === F ? [conversation("待っていた話")] : key === E ? [{ ...conversation("乙"), id: "M-3" }, conversation("甲")] : key === D ? (begun ? [conversation("一つ目")] : []) : [key === OLD ? { ...conversation("切れた相談"), id: "past::", past: true } : conversation(key === A ? "甲の話" : "乙の話")],
+  conversations: key === F && !adopted ? [{ ...conversation("待っていた話"), id: "past::", past: true }] : key === F ? [conversation("待っていた話")] : key === E ? [{ ...conversation("乙"), id: "M-3" }, conversation("甲")] : key === D ? (begun ? [conversation("一つ目")] : []) : [key === OLD ? { ...conversation("切れた相談"), id: "past::", past: true } : key === G ? { ...conversation("失った話"), lost: "別の会話が開きました" } : conversation(key === A ? "甲の話" : "乙の話")],
   settings: { revision: 1, mode: "", paused: false, slots: {}, refs: [], seen: 0 },
   home: { gained: 0, total: 0, headline: "", outlook: "", completed: [], remaining: [], left: 0, todo: 0, running: 0, done: 0, provisional: 0, added: 0, working: [], usage: { tokens: 0, tokensUnknown: 0, cost: 0, costUnknown: 0, calls: 0 } },
   workspace: { name: key === A ? "甲" : "乙", demo: true, repo: "/r", dir: "/d", confined: true },
 });
 const D = "d".repeat(43); // 状態の読み直しに失敗することがある
 const E = "e".repeat(43); // 同じ話題に、M-3 と M-1 が新しい順に並ぶ
+const G = "g".repeat(43); // 応答の後で、別の会話が開いていたと分かった
 let broken = false;
 let hold: Promise<void> | undefined; // 受け付けの返事を待たせる
 const F = "f".repeat(43); // 前の版で受けた、まだ渡していない相談が 1 件だけある
@@ -78,6 +79,13 @@ test("接続先が変わったら、書きかけと選んだ会話を捨てる�
   fireEvent.click(await screen.findByRole("button", { name: "相談" }));
   await screen.findByText(/会話: 甲の話/);
   expect(box().value).toBe("");
+});
+
+test("失敗した発言が無くても、再開できない理由と続け方を示す", async () => {
+  await go(`#${G}`);
+  fireEvent.click(await screen.findByRole("button", { name: "相談" }));
+  await screen.findByText("別の会話が開きました。次の発言で、もう一度同じ会話の再開を試します。");
+  expect(screen.queryByText(/休止中です/)).toBeNull();
 });
 
 test("前の版の相談が失敗していたら、選んで送り直せる", async () => {

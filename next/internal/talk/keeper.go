@@ -66,6 +66,7 @@ type current struct {
 	fleet  string // lease を取った置き場
 	phase  int
 	taken  bool      // ハーネスが発言を受け取ったと知らせた
+	since  time.Time // 会話を開き始めた時刻
 	heard  time.Time // 最後に進みがあった時刻
 	busy   string    // 実行枠を待っている理由
 	ask    *harness.Ask
@@ -290,15 +291,12 @@ func (k *keeper) advance() {
 			k.abort("other", err.Error())
 			return
 		}
-		t.phase = opening
+		t.phase, t.since = opening, k.now()
 		k.send()
 	case opening:
-		if k.now().Sub(t.heard) > openWait {
-			kind := "spawn"
-			if k.s.Kept { // 再開先を確かめられないので、渡さない
-				kind = "session"
-			}
-			k.abort(kind, "ハーネスが会話を開く返事をしませんでした")
+		if k.now().Sub(t.since) > openWait { // ほかの出力が続いていても、延ばさない
+			f := k.unopened(&harness.Failure{Kind: "spawn", Message: "ハーネスが会話を開く返事をしませんでした"})
+			k.abort(f.Kind, f.Message)
 		}
 	case replying:
 		if d := time.Duration(k.spec.SilenceMS) * time.Millisecond; d > 0 && k.now().Sub(t.heard) > d {
@@ -438,16 +436,33 @@ func (k *keeper) line(line []byte) error {
 			}
 			_ = os.Remove(filepath.Join(k.t.Dir, askFile))
 			_ = os.Remove(filepath.Join(k.t.Dir, answerFile))
-		case e.Done != nil && k.t != nil:
+		case e.Done != nil:
+			if !k.c.ready {
+				if e.Done.Error == nil {
+					e.Done.Error = &harness.Failure{Kind: "other", Message: "会話を開く前に、応答の終わりが届きました"}
+				}
+				e.Done.Error = k.unopened(e.Done.Error)
+			}
 			f := e.Done.Error
-			over := f != nil && (f.Kind == "session" || f.Kind == harness.Strayed) || !k.c.ready
-			if f != nil && f.Kind == harness.Strayed {
+			astray := f != nil && (f.Kind == "session" || f.Kind == harness.Strayed)
+			if k.c.ready && !astray && (k.t == nil || k.t.phase <= opening) {
+				continue // どの発言への応答でもない
+			}
+			over := astray || !k.c.ready
+			if astray && f.Kind == harness.Strayed {
 				k.c.group.Kill() // 別の会話での処理を、これ以上進ませない
 			}
 			if over {
 				k.hangUp()
 			}
-			k.end("exited", *e.Done)
+			if k.t != nil {
+				k.end("exited", *e.Done)
+			} else if astray { // 応答の合間に分かった。次の発言は、再開から確かめ直す
+				k.s.Lost = f.Message
+				if err := k.save(); err != nil {
+					return err
+				}
+			}
 			if over {
 				return nil
 			}
@@ -461,8 +476,21 @@ func (k *keeper) gone() {
 	c := k.c
 	k.hangUp()
 	if k.t != nil {
-		k.end("exited", harness.Outcome{Error: harness.TalkExit(c.stderr(), k.now())})
+		f := harness.TalkExit(c.stderr(), k.now())
+		if !c.ready {
+			f = k.unopened(f)
+			f.Message = strings.Replace(f.Message, "応答の途中で", "会話を開く前に", 1)
+		}
+		k.end("exited", harness.Outcome{Error: f})
 	}
+}
+
+// unopened は、会話が開く前の失敗 f を分ける。保存された会話なら、理由によらず再開の失敗にする。
+func (k *keeper) unopened(f *harness.Failure) *harness.Failure {
+	if k.s.Kept && f.Kind != "usage_limit" && f.Kind != "auth" {
+		f.Kind = "session"
+	}
+	return f
 }
 
 // abort は、ハーネスを止めてから発言を終わらせる。実行枠を返した後まで、処理を残さない。
@@ -485,7 +513,9 @@ func (k *keeper) end(status string, o harness.Outcome) {
 	if o.SessionID = ""; k.s.Kept || o.Error == nil { // 保存された会話の識別子だけを、発言の記録に残す
 		o.SessionID = k.s.SessionID
 	}
-	if f := o.Error; f != nil && t.phase <= opening && !slices.Contains([]string{"session", "usage_limit", "auth"}, f.Kind) {
+	if f := o.Error; f != nil && t.phase <= opening && f.Kind == harness.Strayed {
+		f.Kind = "session" // 前の応答の後で分かった。この発言は、まだ送っていない
+	} else if f != nil && t.phase <= opening && !slices.Contains([]string{"session", "usage_limit", "auth"}, f.Kind) {
 		f.Kind = "spawn" // まだ送っていない。届いたかもしれない失敗と分ける
 	} else if f != nil && f.Kind == "session" && t.taken {
 		f.Kind = "lost" // 受け取った後の失敗は、実行していないと言い切れない
