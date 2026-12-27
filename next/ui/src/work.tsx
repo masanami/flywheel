@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./art.tsx";
+import { blocking } from "./board.ts";
 import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
 import { Confirm, ScopeForm, methodTitle } from "./forms.tsx";
@@ -16,6 +17,7 @@ function progress(s: State, r: Request): { status: string; text: string } {
   if (r.status === "considering") return { status: r.status, text: "記録だけ。まだ任せていません" };
   if (r.status !== "adopted") return { status: r.status, text: parts || (r.status !== "achieved" ? "" : issues.some((i) => i.accepted) ? "受入テストに合格し、残存リスクを受け入れて完了" : "受入テストに合格し、レビューを終えた") };
   if (waiting) return { status: "open", text: ["あなたの判断を待っています", parts].filter(Boolean).join("・") };
+  if (blocking(s, r).length) return { status: "open", text: ["達成の確認が、提案への回答を待っています", parts].filter(Boolean).join("・") };
   if (r.paused || s.settings.paused) return { status: "paused", text: ["停止中", parts].filter(Boolean).join("・") };
   if (r.plan && !r.planned) return { status: "running", text: "課題に分けています" };
   const run = s.runs.find((x) => x.id === running[0]?.runId);

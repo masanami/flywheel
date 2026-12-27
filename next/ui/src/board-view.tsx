@@ -73,7 +73,7 @@ function Held({ i, consult }: { i: Item; consult: Consult }) {
           <details>
             <summary>依存のつながり</summary>
             <ol>
-              {[...i.chain].reverse().map((x) => (
+              {i.chain.map((x) => (
                 <li key={x.title + x.href}>
                   <a className="under" href={x.href}>
                     {x.title}

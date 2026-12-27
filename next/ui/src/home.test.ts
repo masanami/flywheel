@@ -49,7 +49,7 @@ test("A の修正中に B と C が先行待ちなら、空きがあっても操
   expect(b).not.toContain("まだ始まりません");
   expect(c).toContain("「B」の完了待ち");
   expect(c).toContain("「A」が完了しても、まだ始まりません。");
-  expect(c).toContain("A進行中（修正）B先行待ちCこの仕事");
+  expect(c).toContain("A進行中（修正）B先行待ち（「A」の完了待ち）Cこの仕事");
   expect(within(screen.getByRole("list", { name: "進行中" })).getByRole("link", { name: "A" }).getAttribute("href")).toBe("#work/Q-A");
   expect(send).not.toHaveBeenCalled(); // 表示だけでは何も始めない
 });
@@ -245,4 +245,49 @@ test("相談は会話ごとに 1 件とし、入口は同じ話題の別の会�
   expect(consult).toHaveBeenLastCalledWith({ kind: "", id: "" }, "M-甲");
   fireEvent.click(screen.getByRole("button", { name: "相談: 乙" }));
   expect(consult).toHaveBeenLastCalledWith({ kind: "", id: "" }, "M-乙");
+});
+
+test("先行課題どうしにも依存があるとき、登録の順によらず、先に終わるべきものから並べる", () => {
+  for (const deps of [["A", "B"], ["B", "A"]]) {
+    show(state({ requests: ["A", "B", "C"].map((n) => request(n)), issues: [issue("A", [], { status: "running", runId: "R-A" }), issue("B", ["A"]), issue("C", deps)], runs: [run("A", { active: ["develop"] })] }, { ai: [self("A", "develop")] }));
+    const chain = screen.getByText("依存のつながり").parentElement as HTMLElement;
+    expect([...chain.querySelectorAll("li")].map((x) => x.textContent)).toEqual(["A進行中（開発）", "B先行待ち（「A」の完了待ち）", "Cこの仕事"]);
+    cleanup();
+  }
+  // 枝分かれして、また合わさっても同じ。
+  show(state({ requests: ["A", "B", "C", "D"].map((n) => request(n)), issues: [issue("A"), issue("B", ["A"]), issue("C", ["B"]), issue("D", ["A", "C", "B"])] }));
+  const all = screen.getAllByText("依存のつながり").map((x) => [...(x.parentElement as HTMLElement).querySelectorAll("li > :first-child")].map((y) => y.textContent).join(""));
+  expect(all).toContain("ABCD");
+});
+
+test("課題が終わっても、答えの無い提案が達成の確認を止めていれば、仕事なしではなく要回答と示す", () => {
+  const offer = (n: string) => ask("A", { id: `D-${n}`, kind: "proposal", issueId: "", runId: "", question: `次の課題「${n}」を始めますか？`, proposal: { title: n, body: "", acceptance: "", size: "S", why: "" } });
+  const done = { requests: [request("A", { assess: true })], issues: [issue("A", [], { status: "done" })] };
+  const { again } = show(state({ ...done, decisions: [offer("甲"), offer("乙"), offer("丙")] }));
+  expect(text()).toContain("対応が必要");
+  expect(text()).toContain("要回答 1 件");
+  expect(text()).not.toMatch(/仕事なし|急がない提案|操作は不要/);
+  const [a] = rows("あなたの対応が必要");
+  expect(a).toMatch(/^要回答A（要求との照合）要求の達成の確認が、提案「甲」「乙」ほか 1 件への回答を待っています。理由: /);
+  expect(screen.getByRole("link", { name: "判断カードを開く" }).getAttribute("href")).toBe("#inbox/D-甲");
+  expect(document.body.textContent).toContain("達成の確認が、提案への回答を待っています"); // 最近の仕事の一覧も食い違わない
+  expect(document.body.textContent).not.toContain("要求と照合しています");
+  // 停止していても、回答が要ることを先に示す。
+  again(state({ ...done, requests: [request("A", { assess: true, paused: true })], decisions: [offer("甲")] }));
+  expect(rows("あなたの対応が必要")[0]).toContain("ほかの理由: 停止中");
+  // 回答した後、照合が始まるまでの間も、仕事なしとは言わない。
+  again(state({ ...done, decisions: [{ ...offer("甲"), status: "answered" }] }));
+  expect(text()).toContain("確認中 1 件");
+  expect(text()).not.toContain("要回答");
+  again(state({ ...done, activities: [run("Z", { kind: "assess", requestId: "Q-A", issueId: "", active: ["advise"] })] }, { ai: [self("Z", "advise")] }));
+  expect(rows("進行中")).toHaveLength(1);
+  expect(screen.queryByRole("list", { name: "待機中" })).toBeNull();
+  // 照合を止めていない提案は、これまでどおり急がせない。達成が未確認のまま残ることは知らせる。
+  again(state({ ...done, requests: [request("A")], decisions: [offer("甲")] }));
+  expect(text()).toContain("急がない提案が 1 件");
+  expect(text()).toContain("達成を確認していない要求が 1 件");
+  again(state({ ...done, issues: [issue("A", [], { status: "running", runId: "R-A" })], runs: [run("A", { active: ["develop"] })], decisions: [offer("甲")] }));
+  expect(text()).toContain("急がない提案が 1 件");
+  expect(text()).not.toContain("要回答");
+  expect(send).not.toHaveBeenCalled();
 });
