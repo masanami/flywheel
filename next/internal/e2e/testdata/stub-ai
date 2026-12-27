@@ -134,15 +134,28 @@ def claude_talk():
         put({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": resume, "errors": ["No conversation found with session ID: " + resume]})
         sys.exit("No conversation found with session ID: " + resume)
     cost, late = 0, None
+    def asks(tool):
+        put({"type": "control_request", "request_id": "early", "request": {"subtype": "can_use_tool", "tool_name": tool, "input": {"questions": [ASK]}}})
+
+    def told(id, sid):
+        put({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response": {"sections": [{"title": "Session", "rows": [{"label": "Session ID", "value": sid}]}]}}})
+
     for line in iter(sys.stdin.readline, ""):
         o = json.loads(line)
+        if o["type"] == "control_response":  # 渡す前や合間の質問に、答えが届いた
+            talk_log("answered")
+            continue
         if o["type"] == "control_request" and o["request"]["subtype"] == "get_status":
             how = hook("status")
             if how in ("", "wrong"):  # wrong は、頼まれた会話を開いたと誤って答える
-                put({"type": "control_response", "response": {"subtype": "success", "request_id": o["request_id"], "response": {"sections": [{"title": "Session", "rows": [{"label": "Session ID", "value": resume if how else m.session}]}]}}})
-            elif how == "late":  # 先に init で頼まれた会話だと知らせ、応えた後で別の会話だと答える
+                told(o["request_id"], resume if how else m.session)
+            elif how.startswith("late"):  # 先に init で頼まれた会話だと知らせ、応えた後で、別の会話だと分かるか、尋ねる
                 put({"type": "system", "subtype": "init", "session_id": resume})
                 late = o["request_id"]
+            elif how in ("AskUserQuestion", "Write"):  # 識別子を答える前に、質問か許可を求める
+                asks(how)
+                time.sleep(0.3)
+                told(o["request_id"], m.session)
             elif how == "noisy":
                 noisy()
             elif how == "unsupported":
@@ -170,7 +183,12 @@ def claude_talk():
         if late:
             while os.path.exists(os.path.join(home, "hold")):
                 time.sleep(0.02)
-            put({"type": "control_response", "response": {"subtype": "success", "request_id": late, "response": {"sections": [{"title": "Session", "rows": [{"label": "Session ID", "value": "other"}]}]}}})
+            if how == "late-error":
+                put({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": "other", "errors": ["API Error: 529 overloaded"]})
+            elif how == "late-ask":
+                asks("AskUserQuestion")
+            else:
+                told(late, "other")
             late = None
     talk_log("exit", session=m.session)
 

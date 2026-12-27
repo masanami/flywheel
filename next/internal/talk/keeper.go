@@ -410,17 +410,27 @@ func (k *keeper) line(line []byte) error {
 			}
 			k.send()
 		case e.Kept:
-			if k.t != nil {
+			if k.t != nil && k.t.phase > opening {
 				k.t.taken = true
 			}
 			if err := k.keep(); err != nil {
 				return err
 			}
-		case e.Ask != nil && k.t != nil && k.t.ask != nil: // 同時には 1 つしか尋ねない
+		case e.Ask != nil && (k.t == nil || k.t.phase <= opening):
+			// 発言を渡す前の質問は受け付けない。答えると、確かめていない会話を進めたり、待っている発言を渡し損ねたりする。
+			k.c.group.Kill()
+			if k.c.ready {
+				k.hangUp() // 待っている発言は、枠を取ってから、再開を確かめ直して渡す
+			} else {
+				f := k.unopened(&harness.Failure{Kind: "spawn", Message: "発言を渡す前に、開いた会話が動き始めました"})
+				k.abort(f.Kind, f.Message)
+			}
+			return nil
+		case e.Ask != nil && k.t.ask != nil: // 同時には 1 つしか尋ねない
 			if err := k.c.talk.Answer(e.Ask.ID, nil); err != nil {
 				return err
 			}
-		case e.Ask != nil && k.t != nil:
+		case e.Ask != nil:
 			k.t.ask, k.t.asked, k.t.phase = e.Ask, e.Ask.ID, asking
 			e.Ask.ID = harness.NewSessionID()
 			if err := write(filepath.Join(k.t.Dir, askFile), e.Ask); err != nil {

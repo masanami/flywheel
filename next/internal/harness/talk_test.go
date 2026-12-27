@@ -121,6 +121,20 @@ func TestClaudeTalkChecksResumedSession(t *testing.T) {
 	if es := feed(t, k, status("other")); len(es) != 1 || es[0].Done == nil || es[0].Done.Error.Kind != "session" {
 		t.Errorf("食い違う返事 = %+v", es)
 	}
+	// 渡した後は、どの知らせに付いた識別子でも、エラーの結果でも、食い違えば止める。
+	for _, line := range []string{
+		`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"other","errors":["API Error: 529 overloaded"]}`,
+		`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"other","errors":["usage limit reached"]}`,
+		`{"type":"assistant","session_id":"other","message":{"model":"m"}}`,
+	} {
+		k, _ := talkWith(t, Request{Harness: "claude", SessionID: "s"})
+		if err := k.Send("x", nil); err != nil {
+			t.Fatal(err)
+		}
+		if es := feed(t, k, line); len(es) != 1 || es[0].Done == nil || es[0].Done.Error.Kind != Strayed {
+			t.Errorf("%s → %+v", line, es)
+		}
+	}
 	k, _ = talkWith(t, Request{Harness: "claude", SessionID: "s"})
 	if o, err := k.Open(); !o || err != nil {
 		t.Errorf("新しい会話 = %v %v", o, err)

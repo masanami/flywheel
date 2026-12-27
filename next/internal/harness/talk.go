@@ -240,6 +240,9 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 	if json.Unmarshal(line, &l) != nil {
 		return nil, nil
 	}
+	if l.SessionID != "" && l.SessionID != t.req.SessionID { // どの知らせでも、エラーの結果でも、食い違いを先に見る
+		return t.opened(l.SessionID), nil
+	}
 	switch l.Type {
 	case "system":
 		if l.Subtype != "init" {
@@ -272,6 +275,9 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 	case "control_request":
 		if l.Request.Subtype != "can_use_tool" {
 			return nil, t.put(object{"type": "control_response", "response": object{"subtype": "error", "request_id": l.RequestID, "error": "unsupported"}})
+		}
+		if !t.said { // 頼んだ会話か分からない相手には、質問の答えも断りも渡さない
+			return fails("session", "発言を渡す前に、開いた会話が動き始めました"), nil
 		}
 		if qs := claudeQuestions(l.Request.Input); l.Request.Tool == questionTool && len(qs) > 0 {
 			t.asks[l.RequestID] = l.Request.Input

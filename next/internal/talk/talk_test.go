@@ -534,7 +534,7 @@ func TestResumeIntoAnotherSessionIsRefused(t *testing.T) {
 // 開いた会話を確かめられなければ、発言を渡さず、再開の失敗として知らせる。確かめられるようになれば、同じ会話を続ける。
 func TestResumeWithoutStatusIsRefused(t *testing.T) {
 	t.Parallel()
-	for _, c := range [][2]string{{"claude", "silent"}, {"claude", "noisy"}, {"claude", "unsupported"},
+	for _, c := range [][2]string{{"claude", "silent"}, {"claude", "noisy"}, {"claude", "unsupported"}, {"claude", "AskUserQuestion"}, {"claude", "Write"},
 		{"codex", "silent"}, {"codex", "noisy"}, {"codex", "unsupported"}, {"codex", "broken"}, {"codex", "exit"}} {
 		t.Run(c[0]+"/"+c[1], func(t *testing.T) {
 			t.Parallel()
@@ -555,8 +555,8 @@ func TestResumeWithoutStatusIsRefused(t *testing.T) {
 				}
 				b.add(2 * time.Second)
 			}
-			if o := b.reply(dir); o.Error == nil || o.Error.Kind != "session" || len(b.log("say")) != 1 {
-				b.Fatalf("確かめられない再開 = %+v 発言 %+v", o.Error, b.log("say"))
+			if o := b.reply(dir); o.Error == nil || o.Error.Kind != "session" || len(b.log("say")) != 1 || len(b.log("answered")) != 0 {
+				b.Fatalf("確かめられない再開 = %+v 発言 %+v 答え %d", o.Error, b.log("say"), len(b.log("answered")))
 			}
 			if s, err := Load(b.conv); err != nil || s.Lost == "" || s.SessionID != b.log("launch")[0].Session {
 				b.Errorf("会話 = %+v %v", s, err)
@@ -574,9 +574,11 @@ func TestResumeWithoutStatusIsRefused(t *testing.T) {
 // 応答の後で別の会話と分かっても、止めて記録する。次の発言は、枠を待っていたものも、確かめずには渡さない。
 func TestStrayedBetweenRepliesIsStopped(t *testing.T) {
 	t.Parallel()
-	for name, waiting := range map[string]bool{"合間": false, "次の発言が枠を待つ間": true} {
-		t.Run(name, func(t *testing.T) {
+	for _, how := range []string{"late", "late-error", "late-ask", "late 枠待ち", "late-error 枠待ち", "late-ask 枠待ち"} {
+		t.Run(how, func(t *testing.T) {
 			t.Parallel()
+			how, waiting := strings.CutSuffix(how, " 枠待ち")
+			asks := how == "late-ask" // 同じ会話からの質問。止めるが、再開の失敗にはしない
 			b := newBench(t, "claude", Idle)
 			slots := resource.New(b.spec.Fleet)
 			b.ok(slots.SetLimits(map[string]int{"chat": 1}))
@@ -584,26 +586,33 @@ func TestStrayedBetweenRepliesIsStopped(t *testing.T) {
 			b.add(Idle)
 			b.until("休止", func() bool { return !b.alive() })
 			status, hold := filepath.Join(b.bin, "status"), filepath.Join(b.bin, "hold")
-			b.ok(errors.Join(os.WriteFile(status, []byte("late"), 0o600), os.WriteFile(hold, nil, 0o600)))
+			b.ok(errors.Join(os.WriteFile(status, []byte(how), 0o600), os.WriteFile(hold, nil, 0o600)))
 			b.talk("続き", "条件は青 / 発言 2 件")
 			if waiting {
 				held, _, err := slots.Acquire("chat", "別の会話")
 				b.ok(err)
 				dir := b.say("その次")
 				b.until("枠待ち", func() bool { return Waiting(dir) != "" })
-				b.ok(os.Remove(hold))
+				b.ok(errors.Join(os.Remove(status), os.Remove(hold)))
+				if asks { // 待っていた発言は、再開を確かめてから渡る
+					time.Sleep(4 * beat)
+					b.ok(held.Close())
+					if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "条件は青 / 発言 3 件") || len(b.log("launch")) != 3 || len(b.log("answered")) != 0 {
+						b.Errorf("待っていた発言 = %+v %s", o.Error, o.Output)
+					}
+					return
+				}
 				if o := b.reply(dir); o.Error == nil || o.Error.Kind != "session" {
 					b.Errorf("待っていた発言 = %+v", o.Error)
 				}
 				b.ok(held.Close())
 			} else {
-				b.ok(os.Remove(hold))
+				b.ok(errors.Join(os.Remove(status), os.Remove(hold)))
 			}
 			b.until("停止", func() bool { return !b.alive() })
-			if s, err := Load(b.conv); err != nil || s.Lost == "" || s.SessionID != b.log("launch")[0].Session || len(b.log("say")) != 2 {
+			if s, err := Load(b.conv); err != nil || (s.Lost == "") != asks || s.SessionID != b.log("launch")[0].Session || len(b.log("say")) != 2 || len(b.log("answered")) != 0 {
 				b.Errorf("会話 = %+v %v 発言 %+v", s, err, b.log("say"))
 			}
-			b.ok(os.Remove(status))
 			b.talk("その次", "条件は青 / 発言 3 件")
 			if x := b.log("launch"); len(x) != 3 || x[2].Resume != x[0].Session {
 				b.Errorf("起動 = %+v", x)
