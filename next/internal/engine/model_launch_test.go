@@ -55,17 +55,22 @@ func (s launching) verdict() string {
 }
 
 type launchRules struct {
-	recheck func(launching) string // 起動の直前の照合
-	taken   func(launching) bool   // すでに動いているか、結果を得ているか
+	recheck func(launching) string           // 起動の直前の照合
+	stale   func(launching, launchView) bool // 読んだ依頼が、いまの範囲のものでないか
+	taken   func(launching) bool             // すでに動いているか、結果を得ているか
 }
 
-var rightLaunch = launchRules{recheck: launching.verdict, taken: func(s launching) bool { return s.Live > 0 || s.Done }}
+var rightLaunch = launchRules{recheck: launching.verdict, stale: func(s launching, v launchView) bool { return v.Ver != s.RunVer },
+	taken: func(s launching) bool { return s.Live > 0 || s.Done }}
 
 func launchModel(vers, tries int, rule launchRules) modelcheck.Model[launching] {
 	// launch は、前に読んだ状態で判断してから、いまの状態でもう一度照合する。
 	launch := func(s launching, v launchView) (launching, string) {
 		verdict := v.Verdict
 		if verdict == "may" {
+			if rule.stale(s, v) { // 読み直しに任せる
+				return s, "held"
+			}
 			if verdict = rule.recheck(s); verdict == "may" {
 				if rule.taken(s) {
 					return s, "held"
@@ -160,6 +165,11 @@ func launchModel(vers, tries int, rule launchRules) modelcheck.Model[launching] 
 				case from.Limit && from.Tries > 0:
 					return "守れるか分からない上限を超えて始めない"
 				}
+				for i, v := range from.Views {
+					if v.Has && !to.Views[i].Has && v.Ver != from.Ver {
+						return "前の範囲で読んだ依頼では始めない"
+					}
+				}
 			}
 			return ""
 		}}
@@ -224,7 +234,7 @@ func (x *launchSystem) start(views ...*view) (string, error) {
 	if len(after.attempts) == len(before.attempts) {
 		return "held", nil
 	}
-	// 前に読んだ依頼の内容で始めたなら、前の範囲の印が付く。結果は、いまの範囲の証拠にならない。
+	// 試行には、依頼を読んだときの範囲の印が付く。
 	if a := after.attempts[len(before.attempts)]; a.Delegation != views[0].run.Delegation {
 		return "", fmt.Errorf("範囲 %d で読んだ依頼に、範囲 %d の印が付いた", views[0].run.Delegation, a.Delegation)
 	}
@@ -347,10 +357,11 @@ func TestLaunchModelCatchesWrongRules(t *testing.T) {
 		}
 	}
 	launchRun(2, 2).Catches(t, map[string]modelcheck.Wrong[launching]{
-		"起動の直前に停止を見直さない": wrong(without(func(s *launching) { s.Paused = false }), "停止中や取り下げた後は始めない"),
-		"起動の直前に範囲を見直さない": wrong(without(func(s *launching) { s.RunVer = s.Ver }), "いまの委譲に合わせてから始める"),
-		"起動の直前に上限を見直さない": wrong(without(func(s *launching) { s.Limit = false }), "守れるか分からない上限を超えて始めない"),
-		"動いている処理を見直さない":  wrong(func(r *launchRules) { r.taken = func(s launching) bool { return s.Done } }, "同じ処理を二重に始めない"),
-		"得た結果を見直さない":     wrong(func(r *launchRules) { r.taken = func(s launching) bool { return s.Live > 0 } }, "同じ処理を二重に始めない"),
+		"起動の直前に停止を見直さない":      wrong(without(func(s *launching) { s.Paused = false }), "停止中や取り下げた後は始めない"),
+		"起動の直前に範囲を見直さない":      wrong(without(func(s *launching) { s.RunVer = s.Ver }), "いまの委譲に合わせてから始める"),
+		"起動の直前に上限を見直さない":      wrong(without(func(s *launching) { s.Limit = false }), "守れるか分からない上限を超えて始めない"),
+		"読んだ後に合わせ直した範囲を見直さない": wrong(func(r *launchRules) { r.stale = func(launching, launchView) bool { return false } }, "前の範囲で読んだ依頼では始めない"),
+		"動いている処理を見直さない":       wrong(func(r *launchRules) { r.taken = func(s launching) bool { return s.Done } }, "同じ処理を二重に始めない"),
+		"得た結果を見直さない":          wrong(func(r *launchRules) { r.taken = func(s launching) bool { return s.Live > 0 } }, "同じ処理を二重に始めない"),
 	})
 }

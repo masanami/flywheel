@@ -132,3 +132,41 @@ func TestReplay(t *testing.T) {
 		t.Errorf("選べない操作 = %v", err)
 	}
 }
+
+// 操作列を指定した再現でも、業務規則と性質を、通った状態のすべてで確かめる。
+func TestReplayedSequenceChecksRules(t *testing.T) {
+	r := Run[int]{Model: counter(3, true), Rules: func(n int) error {
+		if n == 2 {
+			return errors.New("2 を認めた")
+		}
+		return nil
+	}}
+	var m *Mismatch
+	if err := r.follow([]string{"up", "up", "up"}); !errors.As(err, &m) || len(m.Trace) != 2 {
+		t.Errorf("途中の状態の誤り = %v", err)
+	}
+	if err := r.follow([]string{"up", "down"}); err != nil {
+		t.Error(err)
+	}
+	r.Rules = nil
+	var v *Violation
+	if err := r.follow([]string{"up", "up", "up", "up"}); !errors.As(err, &v) || len(v.Trace) != 4 {
+		t.Errorf("性質の破れ = %v", err)
+	}
+	if err := r.follow([]string{"down"}); err == nil {
+		t.Error("選べない操作を通した")
+	}
+}
+
+// 広い探索で見つけた反例のコマンドは、同じ範囲を指定する。
+func TestCommandKeepsRange(t *testing.T) {
+	for full, want := range map[string]string{
+		"":  "再現: MODEL_OPS='a b' go test ./internal/modelcheck -run '^TestX$' -v",
+		"1": "再現: MODEL_FULL=1 MODEL_OPS='a b' go test ./internal/modelcheck -run '^TestX$' -v",
+	} {
+		t.Setenv("MODEL_FULL", full)
+		if got := Command("TestX", []string{"a", "b"}); got != want {
+			t.Errorf("%s", got)
+		}
+	}
+}

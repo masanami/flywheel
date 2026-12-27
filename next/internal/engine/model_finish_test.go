@@ -588,38 +588,35 @@ func altered(kind string, edit func(*domain.Evidence)) func(*domain.CompletionFa
 	}
 }
 
-// 到達した全部の状態で、完了と受け入れの規則（domain）が、進め方のモデルと同じ答えを出すか比べる。
-func compareRules(t *testing.T, g *modelcheck.Graph[finishing]) {
-	t.Helper()
-	completes, offers := 0, 0
-	path := func(at finishing) string {
-		return strings.Join(g.Reach(func(s finishing) bool { return s == at }), " ")
+// checkRules は、完了と受け入れの規則（domain）が、進め方のモデルと同じ答えを出すか比べる。
+func checkRules(s finishing) error {
+	fail := func(property, format string, args ...any) error {
+		return fmt.Errorf("性質: %s\n"+format+"\n状態: %+v", append(append([]any{property}, args...), s)...)
 	}
-	for _, s := range g.States() {
-		_, step := rightFinish.advance(s)
-		if missing := domain.Missing(s.facts()); (len(missing) == 0) != (step == "complete") {
-			t.Fatalf("完了の規則がモデルと違う: 次の段 %q、足りないもの %q\n%+v\n操作列: %s", step, missing, s, path(s))
-		} else if len(missing) == 0 {
-			completes++
-			if name := overlooked(s, func(f domain.CompletionFacts) bool { return len(domain.Missing(f)) == 0 }); name != "" {
-				t.Fatalf("完了の規則が「%s」を見逃す\n性質: %s\n%+v\n操作列: %s", name, propProof, s, path(s))
-			}
-		}
-		p := s.proof()
-		want := s.Issue == domain.Running && s.RunVer == s.Ver && s.Rev > 0 && s.Suite == "fixed" && s.Before == domain.Fail && p.After == domain.Pass &&
-			p.Review == revLight && strings.HasSuffix(p.Call, ":now") && s.Last == version{s.Rev, s.RunVer}
-		f := s.facts()
-		f.Open = nil // 受け入れの判断そのものは、答えたときには閉じている
-		if _, blocks := domain.ResidualRisks(f); (len(blocks) == 0) != want {
-			t.Fatalf("受け入れの規則がモデルと違う: 選べる %t、選べない理由 %q\n%+v\n操作列: %s", want, blocks, s, path(s))
-		} else if want {
-			offers++
-			if name := overlooked(s, offered); name != "" {
-				t.Fatalf("受け入れの規則が「%s」を見逃す\n性質: %s\n%+v\n操作列: %s", name, propRisk, s, path(s))
-			}
+	_, step := rightFinish.advance(s)
+	missing := domain.Missing(s.facts())
+	if (len(missing) == 0) != (step == "complete") {
+		return fail(propProof, "完了の規則がモデルと違う: 次の段 %q、足りないもの %q", step, missing)
+	}
+	if len(missing) == 0 {
+		if name := overlooked(s, func(f domain.CompletionFacts) bool { return len(domain.Missing(f)) == 0 }); name != "" {
+			return fail(propProof, "完了の規則が「%s」を見逃す", name)
 		}
 	}
-	t.Logf("業務規則との照合: %d 状態（完了にできる %d、受け入れを選べる %d）", len(g.States()), completes, offers)
+	p := s.proof()
+	want := s.Issue == domain.Running && s.RunVer == s.Ver && s.Rev > 0 && s.Suite == "fixed" && s.Before == domain.Fail && p.After == domain.Pass &&
+		p.Review == revLight && strings.HasSuffix(p.Call, ":now") && s.Last == version{s.Rev, s.RunVer}
+	f := s.facts()
+	f.Open = nil // 受け入れの判断そのものは、答えたときには閉じている
+	if _, blocks := domain.ResidualRisks(f); (len(blocks) == 0) != want {
+		return fail(propRisk, "受け入れの規則がモデルと違う: 選べる %t、選べない理由 %q", want, blocks)
+	}
+	if want {
+		if name := overlooked(s, offered); name != "" {
+			return fail(propRisk, "受け入れの規則が「%s」を見逃す", name)
+		}
+	}
+	return nil
 }
 
 func offered(f domain.CompletionFacts) bool {
@@ -653,10 +650,24 @@ type finishSystem struct {
 	ended         []func() error
 }
 
+// ownGit は、この試験の間だけ GIT_* を外す。フックなどから引き継いだ指定で、試験の外のリポジトリを変えないため。
+func ownGit(t *testing.T) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") {
+			t.Setenv(k, "") // 終わったら元に戻す
+			check(t, os.Unsetenv(k))
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
+// runGit は、ownGit の後に使う。
 func runGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Dir, cmd.Env = dir, append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -672,8 +683,7 @@ func openFinishing(t *testing.T, dir, source string, create bool) *finishSystem 
 // finishStart は、開始版と作業場所を 1 度だけ用意し、操作列ごとにその写しから始める。
 func finishStart(t *testing.T) func(*testing.T) modelcheck.System[finishing] {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	ownGit(t)
 	source, first := t.TempDir(), newModelDir(t)
 	runGit(t, source, "init", "--quiet", "-b", "main")
 	check(t, os.WriteFile(filepath.Join(source, "a.txt"), []byte("開始版\n"), 0o600))
@@ -1029,7 +1039,7 @@ func (x *finishSystem) resend() error {
 }
 
 func finishRun(t *testing.T, revs, breaks int) modelcheck.Run[finishing] {
-	return modelcheck.Run[finishing]{Model: finishModel(revs, breaks, rightFinish), Start: finishStart(t), Longest: 40}
+	return modelcheck.Run[finishing]{Model: finishModel(revs, breaks, rightFinish), Start: finishStart(t), Rules: checkRules, Longest: 40}
 }
 
 func TestFinishModel(t *testing.T) {
@@ -1070,15 +1080,14 @@ func TestFinishModel(t *testing.T) {
 	if g == nil {
 		return
 	}
-	compareRules(t, g)
 	// 待ち続けるだけの行き止まりが無い。提出版の数を使い切って直せなくなるのは、探索の上限によるもの。
 	for _, s := range g.Stranded(func(s finishing) bool { return s.Issue != domain.Running }) {
-		t.Errorf("終われない状態: %+v", s)
+		t.Fatalf("終われない状態: %+v\n操作列: %s", s, strings.Join(g.Reach(func(x finishing) bool { return x == s }), " "))
 	}
 	stuck := g.Stranded(func(s finishing) bool { return s.Issue != domain.Running && s.Issue != domain.Withdrawn })
 	for _, s := range stuck {
 		if s.Issue == domain.Running && s.Made < revs {
-			t.Fatalf("取り下げるほかに進めない状態: %+v", s)
+			t.Fatalf("取り下げるほかに進めない状態: %+v\n操作列: %s", s, strings.Join(g.Reach(func(x finishing) bool { return x == s }), " "))
 		}
 	}
 }
@@ -1095,7 +1104,54 @@ func TestStoppedReviewDoesNotLendItsPlace(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			if err := run.Replay(run.Start(t), strings.Fields(ops)); err != nil {
-				t.Errorf("%v\n再現: MODEL_OPS='%s' go test ./internal/engine -run '^TestFinishModel$' -v", err, ops)
+				t.Errorf("%v\n%s", err, modelcheck.Command("TestFinishModel", strings.Fields(ops)))
+			}
+		})
+	}
+}
+
+// 別のリポジトリを指す GIT_* を引き継いでも、試験はそのリポジトリを変えない。
+func TestFinishModelKeepsToItsOwnRepository(t *testing.T) {
+	outer := t.TempDir()
+	t.Run("外のリポジトリを作る", func(t *testing.T) {
+		ownGit(t)
+		runGit(t, outer, "init", "--quiet", "-b", "main")
+		check(t, os.WriteFile(filepath.Join(outer, "mine.txt"), []byte("外\n"), 0o600))
+		runGit(t, outer, "add", ".")
+		runGit(t, outer, "commit", "--quiet", "-m", "外")
+		check(t, os.WriteFile(filepath.Join(outer, "mine.txt"), []byte("ステージ済み\n"), 0o600))
+		runGit(t, outer, "add", ".")
+	})
+	files := func() map[string]string {
+		out := map[string]string{}
+		check(t, filepath.WalkDir(outer, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			out[path] = string(b)
+			return err
+		}))
+		return out
+	}
+	before := files()
+	git := filepath.Join(outer, ".git")
+	for name, env := range map[string]map[string]string{
+		"インデックス":     {"GIT_INDEX_FILE": filepath.Join(git, "index")},
+		"リポジトリと作業場所": {"GIT_DIR": git, "GIT_WORK_TREE": outer, "GIT_OBJECT_DIRECTORY": filepath.Join(git, "objects")},
+		"設定での指定": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.worktree", "GIT_CONFIG_VALUE_0": outer,
+			"GIT_CONFIG_PARAMETERS": "'core.worktree'='" + outer + "'"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range env {
+				t.Setenv(k, v)
+			}
+			run := finishRun(t, 2, 1)
+			if err := run.Replay(run.Start(t), strings.Fields("develop=new accept=ready tick before=fail tick after=pass tick review=light tick judge=now tick develop=same tick")); err != nil {
+				t.Error(err)
+			}
+			if !maps.Equal(files(), before) {
+				t.Fatal("試験の外のリポジトリが変わった")
 			}
 		})
 	}
@@ -1106,12 +1162,7 @@ func TestFinishModelWide(t *testing.T) {
 	if !modelcheck.Full() {
 		t.Skip("MODEL_FULL=1 で動く")
 	}
-	g, err := finishModel(finishRevs, 1, rightFinish).Explore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("モデル: %d 状態、%d 遷移、最も遠い状態まで %d 操作", len(g.States()), g.Edges(), g.Depth)
-	compareRules(t, g)
+	modelcheck.Run[finishing]{Model: finishModel(finishRevs, 1, rightFinish), Rules: checkRules}.Test(t)
 }
 
 func TestFinishModelCatchesWrongRules(t *testing.T) {
@@ -1187,6 +1238,12 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 			Test: "TestStartModel", Breaks: "終わった判断は変わらない"},
 		"起動の直前に照合し直さない": {File: attempts, From: "if refused, limited = now.mayLaunch(); refused != \"\" {", To: "if false {",
 			Test: "TestLaunchModel", Breaks: "停止中や取り下げた後は始めない"},
+		"読んだ後に合わせ直した範囲を見直さない": {File: attempts, From: "if stale = now.run.Delegation != v.run.Delegation; stale {", To: "if stale {",
+			Test: "TestLaunchModel", Breaks: "前の範囲で読んだ依頼では始めない"},
+		"3 つ目の範囲でだけ、前の承認を使い回す": {File: rules, From: "i.Approved != r.Delegation.Version", To: "i.Approved != r.Delegation.Version && (i.Approved == 0 || r.Delegation.Version < 3)",
+			Test: "TestStartModel", Breaks: "利用者がいまの範囲で認めるまで始めない", Full: true},
+		"独立レビューの合格を求めない": {File: rules, From: "e == nil || (e.Verdict != Pass && e.Verdict != Found) {\n		add(\"提出版の独立レビューの合格\")\n	} else {", To: "false {\n	} else if e != nil {",
+			Test: "TestFinishModel", Breaks: propProof},
 		"動いている処理を見ずに始める": {File: attempts, From: "if x.Status == domain.AttemptLive || (x.Round", To: "if (x.Round",
 			Test: "TestLaunchModel", Breaks: "同じ処理を二重に始めない"},
 		"測れない使用量をゼロとみなす": {File: rules, From: "return \"使用量を計測できない処理があり、トークンの上限を守れるか確かめられません\", true", To: "continue",

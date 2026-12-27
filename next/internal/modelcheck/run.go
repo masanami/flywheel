@@ -1,6 +1,7 @@
 package modelcheck
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,27 +22,39 @@ func Full() bool { return os.Getenv("MODEL_FULL") != "" }
 // Run は、1 つのモデルについて行う検査。
 type Run[S comparable] struct {
 	Model[S]
-	Start func(t *testing.T) System[S] // 操作列ごとに、専用の空の場所で始める
+	Start func(t *testing.T) System[S] // 操作列ごとに、専用の空の場所で始める。無ければ、実装とは比べない
 	Goals map[string]func(S) bool      // 着けなければならない状態
 	Key   func(S, Step[S]) string      // 実装と比べる遷移の選び方（Each か ByClass）。無ければ、Goals までの操作列だけを比べる
+	// Rules は、着いた状態で製品の業務規則がモデルと違うときの誤り。操作列を指定した再現でも、通った状態のすべてで確かめる。
+	Rules func(S) error
 	// Longest は、実装に続けて行わせる操作の数の目安。
 	Longest int
 }
 
-// Test は、全部の状態と遷移で性質を確かめ、Key で選んだ遷移と Goals までの操作列を実装と比べる。
-// MODEL_OPS に操作列があれば、それだけを実装と比べる。
+// Test は、全部の状態と遷移で性質と業務規則を確かめ、Key で選んだ遷移と Goals までの操作列を実装と比べる。
+// MODEL_OPS に操作列があれば、その操作列だけで同じことを確かめる。
 func (r Run[S]) Test(t *testing.T) *Graph[S] {
 	t.Helper()
 	if ops := os.Getenv("MODEL_OPS"); ops != "" {
-		if err := r.Replay(r.Start(t), strings.Fields(ops)); err != nil {
-			t.Fatal(err)
+		if err := r.follow(strings.Fields(ops)); err != nil {
+			t.Error(err)
 		}
-		t.Log("実装は、この操作列でモデルどおりに動く")
+		if r.Start != nil {
+			if err := r.Replay(r.Start(t), strings.Fields(ops)); err != nil {
+				t.Error(err)
+			}
+		}
+		if !t.Failed() {
+			t.Log("この操作列で、性質と業務規則は守られ、実装はモデルどおりに動く")
+		}
 		return nil
 	}
 	began := time.Now()
 	g, err := r.Explore()
-	if err != nil {
+	var broken *Violation
+	if errors.As(err, &broken) {
+		t.Fatalf("%v\n%s", err, Command(testName(t), broken.Trace))
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	explored := time.Since(began)
@@ -55,7 +68,9 @@ func (r Run[S]) Test(t *testing.T) *Graph[S] {
 		t.Logf("到達: %s: %s", name, strings.Join(ops, " "))
 		walks = append(walks, ops)
 	}
-	if r.Key != nil {
+	if r.Start == nil {
+		walks = nil
+	} else if r.Key != nil {
 		walks = append(walks, g.Cover(r.Longest, r.Key)...)
 	}
 	total, passed := 0, map[string]bool{}
@@ -81,7 +96,64 @@ func (r Run[S]) Test(t *testing.T) *Graph[S] {
 			})
 		}
 	})
+	if r.Rules != nil {
+		for i, s := range g.states { // 近い状態から調べるので、最初に見つかるものが最短の操作列になる
+			if err := r.Rules(s); err != nil {
+				t.Fatalf("%v\n%s", &Mismatch{g.path(i), err}, Command(testName(t), g.path(i)))
+			}
+		}
+		t.Logf("業務規則との照合: %d 状態", len(g.states))
+	}
 	return g
+}
+
+// Mismatch は、着いた状態で業務規則がモデルと違うこと。
+type Mismatch struct {
+	Trace []string
+	Err   error
+}
+
+func (m *Mismatch) Error() string {
+	return fmt.Sprintf("業務規則がモデルと違います\n%v\n操作列: %s", m.Err, strings.Join(m.Trace, " "))
+}
+
+// follow は、操作列が通る遷移と状態だけで、性質と業務規則を確かめる。
+func (r Run[S]) follow(ops []string) error {
+	at := r.Init
+	for n := 0; ; n++ {
+		if r.Rules != nil {
+			if err := r.Rules(at); err != nil {
+				return &Mismatch{ops[:n], err}
+			}
+		}
+		if n == len(ops) {
+			return nil
+		}
+		s := r.step(at, ops[n])
+		if s == nil {
+			return fmt.Errorf("操作 %q は、ここまでの操作列の後では選べません: %s", ops[n], strings.Join(ops[:n], " "))
+		}
+		if broken := r.Check(at, *s); broken != "" {
+			return &Violation{broken, ops[:n+1], fmt.Sprintf("%+v", s.Next)}
+		}
+		at = s.Next
+	}
+}
+
+// Command は、反例を next/ で再現するコマンド。見つけたときと同じ範囲を指定する。
+func Command(test string, ops []string) string {
+	full := ""
+	if Full() {
+		full = "MODEL_FULL=1 "
+	}
+	dir, _ := os.Getwd() // go test は、試験のあるパッケージで動く
+	return fmt.Sprintf("再現: %sMODEL_OPS='%s' go test ./internal/%s -run '^%s$' -v", full, strings.Join(ops, " "), filepath.Base(dir), test)
+}
+
+// testName は、再現に使う試験の名前。誤った規則の反例も、正しいモデルの試験で実装に行わせる。
+func testName(t *testing.T) string {
+	name, _, _ := strings.Cut(t.Name(), "/")
+	return strings.TrimSuffix(name, "CatchesWrongRules")
 }
 
 func (m Model[S]) step(at S, op string) *Step[S] {
@@ -105,9 +177,7 @@ func (r Run[S]) explain(t *testing.T, g *Graph[S], err error) string {
 		if e := r.Replay(r.Start(t), short); len(short) < len(d.Trace) && errors.As(e, &d) {
 			err = e
 		}
-		test, _, _ := strings.Cut(t.Name(), "/")
-		dir, _ := os.Getwd() // go test は、試験のあるパッケージで動く
-		return fmt.Sprintf("%v\n再現: MODEL_OPS='%s' go test ./internal/%s -run '^%s$' -v", err, strings.Join(d.Trace, " "), filepath.Base(dir), test)
+		return fmt.Sprintf("%v\n%s", err, Command(testName(t), d.Trace))
 	}
 	return err.Error()
 }
@@ -148,7 +218,7 @@ func (r Run[S]) Catches(t *testing.T, wrong map[string]Wrong[S]) {
 			if w.Slow && !Full() {
 				t.Log("実装との照合は MODEL_FULL=1 で行う")
 			} else if err := r.Replay(r.Start(t), v.Trace[:split]); err != nil {
-				t.Error(err)
+				t.Errorf("%v\n%s", err, Command(testName(t), v.Trace[:split]))
 			}
 		})
 	}
@@ -159,9 +229,10 @@ type Mutant struct {
 	File, From, To string // File は、試験のあるパッケージからの相対パス
 	Test           string // 気づくはずの試験
 	Breaks         string // 破れるはずの性質。空なら、モデルとの違いだけが出る
+	Full           bool   // 広い範囲でだけ気づく誤り
 }
 
-// CatchMutants は、実装に誤りを 1 つずつ入れて、Test が操作列を示して失敗することを確かめる。
+// CatchMutants は、実装に誤りを 1 つずつ入れて、Test が操作列を示して失敗し、示した再現のコマンドでも同じ性質の破れが出ることを確かめる。
 // 元のファイルは変えず、go test -overlay で差し替えた写しを別のプロセスで試す。時間がかかるので MODEL_MUTANTS=1 のときだけ動く。
 func CatchMutants(t *testing.T, mutants map[string]Mutant) {
 	t.Helper()
@@ -191,14 +262,23 @@ func CatchMutants(t *testing.T, mutants map[string]Mutant) {
 			if err = errors.Join(err, os.WriteFile(changed, []byte(strings.Replace(string(code), m.From, m.To, 1)), 0o600), os.WriteFile(overlay, plan, 0o600)); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command("go", "test", "-count=1", "-timeout=5m", "-overlay", overlay, "-run", "^"+m.Test+"$", ".")
-			cmd.Env = append(os.Environ(), "MODEL_MUTANTS=", "MODEL_OPS=")
-			out, err := cmd.CombinedOutput()
-			ops := regexp.MustCompile(`操作列: (.+)\n`).FindSubmatch(out)
-			if err == nil || ops == nil || !strings.Contains(string(out), "性質: "+m.Breaks+"\n") {
-				t.Fatalf("気づかなかった（%v）:\n%s", err, out)
+			run := func(test string, env ...string) (string, bool) {
+				cmd := exec.Command("go", "test", "-count=1", "-timeout=5m", "-overlay", overlay, "-run", test, ".")
+				cmd.Env = append(append(os.Environ(), "MODEL_MUTANTS=", "MODEL_FULL=", "MODEL_OPS="), env...)
+				out, err := cmd.CombinedOutput()
+				return string(out), err != nil && strings.Contains(string(out), "性質: "+m.Breaks+"\n")
 			}
-			t.Logf("性質: %s\n操作列: %s", m.Breaks, ops[1])
+			full := map[bool]string{false: "MODEL_FULL=", true: "MODEL_FULL=1"}[m.Full]
+			out, caught := run("^"+m.Test+"$", full)
+			shown := regexp.MustCompile(`性質: ` + regexp.QuoteMeta(m.Breaks) + `\n(?s:.*?)再現: (?:(MODEL_FULL=1) )?MODEL_OPS='([^']+)' go test \S+ -run '([^']+)' -v`).FindStringSubmatch(out)
+			if !caught || shown == nil {
+				t.Fatalf("気づかなかった:\n%s", out)
+			}
+			// 表示したコマンドにある指定だけで、もう一度試す。
+			if out, caught = run(shown[3], cmp.Or(shown[1], "MODEL_FULL="), "MODEL_OPS="+shown[2]); !caught {
+				t.Fatalf("表示したコマンドで再現できない: %s\n%s", shown[0], out)
+			}
+			t.Logf("性質: %s\n操作列: %s", m.Breaks, shown[2])
 		})
 	}
 }
