@@ -11,32 +11,9 @@
    "type": "string",
    "description": "何をどう確かめたか"
   },
-  "previous": {
-   "type": "array",
-   "description": "「前回の指摘」に挙がったものを 1 件ずつ。無ければ空",
-   "items": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "id": {"type": "string"},
-     "state": {
-      "type": "string",
-      "enum": ["resolved", "remains", "unknown"],
-      "description": "resolved 解消を確かめた。remains 全部か一部が残る。unknown 確かめられない"
-     },
-     "basis": {"type": "string", "description": "確かめ方と結果。残るなら、何が残るか"},
-     "touches": {
-      "type": "array",
-      "description": "いまの版でも起きると確かめた害",
-      "items": {"type": "string", "enum": ["acceptance", "permission", "secret", "loss"]}
-     }
-    },
-    "required": ["id", "state", "basis", "touches"]
-   }
-  },
   "findings": {
    "type": "array",
-   "description": "この版で見つけた問題。前回の指摘は previous に書き、ここでは繰り返さない",
+   "description": "この版で見つけた問題",
    "items": {
     "type": "object",
     "additionalProperties": false,

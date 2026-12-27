@@ -1,0 +1,18 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "state": {
+   "type": "string",
+   "enum": ["resolved", "remains", "unknown"],
+   "description": "resolved 解消を確かめた。remains 全部か一部が残る。unknown 確かめられない"
+  },
+  "basis": {"type": "string", "description": "確かめ方と結果。残るなら、何が残るか"},
+  "touches": {
+   "type": "array",
+   "description": "いまの版でも起きると確かめた害。無ければ空",
+   "items": {"type": "string", "enum": ["acceptance", "permission", "secret", "loss"]}
+  }
+ },
+ "required": ["state", "basis", "touches"]
+}

@@ -230,8 +230,22 @@ func call(id, action string, touches ...string) h {
 	return h{"id": id, "action": action, "touches": append([]string{}, touches...), "reason": id + " の理由", "remaining": "残る影響", "size": "M", "same": ""}
 }
 
-func found(previous []h, fs ...h) h {
-	return h{"verdict": "fail", "findings": append([]h{}, fs...), "previous": append([]h{}, previous...)}
+func found(previous h, fs ...h) h {
+	out := h{"verdict": "fail", "findings": append([]h{}, fs...)}
+	if len(previous) > 0 { // 初回のレビューには、前の指摘の欄が無い
+		out["previous"] = previous
+	}
+	return out
+}
+
+func checks(cs ...h) h {
+	out := h{}
+	for _, c := range cs {
+		id := c["id"].(string)
+		delete(c, "id")
+		out[id] = c
+	}
+	return out
 }
 
 func check(id, state string, touches ...string) h {
@@ -245,7 +259,7 @@ func TestFindingsThroughHarness(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a, calls := harness(t,
-				[]h{found(nil, finding("甲", "loss"), finding("乙")), found([]h{check("F1", "resolved"), check("F2", "remains")}, finding("丙", "secret")), {"verdict": "pass", "previous": []h{check("F2", "resolved"), check("F3", "resolved")}}},
+				[]h{found(h{}, finding("甲", "loss"), finding("乙")), found(checks(check("F1", "resolved"), check("F2", "remains")), finding("丙", "secret")), {"verdict": "pass", "previous": checks(check("F2", "resolved"), check("F3", "resolved"))}},
 				// 1 度目は判断が抜けるので聞き直す。害を認めたのに先送りした丙は、規則で今回直す。
 				[][]h{{call("F1", "now")}, {call("F1", "now", "loss"), call("F2", "later")}, {call("F2", "later"), call("F3", "later", "secret")}})
 			r := a.do(fix(h{"method": name}))
@@ -257,6 +271,9 @@ func TestFindingsThroughHarness(t *testing.T) {
 				t.Fatalf("差し戻し %d 判断 %+v 候補 %+v", run.Rework, j, s.kept())
 			}
 			rev, sv, dev := calls("review"), calls("judge"), calls("develop")
+			if len(sv) > 1 && (strings.Contains(sv[0].Prompt, "使えなかった理由") || !strings.Contains(sv[1].Prompt, "指摘 F2 への判断がありません")) {
+				t.Errorf("聞き直し = %s", sv[1].Prompt)
+			}
 			if len(rev) != 3 || len(sv) != 3 || len(dev) != 3 || rev[0].CLI != clis[0] || sv[0].CLI != clis[1] {
 				t.Fatalf("呼び出し レビュー %d 判断 %d 開発 %d", len(rev), len(sv), len(dev))
 			}
@@ -278,9 +295,9 @@ func TestFindingsThroughHarness(t *testing.T) {
 // 直らない指摘でも、開発方法が決めた自動で直す回数の上限で止まり、人に戻る。
 func TestReworkLimitHolds(t *testing.T) {
 	t.Parallel()
-	reviews, judges := []h{found(nil, finding("甲", "loss"))}, [][]h{}
+	reviews, judges := []h{found(h{}, finding("甲", "loss"))}, [][]h{}
 	for range 4 {
-		reviews = append(reviews, found([]h{check("F1", "remains", "loss")}))
+		reviews = append(reviews, found(checks(check("F1", "remains", "loss"))))
 		judges = append(judges, []h{call("F1", "now", "loss")})
 	}
 	a, calls := harness(t, reviews, judges)
@@ -295,24 +312,44 @@ func TestReworkLimitHolds(t *testing.T) {
 	}
 }
 
+// 再レビューが、残った問題を新しい指摘として書いても、同じ指摘として扱う。直ったものと新しいものを取り違えない。
+func TestFindingReportedAgainIsTheSame(t *testing.T) {
+	t.Parallel()
+	a, calls := harness(t,
+		[]h{found(h{}, finding("甲", "acceptance"), finding("乙")), found(checks(check("F1", "resolved"), check("F2", "remains")), finding("乙"), finding("丙"))},
+		[][]h{{call("F1", "now", "acceptance"), call("F2", "later")}, {call("F2", "later"), call("F3", "later")}})
+	r := a.do(fix(nil))
+	s := a.done(r.IssueID)
+	if run := s.runs(r.IssueID)[0]; run.Rework != 1 || len(calls("judge")) != 2 || len(s.kept()) != 2 {
+		t.Errorf("差し戻し %d 判断 %d 回 候補 %+v", run.Rework, len(calls("judge")), s.kept())
+	}
+}
+
 // 解消の報告が無い指摘を直ったことにせず、判断が揃わないまま完了しない。調べきれないレビューは、任せ直すと改めて調べる。
 func TestSilenceIsNotResolved(t *testing.T) {
 	t.Parallel()
-	a, calls := harness(t, []h{found(nil, finding("甲", "loss")), {"verdict": "pass"}}, [][]h{{call("F1", "now")}, {call("F1", "later")}})
+	a, calls := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass"}, {"verdict": "pass", "previous": h{}}, {"verdict": "pass"}}, [][]h{{call("F1", "now")}})
 	r := a.do(fix(nil))
-	s := a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
-	if s.issue(r.IssueID).Status == domain.Done || len(calls("review")) != 2 {
+	s := a.until("前の指摘に答えないレビューの行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	if q := s.open(domain.AskStuck); q.Role != domain.RoleReview || s.issue(r.IssueID).Status == domain.Done || len(calls("review")) != 4 {
+		t.Errorf("レビュー %d 回 %+v", len(calls("review")), q)
+	}
+
+	u, _ := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass", "previous": checks(check("F1", "unknown"))}}, [][]h{{call("F1", "now")}, {call("F1", "later")}})
+	r = u.do(fix(nil))
+	s = u.until("解消を確かめられない指摘の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	if s.issue(r.IssueID).Status == domain.Done {
 		t.Error("確かめていない指摘を残して完了した")
 	}
 
-	b, calls := harness(t, []h{found(nil, finding("乙")), {"verdict": "unknown"}, {"verdict": "pass", "previous": []h{}}}, [][]h{})
+	b, calls := harness(t, []h{found(h{}, finding("乙")), {"verdict": "unknown"}, {"verdict": "pass", "previous": h{}}}, [][]h{})
 	r = b.do(fix(nil))
 	s = b.until("判断の行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
 	if q := s.open(domain.AskStuck); q.Role != domain.RoleJudge || len(calls("judge")) != 3 || s.issue(r.IssueID).Status == domain.Done {
 		t.Errorf("判断 %d 回 %+v", len(calls("judge")), q)
 	}
 
-	c, calls := harness(t, []h{{"verdict": "unknown", "findings": []h{finding("丙")}}, {"verdict": "pass", "previous": []h{check("F1", "resolved")}}}, [][]h{})
+	c, calls := harness(t, []h{{"verdict": "unknown", "findings": []h{finding("丙")}}, {"verdict": "pass", "previous": checks(check("F1", "resolved"))}}, [][]h{})
 	r = c.do(fix(nil))
 	s = c.until("レビューの行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
 	if q := s.open(domain.AskStuck); q.Role != domain.RoleReview || !strings.Contains(q.Why, "丙の根拠") {

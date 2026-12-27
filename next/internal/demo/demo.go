@@ -227,19 +227,22 @@ func report(t task, out m, bad bool) m {
 	if t.has("後で直す") || t.has("判断不能") {
 		add("数値以外の扱いが説明されていない", target+":1", "数値以外を渡す", "呼び出す人が例外の理由に気付きにくい", "関数に説明が無いことを確かめた", "受入条件には含まれない")
 	}
-	previous, findings := []m{}, []m{}
+	previous, findings := m{}, []m{}
 	for _, f := range t.Previous {
-		p := m{"id": f.ID, "state": "resolved", "basis": "提出版で起きないことを確かめた", "touches": []string{}}
+		p := m{"state": "resolved", "basis": "提出版で起きないことを確かめた", "touches": []string{}}
 		if x, ok := now[f.Title]; ok {
 			p["state"], p["basis"], p["touches"] = "remains", "提出版にも残っている", x["touches"]
 			delete(now, f.Title)
 		}
-		previous = append(previous, p)
+		previous[f.ID] = p
 	}
 	for _, x := range now {
 		findings = append(findings, x)
 	}
-	if out["findings"], out["previous"] = findings, previous; len(findings) > 0 {
+	if len(previous) > 0 {
+		out["previous"] = previous
+	}
+	if out["findings"] = findings; len(findings) > 0 {
 		out["verdict"], out["summary"] = "fail", fmt.Sprintf("報告する問題が %d 件あります。", len(findings))
 	}
 	return out

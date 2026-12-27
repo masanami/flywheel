@@ -75,13 +75,26 @@ func TestCarriedFindings(t *testing.T) {
 	if len(was) != 3 || was[0].ID != "F1" || was[0].Was != ActNow || was[1].Was != ActLater {
 		t.Fatalf("残り = %+v", was)
 	}
-	open, checks := Recheck(was, []Check{{ID: "F1", State: StateRemains, Basis: "一部は直った"}, {ID: "F2", State: StateResolved}, {ID: "F7", State: StateResolved}})
-	if len(checks) != 3 || len(open) != 2 || open[0].State != StateRemains || len(open[0].Touches) != 0 || open[1].ID != "F4" || open[1].State != Unknown {
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "一部は直った"}, "F2": {State: StateResolved}, "F7": {State: StateResolved}}, []Finding{{Title: "e"}})
+	if len(fresh) != 1 || len(checks) != 3 || len(open) != 2 || open[0].State != StateRemains || len(open[0].Touches) != 0 || open[1].ID != "F4" || open[1].State != Unknown {
 		t.Errorf("確認 = %+v %+v", open, checks)
 	}
-	log = append(log, Evidence{Kind: EvidenceReview, Checks: checks, Findings: append(open, Number(log, []Finding{{Title: "e"}})...)})
+	log = append(log, Evidence{Kind: EvidenceReview, Checks: checks, Findings: append(open, Number(log, fresh)...)})
 	if got := Carried(log); len(got) != 3 || got[2].ID != "F5" {
 		t.Errorf("次へ残る指摘 = %+v", got)
+	}
+}
+
+// 残った問題が新しい指摘として報告されても、元の指摘のまま数える。直ったという答えと食い違えば、残っているとみなす。
+func TestReportedAgain(t *testing.T) {
+	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Was: ActNow}, {ID: "F2", Title: "乙", Where: "a.py:9", Was: ActLater}}
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateResolved, Basis: "直った"}, "F2": {State: StateResolved}},
+		[]Finding{{Title: "丙", Where: "a.py:1"}, {Title: "甲", Where: "a.py:4", Basis: "再現した", Touches: []string{TouchLoss}}})
+	if len(open) != 1 || open[0].ID != "F1" || open[0].Was != ActNow || open[0].State != StateRemains || len(open[0].Touches) != 1 || checks[0].State != StateRemains || checks[1].State != StateResolved {
+		t.Errorf("残り = %+v %+v", open, checks)
+	}
+	if len(fresh) != 1 || fresh[0].Title != "丙" {
+		t.Errorf("新しい指摘 = %+v", fresh)
 	}
 }
 

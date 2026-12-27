@@ -125,7 +125,7 @@ func recheck(m reviewMaterial) string {
 	var b strings.Builder
 	b.WriteString("前にレビューした版の後の提出です。前の合否は引き継ぎません。次の順に確かめ、開始版からの全体で新しく見つけた問題も報告してください。\n\n")
 	if len(m.carried) > 0 {
-		b.WriteString("1. 下の「前回の指摘」が直ったかを、1 件ずつ previous に書く。\n")
+		b.WriteString("1. 下の「前回の指摘」が直ったかを、1 件ずつ確かめて previous に書く。残っているものを findings に繰り返す必要はない。\n")
 	}
 	if m.since != "" {
 		fmt.Fprintf(&b, "2. 前に調べた版 %s からの差分と、その影響が及ぶところに、別の問題が無いかを見る。\n", short(m.since))
@@ -145,7 +145,7 @@ const judgeTask = `独立レビューの指摘を今回直すかを、1 件ず�
 - 受入条件の不成立、権限の逸脱、情報の混入、データの消失は、後回しにできません。レビューの報告した害を認めないときは、touches を空にして理由を書いてください。利用者が確かめます。
 - 後で直すものは、残る影響を書いてください。候補として残るだけで、利用者が採るまで始まりません。`
 
-func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, suite string, refs []place) string {
+func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry, suite string, refs []place) string {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["advise"])
 	s.add("今回すること", judgeTask)
@@ -168,6 +168,7 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, suite 
 		fmt.Fprintf(&list, "- %s（%s）%s\n", d.ID, statusName(d.Status), clip(d.Proposal.Title+"\n"+d.Proposal.Body, 1500))
 	}
 	s.add("すでに残した後続候補", list.String())
+	s.add("前の答えを使えなかった理由", retry)
 	s.add("参照資料", references(refs))
 	return s.String()
 }

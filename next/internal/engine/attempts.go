@@ -339,7 +339,7 @@ func (e *Engine) startCheck(runID string, j job, a *domain.Attempt, dir string, 
 func (e *Engine) request(v *view, a domain.Attempt, cost float64) (harness.Request, error) {
 	minutes := cmp.Or(v.method.Agent(a.Role).Minutes, 60)
 	return harness.Request{AttemptID: a.ID, Dir: e.path("attempts", a.ID), PrivateDir: e.Dir, Model: a.Model, Effort: a.Effort,
-		Schema: schema(schemaFor(v.run.Kind, a.Role, v.method.Judge)), SessionID: a.SessionID, Resume: a.Resumed, SessionCostUSD: cost,
+		Schema: outputSchema(v, a.Role), SessionID: a.SessionID, Resume: a.Resumed, SessionCostUSD: cost,
 		Config: e.Harness[a.Harness], TimeoutS: minutes * 60}, nil
 }
 

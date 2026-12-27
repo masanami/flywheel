@@ -181,14 +181,22 @@ func Carried(evidence []Evidence) []Finding {
 }
 
 // Recheck は、前の指摘のうち新しい版にも残るもの（確かめられなかったものを含む）と、確かめた結果を返す。
-// 報告に無い指摘は、解消したとみなさない。
-func Recheck(carried []Finding, got []Check) (open []Finding, checks []Check) {
+// 報告に無い指摘は、解消したとみなさない。同じ問題が found に改めて報告されていれば、解消したという答えがあっても残っているとみなし、
+// 新しい指摘に数えない。fresh は、それを除いた新しい指摘。
+func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []Finding, checks []Check, fresh []Finding) {
+	fresh = slices.Clone(found)
 	for _, f := range carried {
-		c := Check{ID: f.ID, State: Unknown, Basis: "レビューの報告にありませんでした"}
-		if i := slices.IndexFunc(got, func(c Check) bool { return c.ID == f.ID }); i >= 0 {
-			c = got[i]
+		c, ok := got[f.ID]
+		if !ok {
+			c = Check{State: Unknown, Basis: "レビューの報告にありませんでした"}
 		}
-		c.Title = f.Title
+		if i := slices.IndexFunc(fresh, func(x Finding) bool { return FindingKey(x) == FindingKey(f) }); i >= 0 {
+			x := fresh[i]
+			fresh = slices.Delete(fresh, i, i+1)
+			x.ID, x.Was = f.ID, f.Was
+			f, c = x, Check{State: StateRemains, Basis: "この版でも同じ問題が報告されました。" + x.Basis, Touches: x.Touches}
+		}
+		c.ID, c.Title = f.ID, f.Title
 		checks = append(checks, c)
 		switch c.State {
 		case StateResolved:
@@ -201,7 +209,7 @@ func Recheck(carried []Finding, got []Check) (open []Finding, checks []Check) {
 		f.State, f.Now = c.State, c.Basis
 		open = append(open, f)
 	}
-	return open, checks
+	return open, checks, fresh
 }
 
 // Number は、新しい指摘に、この実行の中で重ならない ID を付ける。

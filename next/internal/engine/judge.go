@@ -90,11 +90,39 @@ func addDiffs(s *sheet, diffs []diffText) {
 	}
 }
 
+// outputSchema は、担当に求める出力の形。再提出のレビューには、前の指摘ごとに必須の答えを加え、確かめ忘れを形の上で防ぐ。
+func outputSchema(v *view, role string) json.RawMessage {
+	raw := schema(schemaFor(v.run.Kind, role, v.method.Judge))
+	if role != domain.RoleReview || v.method.Judge == "" {
+		return raw
+	}
+	carried := domain.Carried(v.evidence)
+	if len(carried) == 0 {
+		return raw
+	}
+	props, ids := map[string]any{}, []string{}
+	for _, f := range carried {
+		props[f.ID], ids = schema("recheck"), append(ids, f.ID)
+	}
+	var form map[string]any
+	if err := json.Unmarshal(raw, &form); err != nil {
+		panic(err) // 組み込みの形
+	}
+	form["properties"].(map[string]any)["previous"] = map[string]any{"type": "object", "additionalProperties": false, "properties": props, "required": ids,
+		"description": "「前回の指摘」が、この版で直ったか"}
+	form["required"] = append(form["required"].([]any), "previous")
+	out, err := json.Marshal(form)
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
 // foundEvidence は、報告された事実を証拠にする。合否は決めず、問題があれば判断の対象として残す。
 func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence {
-	open, checks := domain.Recheck(domain.Carried(v.evidence), out.Previous)
+	open, checks, fresh := domain.Recheck(domain.Carried(v.evidence), out.Previous, out.Findings)
 	ev.Summary, ev.Checks = out.Summary, checks
-	ev.Findings = append(open, domain.Number(v.evidence, out.Findings)...)
+	ev.Findings = append(open, domain.Number(v.evidence, fresh)...)
 	switch {
 	case out.Verdict == domain.Unknown:
 		// 調べきれていない。見つけた分は、次のレビューで確かめ直すまで残す
@@ -189,7 +217,13 @@ func (e *Engine) judgeJob(v *view, review domain.Evidence) job {
 				return aiCall{}, err
 			}
 			refs := e.refDirs(r.Refs)
-			return aiCall{prompt: judgePrompt(v, review, kept, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash)), access: "read",
+			retry := ""
+			for _, x := range v.attempts {
+				if x.Role == domain.RoleJudge && x.Round == round && x.ErrorKind == "schema" {
+					retry = x.Error
+				}
+			}
+			return aiCall{prompt: judgePrompt(v, review, kept, retry, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash)), access: "read",
 				task: map[string]any{"role": domain.RoleJudge, "title": v.issue.Title, "body": v.issue.Body, "findings": review.Findings}}, nil
 		}}
 }

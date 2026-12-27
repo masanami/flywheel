@@ -358,11 +358,11 @@ func (e *Engine) reviewJob(v *view) job {
 }
 
 type reviewOut struct {
-	Verdict     string           `json:"verdict"`
-	Summary     string           `json:"summary"`
-	Findings    []domain.Finding `json:"findings"`
-	Previous    []domain.Check   `json:"previous"`
-	Unconfirmed []string         `json:"unconfirmed"`
+	Verdict     string                  `json:"verdict"`
+	Summary     string                  `json:"summary"`
+	Findings    []domain.Finding        `json:"findings"`
+	Previous    map[string]domain.Check `json:"previous"` // Finding.ID ごと
+	Unconfirmed []string                `json:"unconfirmed"`
 }
 
 // reviewEvidence は、レビューの報告を証拠にする。
