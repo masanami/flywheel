@@ -79,6 +79,9 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 	}
 	if again {
 		out.Already = true
+		if d.Adopted != "" {
+			out.IssueID = d.Adopted // 採ったときと同じ課題を返す。元の課題との関連は判断の記録に残る
+		}
 		return out, nil
 	}
 	d.Status, d.Answer, d.Note, d.EndedAt = domain.Answered, a.Answer, strings.TrimSpace(a.Note), t.Now()

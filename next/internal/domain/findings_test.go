@@ -111,7 +111,7 @@ func TestMergingKeepsHarm(t *testing.T) {
 		"不明":     {State: Unknown, Basis: "動かせない"},
 	} {
 		open, _, fresh := Recheck(was, map[string]Check{"F1": got}, []Finding{same})
-		if len(fresh) != 0 || len(open) != 1 || open[0].State != StateRemains || !slices.Equal(open[0].Touches, []string{TouchLoss, TouchSecret, TouchAcceptance}) {
+		if len(fresh) != 0 || len(open) != 1 || (open[0].State == Unknown) != (got.State == Unknown) || !slices.Equal(open[0].Touches, []string{TouchLoss, TouchSecret, TouchAcceptance}) {
 			t.Fatalf("%s: %+v %+v", name, open, fresh)
 		}
 		if f := open[0]; f.Impact != "元の影響" || !strings.Contains(f.Now, got.Basis) || !strings.Contains(f.Now, "別の書き方の影響") {
@@ -157,6 +157,23 @@ func TestResolvedWithHarmNeedsBasis(t *testing.T) {
 	was := Carried([]Evidence{{Kind: EvidenceReview, Findings: []Finding{{ID: "F1"}}}, {Kind: EvidenceJudge, Calls: []Call{{ID: "F1", Outcome: ActNow, Touches: []string{TouchSecret}}}}})
 	if open, _, _ := Recheck(was, map[string]Check{"F1": {State: StateResolved}}, nil); len(open) != 1 {
 		t.Errorf("SV が認めた害を、説明なしで消した: %+v", was)
+	}
+}
+
+// 確かめられないという答えは、同じ問題の再報告では解けない。害が無くても、SV の先送りや「対応しない」だけでは合格にしない。
+func TestReportDoesNotSettleUnknown(t *testing.T) {
+	was := []Finding{{ID: "F2", Title: "乙", Where: "a.py:1", Condition: "空の入力", Impact: "元の影響"}}
+	again := Finding{Title: "乙", Where: "a.py:3", Condition: "空の入力", Impact: "いまの影響", Basis: "推測"}
+	for name, got := range map[string]map[string]Check{"不明": {"F2": {State: Unknown, Basis: "動かせない"}}, "答えなし": {}} {
+		open, checks, fresh := Recheck(was, got, []Finding{again})
+		if len(fresh) != 0 || len(open) != 1 || open[0].State != Unknown || checks[0].State != Unknown || open[0].Impact != "元の影響" || !strings.Contains(open[0].Now, "いまの影響") {
+			t.Fatalf("%s: %+v %+v %+v", name, open, checks, fresh)
+		}
+		for _, action := range []string{ActLater, ActNone} {
+			if _, verdict := Judge(open, []Call{{ID: "F2", Action: action}}); verdict != Unknown {
+				t.Errorf("%s: %s だけで %s になった", name, action, verdict)
+			}
+		}
 	}
 }
 

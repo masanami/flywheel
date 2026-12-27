@@ -186,7 +186,8 @@ func Carried(evidence []Evidence) []Finding {
 //   - 答えの無い指摘は、解消したとみなさない。
 //   - 害を確かめた指摘は、解消したという答えに説明が無ければ、解消したとみなさない。害の無い指摘は SV の判断だけでも残せるので、
 //     解消を確かめたという答えだけで足り、説明が無かったことを記録に残す。
-//   - 同じ問題が found に改めて報告されていれば、解消したという答えがあっても残っているとみなし、元の指摘にまとめる。
+//   - 同じ問題が found に改めて報告されていれば、元の指摘にまとめる。解消したという答えとは食い違うので、残っているとみなす。
+//     確かめられないという答えは、推測でも書ける再報告では解けないので、そのまま残す。
 //   - 直ったという答えでも、この版で起きる害が挙がっていれば、残っているとみなす。
 //   - 残る指摘では、この版で新しく分かった害を加え、前に確かめた害も残っているものとして扱う。レビューが害を減らすには、解消したと答えて、残りを新しい指摘にする。
 //
@@ -215,7 +216,10 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 			if FindingKey(x) != FindingKey(f) {
 				return false
 			}
-			c.State, f.Touches = StateRemains, union(f.Touches, x.Touches)
+			if c.State == StateResolved {
+				c.State = StateRemains
+			}
+			f.Touches = union(f.Touches, x.Touches)
 			c.Basis += fmt.Sprintf("\nこの版でも同じ問題が報告されました（%s）。影響: %s 根拠: %s 受入条件との関係: %s", x.Where, x.Impact, x.Basis, x.Acceptance)
 			return true
 		})

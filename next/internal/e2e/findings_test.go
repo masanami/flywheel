@@ -73,8 +73,13 @@ func TestDeferredFindingBecomesCandidate(t *testing.T) {
 	if i := s.issue(got.IssueID); !strings.Contains(i.Body, "文字列は拒否する") || !strings.Contains(i.Body, "受入条件に含まれず") || len(i.DependsOn) != 1 || i.DependsOn[0] != r.IssueID || s.runs(i.ID)[0].Base != run.Revision {
 		t.Errorf("採った課題 = %+v", i)
 	}
-	if again := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve"}); !again.Already {
-		t.Error("同じ候補を 2 度採れた")
+	if again := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve"}); !again.Already || again.IssueID != got.IssueID || got.IssueID == r.IssueID || len(a.state().Issues) != 2 {
+		t.Errorf("採用の再送 = %+v 初回 = %+v", again, got)
+	}
+	for _, d := range a.state().Decisions {
+		if d.ID == kept[0].ID && (d.IssueID != r.IssueID || d.Adopted != got.IssueID) {
+			t.Errorf("元の課題か採用先との関連を失った: %+v", d)
+		}
 	}
 	// 採った課題でもまた後回しにした問題は、採れる候補として残る。
 	if k := s.kept(); len(k) != 1 || k[0].ID == kept[0].ID || k[0].IssueID != got.IssueID || k[0].Revision != s.runs(got.IssueID)[0].Revision {
@@ -444,20 +449,31 @@ func TestHarmFoundOnRecheckAsksUser(t *testing.T) {
 	}
 }
 
-// 前に後回しにした指摘が残っているかを確かめられないとき、SV がまた後回しにしただけでは完了しない。
+// 前に後回しにした指摘が残っているかを確かめられないとき、SV の判断だけでは完了しない。同じ問題が推測で書き直されていても変わらない。
 func TestUnknownDeferredFindingAsksUser(t *testing.T) {
 	t.Parallel()
-	a, _ := harness(t, []h{found(h{}, finding("甲"), finding("乙")), {"verdict": "pass", "previous": checks(check("F1", "resolved"), check("F2", "unknown"))}},
-		[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", "later")}})
-	r := a.do(fix(nil))
-	s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
-	q := s.open(domain.AskFinding)
-	if q.Finding != "F2" || s.issue(r.IssueID).Status == domain.Done {
-		t.Fatalf("判断 = %+v", q)
-	}
-	a.do(h{"action": "answer", "id": q.ID, "answer": "later"})
-	if s = a.done(r.IssueID); len(s.kept()) != 1 {
-		t.Errorf("後続候補 = %+v", s.kept())
+	for name, c := range map[string]struct {
+		again  []h
+		action string
+	}{"答えだけ": {nil, "later"}, "再掲して後回し": {[]h{finding("乙")}, "later"}, "再掲して対応しない": {[]h{finding("乙")}, "none"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, x := range c.again {
+				x["impact"] = "推測した影響"
+			}
+			a, _ := harness(t, []h{found(h{}, finding("甲"), finding("乙")), found(checks(check("F1", "resolved"), check("F2", "unknown")), c.again...)},
+				[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", c.action)}})
+			r := a.do(fix(nil))
+			s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+			q := s.open(domain.AskFinding)
+			if q.Finding != "F2" || s.issue(r.IssueID).Status == domain.Done || !strings.Contains(q.Why, "確かめられない") || !strings.Contains(q.Why, "乙の影響") || (len(c.again) > 0) != strings.Contains(q.Why, "推測した影響") {
+				t.Fatalf("判断 = %+v", q)
+			}
+			a.do(h{"action": "answer", "id": q.ID, "answer": "later"})
+			if s = a.done(r.IssueID); len(s.kept()) != 1 {
+				t.Errorf("後続候補 = %+v", s.kept())
+			}
+		})
 	}
 }
 
