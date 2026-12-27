@@ -624,21 +624,27 @@ func TestStrayedBetweenRepliesIsStopped(t *testing.T) {
 	}
 }
 
-// 前の応答からの質問は、いまの応答の質問として出さない。処理が続いているのに枠を返さない。
+// 前の応答からの質問や完了は、いまの応答のものとして扱わない。処理が続いているのに枠を返さない。
 func TestCodexQuestionFromAnotherTurnKeepsTheSlot(t *testing.T) {
 	t.Parallel()
 	b := newBench(t, "codex", Idle)
 	slots := resource.New(b.spec.Fleet)
 	b.ok(slots.SetLimits(map[string]int{"chat": 1}))
-	dir := b.say("[[古い質問]]")
-	b.until("処理", func() bool { return len(b.log("work")) >= 5 })
-	l, _, err := slots.Acquire("chat", "別の会話")
-	b.ok(err)
-	if l != nil || exists(dir, askFile) {
-		b.Error("前の応答からの質問で枠を返した")
+	b.talk("条件は青", "発言 1 件")
+	for n, text := range []string{"[[古い質問]]", "[[前の通知]]"} {
+		dir := b.say(text)
+		b.until("処理", func() bool { return len(b.log("work")) >= 10*n+5 })
+		l, _, err := slots.Acquire("chat", "別の会話")
+		b.ok(err)
+		if l != nil || exists(dir, askFile) || exists(dir, outcomeFile) {
+			b.Fatal("前の応答からの知らせで枠を返した")
+		}
+		if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), fmt.Sprintf("条件は青 / 発言 %d 件", n+2)) {
+			b.Errorf("応答 = %+v %s", o.Error, o.Output)
+		}
 	}
-	if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "発言 1 件") {
-		b.Errorf("応答 = %+v %s", o.Error, o.Output)
+	if len(b.log("launch")) != 1 {
+		b.Errorf("起動 = %+v", b.log("launch"))
 	}
 }
 

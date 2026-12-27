@@ -191,6 +191,85 @@ func TestCodexTalkStopsUserServers(t *testing.T) {
 	}
 }
 
+// 前のターンの知らせは、発言への返事の前に届いても後に届いても、いまの応答に混ぜない。いまのターンの知らせは、返事より先に届いても落とさない。
+func TestCodexTalkKeepsTurnsApart(t *testing.T) {
+	note := func(method, turn, rest string) string {
+		return `{"method":"` + method + `","params":{"threadId":"th","turnId":"` + turn + `"` + rest + `}}`
+	}
+	started := func(turn string) string {
+		return `{"method":"turn/started","params":{"threadId":"th","turn":{"id":"` + turn + `","status":"inProgress"}}}`
+	}
+	said := func(turn, text string) string {
+		return note("item/completed", turn, `,"item":{"type":"agentMessage","text":"{\"reply\":\"`+text+`\"}"}`)
+	}
+	usage := func(turn, n string) string {
+		return note("thread/tokenUsage/updated", turn, `,"tokenUsage":{"total":{"inputTokens":`+n+`,"outputTokens":0}}`)
+	}
+	ask := func(turn, id string) string {
+		return `{"id":` + id + `,"method":"item/tool/requestUserInput","params":{"threadId":"th","turnId":"` + turn + `","questions":[{"id":"k","question":"` + turn + `"}]}}`
+	}
+	ended := func(turn, status string) string {
+		return `{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"` + turn + `","status":"` + status + `","items":[{"type":"agentMessage","text":"{\"reply\":\"` + turn + `\"}"}]}}}`
+	}
+	resolved := func(id string) string {
+		return `{"method":"serverRequest/resolved","params":{"threadId":"th","requestId":` + id + `}}`
+	}
+	old := []string{started("T1"), usage("T1", "100"), said("T1", "古い"), note("error", "T1", `,"error":{"message":"古い失敗"}`), ask("T1", "70"), ended("T1", "failed"), ended("T1", "completed")}
+	now := []string{started("T2"), said("T2", "新しい"), ask("T2", "80"), resolved("80"), usage("T2", "130"), ended("T2", "completed")}
+	const reply = `{"id":4,"result":{"turn":{"id":"T2"}}}`
+	for name, lines := range map[string][]string{
+		"返事の前に古い知らせ":      slices.Concat(old, []string{reply}, now),
+		"返事の後に古い知らせ":      slices.Concat([]string{reply}, old, now),
+		"いまの知らせが先着":       slices.Concat(now, []string{reply}),
+		"古い知らせの後に先着":      slices.Concat(old, now, []string{reply}),
+		"先着の後に古い知らせ":      slices.Concat(now[:5], old, []string{reply}, now[5:]),
+		"返事を挟んで途中から古い知らせ": slices.Concat(now[:2], []string{reply}, now[2:5], old, now[5:]),
+	} {
+		t.Run(name, func(t *testing.T) {
+			k, w := talkWith(t, Request{Harness: "codex", Env: []string{"CODEX_HOME=" + t.TempDir()}, Access: "read", Config: Config{Sandbox: true}})
+			if _, err := k.Open(); err != nil {
+				t.Fatal(err)
+			}
+			feed(t, k, `{"id":1,"result":{}}`, `{"id":2,"result":{"thread":{"id":"th"}}}`)
+			if err := k.Send("一つ目", nil); err != nil {
+				t.Fatal(err)
+			}
+			if o := done(t, feed(t, k, `{"id":3,"result":{"turn":{"id":"T1"}}}`, usage("T1", "100"), said("T1", "古い"), ended("T1", "completed"))); string(o.Output) != `{"reply":"古い"}` {
+				t.Fatalf("一つ目 = %+v", o)
+			}
+			if err := k.Send("二つ目", nil); err != nil {
+				t.Fatal(err)
+			}
+			w.Reset()
+			var seen []string
+			var o *Outcome
+			for _, e := range feed(t, k, lines...) {
+				switch {
+				case e.Kept:
+					seen = append(seen, "受付")
+				case e.Ask != nil:
+					seen = append(seen, "質問 "+e.Ask.Questions[0].Text)
+				case e.Unasked != "":
+					seen = append(seen, "取り下げ")
+				case e.Done != nil:
+					seen, o = append(seen, "終わり"), e.Done
+				default:
+					seen = append(seen, "?")
+				}
+			}
+			if got := strings.Join(seen, "、"); got != "受付、質問 T2、取り下げ、終わり" {
+				t.Fatalf("知らせ = %s", got)
+			}
+			if o.Error != nil || string(o.Output) != `{"reply":"新しい"}` || o.Usage == nil || o.Usage.InputTokens != 30 {
+				t.Errorf("応答 = %+v %s %+v", o.Error, o.Output, o.Usage)
+			}
+			if stale := strings.Contains(strings.Join(lines, ""), `"T1"`); strings.Contains(w.String(), `"id":70`) != stale || strings.Contains(w.String(), `"id":80`) {
+				t.Errorf("要求への返事 = %s", w)
+			}
+		})
+	}
+}
+
 func TestCodexServersMissesNothing(t *testing.T) {
 	for name, c := range map[string]struct {
 		toml     string

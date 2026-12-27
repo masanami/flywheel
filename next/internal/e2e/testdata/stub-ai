@@ -260,6 +260,13 @@ def codex_talk():
             turn = {"id": "turn-%d" % n, "status": "inProgress"}
             if EARLY.search(p["input"][0]["text"]):
                 m.hear(p["input"][0]["text"])
+            if "[[前の通知]]" in p["input"][0]["text"]:  # 発言への返事より先に、前のターンの知らせがもう一度届く
+                old = {"id": "turn-%d" % (n - 1), "status": "completed", "items": [{"type": "agentMessage", "text": json.dumps({"reply": "前の応答", "draft": None})}]}
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": dict(old, status="inProgress", items=[])}})
+                asks("item/tool/requestUserInput", old["id"])
+                put({"method": "turn/completed", "params": {"threadId": m.session, "turn": old}})
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": turn}})
+                time.sleep(0.3)
             answer({"turn": turn})
             said, more = m.hear(p["input"][0]["text"]), ""
             if "[[確認]]" in said:
@@ -269,8 +276,9 @@ def codex_talk():
             if "[[取り下げ]]" in said:
                 put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
                 withdraw({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})
-            if "[[古い質問]]" in said:  # いまの応答とは別の、前の応答からの質問
-                asks("item/tool/requestUserInput", "old")
+            if "[[古い質問]]" in said or "[[前の通知]]" in said:
+                if "[[古い質問]]" in said:  # いまの応答とは別の、前の応答からの質問
+                    asks("item/tool/requestUserInput", "old")
                 for _ in range(10):
                     time.sleep(0.1)
                     talk_log("work")

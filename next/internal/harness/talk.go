@@ -430,6 +430,7 @@ type codexTalk struct {
 	base    *codexTokens
 	failure string
 	asks    map[string]json.RawMessage // 答えを待つ質問 → 要求の番号
+	held    [][]byte                   // いまのターンが決まる前に届いた、この会話の知らせ
 }
 
 func (t *codexTalk) call(method string, params any, then func(json.RawMessage, *codexError) ([]TalkEvent, error)) error {
@@ -526,7 +527,7 @@ func (t *codexTalk) refused(e *codexError) []TalkEvent {
 }
 
 func (t *codexTalk) Send(prompt string, _ json.RawMessage) error {
-	t.active, t.turn, t.text, t.failure, t.base = true, "", "", "", t.total
+	t.active, t.turn, t.text, t.failure, t.base, t.held = true, "", "", "", t.total, nil
 	p := object{"threadId": t.thread, "input": []object{{"type": "text", "text": prompt, "text_elements": []any{}}}}
 	if t.req.Model != "" {
 		p["model"] = t.req.Model
@@ -544,19 +545,34 @@ func (t *codexTalk) Send(prompt string, _ json.RawMessage) error {
 	return t.call("turn/start", p, func(raw json.RawMessage, e *codexError) ([]TalkEvent, error) {
 		if e != nil {
 			t.active = false
-			return t.refused(e), nil
+			return t.release(t.refused(e))
 		}
 		var r struct {
 			Turn struct {
 				ID string `json:"id"`
 			} `json:"turn"`
 		}
-		_ = json.Unmarshal(raw, &r)
-		if t.active && t.turn == "" {
-			t.turn = r.Turn.ID
+		_ = decode(raw, &r)
+		if r.Turn.ID == "" { // どの応答を待てばよいか分からない
+			return nil, errors.New("Codex が、発言への応答の識別子を返しませんでした")
 		}
-		return []TalkEvent{{Kept: true}}, nil
+		t.turn = r.Turn.ID // 発言に対応するターンは、この返事だけで決める。知らせには前のターンのものも混ざる
+		return t.release([]TalkEvent{{Kept: true}})
 	})
+}
+
+// release は、取っておいた知らせを届いた順に読み、es に続ける。
+func (t *codexTalk) release(es []TalkEvent) ([]TalkEvent, error) {
+	held := t.held
+	t.held = nil
+	for _, line := range held {
+		more, err := t.Line(line)
+		if err != nil {
+			return nil, err
+		}
+		es = append(es, more...)
+	}
+	return es, nil
 }
 
 func (t *codexTalk) Answer(id string, answers map[string]string) error {
@@ -625,13 +641,17 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 		}
 		return then(l.Result, e)
 	}
+	if t.active && t.turn == "" && p.ThreadID == t.thread { // 前のターンのものかもしれないので、決まってから読む
+		t.held = append(t.held, slices.Clone(line))
+		return nil, nil
+	}
 	// どの会話のものでも、発言を渡していない間の応答や、道具の要求には、答えも断りも渡さない。
 	if !t.active && (l.Method == "turn/started" || len(l.ID) > 0 && (strings.HasPrefix(l.Method, "item/") || l.Method == "execCommandApproval" || l.Method == "applyPatchApproval")) {
 		return []TalkEvent{{Early: true}}, nil
 	}
 	if len(l.ID) > 0 { // ハーネスからの要求。答えないと待ち続けるので、必ず返す
 		// 尋ねると実行枠を返すので、いまの応答からの質問だけを受け付ける。
-		if l.Method == "item/tool/requestUserInput" && p.ThreadID == t.thread && t.turn != "" && p.TurnID == t.turn {
+		if l.Method == "item/tool/requestUserInput" && p.ThreadID == t.thread && p.TurnID == t.turn {
 			ask := &Ask{ID: "codex-" + strings.Trim(string(l.ID), `"`)}
 			for _, q := range p.Questions {
 				if q.IsSecret || q.ID == "" || q.Question == "" {
@@ -654,15 +674,14 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 	if p.ThreadID != t.thread {
 		return nil, nil
 	}
-	mine := t.active && (p.TurnID == "" || t.turn == "" || p.TurnID == t.turn)
+	mine := t.active && (p.TurnID == "" || p.TurnID == t.turn)
 	switch l.Method {
-	case "turn/started":
-		if t.active && t.turn == "" {
-			t.turn = p.Turn.ID
-		}
 	case "thread/tokenUsage/updated":
 		total := p.TokenUsage.Total
-		if t.active && p.TurnID != "" && p.TurnID != t.turn {
+		if t.active && !mine {
+			if t.total != t.base {
+				return nil, nil // いまのターンの累計を、前のターンのもので戻さない
+			}
 			t.base = &total // 再開の直後に届く、前回までの累計
 		}
 		t.total = &total
@@ -681,7 +700,7 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 			return []TalkEvent{{Unasked: id}}, nil
 		}
 	case "turn/completed":
-		if !t.active || (t.turn != "" && p.Turn.ID != t.turn) {
+		if !t.active || p.Turn.ID != t.turn {
 			return nil, nil
 		}
 		t.active = false
