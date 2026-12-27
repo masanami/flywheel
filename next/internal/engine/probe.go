@@ -442,7 +442,12 @@ func verdictName(verdict string) string {
 func (v *view) unproven() (out []string) {
 	for _, e := range v.probeResults() {
 		if e.Verdict != domain.Pass {
-			out = append(out, "追加検証「"+e.Probes[0].Aim+"」は合格していません（"+verdictName(e.Verdict)+"。"+firstLine(cmp.Or(e.Probes[0].Blocked, e.Summary))+"）。破れていた場合の影響: "+e.Probes[0].Impact)
+			why := cmp.Or(e.Probes[0].Blocked, e.Summary)
+			if why == refusedSummary {
+				why += "。" + e.Detail
+			}
+			why = strings.ReplaceAll(why, "\n", "\n    ") // 理由は省かない。2 行目からは、一覧の次の項目に見えないように下げる
+			out = append(out, "追加検証「"+e.Probes[0].Aim+"」は合格していません（"+verdictName(e.Verdict)+"。"+why+"）。破れていた場合の影響: "+e.Probes[0].Impact)
 		}
 	}
 	return out

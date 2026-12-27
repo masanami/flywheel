@@ -463,3 +463,30 @@ func TestRiskQuestionShowsUnprovenProbes(t *testing.T) {
 		t.Errorf("未確認 = %q 候補 = %+v", run.Unconfirmed, k)
 	}
 }
+
+// 用意できなかった理由は、長くても、行が分かれていても、残存リスクの判断と完了後の「未確認のこと」に全部出る。
+func TestUnprovenReasonIsNotCut(t *testing.T) {
+	t.Parallel()
+	judge := []h{call("F1", "now"), call("F2", "later")}
+	a, _ := limitedTo(t, "1", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains")))}, [][]h{judge, judge})
+	bin := filepath.Dir(a.args[1])
+	last := "代わりに確かめる方法は無い"
+	why := []string{"1 行目の理由", strings.Repeat("通信先を再現できない。", 60) + "ここまで", last}
+	write(t, filepath.Join(bin, "picks.json"), []h{{"reason": "組み合わせが多いため", "probes": []h{probe(domain.ProbeProperty, h{"aim": "乙の性質", "impact": "乙の影響"})}}})
+	write(t, filepath.Join(bin, "kits.json"), []h{{"files": h{}, "items": []h{{"id": "V1", "command": []string{}, "proof": "", "blocked": strings.Join(why, "\n")}}}})
+	r := a.do(fix(nil))
+	q := a.limit()
+	_, rest, _ := strings.Cut(q.Why, "未確認のこと（SV が選んだ追加検証の結果）")
+	a.do(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept})
+	run := a.done(r.IssueID).runs(r.IssueID)[0]
+	for where, got := range map[string]string{"判断": rest, "完了後": only(t, "未確認", run.Unconfirmed)} {
+		for _, line := range why {
+			if !strings.Contains(got, line) {
+				t.Errorf("%sに「%s」が無い: %s", where, line, got)
+			}
+		}
+		if !strings.Contains(got, last+"）。破れていた場合の影響: 乙の影響") {
+			t.Errorf("%sで、理由の後の影響が続いていない: %s", where, got)
+		}
+	}
+}

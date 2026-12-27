@@ -72,6 +72,10 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	if err := e.arrange(ctx, v); err != nil {
 		return err
 	}
+	// ここまでで人に確かめることができたら、この回は終える。進めて別の失敗を取り込むと、それについて尋ねる判断は、先の判断があるために作られない。
+	if now, err := e.load(r.ID); err != nil || now.ask() != nil {
+		return err
+	}
 	if testing {
 		return nil
 	}

@@ -227,7 +227,10 @@ type refusal string
 
 func (r refusal) Error() string { return string(r) }
 
-const statusRefused = "refused"
+const (
+	statusRefused  = "refused"
+	refusedSummary = "検査を始められませんでした" // 断った理由は Detail に残す
+)
 
 // layOverlay は、受入テストのファイルを対象の写しに加える。加えるのは新しいファイルだけ。
 // 既存のものの置き換え、リンクの先や Git の管理領域への書き込みになるなら断る。対象の中身を変えると、その版を検査したことにならない。
@@ -327,7 +330,7 @@ func checkResult(v *view, a domain.Attempt, res attempt.Result) (string, *domain
 	case "timeout":
 		ev.Verdict, ev.Summary = domain.Unknown, "制限時間内に終わりませんでした"
 	case statusRefused:
-		ev.Verdict, ev.Summary, ev.Detail = domain.Unknown, "検査を始められませんでした", res.Error
+		ev.Verdict, ev.Summary, ev.Detail = domain.Unknown, refusedSummary, res.Error
 	case "cancelled":
 		return domain.AttemptCancelled, nil
 	default:

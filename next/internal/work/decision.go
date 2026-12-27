@@ -221,6 +221,9 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 			return err
 		}
 	}
+	if d.Kind == domain.AskStuck && (d.Role == domain.RolePick || d.Role == domain.RoleKit || d.Role == domain.RoleProbe) {
+		run.ReworkFloor = before.ReworkFloor // 追加検証の用意をもう一度任せただけで、直す回数は増やさない
+	}
 	if d.Answer == domain.AnswerAccept {
 		run.ReworkFloor = before.ReworkFloor // 直し続けることは認めていない
 		return acceptRisk(t, r, d, run)

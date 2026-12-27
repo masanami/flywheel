@@ -39,11 +39,11 @@
 | 実施できていない | 作れない、起動できない、時間切れ、`proof` が無い、など。合格にはしない。新しく作ったものは、動かなかったものだけを作り直す。作るのは 3 回までで、それでも動かなければ指摘になる。同じ版ですでに出た結果は残り、一度不合格になった検証は作り直さない |
 | 版・参照・範囲・選択のどれかが違う | 使わない。いまの提出版で動かし直す。範囲を変えると、選択からやり直す |
 
-指摘は[レビューの指摘と同じ規則](findings.md)で扱う。受入条件の不成立やデータの消失などにつながる性質が、不合格か、確かめられないときは、SV だけでは先送りできず、利用者が決める。選んだときに想定した害は「通常想定する条件で破れた場合」のもので、「起きると確かめた害」とは分けて示す。レビューか SV がその版で確かめて初めて、確かめた害になる。直した版でも合格しなければ、反例が同じとは限らないので、前の版で確かめた害も想定した害に戻して判断し直す。それ以外は SV が、反例が通常想定する条件で起きるのか、仮定の中だけなのかを見分けて決める。合格していないまま完了したときは、成果の「未確認のこと」に残る。[残存リスクを受け入れる](residual-risk.md)かを尋ねる判断にも、答える前に、合格していない追加検証と影響を示す。後で直す候補では、独立レビューが見つけた問題と区別して書く。
+指摘は[レビューの指摘と同じ規則](findings.md)で扱う。受入条件の不成立やデータの消失などにつながる性質が、不合格か、確かめられないときは、SV だけでは先送りできず、利用者が決める。選んだときに想定した害は「通常想定する条件で破れた場合」のもので、「起きると確かめた害」とは分けて示す。レビューか SV がその版で確かめて初めて、確かめた害になる。直した版でも合格しなければ、反例が同じとは限らないので、前の版で確かめた害も想定した害に戻して判断し直す。それ以外は SV が、反例が通常想定する条件で起きるのか、仮定の中だけなのかを見分けて決める。合格していないまま完了したときは、成果の「未確認のこと」に、確かめられなかった理由を省かずに残す。[残存リスクを受け入れる](residual-risk.md)かを尋ねる判断にも、答える前に、合格していない追加検証の理由と影響を同じように示す。後で直す候補では、独立レビューが見つけた問題と区別して書く。
 
 ## 緩められないもの
 
-SV の選択は、検証を足すことしかできない。受入テストの合格、別モデルで別の会話の独立レビュー、保護した場所、権限と隔離、完了直前の照合、自動で直す回数の上限は、選択に関わらず同じ規則で決まる。追加検証の合格で、受入テストの不合格やレビューの指摘を打ち消すことはできない。レビューが問題ありとしながら内容を書かなかったときは、追加検証の指摘があっても、調べ終えたレビューとは扱わない。
+SV の選択は、検証を足すことしかできない。受入テストの合格、別モデルで別の会話の独立レビュー、保護した場所、権限と隔離、完了直前の照合、自動で直す回数の上限は、選択に関わらず同じ規則で決まる。選択や作成を続けられず、もう一度任せるかを尋ねるときは、答えるまで差し戻しも進めない。任せても、自動で直した回数は数え直さない。追加検証の合格で、受入テストの不合格やレビューの指摘を打ち消すことはできない。レビューが問題ありとしながら内容を書かなかったときは、追加検証の指摘があっても、調べ終えたレビューとは扱わない。
 
 ## 後から追う
 
@@ -81,12 +81,14 @@ build/flywheel do --dir <保存先> '{"action":"method","id":"standard","verify"
 開始版 81c3e3a5 に加えた変更を、macOS の一時的な保存先とローカルの試験用リポジトリで確かめた。ビルドした実物と、決まった答えを返す模擬の SV を使う。
 
 ```sh
-go test -count=1 ./internal/e2e -run 'TestLightChangeSkipsProbes|TestPropertyRoute|TestBlockedProbeIsNotPass|TestProbeMustProveItRan|TestChoosingStartsWithNextRun|TestProbeDoesNotCompleteEmptyReview|TestRemakeKeepsCounterexample|TestNewCounterexampleIsJudgedAnew|TestMissingKitDirectoryIsNotStuck|TestRiskQuestionShowsUnprovenProbes|TestEarlierVerificationRoutes' -v
+go test -count=1 ./internal/e2e -run 'TestLightChangeSkipsProbes|TestPropertyRoute|TestBlockedProbeIsNotPass|TestProbeMustProveItRan|TestChoosingStartsWithNextRun|TestProbeDoesNotCompleteEmptyReview|TestRemakeKeepsCounterexample|TestNewCounterexampleIsJudgedAnew|TestMissingKitDirectoryIsNotStuck|TestRiskQuestionShowsUnprovenProbes|TestUnprovenReasonIsNotCut|TestEarlierVerificationRoutes' -v
+go test -count=1 ./internal/engine -run 'TestKitFailureKeepsReworkLimit|TestUnprovenShowsRefusal' -v
 ```
 
 - 軽微な変更で加えない経路、新しく作った性質テストで破れを見つけて直す経路、作れない経路、印の出ない検証を合格にしない経路。
 - 刷新版のソースの写しに誤りを入れた提出版で、`TestCodexSequences`、`TestSlotModel`、`TestFinishModel` を動かし、破れを見つけ、直した版で合格する経路。模擬の SV は、どの依頼でも同じ選び方で、課題と受入条件に書かれた危険を読んで選ぶ。危険の無い依頼では選ばない。
-- 内容の無いレビューを追加検証の指摘が補わないこと。作り直しても、同じ版で出た反例が判断に渡ること。直した版で別の反例が出たら、前の害を引き継がずに判断し直すこと。作る担当が置き場を消しても止まらないこと。残存リスクの判断に、合格していない追加検証が出ること。
+- 内容の無いレビューを追加検証の指摘が補わないこと。作り直しても、同じ版で出た反例が判断に渡ること。直した版で別の反例が出たら、前の害を引き継がずに判断し直すこと。作る担当が置き場を消しても止まらないこと。残存リスクの判断に、合格していない追加検証が、長い理由も省かずに出ること。
+- 選択や作成の失敗と受入テストの不合格を同じ確認で取り込んでも、直す回数の上限の判断と、受入テストを作り直す選択肢が出ること。管理側の処理を直接動かして確かめた。
 - 進行中の実行に影響せず、次の実行から効くこと。範囲を変えると選び直すこと。
 - 版・範囲・参照・選択の違い、不合格、実施不能を、完了の規則が 1 つずつ断ること（`internal/domain` の `TestMissingProbes`）。
 

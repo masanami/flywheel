@@ -231,7 +231,9 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
               <strong>未確認のこと</strong>
               <ul>
                 {run.unconfirmed?.map((u) => (
-                  <li key={u}>{u}</li>
+                  <li key={u} className="pre">
+                    {u}
+                  </li>
                 ))}
               </ul>
             </div>
