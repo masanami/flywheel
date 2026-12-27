@@ -173,13 +173,16 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
 	}
 	var cost float64
-	refused, limited := "", false
+	refused, limited, stale := "", false, false
 	err := e.Store.Write(func(t *store.Tx) error {
 		now := &view{}
 		if err := now.read(t, v.run.ID); err != nil {
 			return err
 		}
-		// 起動の直前に、いまの委譲と照合する。
+		// 起動の直前に、いまの委譲と照合する。依頼を読んだ後に範囲を合わせ直していたら、前の範囲の依頼では始めず、読み直しに任せる。
+		if stale = now.run.Delegation != v.run.Delegation; stale {
+			return nil
+		}
 		if refused, limited = now.mayLaunch(); refused != "" {
 			return nil
 		}
@@ -233,7 +236,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	if err != nil {
 		return err
 	}
-	if refused == "すでに始まっています" {
+	if stale || refused == "すでに始まっています" {
 		return nil
 	}
 	if refused != "" {
