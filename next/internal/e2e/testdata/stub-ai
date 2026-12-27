@@ -203,8 +203,8 @@ def codex_talk():
         assert need in joined, args
     m, total, n, late = None, 0, 0, ""
 
-    def asks(method, turn):
-        put({"id": 901, "method": method, "params": {"threadId": m.session, "turnId": turn, "itemId": "i", "questions": [dict(ASK, id="k", isSecret=False)]}})
+    def asks(method, turn, id=901):
+        put({"id": id, "method": method, "params": {"threadId": m.session, "turnId": turn, "itemId": "i", "questions": [dict(ASK, id="k", isSecret=False)]}})
 
     for line in iter(sys.stdin.readline, ""):
         o = json.loads(line)
@@ -263,7 +263,7 @@ def codex_talk():
             if "[[前の通知]]" in p["input"][0]["text"]:  # 発言への返事より先に、前のターンの知らせがもう一度届く
                 old = {"id": "turn-%d" % (n - 1), "status": "completed", "items": [{"type": "agentMessage", "text": json.dumps({"reply": "前の応答", "draft": None})}]}
                 put({"method": "turn/started", "params": {"threadId": m.session, "turn": dict(old, status="inProgress", items=[])}})
-                asks("item/tool/requestUserInput", old["id"])
+                asks("item/tool/requestUserInput", old["id"], 900)  # いまの質問と同じ番号
                 put({"method": "turn/completed", "params": {"threadId": m.session, "turn": old}})
                 put({"method": "turn/started", "params": {"threadId": m.session, "turn": turn}})
                 time.sleep(0.3)

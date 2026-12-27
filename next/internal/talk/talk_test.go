@@ -643,8 +643,17 @@ func TestCodexQuestionFromAnotherTurnKeepsTheSlot(t *testing.T) {
 			b.Errorf("応答 = %+v %s", o.Error, o.Output)
 		}
 	}
-	if len(b.log("launch")) != 1 {
-		b.Errorf("起動 = %+v", b.log("launch"))
+	// 同じ番号の古い質問が先に届いても、利用者の答えだけがいまの質問に届く。
+	dir := b.say("[[前の通知]] [[確認]]")
+	b.until("質問", func() bool { return exists(dir, askFile) })
+	ask, err := Asked(dir)
+	b.ok(err)
+	b.ok(Answer(dir, ask.ID, map[string]string{ask.Questions[0].Key: "乙"}))
+	if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "発言 4 件 / 答え 乙") {
+		b.Errorf("答えの後の応答 = %+v %s", o.Error, o.Output)
+	}
+	if len(b.log("launch")) != 1 || len(b.log("answered")) != 0 {
+		b.Errorf("起動 = %+v 断り %d", b.log("launch"), len(b.log("answered")))
 	}
 }
 

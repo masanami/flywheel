@@ -649,6 +649,10 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 	if !t.active && (l.Method == "turn/started" || len(l.ID) > 0 && (strings.HasPrefix(l.Method, "item/") || l.Method == "execCommandApproval" || l.Method == "applyPatchApproval")) {
 		return []TalkEvent{{Early: true}}, nil
 	}
+	old := p.TurnID != "" && p.TurnID != t.turn
+	if len(l.ID) > 0 && old && p.ThreadID == t.thread {
+		return nil, nil // 番号は使い回されることがある。断ると、同じ番号のいまの質問への返事になる
+	}
 	if len(l.ID) > 0 { // ハーネスからの要求。答えないと待ち続けるので、必ず返す
 		// 尋ねると実行枠を返すので、いまの応答からの質問だけを受け付ける。
 		if l.Method == "item/tool/requestUserInput" && p.ThreadID == t.thread && p.TurnID == t.turn {
@@ -674,13 +678,16 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 	if p.ThreadID != t.thread {
 		return nil, nil
 	}
-	mine := t.active && (p.TurnID == "" || p.TurnID == t.turn)
+	mine := t.active && !old
 	switch l.Method {
 	case "thread/tokenUsage/updated":
 		total := p.TokenUsage.Total
-		if t.active && !mine {
+		if t.total != nil && total.Input+total.Output < t.total.Input+t.total.Output {
+			return nil, nil // 累計は減らない。前に届いたものの再送
+		}
+		if old {
 			if t.total != t.base {
-				return nil, nil // いまのターンの累計を、前のターンのもので戻さない
+				return nil, nil // いまのターンの累計は、もう届いている
 			}
 			t.base = &total // 再開の直後に届く、前回までの累計
 		}

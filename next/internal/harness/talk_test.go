@@ -215,6 +215,8 @@ func TestCodexTalkKeepsTurnsApart(t *testing.T) {
 		return `{"method":"serverRequest/resolved","params":{"threadId":"th","requestId":` + id + `}}`
 	}
 	old := []string{started("T1"), usage("T1", "100"), said("T1", "古い"), note("error", "T1", `,"error":{"message":"古い失敗"}`), ask("T1", "70"), ended("T1", "failed"), ended("T1", "completed")}
+	same := slices.Clone(old) // 前の質問と同じ番号の質問が、いまのターンから届く
+	same[4] = ask("T1", "80")
 	now := []string{started("T2"), said("T2", "新しい"), ask("T2", "80"), resolved("80"), usage("T2", "130"), ended("T2", "completed")}
 	const reply = `{"id":4,"result":{"turn":{"id":"T2"}}}`
 	for name, lines := range map[string][]string{
@@ -224,6 +226,11 @@ func TestCodexTalkKeepsTurnsApart(t *testing.T) {
 		"古い知らせの後に先着":      slices.Concat(old, now, []string{reply}),
 		"先着の後に古い知らせ":      slices.Concat(now[:5], old, []string{reply}, now[5:]),
 		"返事を挟んで途中から古い知らせ": slices.Concat(now[:2], []string{reply}, now[2:5], old, now[5:]),
+		"同じ番号の古い質問が先":     slices.Concat(same, now, []string{reply}),
+		"同じ番号の古い質問が後":     slices.Concat(now[:3], same[4:5], now[3:], []string{reply}),
+		"完了の後に古い使用量":      slices.Concat(now, []string{usage("T1", "100"), reply}),
+		"完了と返事の後に古い使用量":   slices.Concat([]string{reply}, now, []string{usage("T1", "100"), usage("T2", "110")}),
+		"始まる前に古い使用量":      slices.Concat([]string{usage("T0", "50"), reply, usage("T0", "50")}, now),
 	} {
 		t.Run(name, func(t *testing.T) {
 			k, w := talkWith(t, Request{Harness: "codex", Env: []string{"CODEX_HOME=" + t.TempDir()}, Access: "read", Config: Config{Sandbox: true}})
@@ -263,8 +270,14 @@ func TestCodexTalkKeepsTurnsApart(t *testing.T) {
 			if o.Error != nil || string(o.Output) != `{"reply":"新しい"}` || o.Usage == nil || o.Usage.InputTokens != 30 {
 				t.Errorf("応答 = %+v %s %+v", o.Error, o.Output, o.Usage)
 			}
-			if stale := strings.Contains(strings.Join(lines, ""), `"T1"`); strings.Contains(w.String(), `"id":70`) != stale || strings.Contains(w.String(), `"id":80`) {
-				t.Errorf("要求への返事 = %s", w)
+			if w.Len() > 0 {
+				t.Errorf("質問に、利用者の答えではない返事をした: %s", w)
+			}
+			if err := k.Send("三つ目", nil); err != nil {
+				t.Fatal(err)
+			}
+			if o := done(t, feed(t, k, `{"id":5,"result":{"turn":{"id":"T3"}}}`, usage("T3", "170"), said("T3", "次"), ended("T3", "completed"))); o.Usage == nil || o.Usage.InputTokens != 40 {
+				t.Errorf("次の応答の使用量 = %+v", o.Usage)
 			}
 		})
 	}
