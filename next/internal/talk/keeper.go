@@ -416,7 +416,7 @@ func (k *keeper) line(line []byte) error {
 			if err := k.keep(); err != nil {
 				return err
 			}
-		case e.Ask != nil && (k.t == nil || k.t.phase <= opening):
+		case (e.Early || e.Ask != nil) && (k.t == nil || k.t.phase <= opening):
 			// 発言を渡す前の質問は受け付けない。答えると、確かめていない会話を進めたり、待っている発言を渡し損ねたりする。
 			k.c.group.Kill()
 			if k.c.ready {

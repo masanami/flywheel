@@ -72,6 +72,9 @@ func TestClaudeTalkReadsReplies(t *testing.T) {
 	if o := done(t, feed(t, k, `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s","errors":["No conversation found with session ID: s"]}`)); o.Error == nil || o.Error.Kind != "session" {
 		t.Errorf("無い会話 = %+v", o.Error)
 	}
+	if err := k.Send("y", nil); err != nil {
+		t.Fatal(err)
+	}
 	w.Reset()
 	feed(t, k, `{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"x"}}}`)
 	if !strings.Contains(w.String(), `"behavior":"deny"`) {
@@ -126,6 +129,9 @@ func TestClaudeTalkChecksResumedSession(t *testing.T) {
 		`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"other","errors":["API Error: 529 overloaded"]}`,
 		`{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"other","errors":["usage limit reached"]}`,
 		`{"type":"assistant","session_id":"other","message":{"model":"m"}}`,
+		`{"type":"system","subtype":"status","session_id":"other","message":"notice"}`,
+		`{"session_id":"other","type":1,"request":[],"response":"x","usage":"y","is_error":"z"}`,
+		`{"type":"system","session_id":7}`,
 	} {
 		k, _ := talkWith(t, Request{Harness: "claude", SessionID: "s"})
 		if err := k.Send("x", nil); err != nil {

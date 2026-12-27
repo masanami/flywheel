@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -535,7 +536,8 @@ func TestResumeIntoAnotherSessionIsRefused(t *testing.T) {
 func TestResumeWithoutStatusIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, c := range [][2]string{{"claude", "silent"}, {"claude", "noisy"}, {"claude", "unsupported"}, {"claude", "AskUserQuestion"}, {"claude", "Write"},
-		{"codex", "silent"}, {"codex", "noisy"}, {"codex", "unsupported"}, {"codex", "broken"}, {"codex", "exit"}} {
+		{"codex", "silent"}, {"codex", "noisy"}, {"codex", "unsupported"}, {"codex", "broken"}, {"codex", "exit"},
+		{"codex", "item/tool/requestUserInput"}, {"codex", "item/commandExecution/requestApproval"}} {
 		t.Run(c[0]+"/"+c[1], func(t *testing.T) {
 			t.Parallel()
 			b := newBench(t, c[0], Idle)
@@ -574,12 +576,13 @@ func TestResumeWithoutStatusIsRefused(t *testing.T) {
 // 応答の後で別の会話と分かっても、止めて記録する。次の発言は、枠を待っていたものも、確かめずには渡さない。
 func TestStrayedBetweenRepliesIsStopped(t *testing.T) {
 	t.Parallel()
-	for _, how := range []string{"late", "late-error", "late-ask", "late 枠待ち", "late-error 枠待ち", "late-ask 枠待ち"} {
-		t.Run(how, func(t *testing.T) {
+	for i, c := range [][2]string{{"claude", "late"}, {"claude", "late-error"}, {"claude", "late-odd"}, {"claude", "late-ask"}, {"claude", "late-approval"}, {"codex", "late-ask"}, {"codex", "late-approval"},
+		{"claude", "late"}, {"claude", "late-error"}, {"claude", "late-odd"}, {"claude", "late-ask"}, {"claude", "late-approval"}, {"codex", "late-ask"}, {"codex", "late-approval"}} {
+		how, waiting := c[1], i >= 7 // 後の半分は、次の発言が枠を待つ間に起きる
+		t.Run(fmt.Sprint(c[0], "/", how, "/枠待ち ", waiting), func(t *testing.T) {
 			t.Parallel()
-			how, waiting := strings.CutSuffix(how, " 枠待ち")
-			asks := how == "late-ask" // 同じ会話からの質問。止めるが、再開の失敗にはしない
-			b := newBench(t, "claude", Idle)
+			asks := how == "late-ask" || how == "late-approval" // 同じ会話からの求め。止めるが、再開の失敗にはしない
+			b := newBench(t, c[0], Idle)
 			slots := resource.New(b.spec.Fleet)
 			b.ok(slots.SetLimits(map[string]int{"chat": 1}))
 			b.talk("条件は青", "発言 1 件")
@@ -618,6 +621,24 @@ func TestStrayedBetweenRepliesIsStopped(t *testing.T) {
 				b.Errorf("起動 = %+v", x)
 			}
 		})
+	}
+}
+
+// 前の応答からの質問は、いまの応答の質問として出さない。処理が続いているのに枠を返さない。
+func TestCodexQuestionFromAnotherTurnKeepsTheSlot(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "codex", Idle)
+	slots := resource.New(b.spec.Fleet)
+	b.ok(slots.SetLimits(map[string]int{"chat": 1}))
+	dir := b.say("[[古い質問]]")
+	b.until("処理", func() bool { return len(b.log("work")) >= 5 })
+	l, _, err := slots.Acquire("chat", "別の会話")
+	b.ok(err)
+	if l != nil || exists(dir, askFile) {
+		b.Error("前の応答からの質問で枠を返した")
+	}
+	if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "発言 1 件") {
+		b.Errorf("応答 = %+v %s", o.Error, o.Output)
 	}
 }
 

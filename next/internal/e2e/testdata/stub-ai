@@ -187,6 +187,10 @@ def claude_talk():
                 put({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": "other", "errors": ["API Error: 529 overloaded"]})
             elif how == "late-ask":
                 asks("AskUserQuestion")
+            elif how == "late-approval":
+                asks("Write")
+            elif how == "late-odd":  # ほかの項目の形が変わっても、識別子は読める
+                put({"type": "system", "subtype": "status", "session_id": "other", "message": "notice"})
             else:
                 told(late, "other")
             late = None
@@ -197,12 +201,18 @@ def codex_talk():
     joined = " ".join(args)
     for need in ('approval_policy="never"', 'sandbox_mode="read-only"', 'web_search="disabled"', "features.apps=false", "project_root_markers=[]"):
         assert need in joined, args
-    m, total, n = None, 0, 0
+    m, total, n, late = None, 0, 0, ""
+
+    def asks(method, turn):
+        put({"id": 901, "method": method, "params": {"threadId": m.session, "turnId": turn, "itemId": "i", "questions": [dict(ASK, id="k", isSecret=False)]}})
+
     for line in iter(sys.stdin.readline, ""):
         o = json.loads(line)
         method, p = o.get("method"), o.get("params") or {}
         answer = lambda r: put({"id": o["id"], "result": r})
-        if method == "initialize":
+        if not method:  # 発言の外の質問に、答えか断りが届いた
+            talk_log("answered")
+        elif method == "initialize":
             answer({"userAgent": "stub"})
         elif method == "config/read":
             if os.path.exists(os.path.join(home, "silent")):
@@ -237,6 +247,10 @@ def codex_talk():
                 continue
             if how == "exit":
                 sys.exit("stub: exit")
+            if how and how.startswith("item/"):  # 識別子を答える前に、質問か許可を求める
+                asks(how, "old")
+                time.sleep(0.3)
+            late = how
             answer({"thread": {"id": m.session}, "model": p["model"]})
             if resume:
                 total = 180 * len(m.heard)
@@ -255,10 +269,20 @@ def codex_talk():
             if "[[取り下げ]]" in said:
                 put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
                 withdraw({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})
+            if "[[古い質問]]" in said:  # いまの応答とは別の、前の応答からの質問
+                asks("item/tool/requestUserInput", "old")
+                for _ in range(10):
+                    time.sleep(0.1)
+                    talk_log("work")
             total += 180
             put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": turn["id"], "tokenUsage": {"total": tokens(total)}}})
             put({"method": "item/completed", "params": {"threadId": m.session, "turnId": turn["id"], "item": {"type": "agentMessage", "text": json.dumps(dict(m.reply(more), draft=None), ensure_ascii=False)}}})
             put({"method": "turn/completed", "params": {"threadId": m.session, "turn": dict(turn, status="completed", items=[])}})
+            if late in ("late-ask", "late-approval"):
+                while os.path.exists(os.path.join(home, "hold")):
+                    time.sleep(0.02)
+                asks("item/tool/requestUserInput" if late == "late-ask" else "item/commandExecution/requestApproval", turn["id"])
+                late = ""
     talk_log("exit", session=m and m.session)
 
 

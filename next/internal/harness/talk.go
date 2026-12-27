@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -31,6 +32,7 @@ type TalkEvent struct {
 	Kept    bool     // 発言を受け取った。この会話は保存され、同じ識別子で再開できる
 	Ask     *Ask     // 利用者への質問
 	Unasked string   // 取り下げた質問
+	Early   bool     // 発言を渡していないのに、会話が動き始めた（質問、許可の求め、応答）。何も答えていない
 	Done    *Outcome // 発言への応答の終わり
 }
 
@@ -117,6 +119,13 @@ func (p pipe) put(v any) error {
 
 type object = map[string]any
 
+// decode は 1 行を v へ読む。形の合わない項目は空のままにして、残りを読む。
+func decode(line []byte, v any) bool {
+	err := json.Unmarshal(line, v)
+	var odd *json.UnmarshalTypeError
+	return err == nil || errors.As(err, &odd)
+}
+
 func fails(kind, message string) []TalkEvent {
 	return []TalkEvent{{Done: &Outcome{Error: &Failure{Kind: kind, Message: message}}}}
 }
@@ -142,6 +151,7 @@ type claudeTalk struct {
 	cost   float64 // 会話の累計。報告は累計なので、前回との差を今回の費用にする
 	model  string
 	said   bool                       // 発言を渡した
+	active bool                       // 渡した発言への応答が、まだ終わっていない
 	known  bool                       // 開いた会話が、頼んだ会話だと確かめた
 	asks   map[string]json.RawMessage // 答えを待つ質問の、道具の入力
 }
@@ -187,8 +197,21 @@ func claudeSession(raw json.RawMessage) string {
 	return ""
 }
 
+// claudeOwner は、出力に付いた会話の識別子。ほかの項目がどんな形でも読む。
+func claudeOwner(line []byte) string {
+	var l struct {
+		ID json.RawMessage `json:"session_id"`
+	}
+	_ = decode(line, &l)
+	var id string
+	if len(l.ID) > 0 && json.Unmarshal(l.ID, &id) != nil {
+		return string(l.ID) // 文字列でない識別子は、頼んだ会話のものではない
+	}
+	return id
+}
+
 func (t *claudeTalk) Send(prompt string, _ json.RawMessage) error {
-	t.model, t.said = "", true
+	t.model, t.said, t.active = "", true, true
 	return t.put(object{"type": "user", "session_id": "", "parent_tool_use_id": nil, "message": object{"role": "user", "content": prompt}})
 }
 
@@ -237,11 +260,11 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 			Error     string          `json:"error"`
 		} `json:"response"`
 	}
-	if json.Unmarshal(line, &l) != nil {
-		return nil, nil
+	if id := claudeOwner(line); id != "" && id != t.req.SessionID { // どの知らせでも、エラーの結果でも、食い違いを先に見る
+		return t.opened(id), nil
 	}
-	if l.SessionID != "" && l.SessionID != t.req.SessionID { // どの知らせでも、エラーの結果でも、食い違いを先に見る
-		return t.opened(l.SessionID), nil
+	if !decode(line, &l) {
+		return nil, nil
 	}
 	switch l.Type {
 	case "system":
@@ -269,6 +292,9 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 		}
 		return t.opened(id), nil
 	case "assistant":
+		if !t.active {
+			return []TalkEvent{{Early: true}}, nil
+		}
 		if m := l.Message.Model; l.Parent == nil && m != "" && m != "<synthetic>" {
 			t.model = m
 		}
@@ -276,8 +302,8 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 		if l.Request.Subtype != "can_use_tool" {
 			return nil, t.put(object{"type": "control_response", "response": object{"subtype": "error", "request_id": l.RequestID, "error": "unsupported"}})
 		}
-		if !t.said { // 頼んだ会話か分からない相手には、質問の答えも断りも渡さない
-			return fails("session", "発言を渡す前に、開いた会話が動き始めました"), nil
+		if !t.active { // 質問の答えも断りも渡さない
+			return []TalkEvent{{Early: true}}, nil
 		}
 		if qs := claudeQuestions(l.Request.Input); l.Request.Tool == questionTool && len(qs) > 0 {
 			t.asks[l.RequestID] = l.Request.Input
@@ -291,6 +317,7 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 			return []TalkEvent{{Unasked: l.RequestID}}, nil
 		}
 	case "result":
+		t.active = false
 		clear(t.asks)
 		return []TalkEvent{{Done: t.result(l.claudeResult)}}, nil
 	}
@@ -579,7 +606,7 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 			} `json:"questions"`
 		} `json:"params"`
 	}
-	if json.Unmarshal(line, &l) != nil {
+	if !decode(line, &l) {
 		return nil, nil
 	}
 	p := l.Params
@@ -598,8 +625,13 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 		}
 		return then(l.Result, e)
 	}
+	// どの会話のものでも、発言を渡していない間の応答や、道具の要求には、答えも断りも渡さない。
+	if !t.active && (l.Method == "turn/started" || len(l.ID) > 0 && (strings.HasPrefix(l.Method, "item/") || l.Method == "execCommandApproval" || l.Method == "applyPatchApproval")) {
+		return []TalkEvent{{Early: true}}, nil
+	}
 	if len(l.ID) > 0 { // ハーネスからの要求。答えないと待ち続けるので、必ず返す
-		if l.Method == "item/tool/requestUserInput" && p.ThreadID == t.thread && t.active {
+		// 尋ねると実行枠を返すので、いまの応答からの質問だけを受け付ける。
+		if l.Method == "item/tool/requestUserInput" && p.ThreadID == t.thread && t.turn != "" && p.TurnID == t.turn {
 			ask := &Ask{ID: "codex-" + strings.Trim(string(l.ID), `"`)}
 			for _, q := range p.Questions {
 				if q.IsSecret || q.ID == "" || q.Question == "" {
