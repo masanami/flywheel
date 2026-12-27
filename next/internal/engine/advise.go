@@ -70,6 +70,9 @@ func (e *Engine) supervise(id string) error {
 			if x := last.Accepted; x != nil {
 				basis = fmt.Sprintf("提出版 %s が受入テストに合格しました。別モデルのレビューの指摘 %d 件は直っておらず、利用者が残存リスクとして受け入れました", short(last.Revision), len(x.Risks))
 			}
+			if n := len(last.Breaches); n > 0 { // 残した違反の報告を、満たしたことにしない
+				basis += fmt.Sprintf("。受入条件の違反の報告 %d 件は、主目的を妨げないと判断し、直さずに残しています", n)
+			}
 			if n, err := waitingFindings(t, id); err != nil {
 				return err
 			} else if n > 0 {
@@ -537,6 +540,9 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 			for _, x := range a.Risks {
 				fmt.Fprintf(b, "    - 残存リスク「%s」: %s（条件: %s）\n", x.Title, clip(x.Impact, 600), clip(x.Condition, 600))
 			}
+		}
+		for _, x := range i.Breaches {
+			fmt.Fprintf(b, "  - 受入条件の指摘「%s」を直さずに完了（版 %s、%s）。%s残る影響: %s（条件: %s）\n", x.Title, short(x.Revision), actionName(x.Outcome), strings.TrimSpace(breachNote(x)), clip(x.Remaining, 600), clip(x.Condition, 600))
 		}
 		if i.RunID == "" {
 			continue

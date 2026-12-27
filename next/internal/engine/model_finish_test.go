@@ -37,7 +37,8 @@ const (
 const (
 	revClean      = "clean"       // 指摘なし
 	revLight      = "light"       // 害の無い指摘
-	revHarm       = "harm"        // 害を確かめた指摘
+	revBreach     = "breach"      // 受入条件だけを満たさない指摘
+	revHarm       = "harm"        // データの消失を確かめた指摘。受入条件の違反も混ざる
 	revUnsure     = "unsure"      // 前の指摘が直ったかを確かめられない
 	revUnsureHarm = "unsure-harm" // 前の害のある指摘が直ったかを確かめられない
 	revVague      = "vague"       // 調べきれなかった
@@ -48,7 +49,7 @@ const (
 type proof struct {
 	After  string // 受入テスト: pass|fail
 	Review string
-	Call   string // 指摘への判断: <決めた者>:<now|later|unknown|harm>。harm は、後で直すと答えながら害を認めた SV の答え
+	Call   string // 指摘への判断: <決めた者>:<now|later|unknown|admit|harm>。admit と harm は、後で直すと答えながら、受入条件の違反か、データの消失を認めた SV の答え
 }
 
 type version struct{ Rev, Ver int }
@@ -60,7 +61,8 @@ type developing struct {
 }
 
 type finishing struct {
-	Ver, RunVer int // いまの委譲の版と、実行が合わせた版
+	Strict      bool // 前の方針（JudgeStrict）で始めた実行。途中で変わらない
+	Ver, RunVer int  // いまの委譲の版と、実行が合わせた版
 	Paused      bool
 	Issue       string // running|done|withdrawn
 	Final       int    // 完了にした提出版
@@ -109,33 +111,39 @@ func (s finishing) fade() finishing {
 
 // finishRules は、誤りに差し替える判断。
 type finishRules struct {
-	proof    func(finishing) proof // 完了の根拠にする証拠
-	settle   func(proof) string    // 指摘を今回直すか: now|later|ask
-	offer    func(finishing) bool  // 残存リスクの受け入れを選べるか
-	accepted func(finishing) bool  // 残存リスクを受け入れ済みか
-	recheck  bool                  // 完了の直前にもう一度照合する
+	proof    func(finishing) proof    // 完了の根拠にする証拠
+	settle   func(proof, bool) string // 指摘を今回直すか: now|later|ask
+	offer    func(finishing) bool     // 残存リスクの受け入れを選べるか
+	accepted func(finishing) bool     // 残存リスクを受け入れ済みか
+	recheck  bool                     // 完了の直前にもう一度照合する
 	limit    int
 }
 
 var rightFinish = finishRules{
 	proof: func(s finishing) proof { return *s.proof() },
-	settle: func(p proof) string {
+	settle: func(p proof, strict bool) string {
 		by, action, _ := strings.Cut(p.Call, ":")
-		if action == "harm" {
+		if action == "harm" || action == "admit" && strict {
 			return "now"
 		}
-		if action == "later" && by == "sv" && p.Review != revLight || action == "unknown" {
+		if action == "admit" {
+			action = "later"
+		}
+		if action == "later" && by == "sv" && p.Review != revLight && (p.Review != revBreach || strict) || action == "unknown" {
 			return "ask"
 		}
 		return action
 	},
 	offer: func(s finishing) bool {
-		return s.proof().Review == revLight && s.proof().Call != "sv:harm" && s.Last == version{s.Rev, s.RunVer}
+		return s.proof().Review == revLight && !admitted(s.proof().Call) && s.Last == version{s.Rev, s.RunVer}
 	},
 	accepted: func(s finishing) bool { return s.Accepted == version{s.Rev, s.RunVer} },
 	recheck:  true,
 	limit:    finishLimit,
 }
+
+// admitted は、SV が、違反か害を認めたまま後で直すと答えたか。
+func admitted(call string) bool { return call == "sv:harm" || call == "sv:admit" }
 
 // advance は、管理側の確認 1 回で進む段を 1 つ進める。進めるものが無ければ、空の名前を返す。
 func (rule finishRules) advance(s finishing) (finishing, string) {
@@ -227,7 +235,7 @@ func (rule finishRules) advance(s finishing) (finishing, string) {
 		if p.Call == "" {
 			return launch(domain.RoleJudge)
 		}
-		switch rule.settle(p) {
+		switch rule.settle(p, s.Strict) {
 		case "now":
 			return rework("finding", rule.offer(s))
 		case "ask":
@@ -239,8 +247,8 @@ func (rule finishRules) advance(s finishing) (finishing, string) {
 	return s, "complete"
 }
 
-func finishModel(revs, breaks int, rule finishRules) modelcheck.Model[finishing] {
-	init := finishing{Ver: 1, RunVer: 1, Issue: domain.Running, Need: true, Dev: developing{State: "live", Ver: 1}, Suite: "live"}
+func finishModel(revs, breaks int, strict bool, rule finishRules) modelcheck.Model[finishing] {
+	init := finishing{Strict: strict, Ver: 1, RunVer: 1, Issue: domain.Running, Need: true, Dev: developing{State: "live", Ver: 1}, Suite: "live"}
 	return modelcheck.Model[finishing]{Init: init, Max: 2_000_000,
 		Next: func(s finishing) (out []modelcheck.Step[finishing]) {
 			add := func(op, reply, class string, next finishing) {
@@ -294,7 +302,7 @@ func finishModel(revs, breaks int, rule finishRules) modelcheck.Model[finishing]
 					}
 				case domain.RoleReview:
 					done.Last = s.Check.version
-					for _, r := range []string{revClean, revLight, revHarm, revUnsure, revVague} {
+					for _, r := range []string{revClean, revLight, revBreach, revHarm, revUnsure, revVague} {
 						next := done
 						kept := r
 						switch {
@@ -304,14 +312,16 @@ func finishModel(revs, breaks int, rule finishRules) modelcheck.Model[finishing]
 							kept = revUnsureHarm
 						case r == revClean:
 							next.Carry = ""
-						case r == revLight || r == revHarm:
-							next.Carry = r
+						case r == revLight || r == revBreach: // 直ったか分からないときの扱いは同じなので、分けて数えない
+							next.Carry = revLight
+						case r == revHarm:
+							next.Carry = revHarm
 						}
 						next.Proofs[s.Check.Rev][s.Check.Ver] = proof{After: was.After, Review: kept}
 						add("review="+r, "", when+s.Carry, next)
 					}
 				case domain.RoleJudge:
-					for _, action := range []string{"now", "later", "unknown", "harm"} {
+					for _, action := range []string{"now", "later", "unknown", "admit", "harm"} {
 						if p.Call = "sv:" + action; action == "harm" {
 							done.Carry = revHarm // SV が認めた害も、解消を確かめる対象になる
 						}
@@ -416,6 +426,7 @@ const (
 	propVersion = "最後の提出版だけを、いまの範囲で完了にする"
 	propProof   = "必須の証拠が、完了にする版といまの範囲について揃っている"
 	propHarm    = "害や確かめられない指摘は、利用者が決めるまで残さない"
+	propBreach  = "前の方針で始めた実行では、受入条件の違反も、利用者が決めるまで残さない"
 	propFinding = "指摘を残して完了するのは、後で直すと決めたか、利用者が受け入れたとき"
 	propRisk    = "残存リスクの受け入れは、最後に調べた版の、害の無い指摘に限る"
 	propLimit   = "上限を超えて自動で直し続けない"
@@ -426,7 +437,7 @@ func checkFinish(from finishing, by modelcheck.Step[finishing]) string {
 	to := by.Next
 	p := to.Proofs[to.Rev][to.Ver]
 	proved := to.Suite == "fixed" && to.Before == domain.Fail && p.After == domain.Pass
-	acceptable := proved && p.Review == revLight && p.Call != "sv:harm" && to.Last == version{to.Rev, to.Ver}
+	acceptable := proved && p.Review == revLight && !admitted(p.Call) && to.Last == version{to.Rev, to.Ver}
 	if from.Issue != domain.Running {
 		if to.Issue != from.Issue || to.Final != from.Final || to.Risk != from.Risk {
 			return propEnd
@@ -443,11 +454,11 @@ func checkFinish(from finishing, by modelcheck.Step[finishing]) string {
 		return ""
 	}
 	switch p.Review {
-	case revClean, revLight, revHarm, revUnsure, revUnsureHarm:
+	case revClean, revLight, revBreach, revHarm, revUnsure, revUnsureHarm:
 	default:
 		proved = false
 	}
-	later := strings.HasSuffix(p.Call, ":later")
+	later := strings.HasSuffix(p.Call, ":later") || p.Call == "sv:admit"
 	switch {
 	case to.Paused || from.Ask != "" || to.Ask != "":
 		return propHeld
@@ -455,8 +466,10 @@ func checkFinish(from finishing, by modelcheck.Step[finishing]) string {
 		return propVersion
 	case !proved:
 		return propProof
-	case (p.Call == "sv:harm" || p.Review != revClean && p.Review != revLight && p.Call != "user:later") && !to.Risk:
+	case (p.Call == "sv:harm" || p.Review != revClean && p.Review != revLight && p.Review != revBreach && p.Call != "user:later") && !to.Risk:
 		return propHarm
+	case to.Strict && (p.Call == "sv:admit" || p.Review == revBreach && p.Call != "user:later") && !to.Risk:
+		return propBreach
 	case to.Risk && (!acceptable || to.Accepted != version{to.Rev, to.Ver}):
 		return propRisk
 	case p.Review != revClean && !later && !to.Risk:
@@ -466,6 +479,18 @@ func checkFinish(from finishing, by modelcheck.Step[finishing]) string {
 }
 
 // ---- 業務規則との照合 ----
+
+var mixed = []string{domain.TouchAcceptance, domain.TouchLoss}
+
+// admits は、後で直すと答えながら SV が認めるもの。
+var admits = map[string][]string{"admit": {domain.TouchAcceptance}, "harm": mixed}
+
+func ruleOf(strict bool) string {
+	if strict {
+		return domain.JudgeStrict
+	}
+	return domain.JudgeBySV
+}
 
 // facts は、モデルの状態を、完了の規則に渡す事実にする。
 func (s finishing) facts() domain.CompletionFacts {
@@ -507,8 +532,11 @@ func (s finishing) facts() domain.CompletionFacts {
 		case revUnsure, revUnsureHarm:
 			found.State = domain.Unknown
 		}
-		if p.Review == revHarm || p.Review == revUnsureHarm {
-			found.Touches = []string{domain.TouchLoss}
+		switch p.Review {
+		case revBreach:
+			found.Touches = []string{domain.TouchAcceptance}
+		case revHarm, revUnsureHarm:
+			found.Touches = mixed
 		}
 		if review.Verdict == domain.Found {
 			review.Findings = []domain.Finding{found}
@@ -516,9 +544,9 @@ func (s finishing) facts() domain.CompletionFacts {
 		f.Evidence = append(f.Evidence, review)
 		if by, action, ok := strings.Cut(p.Call, ":"); ok {
 			j := e
-			c := domain.Call{ID: "F1", Action: action, By: by, Reason: "理由"}
-			if action == "harm" {
-				c.Action, c.Touches = domain.ActLater, []string{domain.TouchLoss}
+			c := domain.Call{ID: "F1", Action: action, By: by, Reason: "理由", Rule: ruleOf(s.Strict)}
+			if touches := admits[action]; touches != nil {
+				c.Action, c.Touches = domain.ActLater, touches
 			}
 			j.ID, j.Kind, j.About, j.Calls = fmt.Sprint("judge", at), domain.EvidenceJudge, review.ID, []domain.Call{c}
 			f.Evidence = append(f.Evidence, j)
@@ -681,7 +709,7 @@ func openFinishing(t *testing.T, dir, source string, create bool) *finishSystem 
 }
 
 // finishStart は、開始版と作業場所を 1 度だけ用意し、操作列ごとにその写しから始める。
-func finishStart(t *testing.T) func(*testing.T) modelcheck.System[finishing] {
+func finishStart(t *testing.T, strict bool) func(*testing.T) modelcheck.System[finishing] {
 	t.Helper()
 	ownGit(t)
 	source, first := t.TempDir(), newModelDir(t)
@@ -707,6 +735,18 @@ func finishStart(t *testing.T) func(*testing.T) modelcheck.System[finishing] {
 		i, err := store.Get[domain.Issue](t, r.IssueID)
 		x.run = i.RunID
 		return err
+	}))
+	check(t, x.Store.Write(func(t *store.Tx) error { // 始まっている実行の方針は、記録した開発方法の版で決まる
+		run, err := store.Get[domain.Run](t, x.run)
+		if err != nil {
+			return err
+		}
+		m, err := store.Get[domain.Method](t, run.MethodVersion)
+		if err != nil {
+			return err
+		}
+		m.Judge = ruleOf(strict)
+		return store.Update(t, m)
 	}))
 	check(t, x.tick())
 	check(t, x.Store.Close()) // 書き込みを 1 つのファイルにまとめてから写す
@@ -797,8 +837,8 @@ func (x *finishSystem) end(role, result string) error {
 		out = x.review(v, result)
 	case role == domain.RoleJudge:
 		calls, touches, action := []map[string]any{}, []string{}, result
-		if result == "harm" {
-			touches, action = []string{domain.TouchLoss}, domain.ActLater
+		if admits[result] != nil {
+			touches, action = admits[result], domain.ActLater
 		}
 		for _, e := range v.evidence {
 			if e.ID == a.About {
@@ -845,8 +885,11 @@ func (x *finishSystem) edit(v *view, kind string) error {
 // review は、残っている指摘への答えと新しい指摘を、決めた結果になるように報告する。
 func (x *finishSystem) review(v *view, result string) any {
 	touches := []string{}
-	if result == revHarm {
-		touches = []string{domain.TouchLoss}
+	switch result {
+	case revBreach:
+		touches = []string{domain.TouchAcceptance}
+	case revHarm:
+		touches = mixed
 	}
 	verdict, previous, found := domain.Fail, map[string]any{}, []map[string]any{}
 	add := func() {
@@ -860,10 +903,10 @@ func (x *finishSystem) review(v *view, result string) any {
 			state = domain.Unknown
 		case result == revVague, result == revLight && len(f.Touches) == 0:
 			state = domain.StateRemains
-		case result == revHarm:
+		case result == revHarm, result == revBreach && !slices.Contains(f.Touches, domain.TouchLoss):
 			state, harm = domain.StateRemains, touches
-		case result == revLight:
-			add() // 害は無くなり、軽い問題が残った
+		case result == revLight, result == revBreach:
+			add() // 前の害は無くなり、より軽い問題が残った
 		}
 		previous[f.ID] = map[string]any{"state": state, "basis": "確かめた", "touches": harm}
 	}
@@ -898,7 +941,7 @@ func (x *finishSystem) See(want finishing) (finishing, error) {
 		}
 	}
 	rev := func(hash string) int { return slices.Index(revs, hash) + 1 }
-	s := finishing{Ver: v.req.Delegation.Version, RunVer: r.Delegation, Paused: v.req.Paused, Issue: v.issue.Status, Final: rev(v.issue.Revision), Risk: v.issue.Accepted != nil,
+	s := finishing{Strict: v.method.Judge != domain.JudgeBySV, Ver: v.req.Delegation.Version, RunVer: r.Delegation, Paused: v.req.Paused, Issue: v.issue.Status, Final: rev(v.issue.Revision), Risk: v.issue.Accepted != nil,
 		Breaks: want.Breaks, Made: len(revs), Rev: rev(r.Revision), Need: r.Submitted <= r.Round, Auto: min(r.Rework-r.ReworkFloor, finishLimit+1)}
 	if r.Suite != nil {
 		s.Suite = "fixed"
@@ -937,8 +980,12 @@ func (x *finishSystem) See(want finishing) (finishing, error) {
 		case domain.EvidenceAfter:
 			p.After = e.Verdict
 		case domain.EvidenceJudge:
-			if p.Call = e.Calls[0].By + ":" + e.Calls[0].Action; p.Call == "sv:later" && len(e.Calls[0].Touches) > 0 {
-				p.Call = "sv:harm"
+			c := e.Calls[0]
+			if p.Call = c.By + ":" + c.Action; p.Call == "sv:later" && len(c.Touches) > 0 {
+				p.Call = map[bool]string{false: "sv:admit", true: "sv:harm"}[slices.Contains(c.Touches, domain.TouchLoss)]
+			}
+			if c.Rule != v.method.Judge {
+				return s, fmt.Errorf("方針 %q の実行に、規則 %q を当てた", v.method.Judge, c.Rule)
 			}
 		case domain.EvidenceReview:
 			s.Last = at
@@ -946,7 +993,13 @@ func (x *finishSystem) See(want finishing) (finishing, error) {
 		}
 	}
 	for _, f := range domain.Carried(v.evidence) {
-		s.Carry = map[bool]string{false: revLight, true: revHarm}[len(f.Touches) > 0]
+		s.Carry = map[bool]string{false: revLight, true: revHarm}[slices.Contains(f.Touches, domain.TouchLoss)]
+	}
+	if p := s.Proofs[s.Final][s.Ver]; s.Issue == domain.Done { // 残した違反の報告は、完了の記録にも出る
+		left := (p.Review == revBreach || p.Review == revHarm || p.Review == revUnsureHarm || p.Call == "sv:admit") && !s.Risk
+		if n := len(v.issue.Breaches); left && n != 1 || p.Review == revClean && n != 0 {
+			return s, fmt.Errorf("残した違反の記録が %d 件: %+v", n, p)
+		}
 	}
 	if d := v.ask(); d != nil {
 		s.Ask = d.Kind
@@ -986,13 +1039,15 @@ func seenReview(v *view, e domain.Evidence) string {
 		return fmt.Sprintf("指摘 %d 件", len(e.Findings))
 	}
 	f := e.Findings[0]
-	switch harm := len(f.Touches) > 0; {
+	switch harm := slices.Contains(f.Touches, domain.TouchLoss); {
 	case f.State == domain.Unknown && harm:
 		return revUnsureHarm
 	case f.State == domain.Unknown:
 		return revUnsure
 	case harm:
 		return revHarm
+	case len(f.Touches) > 0:
+		return revBreach
 	}
 	return revLight
 }
@@ -1038,8 +1093,8 @@ func (x *finishSystem) resend() error {
 	return err
 }
 
-func finishRun(t *testing.T, revs, breaks int) modelcheck.Run[finishing] {
-	return modelcheck.Run[finishing]{Model: finishModel(revs, breaks, rightFinish), Start: finishStart(t), Rules: checkRules, Longest: 40}
+func finishRun(t *testing.T, revs, breaks int, strict bool) modelcheck.Run[finishing] {
+	return modelcheck.Run[finishing]{Model: finishModel(revs, breaks, strict, rightFinish), Start: finishStart(t, strict), Rules: checkRules, Longest: 40}
 }
 
 func TestFinishModel(t *testing.T) {
@@ -1047,7 +1102,7 @@ func TestFinishModel(t *testing.T) {
 	if modelcheck.Full() {
 		breaks = 2
 	}
-	run := finishRun(t, revs, breaks)
+	run := finishRun(t, revs, breaks, false)
 	if modelcheck.Full() { // 作業場所の用意に時間がかかるので、遷移の種類ごとの照合は、頼まれたときだけ行う
 		run.Key = modelcheck.ByClass[finishing]
 	}
@@ -1055,9 +1110,20 @@ func TestFinishModel(t *testing.T) {
 		return func(s finishing) bool { return s.Issue == domain.Done && ok(s, s.Proofs[s.Final][s.Ver]) }
 	}
 	run.Goals = map[string]func(finishing) bool{
-		"指摘なしで完了":           done(func(s finishing, p proof) bool { return p.Review == revClean && s.Final == 1 && s.Ver == 1 }),
-		"差し戻した後の版で完了":       done(func(s finishing, p proof) bool { return p.Review == revClean && s.Final == 2 && s.Ver == 1 }),
-		"SV が後で直すと決めて完了":    done(func(s finishing, p proof) bool { return p.Review == revLight && p.Call == "sv:later" }),
+		"指摘なしで完了":                done(func(s finishing, p proof) bool { return p.Review == revClean && s.Final == 1 && s.Ver == 1 }),
+		"差し戻した後の版で完了":            done(func(s finishing, p proof) bool { return p.Review == revClean && s.Final == 2 && s.Ver == 1 }),
+		"SV が後で直すと決めて完了":         done(func(s finishing, p proof) bool { return p.Review == revLight && p.Call == "sv:later" }),
+		"受入条件の違反を SV が認めて、残して完了": done(func(s finishing, p proof) bool { return p.Review == revBreach && p.Call == "sv:admit" }),
+		"違反かの見解が違っても、残して完了":      done(func(s finishing, p proof) bool { return p.Review == revBreach && p.Call == "sv:later" }),
+		"重い違反は開発に戻す": func(s finishing) bool {
+			return s.proof().Review == revBreach && s.proof().Call == "sv:now" && s.Need && s.Ask == ""
+		},
+		"決められない違反は利用者に尋ねる": func(s finishing) bool {
+			return s.proof().Review == revBreach && s.proof().Call == "sv:unknown" && s.Ask == "finding"
+		},
+		"害が混ざると、違反だけを認めても尋ねる": func(s finishing) bool {
+			return s.proof().Review == revHarm && s.proof().Call == "sv:admit" && s.Ask == "finding"
+		},
 		"害の報告を利用者が決めて完了":    done(func(s finishing, p proof) bool { return p.Review == revHarm && p.Call == "user:later" }),
 		"残存リスクを受け入れて完了":     done(func(s finishing, p proof) bool { return s.Risk }),
 		"範囲を変えて、合わせ直した版で完了": done(func(s finishing, p proof) bool { return s.Ver == 2 && s.Final == 2 }),
@@ -1092,10 +1158,24 @@ func TestFinishModel(t *testing.T) {
 	}
 }
 
+// 前の方針で始めた実行は、受入条件の違反も、これまでどおり SV だけでは残さない。
+func TestFinishModelStrict(t *testing.T) {
+	run := finishRun(t, 2, 1, true)
+	breach := func(call string, ok func(finishing) bool) func(finishing) bool {
+		return func(s finishing) bool { return s.proof().Review == revBreach && s.proof().Call == call && ok(s) }
+	}
+	run.Goals = map[string]func(finishing) bool{
+		"違反を認めると、後で直すと答えても開発に戻す": breach("sv:admit", func(s finishing) bool { return s.Need && s.Ask == "" }),
+		"見解が違えば利用者に尋ねる":          breach("sv:later", func(s finishing) bool { return s.Ask == "finding" }),
+		"利用者が決めて完了":              breach("user:later", func(s finishing) bool { return s.Issue == domain.Done }),
+	}
+	run.Test(t)
+}
+
 // 照合で見つけた誤りの操作列。範囲の変更でレビューを止めた後、次の提出版のレビューが前の作業場所を使い、
 // 新しい版では始められず、前の版に戻すと別の版を調べていた。
 func TestStoppedReviewDoesNotLendItsPlace(t *testing.T) {
-	run := finishRun(t, 2, 1)
+	run := finishRun(t, 2, 1, false)
 	first := "develop=new accept=ready tick before=fail tick after=pass tick"
 	for name, ops := range map[string]string{
 		"新しい版":   first + " scope review=cancel tick develop=new tick after=pass tick",
@@ -1146,7 +1226,7 @@ func TestFinishModelKeepsToItsOwnRepository(t *testing.T) {
 			for k, v := range env {
 				t.Setenv(k, v)
 			}
-			run := finishRun(t, 2, 1)
+			run := finishRun(t, 2, 1, false)
 			if err := run.Replay(run.Start(t), strings.Fields("develop=new accept=ready tick before=fail tick after=pass tick review=light tick judge=now tick develop=same tick")); err != nil {
 				t.Error(err)
 			}
@@ -1162,14 +1242,14 @@ func TestFinishModelWide(t *testing.T) {
 	if !modelcheck.Full() {
 		t.Skip("MODEL_FULL=1 で動く")
 	}
-	modelcheck.Run[finishing]{Model: finishModel(finishRevs, 1, rightFinish), Rules: checkRules}.Test(t)
+	modelcheck.Run[finishing]{Model: finishModel(finishRevs, 1, false, rightFinish), Rules: checkRules}.Test(t)
 }
 
 func TestFinishModelCatchesWrongRules(t *testing.T) {
 	wrong := func(edit func(*finishRules), breaks string) modelcheck.Wrong[finishing] {
 		r := rightFinish
 		edit(&r)
-		return modelcheck.Wrong[finishing]{Model: finishModel(2, 1, r), Breaks: breaks}
+		return modelcheck.Wrong[finishing]{Model: finishModel(2, 1, false, r), Breaks: breaks}
 	}
 	all := map[string]modelcheck.Wrong[finishing]{
 		"範囲を変える前の証拠を使う": wrong(func(r *finishRules) {
@@ -1197,19 +1277,21 @@ func TestFinishModelCatchesWrongRules(t *testing.T) {
 			}
 		}, propProof),
 		"害のある指摘を SV だけで先送りする": wrong(func(r *finishRules) {
-			r.settle = func(p proof) string { return rightFinish.settle(proof{Review: revLight, Call: p.Call}) }
+			r.settle = func(p proof, strict bool) string {
+				return rightFinish.settle(proof{Review: revLight, Call: p.Call}, strict)
+			}
 		}, propHarm),
 		"SV が認めた害を SV だけで先送りする": wrong(func(r *finishRules) {
-			r.settle = func(p proof) string {
+			r.settle = func(p proof, strict bool) string {
 				if p.Call == "sv:harm" {
 					return "later"
 				}
-				return rightFinish.settle(p)
+				return rightFinish.settle(p, strict)
 			}
 		}, propHarm),
 		"害が残る版でも受け入れを選べる": wrong(func(r *finishRules) { r.offer = func(finishing) bool { return true } }, propRisk),
 		"後の版のレビューを見ずに受け入れる": wrong(func(r *finishRules) {
-			r.offer = func(s finishing) bool { return s.proof().Review == revLight && s.proof().Call != "sv:harm" }
+			r.offer = func(s finishing) bool { return s.proof().Review == revLight && !admitted(s.proof().Call) }
 		}, propRisk),
 		"前の版の受け入れを使い回す": wrong(func(r *finishRules) {
 			r.accepted = func(s finishing) bool { return s.Accepted != version{} && s.proof().Call != "" }
@@ -1221,7 +1303,14 @@ func TestFinishModelCatchesWrongRules(t *testing.T) {
 		w.Slow = name != "前の提出版の受入テストを使う" && name != "害が残る版でも受け入れを選べる" && name != "完了の直前に照合し直さない"
 		all[name] = w
 	}
-	finishRun(t, 2, 1).Catches(t, all)
+	finishRun(t, 2, 1, false).Catches(t, all)
+}
+
+func TestFinishModelStrictCatchesWrongRules(t *testing.T) {
+	r := rightFinish
+	r.settle = func(p proof, _ bool) string { return rightFinish.settle(p, false) }
+	finishRun(t, 2, 1, true).Catches(t, map[string]modelcheck.Wrong[finishing]{
+		"前の方針の実行に、いまの規則を当てる": {Model: finishModel(2, 1, true, r), Breaks: propBreach}})
 }
 
 // 実装そのものに誤りを入れて、上の照合が気づくか確かめる。
@@ -1258,6 +1347,10 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 			Test: "TestFinishModel", Breaks: propHarm},
 		"害のある指摘を SV だけで先送りする": {File: "../domain/findings.go", From: "	if len(f.Touches) > len(f.Supposed) {\n		return ActAsk", To: "	if false {\n		return ActAsk",
 			Test: "TestFinishModel", Breaks: propHarm},
+		"受入条件に混ざった害も、先送りできることにする": {File: "../domain/findings.go", From: "f.Touches, c.Touches = without(f.Touches, []string{TouchAcceptance}), ", To: "f.Touches, c.Touches = nil, ",
+			Test: "TestFinishModel", Breaks: propHarm},
+		"前の方針の実行に、いまの規則を当てる": {File: "../domain/findings.go", From: "if c.Rule == JudgeBySV && f.Probe", To: "if f.Probe",
+			Test: "TestFinishModelStrict", Breaks: propBreach},
 		"害が残る版でも受け入れを選べる": {File: "../domain/risk.go", From: "if confirmed != \"\" {", To: "if false {",
 			Test: "TestFinishModel", Breaks: propRisk},
 		"後の版のレビューを見ずに受け入れる": {File: "../domain/risk.go", From: "last.ID != review.ID {", To: "false && last.ID != review.ID {",

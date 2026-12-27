@@ -431,7 +431,7 @@ func (e *Engine) rework(v *view, evidence string) error {
 				if len(blocks) == 0 {
 					return true, askRisk(t, v, risks, extra)
 				}
-				title += "。この提出版は、残存リスクを受け入れて完了にはできません（" + clip(strings.Join(blocks, "、"), 1500) + "）"
+				title += "。Flywheel の規則により、この提出版は、残存リスクを受け入れて完了にはできません（" + clip(strings.Join(blocks, "、"), 1500) + "）"
 			}
 			return true, askStuck(t, v, domain.RoleDevelop, title, evidence, extra)
 		}
@@ -477,6 +477,8 @@ func (e *Engine) complete(v *view) error {
 		i.Status, i.Revision, i.Wait, i.WaitKind, i.EndedAt = domain.Done, r.Revision, "", "", t.Now()
 		if review := domain.Find(v.evidence, *r, domain.EvidenceReview); !domain.Judged(v.evidence, *r, *review) {
 			i.Accepted = r.Accepted // 指摘が片付いた通常の完了と区別する
+		} else if j := domain.JudgeOf(v.evidence, *r, *review); j != nil {
+			i.Breaches = domain.Breaches(*review, *j)
 		}
 		if err := store.Update(t, i); err != nil {
 			return false, err

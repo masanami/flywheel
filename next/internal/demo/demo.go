@@ -1,7 +1,7 @@
 // Package demo は試験用の代役。AI を呼ばず、limit.py の境界値の題材にだけ、決まった動きで答える。
 //
 // 実際のハーネスと同じ仕組み（独立したプロセス、作業場所、出力の形、提出、検証）で動かし、つなぎ方を確かめるためのもの。
-// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[残存リスク]] [[性質テスト]] [[性質の破れ]] [[実施不能]]
+// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[軽微な違反]] [[権限の相違]] [[残存リスク]] [[性質テスト]] [[性質の破れ]] [[実施不能]]
 package demo
 
 import (
@@ -202,7 +202,7 @@ func develop(t task) (m, error) {
 	for _, old := range []string{"n > 10", "n >= 11", "n >= 10 and n != 50"} {
 		fixed = strings.Replace(fixed, old, op, 1)
 	}
-	if t.has("見解の相違") && t.Rework > 0 && !strings.Contains(fixed, numbersOnly) {
+	if (t.has("見解の相違") || t.has("権限の相違")) && t.Rework > 0 && !strings.Contains(fixed, numbersOnly) {
 		fixed += numbersOnly
 	}
 	if t.has("未確認") {
@@ -287,6 +287,12 @@ func report(t task, out m, bad bool) m {
 	if src, _ := read(target); t.has("見解の相違") && !strings.Contains(src, numbersOnly) {
 		add("数値の文字列で判定が例外になる", target+":1", `allowed("10") を呼ぶ`, "呼び出し側で例外になる", "コードを読んで確かめた", "「10 以上を許可」に文字列を含むと読める", "acceptance")
 	}
+	if t.has("軽微な違反") {
+		add("境界の扱いが説明に出ていない", target+":1", "関数の説明を読む", "呼び出す人が、10 を含むか迷う", "判定は正しく、関数に説明が無いことだけを確かめた", "境界を示すという条件の一部を満たさない", "acceptance")
+	}
+	if src, _ := read(target); t.has("権限の相違") && !strings.Contains(src, numbersOnly) { // 受入条件の指摘に、SV だけでは先送りできない害が混ざる
+		add("停止中の依頼も判定してしまう", target+":1", "停止中に allowed(10) を呼ぶ", "止めたはずの処理が動く", "コードを読んで確かめた", "停止の扱いに関わる", "acceptance", "permission")
+	}
 	if t.has("後で直す") || t.has("判断不能") {
 		add("数値以外の扱いが説明されていない", target+":1", "数値以外を渡す", "呼び出す人が例外の理由に気付きにくい", "関数に説明が無いことを確かめた", "受入条件には含まれない")
 	}
@@ -337,7 +343,7 @@ func kit(t task) (m, error) {
 	return m{"summary": "整数を機械で作って確かめる性質テストです。", "items": items}, os.WriteFile(filepath.Join("tests", "property_limit.py"), []byte(propertyScript), 0o644)
 }
 
-// judge は、害のある指摘を今回直し、ほかは後に回す。
+// judge は、害のある指摘を今回直し、ほかは後に回す。印があるときだけ、受入条件の違反を認めたまま後に回すか、レビューの見方を認めない。
 func judge(t task) m {
 	calls := []m{}
 	for _, f := range t.Findings {
@@ -345,6 +351,10 @@ func judge(t task) m {
 		switch {
 		case t.has("判断不能"):
 			c["action"], c["reason"] = "unknown", "数値以外が渡されることがあるか、記録からは分かりません。"
+		case t.has("軽微な違反"):
+			c["touches"], c["reason"], c["remaining"] = []string{"acceptance"}, "条件の一部に違反していますが、判定は正しく動き、主目的は得られています。", "直すまで、説明だけが足りません。"
+		case t.has("権限の相違"):
+			c["reason"] = "停止中に呼ばれる経路は見当たりません。"
 		case t.has("見解の相違"):
 			c["reason"] = "受入条件は数値だけを扱うと読めます。"
 		case t.has("残存リスク") && len(f.Touches) == 0:

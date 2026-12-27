@@ -103,6 +103,7 @@ type Issue struct {
 	EndedAt    int64    `json:"endedAt,omitempty"`
 
 	Accepted *Acceptance `json:"accepted,omitempty"` // 残存リスクを受け入れて完了した記録。通常の完了では空
+	Breaches []Breach    `json:"breaches,omitempty"` // 受入条件の違反の報告を残して完了した記録。出荷の許可ではない
 }
 
 // 実行の種類。develop 以外は課題を持たないことがある。
@@ -525,7 +526,7 @@ type Method struct {
 	Advise   Agent             `json:"advise" yaml:"advise"`
 	Rework   int               `json:"rework" yaml:"rework"`                     // 人に戻すまでの差し戻しの回数
 	Verify   string            `json:"verify,omitempty" yaml:"verify,omitempty"` // 必須の検証に加える検証の選び方（VerifyBySV）。空なら加えない
-	Judge    string            `json:"judge,omitempty" yaml:"-"`                 // レビューの指摘の扱い（JudgeBySV）。空なら、重大判定で差し戻していた頃の版
+	Judge    string            `json:"judge,omitempty" yaml:"-"`                 // レビューの指摘の扱い（JudgeBySV か JudgeStrict）。空なら、重大判定で差し戻していた頃の版
 	Prompts  map[string]string `json:"prompts" yaml:"-"`
 	Recorded int64             `json:"recorded" yaml:"-"`
 }
