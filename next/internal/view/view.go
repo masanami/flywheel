@@ -171,7 +171,7 @@ func chats(ms []domain.Message) []Chat {
 			c = &Chat{ID: id, Kind: m.Kind, TargetID: m.TargetID, Title: title, Past: past}
 			byID[id] = c
 		}
-		if m.Role == "user" && !m.Answer {
+		if m.Role == "user" && !m.Answer && m.Order == nil { // 依頼は会話のハーネスを使わないので、続けられるかは変わらない
 			c.Broken = ""
 			if m.Cause == domain.CauseSession {
 				c.Broken = m.Reason

@@ -171,6 +171,9 @@ export type Message = {
   role: string;
   text: string;
   draft?: Draft;
+  ordered?: string; // 下書きから出した依頼の発言
+  order?: Order; // 利用者が会話から出した依頼
+  report?: Report; // 依頼の結果
   status: string;
   cause?: string;
   reason?: string;
@@ -200,7 +203,21 @@ export type Conversation = {
   waitOn?: string;
   ask: Ask | null;
 };
-export type Draft = { title: string; body: string };
+// 依頼の内容。AI の下書きと、利用者が送る依頼の両方に使う。kind が無ければ開発。
+export type Draft = {
+  title: string;
+  body: string;
+  kind?: string; // develop|research|document
+  acceptance?: string;
+  reason?: string; // 文書化の、合意の理由
+  place?: string; // 文書化で、残す場所。repo|knowledge
+  unclear?: string[]; // AI の下書きで、まだ決まっていないこと
+  unasked?: boolean; // 利用者が頼んでいないのに、AI が挙げた
+};
+export type Order = Draft & { from?: string; requestId?: string; issueId?: string; runId?: string; decisionId?: string };
+export type Report = { order: string; status: string; basis?: string[]; unconfirmed?: string[]; file?: string; revision?: string };
+// 登録せずに返った、登録の前に確かめること。
+export type Confirm = { doubts: string[]; order: Draft; lacks?: boolean; drafts?: string[] };
 export type Settings = {
   revision: number;
   mode: string;
@@ -364,7 +381,7 @@ export type RunDetail = {
   tests: { name: string; body: string }[];
   fetch: string;
 };
-export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean; claimed?: string[] };
+export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean; claimed?: string[]; runId?: string; decisionId?: string; confirm?: Confirm };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
 export type Consult = (t: Target, conversation?: string) => void; // conversation があれば、話題の最後の会話ではなく、その会話を開く

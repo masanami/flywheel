@@ -10,11 +10,49 @@
    "type": "object",
    "additionalProperties": false,
    "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "develop",
+      "research",
+      "document"
+     ],
+     "description": "develop 開発や修正、research 読むだけの調査、document 決定事項の文書化。無ければ develop"
+    },
     "title": {
-     "type": "string"
+     "type": "string",
+     "description": "何を実現するか"
     },
     "body": {
-     "type": "string"
+     "type": "string",
+     "description": "この文章だけで分かる背景と条件。担当に会話は渡らない。document では、利用者が明示した合意の内容だけ"
+    },
+    "acceptance": {
+     "type": "string",
+     "description": "会話で合意した受入条件。何が観測できれば完了か。無ければ空"
+    },
+    "reason": {
+     "type": "string",
+     "description": "document だけ。利用者が明示した、合意の理由。述べられていなければ空"
+    },
+    "place": {
+     "type": "string",
+     "enum": [
+      "repo",
+      "knowledge"
+     ],
+     "description": "document だけ。repo リポジトリの文書、knowledge ワークスペースの業務知識。利用者が決めていなければ書かない"
+    },
+    "unclear": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "対象や意図のうち、まだ決まっておらず、登録の前に利用者が決めること。無ければ空"
+    },
+    "unasked": {
+     "type": "boolean",
+     "description": "利用者が頼んでいないのに、あなたから挙げる仕事なら true"
     }
    },
    "required": [

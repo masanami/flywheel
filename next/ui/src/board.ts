@@ -22,7 +22,7 @@ export type Item = {
   chain: Link[]; // 終わっていない先行課題と、その先行課題。必ず、先に終わるべきものを前に置く
   beyond: string[]; // chain のうち、直接の先行課題ではないものの題名
   affects: Link[]; // これを先行課題として待つ仕事
-  chat?: { on: Target; id: string }; // 相談なら、その会話
+  chat?: { on: Target; id: string }; // 相談か、会話から頼んだ調査なら、その会話
 };
 export type SlotView = { name: string; limit: number; used: number; free: number; own: number; other: number; unsure: number };
 export type Board = {
@@ -192,8 +192,10 @@ export function board(s: State): Board {
   for (const run of s.activities) {
     if (run.kind === "consult" || (run.endedAt && !run.active.length)) continue;
     const r = requests.get(run.requestId);
-    const title = run.kind === "release" ? "出荷候補" : r?.title || label(run.kind);
-    items.push(make(run.id, `${title}（${label(run.kind)}）`, r ? `#work/${r.id}` : "#work", run, run.endedAt ? [] : [...asked(open.filter((d) => d.runId === run.id)), ...stopped(r, run.active.length > 0), ...waits(s, run)]));
+    const from = run.messageId ? s.messages.find((m) => m.id === run.messageId) : undefined; // 会話から頼んだ調査か記録
+    const title = run.kind === "release" ? "出荷候補" : from?.order?.title || r?.title || label(run.kind);
+    const item = make(run.id, `${title}（${label(run.kind)}）`, r ? `#work/${r.id}` : "#work", run, run.endedAt ? [] : [...asked(open.filter((d) => d.runId === run.id)), ...stopped(r, run.active.length > 0), ...waits(s, run)]);
+    items.push(from ? { ...item, chat: { on: { kind: from.kind, id: from.targetId }, id: conversationOf(from) } } : item);
   }
 
   // 整理や照合の実行がまだ無い要求。動いている実行は、上で示している。

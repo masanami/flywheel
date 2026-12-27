@@ -1137,3 +1137,20 @@ summary {
 .held-list small { display: block; color: var(--muted); }
 .quotas { display: grid; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--edge); }
 h3 > .status { margin-left: 10px; }
+
+/* 会話からの依頼。相談の発言と見分けられるように、枠と見出しの文字で示す。 */
+.tight { gap: 8px; }
+.slip { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 10px; background: #fff; font-size: .9rem; overflow-wrap: anywhere; }
+.slip summary { font-weight: 600; }
+.slip > details summary { padding: 4px 0; font-weight: 500; }
+.slip ul, .confirm ul, .note ul { margin: 4px 0 0; padding-left: 1.3em; }
+.content dl { margin: 6px 0 0; display: grid; gap: 6px; }
+.content dl > div { display: block; }
+.content dt { font-size: .85rem; color: var(--muted); }
+.content dd { margin: 0; text-align: left; }
+.confirm { gap: 10px; margin-bottom: 12px; padding: 12px; border: 1px solid #e9b98b; border-radius: 10px; background: #fff5e7; font-size: .9rem; overflow-wrap: anywhere; }
+.confirm button, .slip button { white-space: normal; text-align: left; }
+.ways { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 6px 12px 10px; margin-bottom: 10px; }
+.ways .check + .check { margin-top: 0; }
+.ways .sub { flex-basis: 100%; }
+.compose .pair { margin-bottom: 10px; }

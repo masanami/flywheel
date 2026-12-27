@@ -1,4 +1,4 @@
-import type { Conversation, Message, State, Target } from "./model.ts";
+import type { Conversation, Draft, Message, State, Target } from "./model.ts";
 
 // 前の版の相談は、話題だけで分かれている。
 export const conversationOf = (m: Message) => m.conversationId || `past:${m.kind}:${m.targetId}`;
@@ -76,6 +76,19 @@ export function sent(d: Drafts, at: string, text: string, to = at): Drafts {
   return to !== at && d.get(at) ? move(d, at, to) : d;
 }
 
+// ---- 送り方 ----
+// 入力欄の文章を、相談と仕事の依頼のどちらで送るか。会話ごとに覚える。無ければ相談で、依頼した後も相談に戻す。
+
+export type Way = { order: boolean; kind: string; place: string };
+export type Ways = ReadonlyMap<string, Way>;
+export const wayOf = (w: Ways, at: string): Way => w.get(at) || { order: false, kind: "develop", place: "" };
+
+// 会話 id への発言か依頼の宛先。始めていない会話なら、話題を指定して始める。
+export const address = (id: string, on: Target) => (unborn(id) ? { kind: on.kind, targetId: on.id, new: true } : { conversationId: id });
+
+// 編集して依頼する内容と、その宛先。from は元にした下書きの発言、text は入力欄から来たときの、その文章。
+export type Editing = { draft: Draft; at: string; on: Target; from?: string; text?: string };
+
 export type Keys = Map<string, { body: string; key: string }>;
 
 // 引き継いだ会話のある前の版の相談には、入力欄が無い。そこに残った書きかけを、引き継いだ会話へ移す。
@@ -99,11 +112,12 @@ export function inherit(keys: Keys, s: State, flight: string) {
   }
 }
 
-// 会話 at から文章 text を送る操作の内容。最後に送ったのと同じ文章なら、送ったときの内容を使う。
-export function resend<T extends { text: string }>(keys: Keys, at: string, what: T): T {
+// 会話 at から文章を送る操作の内容。最後に送ったのと同じ操作と文章なら、送ったときの内容（宛先）を使う。
+export function resend<T extends object>(keys: Keys, at: string, what: T): T {
   const last = keys.get(at);
   const same = last && (JSON.parse(last.body) as T);
-  return same?.text === what.text ? same : what;
+  const said = (v: T) => JSON.stringify({ ...v, conversationId: "", kind: "", targetId: "", new: false }, (_, x) => (x && typeof x === "object" ? Object.fromEntries(Object.entries(x).sort()) : x));
+  return same && said(same) === said(what) ? same : what;
 }
 
 // 届いたか分からずに送り直しても、同じ操作は 1 度だけ効くように、会話ごとに、最後に送った内容の鍵を使い続ける。
@@ -130,10 +144,10 @@ export function condition(c: Conversation): { value: string; text: string } {
   return c.alive ? { value: "", text: "すぐ続けられます" } : { value: "", text: "休止中" };
 }
 
-// 最後の発言に応答が無ければ、その発言。やり直すかは利用者が決める。
+// 最後の発言に応答が無ければ、その発言。依頼への返事は結果として別に届くので、数えない。やり直すかは利用者が決める。
 // 応答を待つ間にも次を話せるので、その後ろに、先の発言への質問・答え・応答が並ぶことがある。
 export function unanswered(messages: Message[]): Message | undefined {
-  const last = messages.filter((m) => m.role === "user" && !m.answer).at(-1);
+  const last = messages.filter((m) => m.role === "user" && !m.answer && !m.order).at(-1);
   return last?.status === "failed" ? last : undefined;
 }
 

@@ -1,0 +1,515 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/store"
+	"github.com/masanami/flywheel/next/internal/view"
+	"github.com/masanami/flywheel/next/internal/work"
+)
+
+// 会話からの依頼の試験。画面と同じ操作（order）を、別のプロセスの実物へ送る。
+
+type placed struct {
+	OK, Already                                               bool
+	ID, ConversationID, RequestID, IssueID, DecisionID, RunID string
+	Confirm                                                   *work.Confirm
+}
+
+func (a *app) order(body h) placed {
+	a.t.Helper()
+	body["action"] = "order"
+	code, b := a.call("POST", "/api/action", body, nil)
+	if code != 200 {
+		a.t.Fatalf("%v → %d %s", body, code, b)
+	}
+	var r placed
+	must(a.t, json.Unmarshal(b, &r))
+	if r.OK == (r.Confirm != nil) {
+		a.t.Fatalf("受けたのか確かめているのか分からない: %s", b)
+	}
+	return r
+}
+
+func (s state) message(id string) domain.Message {
+	for _, m := range s.Messages {
+		if m.ID == id {
+			return m
+		}
+	}
+	return domain.Message{}
+}
+
+func (s state) decision(id string) domain.Decision {
+	for _, d := range s.Decisions {
+		if d.ID == id {
+			return d
+		}
+	}
+	return domain.Decision{}
+}
+
+func (s state) report(order string) *domain.Message {
+	for i, m := range s.Messages {
+		if m.Report != nil && m.Report.Order == order {
+			return &s.Messages[i]
+		}
+	}
+	return nil
+}
+
+// reported は、依頼の結果が会話に返るのを待つ。
+func (a *app) reported(order string) (state, domain.Message) {
+	a.t.Helper()
+	s := a.until(order+" の結果", func(s state) bool { return s.report(order) != nil })
+	return s, *s.report(order)
+}
+
+func (a *app) knowledge() string {
+	a.t.Helper()
+	var b strings.Builder
+	must(a.t, filepath.WalkDir(filepath.Join(a.dir, "knowledge"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		text, err := os.ReadFile(p)
+		fmt.Fprintf(&b, "%s\n%s\n", p, text)
+		return err
+	}))
+	return b.String()
+}
+
+// 相談で合意した題名・本文・受入条件が、転記せずにそのまま仕事になる。編集したら編集後の内容になる。同じ下書きからは 1 件だけ。
+func TestOrderKeepsTheAgreedContent(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	one, reply := a.talk(h{"text": "境界の不具合を直してほしい"})
+	d := reply.Draft
+	if d == nil || d.Acceptance == "" || len(a.state().Requests) != 0 {
+		t.Fatalf("下書き = %+v", reply)
+	}
+	r := a.order(h{"draft": reply.ID, "conversationId": one.ConversationID})
+	s := a.state()
+	if q, i := s.request(r.RequestID), s.issue(r.IssueID); q.Title != d.Title || q.Body != d.Body || i.Title != d.Title || i.Body != d.Body || i.Acceptance != d.Acceptance {
+		t.Errorf("登録された内容 = %+v %+v", q, i)
+	}
+	if m := s.message(r.ID); m.ConversationID != one.ConversationID || m.Order == nil || m.Order.IssueID != r.IssueID || s.message(reply.ID).Ordered != r.ID {
+		t.Errorf("会話に残した依頼 = %+v", m)
+	}
+	if again := a.order(h{"draft": reply.ID, "order": h{"title": "別の題名"}}); !again.Already || again.IssueID != r.IssueID {
+		t.Errorf("同じ下書きの 2 度目 = %+v", again)
+	}
+
+	_, reply = a.talk(h{"new": true, "text": "もう一度、直して"})
+	edited := h{"kind": "develop", "title": "境界を直す（編集後）", "body": "編集した本文", "acceptance": "10 を許可する"}
+	r = a.order(h{"draft": reply.ID, "order": edited, "exclusions": "公開 API は変えない"})
+	s = a.state()
+	if i, q := s.issue(r.IssueID), s.request(r.RequestID); i.Title != edited["title"] || i.Body != edited["body"] || i.Acceptance != edited["acceptance"] || q.Delegation.Exclusions != "公開 API は変えない" || len(s.Requests) != 2 {
+		t.Errorf("編集後の登録 = %+v %+v", i, q)
+	}
+	// 完了すると、根拠と一緒に元の会話へ返る。課題は通常の検証を通る。
+	s, m := a.reported(r.ID)
+	if m.ConversationID != s.message(r.ID).ConversationID || m.Report.Status != domain.Done || len(m.Report.Basis) < 3 || m.Report.Revision == "" || !strings.Contains(m.Text, "元のリポジトリには反映していません") {
+		t.Errorf("結果 = %+v %+v", m, m.Report)
+	}
+	a.refused(h{"action": "order", "draft": one.ID}, 400)
+	a.refused(h{"action": "order", "draft": reply.ID, "conversationId": one.ConversationID}, 409)
+	a.refused(h{"action": "order", "text": " "}, 400)
+	a.refused(h{"action": "order", "order": h{"kind": "deploy", "title": "公開する"}}, 400)
+}
+
+// 相談の中の賛同や、AI が着手を宣言した応答では、仕事の登録も着手も承認も起きない。
+func TestConsentInConsultationStartsNothing(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	ask := a.do(fix(h{"ask": true}))
+	a.until("判断", func(s state) bool { return s.open(domain.AskStart) != nil })
+	one, _ := a.talk(h{"text": "境界の不具合を直してほしい"})
+	_, reply := a.talk(h{"conversationId": one.ConversationID, "text": "それでお願いします。承認します [[着手宣言]]"})
+	if !strings.Contains(reply.Text, "着手しました") {
+		t.Fatalf("宣言 = %q", reply.Text)
+	}
+	time.Sleep(time.Second)
+	if s := a.state(); len(s.Requests) != 1 || len(s.Issues) != 1 || len(s.Runs) != 0 || s.open(domain.AskStart) == nil || s.issue(ask.IssueID).Status != domain.Todo {
+		t.Errorf("相談で仕事が動いた: %+v %+v", s.Requests, s.Runs)
+	}
+}
+
+// 対象や意図が曖昧なら、登録の前に確かめる。確かめたことを示すまで、何も登録しない。
+func TestUnclearOrderIsConfirmedFirst(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	one, reply := a.talk(h{"text": "境界の不具合を直してほしい [[曖昧]]"})
+	for _, body := range []h{
+		{"conversationId": one.ConversationID, "text": "それでお願いします"},
+		{"conversationId": one.ConversationID, "text": "10 件ちょうどは許可されますか？"},
+		{"draft": reply.ID},
+	} {
+		body["key"] = fmt.Sprint(body)
+		r := a.order(body)
+		if r.Confirm == nil || len(r.Confirm.Doubts) == 0 || r.IssueID != "" {
+			t.Errorf("%v = %+v", body, r)
+		}
+		if _, free := body["text"]; free && !slices.Equal(r.Confirm.Drafts, []string{reply.ID}) {
+			t.Errorf("下書きの候補 = %+v", r.Confirm)
+		}
+	}
+	if s := a.state(); len(s.Requests)+len(s.Issues) != 0 || len(s.Messages) != 2 {
+		t.Fatalf("確かめる前に登録した: %+v", s.Requests)
+	}
+	r := a.order(h{"draft": reply.ID, "confirmed": true})
+	if s := a.state(); len(s.Requests) != 1 || s.issue(r.IssueID).Title != reply.Draft.Title {
+		t.Errorf("確かめた後 = %+v", r)
+	}
+	r = a.order(h{"new": true, "text": "一覧に件数の列を加える\n受入条件: 件数が見える"})
+	if i := a.state().issue(r.IssueID); i.Title != "一覧に件数の列を加える" || i.Acceptance != "件数が見える" {
+		t.Errorf("はっきりした依頼 = %+v", i)
+	}
+}
+
+// 連打、応答の途絶、管理側の異常終了と再起動、鍵を失った送り直しが重なっても、同じ依頼は 1 件だけ登録される。
+func TestOrderIsRegisteredOnce(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	for n, body := range []h{
+		{"key": "text", "new": true, "text": "境界の判定を直す"},
+		{"key": "research", "new": true, "order": h{"kind": "research", "title": "[[待機]] 境界を調べる", "body": "[[待機]]"}},
+	} {
+		var wg sync.WaitGroup
+		ids := make([]placed, 6)
+		for i := range ids {
+			wg.Go(func() {
+				b := h{}
+				for k, v := range body {
+					b[k] = v
+				}
+				ids[i] = a.order(b)
+			})
+		}
+		wg.Wait()
+		a.kill()
+		a.serve()
+		again := a.order(body)
+		for _, r := range ids {
+			if r.ID != again.ID || !again.Already {
+				t.Errorf("%d: 送り直し = %+v %+v", n, r, again)
+			}
+		}
+		delete(body, "key") // 画面を読み直して、鍵を失った
+		if r := a.order(body); r.Confirm == nil || !strings.Contains(r.Confirm.Doubts[0], "終わっていません") {
+			t.Errorf("%d: 鍵の無い送り直し = %+v", n, r)
+		}
+	}
+	_, reply := a.talk(h{"new": true, "text": "別の不具合も直して"})
+	var wg sync.WaitGroup
+	for i := range 6 { // 鍵の違う連打。複数のタブから同じ下書きを押した
+		wg.Go(func() { a.order(h{"key": fmt.Sprint("tab", i), "draft": reply.ID}) })
+	}
+	wg.Wait()
+	s := a.state()
+	research := 0
+	for _, r := range s.Activities {
+		if r.Kind == domain.KindResearch {
+			research++
+		}
+	}
+	if len(s.Requests) != 2 || len(s.Issues) != 2 || research != 1 {
+		t.Errorf("登録 %d 件、課題 %d 件、調査 %d 件", len(s.Requests), len(s.Issues), research)
+	}
+}
+
+// 状態の照会には、記録と同じ答えが返る。照会で、仕事の記録は変わらない。
+func TestQueriesMatchTheRecords(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"title": "境界値を直す"}))
+	a.done(r.IssueID)
+	a.do(h{"action": "record", "title": "いつか一覧を速くする"})
+	a.do(h{"action": "proposals", "limit": 3})
+	before := a.until("達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
+	_, reply := a.talk(h{"text": "いまの仕事の状態は？"})
+	for _, want := range []string{"R-1「境界値を直す」: 達成（課題: 完了 1）", "R-2「いつか一覧を速くする」: 検討中", "要求は 2 件: 検討中 1、達成 1", "上限 3 件", "判断待ちは 0 件", "自律実行: 動作中"} {
+		if !strings.Contains(reply.Text, want) {
+			t.Errorf("答えに %q が無い: %s", want, reply.Text)
+		}
+	}
+	after := a.state()
+	if !reflect.DeepEqual(before.Requests, after.Requests) || !reflect.DeepEqual(before.Issues, after.Issues) || !reflect.DeepEqual(before.Decisions, after.Decisions) || !reflect.DeepEqual(before.Settings, after.Settings) {
+		t.Error("照会で記録が変わった")
+	}
+}
+
+// 調査は SV の実行として記録され、根拠・未確認点・結果が元の会話に返る。失敗と中断も会話で分かる。
+func TestResearchReturnsToTheConversation(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	one, reply := a.talk(h{"text": "境界の扱いを調べて"})
+	if reply.Draft == nil || reply.Draft.Kind != domain.OrderResearch {
+		t.Fatalf("下書き = %+v", reply.Draft)
+	}
+	r := a.order(h{"draft": reply.ID})
+	s, m := a.reported(r.ID)
+	if m.ConversationID != one.ConversationID || m.Report.Status != domain.Done || len(m.Report.Basis) == 0 || !strings.Contains(m.Report.Basis[0], "limit.py:1") || len(m.Report.Unconfirmed) == 0 {
+		t.Errorf("結果 = %+v %+v", m, m.Report)
+	}
+	i := slices.IndexFunc(s.Activities, func(x view.Run) bool { return x.ID == r.RunID })
+	if i < 0 || s.Activities[i].Kind != domain.KindResearch || s.Activities[i].Status != domain.Done || s.Activities[i].Summary == "" || len(s.Requests) != 0 {
+		t.Errorf("実行の記録 = %+v", s.Activities)
+	}
+	// 結果は、続きの相談でも使える。
+	if _, reply = a.talk(h{"conversationId": one.ConversationID, "text": "調査の状況は？"}); !strings.Contains(reply.Text, r.RunID+" 調査「境界値の扱いを調べる」: 完了") {
+		t.Errorf("続きの相談 = %q", reply.Text)
+	}
+
+	bad := a.order(h{"conversationId": one.ConversationID, "order": h{"kind": "research", "title": "失敗する調査", "body": "[[調査失敗]]"}})
+	if _, m = a.reported(bad.ID); m.Report.Status != domain.Failed || !strings.Contains(m.Text, "終えられませんでした") || !strings.Contains(m.Text, "代役が、調査の失敗を示しています") {
+		t.Errorf("失敗 = %q %+v", m.Text, m.Report)
+	}
+
+	slow := a.order(h{"conversationId": one.ConversationID, "order": h{"kind": "research", "title": "長い調査", "body": "[[待機]]"}})
+	run := func(s state) view.Run {
+		return s.Activities[slices.IndexFunc(s.Activities, func(x view.Run) bool { return x.ID == slow.RunID })]
+	}
+	a.until("調査の開始", func(s state) bool { return len(run(s).Active) == 1 })
+	a.do(h{"action": "pause"})
+	a.until("全体の停止", func(s state) bool {
+		return run(s).Status == domain.Paused && strings.Contains(run(s).Wait, "停止中")
+	})
+	a.do(h{"action": "resume"})
+	a.until("再開", func(s state) bool { return len(run(s).Active) == 1 })
+	a.do(h{"action": "stop-order", "id": slow.RunID})
+	if x := a.do(h{"action": "stop-order", "id": slow.RunID}); !x.Already {
+		t.Error("止めた調査をもう一度止めた")
+	}
+	s, m = a.reported(slow.ID)
+	if m.Report.Status != domain.Cancelled || run(s).Status != domain.Cancelled {
+		t.Errorf("中断 = %+v", m)
+	}
+	a.until("処理の停止", func(s state) bool { return len(run(s).Active) == 0 })
+	a.refused(h{"action": "stop-order", "id": "E-1"}, 400)
+}
+
+// 業務知識には、利用者が確かめた合意と理由だけが残る。個人情報と会話の写しは残らない。
+func TestKnowledgeKeepsOnlyTheAgreement(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	one, _ := a.talk(h{"text": "昨日は雨で、山本さん（yamamoto@example.com）と境界の話をした"})
+	_, reply := a.talk(h{"conversationId": one.ConversationID, "text": "決めたことを業務知識の文書に残したい\n合意: 山本さんと、10 件ちょうどは許可すると決めた（担当 @yamamoto_k）\n理由: 案内の「10 件以上」と合わせるため。連絡先は 090-1234-5678"})
+	r := a.order(h{"draft": reply.ID})
+	if r.Confirm == nil || !strings.Contains(strings.Join(r.Confirm.Doubts, ""), "個人情報") || strings.Contains(fmt.Sprint(r.Confirm.Order), "1234") {
+		t.Fatalf("個人情報の確認 = %+v", r)
+	}
+	r = a.order(h{"draft": reply.ID, "confirmed": true})
+	s, m := a.reported(r.ID)
+	kept := a.knowledge()
+	for _, want := range []string{"10 件ちょうどは許可すると決めた", "案内の「10 件以上」と合わせるため", m.Report.File, r.RunID} {
+		if !strings.Contains(kept, want) {
+			t.Errorf("業務知識に %q が無い:\n%s", want, kept)
+		}
+	}
+	for _, no := range []string{"山本", "yamamoto", "1234", "雨", "残したい", "代役"} {
+		if strings.Contains(kept, no) {
+			t.Errorf("業務知識に %q が残った:\n%s", no, kept)
+		}
+	}
+	if m.Report.Status != domain.Done || m.ConversationID != one.ConversationID || len(m.Report.Basis) == 0 || !strings.Contains(m.Text, "除きました") || len(s.Issues) != 0 {
+		t.Errorf("結果 = %q %+v", m.Text, m.Report)
+	}
+	if o := s.message(r.ID).Order; strings.Contains(fmt.Sprint(o), "yamamoto") {
+		t.Errorf("依頼の控え = %+v", o)
+	}
+
+	// 理由の無い合意は、AI に補わせずに尋ねる。確認を読んだだけでは登録しない。
+	doc := h{"kind": "document", "title": "上限の決定", "body": "上限は 100 件にする", "place": "knowledge"}
+	if r := a.order(h{"order": doc}); r.Confirm == nil || !r.Confirm.Lacks {
+		t.Errorf("理由の無い合意 = %+v", r)
+	}
+	a.refused(h{"action": "order", "order": doc, "confirmed": true}, 400)
+	// 会話の写しは断る。
+	var said []string
+	for _, x := range a.state().Messages {
+		if x.Report == nil {
+			said = append(said, x.Text)
+		}
+	}
+	if len(said) < 3 {
+		t.Fatal("会話が短い")
+	}
+	if msg := a.refused(h{"action": "order", "conversationId": one.ConversationID, "confirmed": true, "order": h{"kind": "document", "title": "写し", "body": strings.Join(said, "\n"), "reason": "記録のため", "place": "knowledge"}}, 400); !strings.Contains(msg, "会話") {
+		t.Errorf("会話の写し = %s", msg)
+	}
+	if a.knowledge() != kept {
+		t.Error("断った依頼で業務知識が変わった")
+	}
+}
+
+// リポジトリの文書は、通常の課題として受入テストとレビューを通る。仕事の委譲に含まれなければ、始めずに待つ。
+func TestRepositoryDocumentsFollowTheDelegation(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	doc := func(title string) h {
+		return h{"kind": "document", "title": title, "body": "10 件ちょうどは許可する", "reason": "案内と合わせるため", "place": "repo"}
+	}
+	r := a.order(h{"order": doc("境界の決定")})
+	s, m := a.reported(r.ID)
+	run := s.runs(r.IssueID)[0]
+	if text := a.show(run.Revision, "docs/decisions.md"); !strings.Contains(text, "10 件ちょうどは許可する") || !strings.Contains(text, "案内と合わせるため") {
+		t.Errorf("文書 = %q", text)
+	}
+	var kinds []string
+	for _, e := range run.Evidence {
+		kinds = append(kinds, e.Kind+":"+e.Verdict)
+	}
+	if !slices.Contains(kinds, "before:fail") || !slices.Contains(kinds, "after:pass") || !slices.Contains(kinds, "review:pass") || m.Report.Status != domain.Done || len(m.Report.Unconfirmed) == 0 || a.knowledge() != "" {
+		t.Errorf("検証 = %v %+v", kinds, m.Report)
+	}
+	if head := git(t, a.repo, "show", "HEAD:limit.py"); !strings.Contains(head, "n > 10") {
+		t.Error("元のリポジトリが変わった")
+	}
+
+	// 依頼した課題だけを任せた仕事についての会話では、範囲の外なので尋ねる。
+	base := a.do(fix(h{"title": "境界値を直す"}))
+	a.done(base.IssueID)
+	a.do(h{"action": "proposals", "paused": true}) // 頼まれた文書の更新は、自動提案の休止に掛からない
+	r = a.order(h{"kind": "request", "targetId": base.RequestID, "order": doc("範囲の外の文書")})
+	time.Sleep(500 * time.Millisecond)
+	s = a.state()
+	d := s.decision(r.DecisionID)
+	if d.Status != domain.Open || d.Kind != domain.AskProposal || d.Origin != domain.OriginUser || r.IssueID != "" || len(s.Issues) != 2 || s.report(r.ID) != nil {
+		t.Fatalf("委譲の外の文書が始まった: %+v %+v", r, s.Issues)
+	}
+	a.do(h{"action": "answer", "id": d.ID, "answer": "approve"})
+	if s, m = a.reported(r.ID); m.Report.Status != domain.Done || len(s.Issues) != 3 {
+		t.Errorf("採用した後 = %+v", m)
+	}
+	r = a.order(h{"kind": "request", "targetId": base.RequestID, "order": doc("見送る文書")})
+	a.do(h{"action": "answer", "id": r.DecisionID, "answer": "reject"})
+	if _, m = a.reported(r.ID); m.Report.Status != domain.Declined {
+		t.Errorf("見送り = %+v", m)
+	}
+
+	// 追加も任せた仕事なら、そのまま加わる。除外事項があれば尋ねる。
+	wide := a.do(fix(h{"title": "広く任せる [[待機]]", "body": "10 件ちょうどを許可する [[待機]]", "scope": "request"}))
+	if r = a.order(h{"kind": "request", "targetId": wide.RequestID, "order": doc("範囲の中の文書")}); r.IssueID == "" || r.RequestID != wide.RequestID || a.state().request(wide.RequestID).Added != 0 {
+		t.Errorf("委譲の中の文書 = %+v", r)
+	}
+	a.do(h{"action": "scope", "id": wide.RequestID, "exclusions": "文書は変えない"})
+	if r = a.order(h{"kind": "request", "targetId": wide.RequestID, "order": doc("除外した文書")}); r.DecisionID == "" || r.IssueID != "" {
+		t.Errorf("除外事項のある仕事 = %+v", r)
+	}
+	// 着手のたびに確かめる設定は、会話からの依頼にも効く。
+	set := a.state().Settings
+	set.Mode = "careful"
+	a.do(h{"action": "settings", "settings": set})
+	if r = a.order(h{"new": true, "order": doc("確かめてから始める文書")}); r.DecisionID == "" || a.state().issue(r.IssueID).Status != domain.Todo {
+		t.Errorf("控えめな設定 = %+v", r)
+	}
+}
+
+// 自動提案の休止中や上限でも、明示した依頼は受ける。頼まれていない仕事の下書きは、休止と上限を迂回しない。
+func TestOrdersAndTheProposalLimit(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	_, reply := a.talk(h{"text": "不具合を直して [[頼まれていない]]"})
+	if reply.Draft == nil || !reply.Draft.Unasked {
+		t.Fatalf("空きがあるときの下書き = %+v", reply)
+	}
+	a.do(h{"action": "proposals", "paused": true})
+	_, reply = a.talk(h{"text": "不具合を直して [[頼まれていない]]"})
+	if reply.Draft != nil || !strings.Contains(reply.Reason, "自動提案") {
+		t.Errorf("休止中の下書き = %+v", reply)
+	}
+	_, reply = a.talk(h{"text": "不具合を直して"})
+	r := a.order(h{"draft": reply.ID})
+	a.done(r.IssueID)
+	a.reported(r.ID)
+	x := a.order(h{"order": h{"kind": "research", "title": "境界を調べる", "body": "場所"}})
+	a.reported(x.ID)
+	x = a.order(h{"order": h{"kind": "document", "title": "境界の決定", "body": "10 件ちょうどは許可する", "reason": "案内と合わせるため", "place": "knowledge"}})
+	if _, m := a.reported(x.ID); m.Report.Status != domain.Done || m.Report.File == "" || strings.Contains(m.Text, "除きました") {
+		t.Errorf("記録 = %q %+v", m.Text, m.Report)
+	}
+	if s := a.state(); s.Proposals.Open != 0 || !s.Proposals.Paused || len(s.Requests) != 1 {
+		t.Errorf("提案の設定 = %+v", s.Proposals)
+	}
+}
+
+// 調査と記録も、書けない権限で起動する。会話のやり取りは渡さない。
+func TestInquiriesAreReadOnly(t *testing.T) {
+	t.Parallel()
+	eachCLI(t, func(t *testing.T, cli string) {
+		bin, args := stubs(t)
+		a := start(t, args...)
+		a.advisor(cli)
+		one, _ := a.talk(h{"text": "内緒の雑談"})
+		var runs []string
+		for _, o := range []h{{"kind": "research", "title": "境界を調べる", "body": "場所"}, {"kind": "document", "title": "決定", "body": "10 を許可", "reason": "案内と合わせる", "place": "knowledge"}} {
+			r := a.order(h{"conversationId": one.ConversationID, "order": o})
+			if _, m := a.reported(r.ID); m.Report.Status != domain.Done {
+				t.Fatalf("%v = %q", o, m.Text)
+			}
+			runs = append(runs, r.RunID)
+		}
+		for _, id := range runs {
+			at := a.detail(id).Attempts[0]
+			b, err := os.ReadFile(filepath.Join(a.dir, "attempts", at.ID, "spec.json"))
+			must(t, err)
+			spec := string(b)
+			if cli == "codex" && !strings.Contains(spec, "read-only") || cli == "claude" && (!strings.Contains(spec, `"dontAsk"`) || !strings.Contains(spec, `"Read,Grep,Glob,Bash"`) || strings.Contains(spec, "acceptEdits")) {
+				t.Errorf("起動の権限 = %s", spec)
+			}
+			prompt, err := os.ReadFile(filepath.Join(a.dir, "attempts", at.ID, "prompt.md"))
+			must(t, err)
+			if strings.Contains(string(prompt), "内緒の雑談") || !strings.Contains(string(prompt), "依頼の内容") {
+				t.Errorf("渡した依頼 = %s", prompt)
+			}
+		}
+		if n := len(talks(t, bin, "say")); n != 1 {
+			t.Errorf("依頼が会話のハーネスに届いた: %d 回", n)
+		}
+		// 依頼と結果は、続きの発言に記録として添える。
+		a.talk(h{"conversationId": one.ConversationID, "text": "結果は？"})
+		if p := talks(t, bin, "say")[1].Prompt; !strings.Contains(p, "この会話から利用者が出した依頼と結果") || !strings.Contains(p, "境界を調べる") {
+			t.Errorf("続きの依頼 = %q", p)
+		}
+	})
+}
+
+// 依頼から始めた会話でも相談を続けられる。会話を分ける前の相談からの依頼は、引き継いだ会話に入る。
+func TestOrderCanOpenAConversation(t *testing.T) {
+	t.Parallel()
+	_, args := stubs(t)
+	a := start(t, args...)
+	a.edit(func(tx *store.Tx) error {
+		q := domain.Message{Role: "user", Text: "昔の相談", Status: "answered", At: tx.Now()}
+		r := domain.Message{Role: "ai", Text: "昔の応答", Draft: &domain.Draft{Title: "昔の下書き", Body: "本文"}, At: tx.Now()}
+		if err := store.Insert(tx, &q); err != nil {
+			return err
+		}
+		return store.Insert(tx, &r)
+	})
+	r := a.order(h{"new": true, "kind": "improve", "order": h{"kind": "research", "title": "方法ごとの差を調べる"}})
+	a.reported(r.ID)
+	said, reply := a.talk(h{"conversationId": r.ConversationID, "text": "続き"})
+	if said.ConversationID != r.ConversationID || reply.Text != "条件: 続き / 発言 1 件" {
+		t.Errorf("依頼から始めた会話 = %+v %q", said, reply.Text)
+	}
+	old := a.order(h{"draft": "M-2"})
+	if s := a.state(); old.IssueID == "" || !s.message(old.ID).Carry || s.message("M-2").Ordered != old.ID {
+		t.Errorf("前の版の下書き = %+v", old)
+	}
+	if next, _ := a.talk(h{"conversationId": "past::", "text": "続ける"}); next.ConversationID != old.ConversationID {
+		t.Errorf("引き継いだ会話 = %+v", next)
+	}
+}

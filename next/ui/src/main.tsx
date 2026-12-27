@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
-import { type Drafts, enter, type Form, type Keys, type Picks, pick, start } from "./conversation.ts";
+import { address, type Drafts, type Editing, enter, follow, type Form, type Keys, keyFor, type Picks, pick, sent, start, type Ways } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
 import { ImprovePage } from "./improve.tsx";
-import { type Ctx, Denied, type Draft, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
+import { type Ctx, Denied, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
 import { claims, notice } from "./notify.ts";
 import { Link } from "./run.tsx";
 import { SettingsForm } from "./settings.tsx";
@@ -53,11 +53,12 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const [busy, setBusy] = useState(false);
   const [hash, route] = useState(location.hash);
   const [modal, show] = useState("");
-  const [draft, setDraft] = useState<Draft>();
+  const [editing, setEditing] = useState<Editing>();
   const [target, setTarget] = useState<Target | null>(null);
   const [opened, reopen] = useState(0);
   const [drafts, edit] = useState<Drafts>(new Map());
   const [picks, choose] = useState<Picks>(new Map());
+  const [ways, turn] = useState<Ways>(new Map());
   const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), flight: { at: "" } });
   const tag = useRef("");
   const lock = useRef(false);
@@ -158,9 +159,33 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const methods = setup?.methods || [];
   const paused = s.settings.paused;
   const asked = s.conversations.filter((c) => c.ask).length;
-  const compose = (d?: Draft) => {
-    setDraft(d);
+  const compose = (e?: Editing) => {
+    setEditing(e);
     show("compose");
+  };
+  // 「仕事を依頼」の画面から送る。応答が届かずに送り直しても、画面を開き直しても、同じ内容なら 1 度だけ登録される。
+  // 会話から開いたときは、その会話に依頼を残して、会話を続ける。
+  const register = async (body: Record<string, unknown>, e?: Editing) => {
+    const { keys, flight } = kept.current;
+    const slot = `compose:${e?.from || e?.at || ""}`;
+    const what = e && body.action === "order" ? { ...body, ...(e.from ? { draft: e.from } : address(e.at, e.on)) } : body;
+    const chat = what !== body && e ? e : undefined;
+    if (chat && flight.at) return;
+    if (chat) flight.at = chat.at;
+    const r = await send({ key: keyFor(keys, slot, JSON.stringify(what)), ...what });
+    if (chat) flight.at = "";
+    if (!r) return;
+    keys.delete(slot);
+    const to = r.conversationId;
+    if (chat && to) {
+      choose((p) => follow(p, chat.at, to));
+      const text = chat.text;
+      if (text !== undefined) {
+        edit((d) => sent(d, chat.at, text, to));
+        turn((w) => new Map([...w].filter(([k]) => k !== chat.at)));
+      }
+    }
+    return r;
   };
   return (
     <>
@@ -227,8 +252,8 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
           )}
         </main>
       </div>
-      {target && <Chat key={`${target.kind}${target.id}/${opened}`} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, picks, choose, ...kept.current }} />}
-      {modal === "compose" && <Compose s={s} send={send} busy={busy} close={() => show("")} draft={draft} methods={methods} />}
+      {target && <Chat key={`${target.kind}${target.id}/${opened}`} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} compose={compose} memo={{ drafts, edit, picks, choose, ways, turn, ...kept.current }} />}
+      {modal === "compose" && <Compose s={s} register={register} busy={busy} close={() => show("")} editing={editing} methods={methods} />}
       {modal === "settings" && <SettingsForm s={s} send={send} busy={busy} close={() => show("")} setup={setup} />}
       {fail && (
         // 開いているダイアログより手前に出すため、popover として最前面に置く。

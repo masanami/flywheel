@@ -120,6 +120,8 @@ const (
 	KindRetrospect = "retrospect"
 	KindConsult    = "consult"
 	KindRelease    = "release"
+	KindResearch   = "research" // 会話から頼まれた調査
+	KindDocument   = "document" // 会話から頼まれた、業務知識への記録
 )
 
 // Run は、どの方法で何を試し、何が起きたかの記録。
@@ -467,7 +469,7 @@ type Message struct {
 	Role     string `json:"role"` // user|ai
 	Text     string `json:"text"`
 	Draft    *Draft `json:"draft,omitempty"` // 依頼の下書き。利用者が送るまで何も始まらない
-	Status   string `json:"status"`          // pending|answered|failed（利用者の発言だけ）
+	Status   string `json:"status"`          // pending|answered|failed（利用者の発言だけ）。依頼なら ordered
 	Cause    string `json:"cause,omitempty"` // 応答を得られなかった理由の種類
 	Reason   string `json:"reason,omitempty"`
 	At       int64  `json:"at"`
@@ -476,7 +478,14 @@ type Message struct {
 	ConversationID string `json:"conversationId,omitempty"`
 	Carry          bool   `json:"carry,omitempty"`  // 会話の最初の発言で、分ける前の相談を引き継ぐ
 	Answer         bool   `json:"answer,omitempty"` // 応答の途中の質問への答え。新しい発言ではない
+
+	Order   *Order  `json:"order,omitempty"`   // 利用者が会話から出した依頼。ハーネスの会話には渡さない
+	Report  *Report `json:"report,omitempty"`  // その結果
+	Ordered string  `json:"ordered,omitempty"` // この発言の下書きから出した依頼の発言。1 つの下書きからは 1 度だけ依頼できる
 }
+
+// StatusOrdered は、相談ではなく依頼として受けた発言。応答は待たない。
+const StatusOrdered = "ordered"
 
 // 応答を得られなかった理由の種類。
 const (
@@ -493,11 +502,6 @@ func (m Message) Thread() string {
 		return m.ID
 	}
 	return m.ConversationID
-}
-
-type Draft struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
 }
 
 type Event struct {

@@ -415,7 +415,7 @@ elif role == "judge":
 else:
     if "[[遅い]]" in prompt:
         time.sleep(2.5)
-    out = {"reply": "代役の応答", "summary": "", "conditions": [], "next": [], "issues": []}
+    out = {"reply": "代役の応答", "summary": "", "conditions": [], "next": [], "issues": [], "basis": ["limit.py:1"], "unconfirmed": [], "personal": []}
     if "conditions" in props:  # 隣の advice.json は照合の答え
         while os.path.exists(os.path.join(home, "hold")):
             time.sleep(0.02)

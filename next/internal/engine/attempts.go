@@ -46,8 +46,8 @@ func schemaFor(kind, role, judge string) string {
 	switch kind {
 	case domain.KindPlan:
 		return "plan"
-	case domain.KindConsult:
-		return "consult"
+	case domain.KindConsult, domain.KindResearch, domain.KindDocument:
+		return kind
 	}
 	return "advice"
 }
@@ -369,6 +369,8 @@ func (v *view) mayLaunch() (string, bool) {
 		return reason, false
 	case domain.KindConsult:
 		return "", false // 相談は読むだけで、仕事を進めない
+	case domain.KindResearch, domain.KindDocument:
+		return domain.MayInquire(v.settings, v.req, v.spent), false // 上限に達しても、別の判断は求めず、理由を会話に示す
 	}
 	if v.settings.Paused {
 		return "自律実行を停止中です", false

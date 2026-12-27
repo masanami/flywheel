@@ -1,5 +1,7 @@
 import { useState } from "react";
-import type { Ctx, DelegationT, Draft, Method, Request, State } from "./model.ts";
+import type { Editing } from "./conversation.ts";
+import type { Confirm as Asked, Ctx, DelegationT, Draft, Method, Request, Result, State } from "./model.ts";
+import { bodyLabel, effect, orderKinds, places } from "./order.tsx";
 import { Dialog } from "./parts.tsx";
 
 type Scope = { scope: string; exclusions: string; protected: string; tokenLimit: string; ask: boolean; method: string };
@@ -67,78 +69,141 @@ function ScopeFields({ v, set, methods }: { v: Scope; set: (v: Scope) => void; m
   );
 }
 
-export function Compose({ s, send, busy, close, draft, methods }: Omit<Ctx, "consult"> & { close: () => void; draft?: Draft; methods: Method[] }) {
-  const [title, setTitle] = useState(draft?.title || "");
-  const [body, setBody] = useState(draft?.body || "");
-  const [acceptance, setAcceptance] = useState("");
+export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx, "s" | "busy"> & { register: (body: Record<string, unknown>, e?: Editing) => Promise<Result | undefined>; close: () => void; editing?: Editing; methods: Method[] }) {
+  const [d, setDraft] = useState<Draft>({ kind: "develop", title: "", body: "", acceptance: "", ...editing?.draft });
   const [plan, setPlan] = useState(false);
   const [depends, setDepends] = useState("");
   const [v, set] = useState(fromDelegation());
+  const [asked, ask] = useState<Asked>();
+  const kind = d.kind || "develop";
+  const write = (x: Partial<Draft>) => {
+    setDraft({ ...d, ...x });
+    ask(undefined); // 内容を変えたら、確認からやり直す
+  };
+  const { title, body, acceptance = "", reason = "", place = "" } = d;
+  const repo = kind === "document" && place !== "knowledge";
+  const scoped = kind === "develop" || (repo && editing?.on.kind !== "request");
   async function go(action: "delegate" | "record") {
     const common = { title, body, acceptance };
-    const r = await send(action === "record" ? { action, ...common, plan } : { action, ...common, plan, dependsOn: plan ? "" : depends, ...scopeBody(v) });
+    const how = { plan: kind === "develop" && plan, dependsOn: kind !== "develop" || plan ? "" : depends, ...scopeBody(v) };
+    if (action === "delegate" && editing) {
+      const order = { kind, title, body, acceptance: kind === "research" || !repo && kind === "document" ? "" : acceptance, ...(kind === "document" ? { reason, place } : {}) };
+      const r = await register({ action: "order", order, ...(scoped ? how : {}), ...(asked ? { confirmed: true } : {}) }, editing);
+      if (r?.confirm) {
+        setDraft({ ...d, ...r.confirm.order }); // 個人情報を除いたなら、除いた後の内容を確かめてもらう
+        ask(r.confirm);
+      } else if (r) close();
+      return;
+    }
+    const r = await register(action === "record" ? { action, ...common, plan } : { action, ...common, ...how });
     if (r) {
       close();
       location.hash = `#work/${r.requestId || r.id}`;
     }
   }
   const issues = s.issues.filter((i) => i.status !== "withdrawn");
+  const ready = title.trim() && (kind !== "document" || (body.trim() && reason.trim() && place));
   return (
-    <Dialog title="仕事を依頼" close={close}>
+    <Dialog title={editing ? "編集して依頼" : "仕事を依頼"} close={close}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); go("delegate"); }}>
+        {editing && (
+          <label>
+            依頼の種類
+            <select value={kind} onChange={(e) => write({ kind: e.target.value })}>
+              {orderKinds.map(([k, name]) => (
+                <option key={k} value={k}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
-          何を実現したいですか？
-          <input autoFocus required value={title} placeholder="例: 10 件ちょうどの注文が拒否される不具合を直して" onChange={(e) => setTitle(e.target.value)} />
+          {kind === "develop" ? "何を実現したいですか？" : "題名"}
+          <input autoFocus required value={title} placeholder={kind === "develop" ? "例: 10 件ちょうどの注文が拒否される不具合を直して" : ""} onChange={(e) => write({ title: e.target.value })} />
         </label>
         <label>
-          背景や条件（任意）
-          <textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+          {kind === "develop" ? "背景や条件（任意）" : bodyLabel(kind)}
+          <textarea rows={4} value={body} onChange={(e) => write({ body: e.target.value })} />
         </label>
-        <fieldset>
-          <legend>大きさ</legend>
-          <label className="check">
-            <input type="radio" name="plan" checked={!plan} onChange={() => setPlan(false)} />
-            1 つの課題として、すぐに始める
-          </label>
-          <label className="check">
-            <input type="radio" name="plan" checked={plan} onChange={() => setPlan(true)} />
-            大きな要求なので、課題に分けて一部から始める
-          </label>
-        </fieldset>
-        <details>
-          <summary>確かめ方・任せる範囲を指定</summary>
-          <div className="stack">
+        {kind === "document" && (
+          <>
             <label>
-              受入条件（何が観測できれば完了か）
-              <textarea rows={2} value={acceptance} onChange={(e) => setAcceptance(e.target.value)} />
+              そう決めた理由
+              <textarea rows={2} value={reason} onChange={(e) => write({ reason: e.target.value })} />
             </label>
-            {!plan && issues.length > 0 && (
+            <fieldset>
+              <legend>残す場所</legend>
+              {places.map(([k, name]) => (
+                <label className="check" key={k}>
+                  <input type="radio" name="place" checked={place === k} onChange={() => write({ place: k })} />
+                  {name}
+                </label>
+              ))}
+            </fieldset>
+          </>
+        )}
+        {kind === "develop" && (
+          <fieldset>
+            <legend>大きさ</legend>
+            <label className="check">
+              <input type="radio" name="plan" checked={!plan} onChange={() => setPlan(false)} />
+              1 つの課題として、すぐに始める
+            </label>
+            <label className="check">
+              <input type="radio" name="plan" checked={plan} onChange={() => setPlan(true)} />
+              大きな要求なので、課題に分けて一部から始める
+            </label>
+          </fieldset>
+        )}
+        {(kind === "develop" || repo) && (
+          <details open={!!acceptance}>
+            <summary>確かめ方{scoped ? "・任せる範囲" : ""}を指定</summary>
+            <div className="stack">
               <label>
-                先に終える課題
-                <select value={depends} onChange={(e) => setDepends(e.target.value)}>
-                  <option value="">なし</option>
-                  {[...issues].reverse().map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.title}（{i.id}）
-                    </option>
-                  ))}
-                </select>
+                受入条件（何が観測できれば完了か）
+                <textarea rows={2} value={acceptance} onChange={(e) => write({ acceptance: e.target.value })} />
               </label>
-            )}
-            <ScopeFields v={v} set={set} methods={methods} />
-          </div>
-        </details>
+              {kind === "develop" && !plan && issues.length > 0 && (
+                <label>
+                  先に終える課題
+                  <select value={depends} onChange={(e) => setDepends(e.target.value)}>
+                    <option value="">なし</option>
+                    {[...issues].reverse().map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.title}（{i.id}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {scoped && <ScopeFields v={v} set={set} methods={methods} />}
+            </div>
+          </details>
+        )}
         <p className="sub">
-          任せると、実装・受入テスト・別モデルのレビューまで進めます。元のリポジトリへの反映や公開は行いません。
-          {(s.settings.mode === "careful" || v.ask) && " 着手の前に確認が届きます。"}
+          {kind === "develop" ? "任せると、実装・受入テスト・別モデルのレビューまで進めます。元のリポジトリへの反映や公開は行いません。" : effect(kind, place)}
+          {scoped && (s.settings.mode === "careful" || v.ask) && " 着手の前に確認が届きます。"}
           {s.settings.paused && " いまは全体を停止しているため、再開するまで始まりません。"}
         </p>
+        {asked && (
+          <div className="note" role="alert">
+            <b>まだ依頼していません。確かめてください</b>
+            <ul>
+              {asked.doubts.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="actions">
-          <button type="button" disabled={busy || !title.trim()} onClick={() => go("record")}>
-            記録だけする
-          </button>
-          <button type="submit" className="primary" disabled={busy || !title.trim()}>
-            任せる
+          {kind === "develop" && (
+            <button type="button" disabled={busy || !title.trim()} onClick={() => go("record")}>
+              記録だけする
+            </button>
+          )}
+          <button type="submit" className="primary" disabled={busy || !ready || asked?.lacks}>
+            {asked ? "確かめたので依頼する" : editing ? "この内容で依頼する" : "任せる"}
           </button>
         </div>
       </form>

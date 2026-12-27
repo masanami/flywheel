@@ -130,8 +130,11 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 			if err != nil {
 				return aiCall{}, err
 			}
-			return aiCall{prompt: advisePrompt(v, m, refs), workDir: dir, readDirs: refPaths(refs), access: "read",
-				task: map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "waiting": m.waiting, "done": m.done, "held": considered(v)}}, nil
+			task := map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "waiting": m.waiting, "done": m.done, "held": considered(v)}
+			if o := v.message.Order; o != nil {
+				task["title"], task["body"], task["text"] = o.Title, o.Body, o.Reason
+			}
+			return aiCall{prompt: advisePrompt(v, m, refs), workDir: dir, readDirs: refPaths(refs), access: "read", task: task}, nil
 		}})
 	if err != nil || a == nil {
 		return err
@@ -154,7 +157,7 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 	}
 	head, err := e.head(ctx, v.settings)
 	base := head
-	if err == nil && v.run.Kind == domain.KindReconsider {
+	if err == nil && (v.run.Kind == domain.KindReconsider || v.run.Kind == domain.KindResearch && v.req.ID != "") { // 仕事についての調査では、未反映の成果も読む
 		base, err = e.current(ctx, v, head)
 	}
 	var refs []domain.Ref
@@ -256,13 +259,20 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			if err := store.Update(t, &m); err != nil {
 				return false, err
 			}
-			if out.Draft != nil && strings.TrimSpace(out.Draft.Title) == "" {
-				out.Draft = nil
+			draft, note, err := attachable(t, out.Draft)
+			if err != nil {
+				return false, err
 			}
-			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: out.Reply, Draft: out.Draft, At: t.Now()}); err != nil {
+			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: out.Reply, Draft: draft, Reason: note, At: t.Now()}); err != nil {
 				return false, err
 			}
 			return done(out.Reply)
+		case domain.KindResearch, domain.KindDocument:
+			summary, err := e.concludeOrder(t, v, a)
+			if err != nil {
+				return false, err
+			}
+			return done(summary)
 		}
 		var out adviceOut
 		if err := json.Unmarshal(a.Output, &out); err != nil {
@@ -487,6 +497,13 @@ func standingName(s string) string {
 
 // failLinked は、失敗した実行に結び付く記録も終わらせる。
 func failLinked(t *store.Tx, r domain.Run) error {
+	if r.Kind == domain.KindResearch || r.Kind == domain.KindDocument {
+		m, err := store.Get[domain.Message](t, r.MessageID)
+		if err != nil {
+			return err
+		}
+		return work.Tell(t, *m, orderName(*m.Order)+"を終えられませんでした。\n"+clip(strings.TrimSpace(r.Reason), 1000), domain.Report{Status: domain.Failed})
+	}
 	if r.MessageID != "" { // 会話へ渡す前に進めなくなった発言。渡した後の失敗は failChat が扱う
 		m, err := store.Get[domain.Message](t, r.MessageID)
 		if err != nil {
@@ -513,6 +530,7 @@ type fact struct{ title, text string }
 type material struct {
 	facts    []fact
 	question string
+	overview string // 相談だけ。仕事の一覧
 	waiting  int
 	done     int
 }
@@ -530,6 +548,7 @@ const maxFacts = 60_000 // 渡す記録の合計の長さ
 
 func (e *Engine) material(v *view) (material, error) {
 	m := material{question: v.message.Text}
+	chat := v.run.Kind == domain.KindConsult
 	err := e.Store.Read(func(t *store.Tx) error {
 		requests, only := []domain.Request{v.req}, v.run.IssueID
 		if v.req.ID == "" {
@@ -561,7 +580,21 @@ func (e *Engine) material(v *view) (material, error) {
 				m.waiting++
 			}
 		}
-		if v.run.Kind != domain.KindConsult && v.run.Kind != domain.KindPlan {
+		if chat {
+			all, err := overview(t)
+			if err != nil {
+				return err
+			}
+			m.facts, m.overview = append(m.facts, fact{"仕事の一覧（いまの状態）", all}), all
+			asked, err := orders(t, v.message)
+			if err != nil {
+				return err
+			}
+			if asked != "" {
+				m.facts = append(m.facts, fact{"この会話から利用者が出した依頼と結果", asked})
+			}
+		}
+		if !chat && v.run.Kind != domain.KindPlan && v.run.Kind != domain.KindDocument {
 			known, err := verified(t, v)
 			if err != nil {
 				return err
@@ -588,6 +621,9 @@ func (e *Engine) material(v *view) (material, error) {
 				fmt.Fprintf(&b, "- %s: %s\n", o.Label, o.Effect)
 			}
 			m.facts = append(m.facts, fact{"相談の対象の判断", b.String()})
+		}
+		if !chat { // 会話のやり取りは、調査や記録の担当に渡さない
+			return nil
 		}
 		past, err := e.carried(t, v.message)
 		if past != "" {

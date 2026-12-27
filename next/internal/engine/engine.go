@@ -78,7 +78,9 @@ func (e *Engine) Run(ctx context.Context) {
 
 // tick は状態を 1 度見渡す。時間のかかる処理は対象ごとに別に進め、独立した仕事を待たせない。
 func (e *Engine) tick(ctx context.Context) error {
-	if err := e.Store.Consume("supervisor", noteAssess); err != nil {
+	if err := e.Store.Consume("supervisor", func(t *store.Tx, ev domain.Event) error {
+		return errors.Join(noteAssess(t, ev), reportOrder(t, ev))
+	}); err != nil {
 		return err
 	}
 	var requests []domain.Request
@@ -203,7 +205,7 @@ type view struct {
 	evidence []domain.Evidence
 	open     []domain.Decision
 	spent    []domain.Attempt // 要求全体の試行（上限の照合に使う）
-	message  domain.Message   // 相談の発言
+	message  domain.Message   // 相談か、会話から出した依頼の発言
 	first    domain.Message   // その会話の最初の発言
 }
 
@@ -251,7 +253,7 @@ func (v *view) read(t *store.Tx, id string) error {
 		}
 		v.issue = *i
 	}
-	if v.run.Kind == domain.KindConsult {
+	if v.run.MessageID != "" {
 		m, err := store.Get[domain.Message](t, v.run.MessageID)
 		if err != nil {
 			return err

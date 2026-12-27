@@ -3,6 +3,7 @@
 // 実際のハーネスと同じ仕組み（独立したプロセス、作業場所、出力の形、提出、検証）で動かし、つなぎ方を確かめるためのもの。
 // 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[軽微な違反]] [[権限の相違]] [[残存リスク]] [[性質テスト]] [[性質の破れ]] [[実施不能]]
 // 自動提案の流れは次の印で試せる: [[解決済み]] [[重複]] [[観察で足りる]] [[根拠不足]] [[保留中に解決]] [[提案を多く]]
+// 会話からの依頼は次の印で試せる: [[曖昧]]（下書きに未決を残す）[[頼まれていない]] [[着手宣言]] [[調査失敗]] [[待機]]（調査に時間をかける）
 package demo
 
 import (
@@ -12,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +77,7 @@ type task struct {
 	Previous []finding `json:"previous"` // 解消を確かめる前の指摘
 	Probes   []finding `json:"probes"`   // 作る追加検証
 	Held     []idea    `json:"held"`     // 保留していて、いま確かめ直す提案の候補
+	Overview string    `json:"overview"` // 相談だけ。いまの仕事の一覧
 }
 
 type idea struct {
@@ -105,7 +108,7 @@ func Main() int {
 		return 2
 	}
 	wait := pace()
-	if t.has("待機") && t.Role == "develop" {
+	if t.has("待機") && (t.Role == "develop" || t.Kind == "research") {
 		wait = 8 * time.Second
 	}
 	time.Sleep(wait)
@@ -148,6 +151,9 @@ func answer(t task) (m, error) {
 	case "kit":
 		return kit(t)
 	case "advise":
+		if t.Kind == "research" && t.has("調査失敗") {
+			return nil, errors.New("代役が、調査の失敗を示しています")
+		}
 		return advise(t), nil
 	}
 	return nil, fmt.Errorf("代役の知らない役割です: %s", t.Role)
@@ -163,6 +169,13 @@ const unsupported = "試験用の代役が扱えるのは、limit.py に def all
 
 func develop(t task) (m, error) {
 	out := m{"outcome": "submitted", "size": "S", "choices": []m{}, "unconfirmed": []string{}}
+	if agreed, reason, ok := t.agreement(); ok {
+		out["summary"] = "合意した内容と理由を " + decisions + " に書きました。ほかのファイルは変えていません。"
+		out["unconfirmed"] = []string{"読み手に伝わるかは、実際の利用者には確かめていません。"}
+		old, _ := os.ReadFile(decisions)
+		text := fmt.Sprintf("## %s\n\n%s\n\n理由: %s\n", t.Title, agreed, reason)
+		return out, errors.Join(os.MkdirAll(filepath.Dir(decisions), 0o755), os.WriteFile(decisions, append(old, text...), 0o644))
+	}
 	src, ok := read(target)
 	if !ok {
 		out["outcome"], out["summary"], out["blocked"] = "blocked", unsupported, unsupported
@@ -232,7 +245,31 @@ func develop(t task) (m, error) {
 	return out, os.WriteFile(target, []byte(fixed), 0o644)
 }
 
+const decisions = "docs/decisions.md"
+
+// agreement は、リポジトリの文書に残す合意と理由。文書化の課題でなければ ok は false。
+func (t task) agreement() (agreed, reason string, ok bool) {
+	rest, ok := strings.CutPrefix(t.Body, "合意した内容:\n")
+	if !ok {
+		return "", "", false
+	}
+	agreed, rest, _ = strings.Cut(rest, "\n\n理由:\n")
+	reason, _, _ = strings.Cut(rest, "\n\n")
+	return agreed, reason, true
+}
+
 func accept(t task) (m, error) {
+	if agreed, reason, ok := t.agreement(); ok {
+		b, err := json.Marshal([]string{agreed, reason})
+		if err != nil {
+			return nil, err
+		}
+		script := "import json, os, sys\npath = os.path.join(os.environ[\"FLYWHEEL_TARGET\"], \"" + decisions + "\")\ntext = open(path, encoding=\"utf-8\").read() if os.path.exists(path) else \"\"\n" +
+			"missing = [x for x in json.load(open(os.path.join(os.environ[\"FLYWHEEL_TESTS\"], \"want.json\"), encoding=\"utf-8\")) if x not in text]\nprint(\"足りない内容:\", missing)\nsys.exit(1 if missing else 0)\n"
+		return m{"outcome": "ready", "expect": "change", "command": []string{"sh", "-c", `exec python3 "$FLYWHEEL_TESTS/check_doc.py"`},
+				"cases": []string{"合意した内容が文書にある", "理由が文書にある"}, "summary": "文書に、合意と理由があるかを確かめます。"},
+			errors.Join(os.WriteFile(filepath.Join("tests", "want.json"), b, 0o644), os.WriteFile(filepath.Join("tests", "check_doc.py"), []byte(script), 0o644))
+	}
 	if _, ok := read(filepath.Join("repo", target)); !ok {
 		return m{"outcome": "blocked", "command": []string{}, "cases": []string{}, "expect": "change", "summary": unsupported, "blocked": unsupported}, nil
 	}
@@ -272,6 +309,11 @@ func review(t task) (m, error) {
 	out := m{"verdict": "pass", "summary": "比較の変更だけで条件を満たしています。ほかの動きは変わっていません。", "findings": []m{}, "unconfirmed": []string{}}
 	src, ok := read(target)
 	bad := !ok || !strings.Contains(src, "n >= 10")
+	if agreed, reason, doc := t.agreement(); doc {
+		b, _ := os.ReadFile(decisions)
+		bad = !strings.Contains(string(b), agreed) || !strings.Contains(string(b), reason)
+		out["summary"] = "文書に、合意した内容と理由だけが加わっています。"
+	}
 	if t.Judge != "" {
 		return report(t, out, bad), nil
 	}
@@ -427,10 +469,70 @@ func advise(t task) m {
 	case "retrospect":
 		return m{"summary": "## 振り返り（試験用の代役）\n\n- **決めたこと**　比較の条件だけを直し、呼び出し方は変えませんでした。\n- **観測した結果**　変更前は 10 が拒否され、提出版では許可されました。\n- **まだ分からないこと**　実際の利用での効果は測っていません。\n- **次に任せるとき**　境界の前後の値を受入条件に書くと、直し方と確かめ方がぶれません。", "next": []m{}, "conditions": []m{}}
 	}
+	switch t.Kind {
+	case "research":
+		found := []string{}
+		if src, ok := read(target); ok {
+			for n, line := range strings.Split(src, "\n") {
+				if strings.Contains(line, "allowed") {
+					found = append(found, fmt.Sprintf("%s:%d の「%s」", target, n+1, strings.TrimSpace(line)))
+				}
+			}
+		} else {
+			found = append(found, "リポジトリに "+target+" はありませんでした。")
+		}
+		return m{"summary": "（試験用の代役の調査）「" + t.Title + "」について、リポジトリを読みました。境界の判定は 1 か所だけです。", "basis": found,
+			"unconfirmed": []string{"実際の利用で 10 件ちょうどの依頼がどれだけあるかは、記録がなく分かりません。"}}
+	case "document":
+		return m{"summary": "（試験用の代役）既存の業務知識との食い違いは見当たりません。", "personal": append([]string{}, handles.FindAllString(t.Body+"\n"+t.Text, -1)...), "basis": []string{"参照資料と記録"}, "unconfirmed": []string{}}
+	}
 	reply := fmt.Sprintf("これは試験用の代役の応答です。実際の AI の判断ではありません。\n\n完了した課題は %d 件、あなたの判断を待っているものは %d 件です。相談しただけでは、仕事や承認は始まりません。", t.Done, t.Waiting)
+	if status.MatchString(t.Text) {
+		reply += "\n\nいまの記録:\n" + strings.TrimSpace(t.Overview)
+	}
+	if strings.Contains(t.Text, "[[着手宣言]]") {
+		reply += "\n\n承認されたので、着手しました。" // 実際には何も始まらないことを確かめるための、誤った宣言
+	}
 	out := m{"reply": reply}
-	if strings.Contains(t.Text, "依頼") || strings.Contains(t.Text, "直して") {
-		out["draft"] = m{"title": "境界値の不具合を直す", "body": "10 以上を許可し、9 以下を拒否する。\n\n相談の内容: " + t.Text}
+	if d := draft(t.Text); d != nil {
+		out["draft"] = d
+	}
+	return out
+}
+
+var (
+	status  = regexp.MustCompile(`状態|状況|進捗|一覧|何件|どうなって`)
+	handles = regexp.MustCompile(`@[a-z][a-z0-9_]{2,}`) // 代役は、@ で始まるアカウント名だけを見分ける
+)
+
+// draft は、頼みたいことを読み取った下書き。受入条件・合意・理由は、発言に書かれたものだけを使う。
+func draft(text string) m {
+	item := func(name string) string {
+		for line := range strings.Lines(text) {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), name+":"); ok {
+				return strings.TrimSpace(v)
+			}
+		}
+		return ""
+	}
+	out := m{"unclear": []string{}, "unasked": strings.Contains(text, "[[頼まれていない]]")}
+	switch {
+	case strings.Contains(text, "調査") || strings.Contains(text, "調べて"):
+		out["kind"], out["title"], out["body"] = "research", "境界値の扱いを調べる", "10 件ちょうどの扱いと、判定している場所を調べる。\n\n相談の内容: "+text
+	case strings.Contains(text, "文書") || strings.Contains(text, "書き残"):
+		out["kind"], out["title"], out["body"], out["reason"] = "document", "境界値の決定", item("合意"), item("理由")
+		if strings.Contains(text, "業務知識") {
+			out["place"] = "knowledge"
+		} else if strings.Contains(text, "リポジトリ") {
+			out["place"] = "repo"
+		}
+	case strings.Contains(text, "依頼") || strings.Contains(text, "直して"):
+		out["kind"], out["title"], out["body"], out["acceptance"] = "develop", "境界値の不具合を直す", "10 以上を許可し、9 以下を拒否する。\n\n相談の内容: "+text, "9 を拒否し、10 と 11 を許可する。"
+	default:
+		return nil
+	}
+	if strings.Contains(text, "[[曖昧]]") {
+		out["unclear"] = []string{"数値以外を渡されたときの扱い"}
 	}
 	return out
 }
