@@ -267,6 +267,19 @@ def codex_talk():
                 put({"method": "turn/completed", "params": {"threadId": m.session, "turn": old}})
                 put({"method": "turn/started", "params": {"threadId": m.session, "turn": turn}})
                 time.sleep(0.3)
+            if "[[先着]]" in p["input"][0]["text"]:  # 完了が発言への返事より先に届き、その間に前のターンの知らせが混ざる
+                m.hear(p["input"][0]["text"])
+                total += 180
+                old = "turn-%d" % (n - 1)
+                put({"method": "thread/tokenUsage/updated", "params": {"threadId": m.session, "turnId": turn["id"], "tokenUsage": {"total": tokens(total)}}})
+                put({"method": "item/completed", "params": {"threadId": m.session, "turnId": turn["id"], "item": {"type": "agentMessage", "text": json.dumps(dict(m.reply(""), draft=None), ensure_ascii=False)}}})
+                put({"method": "turn/completed", "params": {"threadId": m.session, "turn": dict(turn, status="completed", items=[])}})
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": {"id": old, "status": "inProgress"}}})
+                asks("item/tool/requestUserInput", old, 900)
+                answer({"turn": turn})
+                put({"method": "turn/started", "params": {"threadId": m.session, "turn": {"id": old, "status": "inProgress"}}})
+                asks("item/commandExecution/requestApproval", old, 900)
+                continue
             answer({"turn": turn})
             said, more = m.hear(p["input"][0]["text"]), ""
             if "[[確認]]" in said:
@@ -291,7 +304,7 @@ def codex_talk():
             if late in ("late-ask", "late-approval"):
                 while os.path.exists(os.path.join(home, "hold")):
                     time.sleep(0.02)
-                asks("item/tool/requestUserInput" if late == "late-ask" else "item/commandExecution/requestApproval", turn["id"])
+                asks("item/tool/requestUserInput" if late == "late-ask" else "item/commandExecution/requestApproval", "unasked")  # 頼んでいないターン
                 late = ""
     talk_log("exit", session=m and m.session)
 

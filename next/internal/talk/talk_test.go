@@ -668,8 +668,13 @@ func TestCodexQuestionFromAnotherTurnKeepsTheSlot(t *testing.T) {
 	// 本当に取り下げられていても、枠を取り直すまでは進ませない。
 	dir := b.say("[[取り下げ]]")
 	b.until("質問", func() bool { return exists(dir, askFile) })
-	held, _, err := slots.Acquire("chat", "別の会話")
-	b.ok(err)
+	var held *resource.Lease
+	b.until("枠の返却", func() (ok bool) { // 質問は、枠を返すより少し先に見える
+		l, _, err := slots.Acquire("chat", "別の会話")
+		b.ok(err)
+		held = l
+		return l != nil
+	})
 	before := len(b.log("work"))
 	b.ok(os.WriteFile(filepath.Join(b.bin, "withdraw"), nil, 0o600))
 	time.Sleep(15 * beat)
@@ -681,6 +686,20 @@ func TestCodexQuestionFromAnotherTurnKeepsTheSlot(t *testing.T) {
 	b.ok(held.Close())
 	if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "発言 6 件") || len(b.log("launch")) != 1 {
 		b.Errorf("取り下げの後の応答 = %+v %s", o.Error, o.Output)
+	}
+}
+
+// 先着した完了の前後に前のターンの知らせが届いても、プロセスを止めずに、次の発言で使い続ける。
+func TestCodexLateNotesKeepTheProcess(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "codex", Idle)
+	b.talk("条件は青", "発言 1 件")
+	b.talk("[[先着]]", "条件は青 / 発言 2 件")
+	time.Sleep(4 * beat)
+	b.talk("[[先着]]", "条件は青 / 発言 3 件")
+	b.talk("続き", "条件は青 / 発言 4 件")
+	if !b.alive() || len(b.log("launch")) != 1 || len(b.log("answered")) != 0 {
+		b.Errorf("起動 = %+v 断り %d", b.log("launch"), len(b.log("answered")))
 	}
 }
 

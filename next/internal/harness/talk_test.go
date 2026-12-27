@@ -231,6 +231,8 @@ func TestCodexTalkKeepsTurnsApart(t *testing.T) {
 		"同じ番号の古い質問が後":     slices.Concat(now[:3], same[4:5], now[3:], []string{reply}),
 		"完了の後に古い使用量":      slices.Concat(now, []string{usage("T1", "100"), reply}),
 		"完了と返事の後に古い使用量":   slices.Concat([]string{reply}, now, []string{usage("T1", "100"), usage("T2", "110")}),
+		"先着した完了の後に古い知らせ":  slices.Concat(now, old, []string{reply}),
+		"完了と返事の後に古い知らせ":   slices.Concat([]string{reply}, now, old, now[:1]),
 		"始まる前に古い使用量":      slices.Concat([]string{usage("T0", "50"), reply, usage("T0", "50")}, now),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -317,6 +319,7 @@ func TestCodexTalkDoubtsLateNotes(t *testing.T) {
 		calls++
 		return feed(t, k, append([]string{fmt.Sprintf(`{"id":%d,"result":{"turn":{"id":"%s"}}}`, calls, id)}, lines...)...)
 	}
+	end := func(id string) string { return fmt.Sprintf(ended, id) }
 	t.Run("取り下げ", func(t *testing.T) {
 		open(t)
 		if es := turn(t, "T1", fmt.Sprintf(ask, "T1"), resolved, fmt.Sprintf(ended, "T1")); len(es) != 4 || es[2].Unasked != "codex-900" {
@@ -326,25 +329,51 @@ func TestCodexTalkDoubtsLateNotes(t *testing.T) {
 		if len(es) != 4 || es[1].Ask == nil || es[2].Doubted != "codex-900" || es[2].Unasked != "" {
 			t.Fatalf("使い回した番号 = %+v", es)
 		}
+		// 応答の合間に無視した要求の番号も、使われたものとして数える。
+		open(t)
+		if es := turn(t, "T1", end("T1"), fmt.Sprintf(ask, "T1")); len(es) != 2 {
+			t.Fatalf("終わったターンの質問 = %+v", es)
+		}
+		if es := turn(t, "T2", fmt.Sprintf(ask, "T2"), resolved); len(es) != 3 || es[2].Doubted != "codex-900" {
+			t.Fatalf("合間に使われた番号 = %+v", es)
+		}
 		w.Reset()
 		if err := k.Answer("codex-900", map[string]string{"k": "乙"}); err != nil || !strings.Contains(w.String(), `"id":900,"result"`) {
 			t.Errorf("答え = %s %v", w, err)
 		}
 	})
 	u := func(id string, n int) string { return fmt.Sprintf(usage, id, n) }
-	end := func(id string) string { return fmt.Sprintf(ended, id) }
+	failed := func(id, status string) string {
+		return strings.Replace(end(id), `"status":"completed"`, `"status":"`+status+`"`, 1)
+	}
+	// 累計が分かった後に、使用量の届かない失敗を挟む。
+	for _, status := range []string{"failed", "interrupted", "completed"} {
+		open(t)
+		done(t, turn(t, "T1", u("T1", 100), end("T1")))
+		done(t, turn(t, "T2", failed("T2", status)))
+		if o := done(t, turn(t, "T3", u("T1", 100), u("T3", 180), end("T3"))); o.Usage != nil {
+			t.Errorf("%s の後の使用量 = %+v", status, o.Usage)
+		}
+		if o := done(t, turn(t, "T4", u("T4", 200), end("T4"))); o.Usage == nil || o.Usage.InputTokens != 20 {
+			t.Errorf("%s の次の次の使用量 = %+v", status, o.Usage)
+		}
+	}
 	for name, c := range map[string]struct {
 		first, second []string
 		want          int64 // 0 は未計測
 	}{
-		"いまの累計の後に前の累計":  {[]string{end("T1")}, []string{u("T2", 130), u("T1", 100), end("T2")}, 30},
-		"いまの累計の前に前の累計":  {[]string{end("T1")}, []string{u("T1", 100), u("T2", 130), end("T2")}, 30},
-		"応答の合間に前の累計":    {[]string{end("T1"), u("T1", 100)}, []string{u("T2", 130), end("T2")}, 30},
-		"前の途中の累計だけが先":   {[]string{u("T1", 80), end("T1")}, []string{u("T2", 130), u("T1", 100), u("T1", 80), end("T2")}, 30},
-		"前の累計が届かない":     {[]string{end("T1")}, []string{u("T2", 130), end("T2")}, 0},
-		"もっと前の累計では決めない": {[]string{end("T1"), u("T0", 50)}, []string{u("T2", 130), u("T0", 50), end("T2")}, 0},
-		"もっと前の累計では戻さない": {[]string{u("T1", 100), end("T1")}, []string{u("T0", 50), u("T2", 130), u("T0", 50), end("T2")}, 30},
-		"いまの累計が増えながら届く": {[]string{u("T1", 100), end("T1")}, []string{u("T2", 110), u("T1", 100), u("T2", 130), u("T2", 110), end("T2")}, 30},
+		"いまの累計の後に前の累計":   {[]string{end("T1")}, []string{u("T2", 130), u("T1", 100), end("T2")}, 30},
+		"いまの累計の前に前の累計":   {[]string{end("T1")}, []string{u("T1", 100), u("T2", 130), end("T2")}, 30},
+		"応答の合間に前の累計":     {[]string{end("T1"), u("T1", 100)}, []string{u("T2", 130), end("T2")}, 30},
+		"前の途中の累計だけが先":    {[]string{u("T1", 80), end("T1")}, []string{u("T2", 130), u("T1", 100), u("T1", 80), end("T2")}, 30},
+		"前の累計が届かない":      {[]string{end("T1")}, []string{u("T2", 130), end("T2")}, 0},
+		"もっと前の累計では決めない":  {[]string{end("T1"), u("T0", 50)}, []string{u("T2", 130), u("T0", 50), end("T2")}, 0},
+		"もっと前の累計では戻さない":  {[]string{u("T1", 100), end("T1")}, []string{u("T0", 50), u("T2", 130), u("T0", 50), end("T2")}, 30},
+		"いまの累計が増えながら届く":  {[]string{u("T1", 100), end("T1")}, []string{u("T2", 110), u("T1", 100), u("T2", 130), u("T2", 110), end("T2")}, 30},
+		"前が使用量なしで失敗":     {[]string{failed("T1", "failed")}, []string{u("T2", 130), end("T2")}, 0},
+		"前が使用量なしで中断":     {[]string{failed("T1", "interrupted")}, []string{u("T2", 130), end("T2")}, 0},
+		"失敗した前の累計が遅れて届く": {[]string{failed("T1", "failed")}, []string{u("T2", 130), u("T1", 100), end("T2")}, 30},
+		"前が使用量ありで失敗":     {[]string{u("T1", 100), failed("T1", "failed")}, []string{u("T2", 130), end("T2")}, 30},
 	} {
 		t.Run(name, func(t *testing.T) {
 			open(t)

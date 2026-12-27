@@ -79,7 +79,7 @@ func NewTalk(req Request, w io.Writer, stderr func() string) (Talk, error) {
 	case "claude":
 		return &claudeTalk{req: req, pipe: p, stderr: stderr, cost: req.SessionCostUSD, asks: map[string]json.RawMessage{}}, nil
 	case "codex":
-		return &codexTalk{req: req, pipe: p, calls: map[string]func(json.RawMessage, *codexError) ([]TalkEvent, error){}, asks: map[string]json.RawMessage{}, seen: map[string]int{}}, nil
+		return &codexTalk{req: req, pipe: p, calls: map[string]func(json.RawMessage, *codexError) ([]TalkEvent, error){}, asks: map[string]json.RawMessage{}, seen: map[string]int{}, turns: map[string]bool{}}, nil
 	case "demo":
 		return &demoTalk{pipe: p, model: req.Model}, nil
 	}
@@ -431,7 +431,8 @@ type codexTalk struct {
 	model   string
 	active  bool
 	turn    string
-	prev    string // 1 つ前のターン
+	prev    string          // 1 つ前のターン
+	turns   map[string]bool // このプロセスで発言に対応したターン
 	text    string
 	total   *codexTokens // 会話の累計。分からない間は nil で、その回は未計測になる
 	base    *codexTokens // 前のターンまでの累計
@@ -564,6 +565,7 @@ func (t *codexTalk) Send(prompt string, _ json.RawMessage) error {
 		if r.Turn.ID == "" { // どの応答を待てばよいか分からない
 			return nil, errors.New("Codex が、発言への応答の識別子を返しませんでした")
 		}
+		t.turns[r.Turn.ID] = true
 		t.turn = r.Turn.ID // 発言に対応するターンは、この返事だけで決める。知らせには前のターンのものも混ざる
 		return t.release([]TalkEvent{{Kept: true}})
 	})
@@ -653,14 +655,17 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 		t.held = append(t.held, slices.Clone(line))
 		return nil, nil
 	}
-	// どの会話のものでも、発言を渡していない間の応答や、道具の要求には、答えも断りも渡さない。
-	if !t.active && (l.Method == "turn/started" || len(l.ID) > 0 && (strings.HasPrefix(l.Method, "item/") || l.Method == "execCommandApproval" || l.Method == "applyPatchApproval")) {
-		return []TalkEvent{{Early: true}}, nil
-	}
-	old := p.TurnID != "" && p.TurnID != t.turn
 	if len(l.ID) > 0 {
 		t.seen["codex-"+strings.Trim(string(l.ID), `"`)]++
 	}
+	// どの会話のものでも、発言を渡していない間の応答や、道具の要求には、答えも断りも渡さない。
+	if !t.active && (l.Method == "turn/started" || len(l.ID) > 0 && (strings.HasPrefix(l.Method, "item/") || l.Method == "execCommandApproval" || l.Method == "applyPatchApproval")) {
+		if t.turns[cmp.Or(p.TurnID, p.Turn.ID)] {
+			return nil, nil // もう終わったターンのものの再送
+		}
+		return []TalkEvent{{Early: true}}, nil
+	}
+	old := p.TurnID != "" && p.TurnID != t.turn
 	if len(l.ID) > 0 && old && p.ThreadID == t.thread {
 		return nil, nil // 番号は使い回されることがある。断ると、同じ番号のいまの質問への返事になる
 	}
@@ -737,8 +742,8 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 			o.Usage = &Usage{InputTokens: (n.Input - n.Cached - n.CacheWrite) - (b.Input - b.Cached - b.CacheWrite),
 				CacheReadTokens: n.Cached - b.Cached, CacheWriteTokens: n.CacheWrite - b.CacheWrite, OutputTokens: n.Output - b.Output}
 		}
-		if t.base != nil && t.total != nil && *t.total == *t.base && p.Turn.Status == "completed" {
-			t.total = nil // このターンの累計が遅れている。届くまで、次の基準は分からない
+		if t.base != nil && t.total != nil && *t.total == *t.base {
+			t.total = nil // 失敗や中断でも、このターンが使った量は分からない。届くまで、次の基準は決められない
 		}
 		if p.Turn.Status != "completed" {
 			if p.Turn.Error != nil {
