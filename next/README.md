@@ -37,9 +37,11 @@ build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パ�
 | `internal/harness` `gitx` `store` | Claude Code・Codex・代役、Git、SQLite との接続 |
 | `internal/method` | 開発方法。`<保存先>/methods/` の YAML と Markdown を読み、内容から版を決める |
 | `internal/view` `server`、`ui` | 集計、API、画面 |
+| `internal/modelcheck` | 状態モデルの探索と、実装との照合。試験だけが使う |
 
 ## 確かめる
 
 - `make arch`: 依存の方向（数秒）
 - `go test ./internal/harness -run '^TestCodexSequences$' -v`: Codex の会話の知らせの順番や重複を変えても守る性質（数秒。[範囲と再現の方法](docs/features/chat.md#知らせの順番を変えて確かめる)）
+- `make model`: 枠・着手・起動・完了の状態遷移を、広い範囲の操作の順序で確かめる（5〜11 分。小さな範囲は `make unit` に含む。[範囲と再現の方法](docs/features/model-check.md)）
 - `make check`: 整形・静的検査・全部の試験。`internal/e2e` はビルドした実物を一時ディレクトリで起動し、実際の AI は呼ばない
