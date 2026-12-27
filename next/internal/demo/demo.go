@@ -1,7 +1,7 @@
 // Package demo は試験用の代役。AI を呼ばず、limit.py の境界値の題材にだけ、決まった動きで答える。
 //
 // 実際のハーネスと同じ仕組み（独立したプロセス、作業場所、出力の形、提出、検証）で動かし、つなぎ方を確かめるためのもの。
-// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[残存リスク]]
+// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[残存リスク]]
 package demo
 
 import (
@@ -105,7 +105,7 @@ func answer(t task) (m, error) {
 	case "develop":
 		return develop(t)
 	case "accept":
-		return accept()
+		return accept(t)
 	case "review":
 		return review(t)
 	case "judge":
@@ -140,6 +140,10 @@ func develop(t task) (m, error) {
 		out["question"] = m{"text": "数値以外が渡されたら、どう扱いますか？", "why": "呼び出し側のエラーの見え方が変わるため、実装の前に決める必要があります。", "recommended": 0,
 			"reason": "いまの動きを変えず、依頼された境界値だけを直せます。", "alternative": "外部からの入力を直接渡しているなら、拒否する方が原因に気づきやすくなります。", "impact": "limit.py の呼び出し側だけに影響します。",
 			"options": []m{{"label": "いまの動きを保つ", "effect": "Python の例外のままにします。"}, {"label": "拒否として扱う", "effect": "False を返すようにします。"}}}
+		return out, nil
+	}
+	if t.has("受入の誤り") && t.Rework > 0 {
+		out["outcome"], out["summary"], out["blocked"] = "blocked", "テストの見直しが必要です。", "受入テストの期待値が要求と異なります。"
 		return out, nil
 	}
 	op := "n >= 10"
@@ -188,11 +192,17 @@ func develop(t task) (m, error) {
 	return out, os.WriteFile(target, []byte(fixed), 0o644)
 }
 
-func accept() (m, error) {
+func accept(t task) (m, error) {
 	if _, ok := read(filepath.Join("repo", target)); !ok {
 		return m{"outcome": "blocked", "command": []string{}, "cases": []string{}, "expect": "change", "summary": unsupported, "blocked": unsupported}, nil
 	}
-	if err := os.WriteFile(filepath.Join("tests", "check_limit.py"), []byte(testScript), 0o644); err != nil {
+	path := filepath.Join("tests", "check_limit.py")
+	script := testScript
+	if _, err := os.Stat(path); t.has("受入の誤り") && os.IsNotExist(err) {
+		// 初回だけ 11 の期待値を誤る。差し戻しでは既存のテストの写しを直す。
+		script = strings.Replace(script, "(11, True)", "(11, False)", 1)
+	}
+	if err := os.WriteFile(path, []byte(script), 0o644); err != nil {
 		return nil, err
 	}
 	return m{"outcome": "ready", "expect": "change", "command": []string{"sh", "-c", `exec python3 "$FLYWHEEL_TESTS/check_limit.py"`},

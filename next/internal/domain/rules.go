@@ -420,6 +420,28 @@ func CheckAnswer(d Decision, r Request, answer string) (again bool, err error) {
 	return false, nil
 }
 
+// WithRetest は、提出版の受入に失敗して開発担当が止まったときだけ、テスト担当にも戻せるようにする。
+// 既に開いている判断依頼も、表示と回答の時点で同じ記録を照合する。
+func WithRetest(d Decision, r Run, evidence []Evidence) Decision {
+	if d.Status != Open || d.Role != RoleDevelop || (d.Kind != AskStuck && d.Kind != AskQuestion) ||
+		r.Kind != KindDevelop || !r.Active() || r.ID != d.RunID || r.IssueID != d.IssueID || r.RequestID != d.RequestID ||
+		r.Delegation != d.Delegation || r.Submitted == 0 || r.Revision == "" || (d.Revision != "" && d.Revision != r.Revision) ||
+		r.Suite == nil || r.Suite.Round != r.SuiteRound || slices.ContainsFunc(d.Options, func(o Option) bool { return o.ID == "retest" }) {
+		return d
+	}
+	if after := Find(evidence, r, EvidenceAfter); after == nil || after.Verdict != Fail {
+		return d
+	}
+	d.Revision = r.Revision
+	option := Option{ID: "retest", Label: "受入テスト担当に差し戻す", Effect: "提出版は維持します。補足をテスト担当に渡し、修正したテストで変更前と提出版を検証します。"}
+	at := slices.IndexFunc(d.Options, func(o Option) bool { return o.ID == "reject" })
+	if at < 0 {
+		at = len(d.Options)
+	}
+	d.Options = slices.Insert(slices.Clone(d.Options), at, option)
+	return d
+}
+
 func OptionLabel(d Decision, id string) string {
 	for _, o := range d.Options {
 		if o.ID == id {

@@ -502,3 +502,35 @@ func TestCrashAtAnyMoment(t *testing.T) {
 		t.Errorf("完了の記録 %d 件", n)
 	}
 }
+
+// 受入テストだけに誤りがあったとき、開発をやり直さず、同じ提出版のまま独立レビューまで進む。
+func TestRetestBlockedSubmission(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	q := a.do(fix(h{"body": "[[受入の誤り]]"}))
+	s := a.until("テストの見直し", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	d := s.open(domain.AskStuck)
+	run := s.runs(q.IssueID)[0]
+	if d.Revision != run.Revision || run.Submitted != 1 || domain.OptionLabel(*d, "retest") == "retest" {
+		t.Fatalf("提出版を維持して戻せない: %+v", d)
+	}
+	a.do(h{"action": "answer", "id": d.ID, "answer": "retest", "note": "11 件は許可してください"})
+	end := a.done(q.IssueID).runs(q.IssueID)[0]
+	if end.Revision != run.Revision || len(end.Submissions) != 1 || end.Suite.Hash == run.Suite.Hash {
+		t.Fatalf("提出版とテストの更新先が違う: %+v", end)
+	}
+	var before, after, review bool
+	for _, e := range a.detail(end.ID).Evidence {
+		switch e.Kind {
+		case domain.EvidenceBefore:
+			before = e.Revision == end.Base && e.Suite == end.Suite.Hash && e.Verdict == domain.Fail
+		case domain.EvidenceAfter:
+			after = e.Revision == end.Revision && e.Suite == end.Suite.Hash && e.Verdict == domain.Pass
+		case domain.EvidenceReview:
+			review = e.Revision == end.Revision && e.Verdict == domain.Pass
+		}
+	}
+	if !before || !after || !review {
+		t.Fatalf("変更前 %v 提出版 %v 独立レビュー %v", before, after, review)
+	}
+}

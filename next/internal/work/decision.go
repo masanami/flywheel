@@ -71,6 +71,17 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 		return Result{}, err
 	}
 	out := Result{ID: d.ID, RequestID: d.RequestID, IssueID: d.IssueID, DecisionID: d.ID}
+	if a.Answer == "retest" && d.Status == domain.Open && d.RunID != "" {
+		run, err := store.Get[domain.Run](t, d.RunID)
+		if err != nil {
+			return Result{}, err
+		}
+		evidence, err := store.Under[domain.Evidence](t, d.RunID)
+		if err != nil {
+			return Result{}, err
+		}
+		*d = domain.WithRetest(*d, *run, evidence)
+	}
 	again, err := domain.CheckAnswer(*d, *r, a.Answer)
 	if err == domain.ErrOption {
 		return Result{}, invalid("%s", err)
@@ -219,6 +230,12 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 			return err
 		}
 	}
+	if (d.Kind == domain.AskStuck || d.Kind == domain.AskQuestion) && d.Answer == "retest" {
+		run.SuiteRound++
+		run.SuiteNote = strings.TrimSpace("受入テストの前提を確認し、受入条件を緩めずに作り直してください。\n" + d.Note)
+		run.Round = max(0, run.Submitted-1)
+		return store.Update(t, run)
+	}
 	note := d.Note
 	switch d.Kind {
 	case domain.AskFinding:
@@ -236,16 +253,8 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 			run.Feedback = "次のファイルは変更を認められませんでした。開始版の内容に戻し、触れずに受入条件を満たしてください: " + strings.Join(d.Paths, "、")
 		}
 	case domain.AskStuck:
-		switch d.Answer {
-		case "retest": // 提出版はそのままで、受入テストを作り直す
-			run.SuiteRound++
-			run.SuiteNote = strings.TrimSpace("前の受入テストを作り直すよう依頼がありました。\n" + d.Note)
-			run.Round = max(0, run.Submitted-1)
-			note = ""
-		case "preserve":
-			if run.Suite != nil {
-				run.Suite.Expect = "preserve"
-			}
+		if d.Answer == "preserve" && run.Suite != nil {
+			run.Suite.Expect = "preserve"
 		}
 	}
 	if note != "" {

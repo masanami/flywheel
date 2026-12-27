@@ -400,6 +400,12 @@ func (e *Engine) rework(v *view, evidence string) error {
 		}
 		r.Rework++
 		r.Round++
+		// テストの再作成で提出時の回に戻った後は、それ以降に受けた質問や行き詰まりを再利用しない。
+		for _, a := range v.attempts {
+			if a.Role == domain.RoleDevelop {
+				r.Round = max(r.Round, a.Round+1)
+			}
+		}
 		r.Feedback = evidence
 		if err := t.Emit(domain.Event{Kind: "run.rework", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: firstLine(evidence)}); err != nil {
 			return false, err

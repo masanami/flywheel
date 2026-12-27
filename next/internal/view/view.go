@@ -190,7 +190,7 @@ type MethodStats struct {
 
 // Build は画面の全体を作る。
 func Build(r Records) State {
-	s := State{Requests: r.Requests, Issues: r.Issues, Runs: []Run{}, Activities: []Run{}, Decisions: r.Decisions, Events: r.Events, Candidates: r.Candidates,
+	s := State{Requests: r.Requests, Issues: r.Issues, Runs: []Run{}, Activities: []Run{}, Decisions: slices.Clone(r.Decisions), Events: r.Events, Candidates: r.Candidates,
 		Messages: r.Messages, Chats: chats(r.Messages), Settings: r.Settings, Seq: r.LastSeq}
 	attempts := map[string][]domain.Attempt{}
 	for _, a := range r.Attempts {
@@ -205,6 +205,17 @@ func Build(r Records) State {
 			s.Runs = append(s.Runs, b)
 		} else {
 			s.Activities = append(s.Activities, b)
+		}
+	}
+	for i, d := range s.Decisions {
+		if d.Status != domain.Open || d.Role != domain.RoleDevelop {
+			continue
+		}
+		for _, run := range s.Runs {
+			if run.ID == d.RunID {
+				s.Decisions[i] = domain.WithRetest(d, run.Run, evidence[d.RunID])
+				break
+			}
 		}
 	}
 	s.Home = home(r, s.Runs)

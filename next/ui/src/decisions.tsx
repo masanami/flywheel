@@ -81,7 +81,10 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
               {o.label}
               {o.id === d.recommend && !kept && <small>推奨</small>}
             </span>
-            <small>{o.effect}</small>
+            <small>
+              {d.kind === "question" && o.id !== "reject" && o.id !== "retest" && "開発担当に回答します。"}
+              {o.effect}
+            </small>
           </button>
         ))}
       </div>
