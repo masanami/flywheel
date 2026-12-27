@@ -35,6 +35,7 @@ type Request struct {
 	ID         string       `json:"id"`
 	Title      string       `json:"title"`
 	Body       string       `json:"body"`
+	Acceptance string       `json:"acceptance,omitempty"` // 利用者と合意した受入条件。課題に分けるときも、計画と照合に渡す
 	Status     string       `json:"status"`
 	Priority   int          `json:"priority"` // 1 高い、0 通常、-1 低い
 	Plan       bool         `json:"plan"`     // 大きな要求。SV が課題に分けてから始める

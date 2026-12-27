@@ -376,6 +376,9 @@ func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
 		}
 		r.Conditions = append(r.Conditions, domain.Condition{Text: c.Text, Status: domain.Unknown, Basis: basis})
 	}
+	if r.Acceptance != "" { // 計画に書き漏らしがあっても、合意した条件を達成の目安から落とさない
+		r.Conditions = append(r.Conditions, domain.Condition{Text: "合意した受入条件: " + r.Acceptance, Status: domain.Unknown, Basis: "課題が終わってから照合します"})
+	}
 	return "", store.Update(t, r)
 }
 
@@ -658,6 +661,9 @@ func (e *Engine) carried(t *store.Tx, q domain.Message) (string, error) {
 // describe は 1 つの要求の記録を文章にする。
 func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) error {
 	fmt.Fprintf(b, "\n### 要求 %s: %s（%s）\n%s\n", r.ID, r.Title, statusName(r.Status), clip(r.Body, 6000))
+	if r.Acceptance != "" {
+		fmt.Fprintf(b, "合意した受入条件:\n%s\n", clip(r.Acceptance, 6000))
+	}
 	if d := r.Delegation; d != nil {
 		fmt.Fprintf(b, "任せた範囲: %s。除外: %s\n", map[string]string{domain.ScopeIssue: "依頼した課題だけ", domain.ScopeRequest: "達成に必要な追加の課題も含む"}[d.Scope], orNone(d.Exclusions))
 	}

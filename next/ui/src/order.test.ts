@@ -146,6 +146,52 @@ test("文書化は、合意・理由・残す場所がそろうまで依頼で�
   expect(sent[1]?.scope).toBeUndefined();
 });
 
+test("調査の下書きを編集しても、合意した受入条件が見えて、そのまま登録される", async () => {
+  await press("編集して依頼");
+  const form = within(screen.getByRole("dialog"));
+  fireEvent.change(form.getByLabelText("依頼の種類"), { target: { value: "research" } });
+  expect((form.getByLabelText(/受入条件/) as HTMLTextAreaElement).value).toBe("9 は拒否する");
+  await act(async () => void fireEvent.submit(form.getByRole("button", { name: "この内容で依頼する" })));
+  expect(sent[0]).toMatchObject({ order: { kind: "research", acceptance: "9 は拒否する" } });
+});
+
+test.each([["業務知識からリポジトリへ", "残す場所", "repo"], ["文書から開発へ", "依頼の種類", "develop"]])("返事を待つ間に選択を変えたら、前の確認からは依頼できない（%s）", async (_, label, value) => {
+  turn("仕事の依頼");
+  type("依頼の種類", "document");
+  type("残す場所", "knowledge");
+  type("依頼の内容", "決定");
+  const order = { kind: "document", title: "決定", body: "合意", reason: "理由", place: "knowledge" };
+  replies = [{ ok: false, confirm: { doubts: ["除きました"], order } }, { ok: false, confirm: { doubts: ["除きました"], order } }];
+  fireEvent.click(screen.getByRole("button", { name: "依頼する" })); // 返事はまだ届いていない
+  type(label, value);
+  await screen.findByText(/送った後に依頼の種類か残す場所を変えた/);
+  expect(screen.queryByRole("button", { name: /確かめたので/ })).toBeNull();
+  // 選び直して送ると、確認に示した内容そのものを送る
+  type("依頼の種類", "document");
+  type("残す場所", "knowledge");
+  await press("依頼する");
+  await press("確かめたので、この内容で依頼する");
+  expect(sent.at(-1)).toMatchObject({ confirmed: true, order });
+});
+
+test.each(["adopted", "declined"])("仕事の判断から頼む文書では、効かない委譲の欄を出さずに、従う範囲を示す（%s）", async (status) => {
+  s.requests = [{ id: "R-1", title: "元の仕事", body: "", status, priority: 0, plan: false, planned: false, delegation: null, paused: false, conditions: null, assess: false, createdAt: 1 }];
+  s.decisions = [{ id: "D-1", requestId: "R-1", kind: "proposal", status: "answered", question: "採りますか" }] as unknown as State["decisions"];
+  s.conversations = s.conversations.map((c) => ({ ...c, kind: "decision", targetId: "D-1" }));
+  s.messages = s.messages.map((m) => ({ ...m, kind: "decision", targetId: "D-1", ...(m.draft ? { draft: { ...draft, kind: "document", reason: "理由", place: "repo" } } : {}) }));
+  await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+  await press(/会話の一覧/);
+  await press(/境界の話/);
+  await press("編集して依頼");
+  const form = within(screen.getByRole("dialog"));
+  expect(form.queryByText("任せる範囲")).toBeNull();
+  expect(form.queryByLabelText(/着手の前に/)).toBeNull();
+  expect(form.getByText(status === "declined" ? /見送った仕事「元の仕事」.*引き継いだ/ : /仕事「元の仕事」で任せた範囲に従います/)).toBeTruthy();
+  await act(async () => void fireEvent.submit(form.getByRole("button", { name: "この内容で依頼する" })));
+  expect(sent[0]).toMatchObject({ action: "order", draft: "M-2" });
+  expect(sent[0]).not.toHaveProperty("ask");
+});
+
 test("ふつうの「仕事を依頼」も、応答が途絶えて送り直したら同じ操作になる", async () => {
   replies = [new Error("途絶")];
   await press("仕事を依頼");

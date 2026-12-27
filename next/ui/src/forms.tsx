@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Editing } from "./conversation.ts";
+import { type Editing, workOf } from "./conversation.ts";
 import type { Confirm as Asked, Ctx, DelegationT, Draft, Method, Request, Result, State } from "./model.ts";
 import { bodyLabel, Doubts, effect, orderKinds, places } from "./order.tsx";
 import { Dialog } from "./parts.tsx";
@@ -82,12 +82,14 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
   };
   const { title, body, acceptance = "", reason = "", place = "" } = d;
   const repo = kind === "document" && place !== "knowledge";
-  const scoped = kind === "develop" || (repo && editing?.on.kind !== "request");
+  // 仕事についての会話から頼む文書は、その仕事の委譲に従う。効かない指定の欄は出さない。
+  const work = repo && editing ? workOf(s, editing.on) : undefined;
+  const scoped = kind === "develop" || (repo && !work);
   async function go(action: "delegate" | "record") {
     const common = { title, body, acceptance };
     const how = { plan: kind === "develop" && plan, dependsOn: kind !== "develop" || plan ? "" : depends, ...scopeBody(v) };
     if (action === "delegate" && editing) {
-      const order = { kind, title, body, acceptance: kind === "research" || !repo && kind === "document" ? "" : acceptance, ...(kind === "document" ? { reason, place } : {}) };
+      const order = { kind, title, body, acceptance: kind === "document" && !repo ? "" : acceptance, ...(kind === "document" ? { reason, place } : {}) };
       const r = await register({ action: "order", order, ...(scoped ? how : {}), ...(asked ? { confirmed: true } : {}) }, editing);
       if (r?.confirm) {
         setDraft({ ...d, ...r.confirm.order }); // 個人情報を除いたなら、除いた後の内容を確かめてもらう
@@ -156,12 +158,12 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
             </label>
           </fieldset>
         )}
-        {(kind === "develop" || repo) && (
-          <details open={!!acceptance}>
+        {(kind !== "document" || repo) && (
+          <details open={!!editing?.draft.acceptance}>
             <summary>確かめ方{scoped ? "・任せる範囲" : ""}を指定</summary>
             <div className="stack">
               <label>
-                受入条件（何が観測できれば完了か）
+                {kind === "research" ? "受入条件（何が分かれば終わりか）" : "受入条件（何が観測できれば完了か）"}
                 <textarea rows={2} value={acceptance} onChange={(e) => write({ acceptance: e.target.value })} />
               </label>
               {kind === "develop" && !plan && issues.length > 0 && (
@@ -180,6 +182,13 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
               {scoped && <ScopeFields v={v} set={set} methods={methods} />}
             </div>
           </details>
+        )}
+        {work && (
+          <p className="note">
+            {work.status === "declined"
+              ? `見送った仕事「${work.title}」の会話です。その除外事項と変更させない場所を引き継いだ新しい仕事にし、着手の前に尋ねます。`
+              : `仕事「${work.title}」で任せた範囲に従います。範囲に含まれなければ、始める前に尋ねます。範囲や着手前の確認は、仕事の画面で変えられます。`}
+          </p>
         )}
         <p className="sub">
           {kind === "develop" ? "任せると、実装・受入テスト・別モデルのレビューまで進めます。元のリポジトリへの反映や公開は行いません。" : effect(kind, place)}

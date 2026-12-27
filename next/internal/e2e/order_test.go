@@ -123,6 +123,19 @@ func TestOrderKeepsTheAgreedContent(t *testing.T) {
 	if m.ConversationID != s.message(r.ID).ConversationID || m.Report.Status != domain.Done || len(m.Report.Basis) < 3 || m.Report.Revision == "" || !strings.Contains(m.Text, "元のリポジトリには反映していません") {
 		t.Errorf("結果 = %+v %+v", m, m.Report)
 	}
+	// 課題に分ける依頼でも、合意した受入条件が要求と達成の目安に残る。
+	big := a.order(h{"new": true, "order": h{"kind": "develop", "title": "境界をまとめて直す", "body": "一覧と詳細", "acceptance": "固有の確認事項"}, "plan": true})
+	s = a.until("計画", func(s state) bool { return s.request(big.RequestID).Planned })
+	if q := s.request(big.RequestID); q.Acceptance != "固有の確認事項" || !slices.ContainsFunc(q.Conditions, func(c domain.Condition) bool { return strings.Contains(c.Text, "固有の確認事項") }) {
+		t.Errorf("課題に分ける依頼 = %+v", q)
+	}
+	for _, r := range s.Activities {
+		if r.Kind == domain.KindPlan && r.RequestID == big.RequestID {
+			if b, err := os.ReadFile(filepath.Join(a.dir, "attempts", a.detail(r.ID).Attempts[0].ID, "prompt.md")); err != nil || !strings.Contains(string(b), "合意した受入条件:\n固有の確認事項") {
+				t.Errorf("計画への依頼 = %v %s", err, b)
+			}
+		}
+	}
 	a.refused(h{"action": "order", "draft": one.ID}, 400)
 	a.refused(h{"action": "order", "draft": reply.ID, "conversationId": one.ConversationID}, 409)
 	a.refused(h{"action": "order", "text": " "}, 400)
@@ -330,6 +343,24 @@ func TestKnowledgeKeepsOnlyTheAgreement(t *testing.T) {
 		t.Errorf("依頼の控え = %+v", o)
 	}
 
+	// 題名にだけある個人情報も除く。安全に除けない 1 文字の氏名は、残さずに書き直しを頼む。
+	knowledge := func(title, body string) h {
+		return h{"action": "order", "new": true, "order": h{"kind": "document", "title": title, "body": body, "reason": "案内と合わせるため", "place": "knowledge"}}
+	}
+	if _, m = a.reported(a.order(knowledge("@sasaki_t の決定", "9 件は拒否する")).ID); m.Report.Status != domain.Done || strings.Contains(a.knowledge(), "sasaki") {
+		t.Errorf("題名の個人情報 = %q\n%s", m.Text, a.knowledge())
+	}
+	kept = a.knowledge()
+	if _, m = a.reported(a.order(knowledge("林道の決定", "11 件も許可する。担当は林")).ID); m.Report.Status != domain.Failed || !strings.Contains(m.Text, "「林」") || a.knowledge() != kept {
+		t.Errorf("1 文字の氏名 = %q", m.Text)
+	}
+	// 1 往復だけの会話の全文も、新しい会話から頼んでも、写しとして断る。
+	const cold = "今日は寒い。12 件はどうする？"
+	_, back := a.talk(h{"new": true, "text": cold})
+	if msg := a.refused(knowledge("短い会話", cold+"\n"+back.Text), 400); !strings.Contains(msg, "写し") {
+		t.Errorf("短い会話の写し = %s", msg)
+	}
+
 	// 理由の無い合意は、AI に補わせずに尋ねる。確認を読んだだけでは登録しない。
 	doc := h{"kind": "document", "title": "上限の決定", "body": "上限は 100 件にする", "place": "knowledge"}
 	if r := a.order(h{"order": doc}); r.Confirm == nil || !r.Confirm.Lacks {
@@ -393,6 +424,8 @@ func TestRepositoryDocumentsFollowTheDelegation(t *testing.T) {
 	if s, m = a.reported(r.ID); m.Report.Status != domain.Done || len(s.Issues) != 3 {
 		t.Errorf("採用した後 = %+v", m)
 	}
+	// その仕事の委譲に従うので、効かない指定を受けたことにしない。
+	a.refused(h{"action": "order", "kind": "request", "targetId": base.RequestID, "order": doc("指定のある文書"), "ask": true}, 400)
 	r = a.order(h{"kind": "request", "targetId": base.RequestID, "order": doc("見送る文書")})
 	a.do(h{"action": "answer", "id": r.DecisionID, "answer": "reject"})
 	if _, m = a.reported(r.ID); m.Report.Status != domain.Declined {
@@ -407,6 +440,19 @@ func TestRepositoryDocumentsFollowTheDelegation(t *testing.T) {
 	a.do(h{"action": "scope", "id": wide.RequestID, "exclusions": "文書は変えない"})
 	if r = a.order(h{"kind": "request", "targetId": wide.RequestID, "order": doc("除外した文書")}); r.DecisionID == "" || r.IssueID != "" {
 		t.Errorf("除外事項のある仕事 = %+v", r)
+	}
+	// 判断カードの会話でも、元の仕事の委譲に従う。
+	if r = a.order(h{"kind": "decision", "targetId": r.DecisionID, "order": doc("判断からの文書")}); r.DecisionID == "" || r.IssueID != "" || r.RequestID != wide.RequestID {
+		t.Errorf("判断の会話から = %+v", r)
+	}
+	// 見送った仕事の会話からでも、元の制限は外れない。引き継いだ新しい仕事にして、着手の前に尋ねる。
+	a.do(h{"action": "scope", "id": wide.RequestID, "protected": []string{"docs/**"}})
+	a.do(h{"action": "decline", "id": wide.RequestID})
+	r = a.order(h{"kind": "request", "targetId": wide.RequestID, "order": doc("見送った仕事の文書")})
+	time.Sleep(500 * time.Millisecond)
+	s = a.state()
+	if q := s.request(r.RequestID); r.RequestID == wide.RequestID || q.Delegation.Exclusions != "文書は変えない" || !slices.Equal(q.Delegation.Protected, []string{"docs/**"}) || r.DecisionID == "" || s.issue(r.IssueID).Status != domain.Todo {
+		t.Errorf("見送った仕事から = %+v %+v", r, q.Delegation)
 	}
 	// 着手のたびに確かめる設定は、会話からの依頼にも効く。
 	set := a.state().Settings

@@ -1,4 +1,4 @@
-import type { Conversation, Draft, Message, State, Target } from "./model.ts";
+import type { Conversation, Draft, Message, Request, State, Target } from "./model.ts";
 
 // 前の版の相談は、話題だけで分かれている。
 export const conversationOf = (m: Message) => m.conversationId || `past:${m.kind}:${m.targetId}`;
@@ -128,6 +128,12 @@ export function keyFor(keys: Keys, at: string, body: string): string {
   const key = crypto.randomUUID();
   keys.set(at, { body, key });
   return key;
+}
+
+// 話題が属する仕事。判断や課題の話題でも、サーバはその仕事の委譲に従う。
+export function workOf(s: State, t: Target): Request | undefined {
+  const id = t.kind === "request" ? t.id : t.kind === "decision" ? s.decisions.find((d) => d.id === t.id)?.requestId : t.kind === "issue" ? s.issues.find((i) => i.id === t.id)?.requestId : "";
+  return s.requests.find((r) => r.id === id);
 }
 
 export function topic(s: State, t: Target): string {

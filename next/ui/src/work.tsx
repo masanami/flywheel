@@ -354,6 +354,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
       </div>
       <h1>{r.title}</h1>
       {r.body && <p className="pre">{r.body}</p>}
+      {r.acceptance && (r.plan || !issues.length) && <p className="pre">{`合意した受入条件:\n${r.acceptance}`}</p>}
       {open.map((x) => (
         <DecisionCard key={x.id} d={x} {...p} compact />
       ))}

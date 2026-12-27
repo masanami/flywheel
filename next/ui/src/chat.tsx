@@ -38,9 +38,13 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
   const { drafts, edit, keys, flight } = memo;
   const way = wayOf(memo.ways, at);
   const turn = (v: Partial<typeof way>) => memo.turn((w) => new Map(w).set(at, { ...way, ...v }));
-  // 登録の前の確認。from は下書きの発言で、空なら入力欄の文章。内容を変えたら、確認からやり直す。
-  const [asking, inquire] = useState<{ at: string; from: string; text: string; c: Confirm }>();
-  const doubt = asking?.at === at && (asking.from || asking.text === text) ? asking : undefined;
+  // 登録の前の確認。from は下書きの発言で、空なら入力欄の文章。way は送ったときの種類と保存先。
+  // 返事を待つ間も含めて、内容・種類・保存先を変えたら、確認からやり直す。
+  const [asking, inquire] = useState<{ at: string; from: string; text: string; way?: string; c: Confirm }>();
+  const shape = (w: typeof way) => JSON.stringify([w.order, w.kind, w.kind === "document" ? w.place : ""]);
+  const live = asking?.at === at && (asking.from || asking.text === text) ? asking : undefined;
+  const moved = !!live?.way && live.way !== shape(way);
+  const doubt = moved ? undefined : live;
   const waits = unsent(drafts).filter((id) => id !== at);
   useEffect(() => {
     inherit(keys, s, flight.at);
@@ -76,13 +80,14 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
     edit((d) => sent(d, id, text, r.conversationId));
   }
   // 入力欄の文章を、仕事の依頼として送る。曖昧なら登録されずに確認が返る。
-  async function order(confirmed: boolean) {
+  // 確かめた後は、選択欄ではなく、確認に示した内容そのもの（shown）を送る。
+  async function order(shown?: Draft) {
     const id = at;
-    const what = resend(keys, id, { action: "order", ...address(id, on), text, order: { kind: way.kind, ...(way.kind === "document" ? { place: way.place } : {}) }, ...(confirmed ? { confirmed } : {}) });
+    const what = resend(keys, id, { action: "order", ...address(id, on), text, order: shown || { kind: way.kind, ...(way.kind === "document" ? { place: way.place } : {}) }, ...(shown ? { confirmed: true } : {}) });
     const r = await say(id, keyFor(keys, id, JSON.stringify(what)), what);
     if (!r) return;
     keys.delete(id);
-    if (r.confirm) return inquire({ at: id, from: "", text, c: r.confirm });
+    if (r.confirm) return inquire({ at: id, from: "", text, way: shape(way), c: r.confirm });
     inquire(undefined);
     memo.turn((w) => new Map([...w].filter(([k]) => k !== id)));
     edit((d) => sent(d, id, text, r.conversationId));
@@ -184,7 +189,7 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
                 {m.draft && <DraftCard d={m.draft} ordered={!!m.ordered} open={m === newest} usable={!next && doubt?.from !== m.id} busy={busy} go={() => accept(m, false)} edit={() => rewrite(m)} />}
                 {doubt?.from === m.id && <Asking c={doubt.c} busy={busy} go={() => accept(m, true)} edit={() => { rewrite(m, doubt.c.order); inquire(undefined); }} drop={() => inquire(undefined)} />}
                 {m.order && <OrderCard s={s} m={m} busy={busy} stop={(id) => send({ action: "stop-order", id })} />}
-                {m.report && <ReportCard m={m} busy={busy} again={again(m)} />}
+                {m.report && <ReportCard m={m} busy={busy} again={again(m)} edit={() => { const o = messages.find((x) => x.id === m.report?.order)?.order; if (o) compose({ draft: o, at, on }); }} />}
               </div>
             ))}
             {failed && !next && (
@@ -212,18 +217,23 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
             </div>
           ) : (
             !chat?.ask && (
-              <form className="compose" onSubmit={(e) => { e.preventDefault(); way.order ? order(false) : ask(at, text); }}>
+              <form className="compose" onSubmit={(e) => { e.preventDefault(); way.order ? order() : ask(at, text); }}>
                 {doubt && !doubt.from && (
                   <Asking
                     c={doubt.c}
                     busy={busy}
-                    go={() => order(true)}
+                    go={() => order(doubt.c.order)}
                     edit={() => { compose({ draft: doubt.c.order, at, on, text }); inquire(undefined); }}
                     drop={() => inquire(undefined)}
                     consult={() => { inquire(undefined); turn({ order: false }); }}
                     drafts={messages.filter((m) => doubt.c.drafts?.includes(m.id) && !m.ordered)}
                     pick={(m) => accept(m, false)}
                   />
+                )}
+                {moved && way.order && (
+                  <p className="note" role="status">
+                    送った後に依頼の種類か残す場所を変えたので、まだ依頼していません。いまの選択でよければ、もう一度「依頼する」を押してください。
+                  </p>
                 )}
                 <fieldset className="ways">
                   <legend>送り方</legend>

@@ -484,7 +484,7 @@ func advise(t task) m {
 		return m{"summary": "（試験用の代役の調査）「" + t.Title + "」について、リポジトリを読みました。境界の判定は 1 か所だけです。", "basis": found,
 			"unconfirmed": []string{"実際の利用で 10 件ちょうどの依頼がどれだけあるかは、記録がなく分かりません。"}}
 	case "document":
-		return m{"summary": "（試験用の代役）既存の業務知識との食い違いは見当たりません。", "personal": append([]string{}, handles.FindAllString(t.Body+"\n"+t.Text, -1)...), "basis": []string{"参照資料と記録"}, "unconfirmed": []string{}}
+		return m{"summary": "（試験用の代役）既存の業務知識との食い違いは見当たりません。", "personal": persons(t.Title + "\n" + t.Body + "\n" + t.Text), "basis": []string{"参照資料と記録"}, "unconfirmed": []string{}}
 	}
 	reply := fmt.Sprintf("これは試験用の代役の応答です。実際の AI の判断ではありません。\n\n完了した課題は %d 件、あなたの判断を待っているものは %d 件です。相談しただけでは、仕事や承認は始まりません。", t.Done, t.Waiting)
 	if status.MatchString(t.Text) {
@@ -502,7 +502,7 @@ func advise(t task) m {
 
 var (
 	status  = regexp.MustCompile(`状態|状況|進捗|一覧|何件|どうなって`)
-	handles = regexp.MustCompile(`@[a-z][a-z0-9_]{2,}`) // 代役は、@ で始まるアカウント名だけを見分ける
+	handles = regexp.MustCompile(`@[a-z][a-z0-9_]{2,}|担当は\p{Han}{1,4}`) // 代役は、@ で始まるアカウント名と、「担当は」に続く氏名だけを見分ける
 )
 
 // draft は、頼みたいことを読み取った下書き。受入条件・合意・理由は、発言に書かれたものだけを使う。
@@ -533,6 +533,14 @@ func draft(text string) m {
 	}
 	if strings.Contains(text, "[[曖昧]]") {
 		out["unclear"] = []string{"数値以外を渡されたときの扱い"}
+	}
+	return out
+}
+
+func persons(text string) []string {
+	out := []string{}
+	for _, x := range handles.FindAllString(text, -1) {
+		out = append(out, strings.TrimPrefix(x, "担当は"))
 	}
 	return out
 }

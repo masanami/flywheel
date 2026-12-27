@@ -172,7 +172,7 @@ func newRequest(t *store.Tx, a Action) (*domain.Request, error) {
 	if len(title) > 1000 || len(a.Body) > 200_000 || len(a.Acceptance) > 200_000 {
 		return nil, invalid("題名か本文が長すぎます")
 	}
-	r := &domain.Request{Title: title, Body: strings.TrimSpace(a.Body), Status: domain.Considering, Plan: a.Plan,
+	r := &domain.Request{Title: title, Body: strings.TrimSpace(a.Body), Acceptance: strings.TrimSpace(a.Acceptance), Status: domain.Considering, Plan: a.Plan,
 		Conditions: []domain.Condition{}, CreatedAt: t.Now()}
 	if a.Priority != nil {
 		r.Priority = clampPriority(*a.Priority)
@@ -236,6 +236,7 @@ func (w *Service) delegate(t *store.Tx, a Action) (Result, error) {
 	if a.Plan {
 		r.Plan = true
 	}
+	r.Acceptance = cmp.Or(strings.TrimSpace(a.Acceptance), r.Acceptance) // 記録しただけのときに書いた条件も使う
 	if r.Plan && a.Scope == "" {
 		d.Scope = domain.ScopeRequest
 	}
@@ -271,7 +272,7 @@ func (w *Service) delegate(t *store.Tx, a Action) (Result, error) {
 			return Result{}, invalid("先行課題 %s がありません", id)
 		}
 	}
-	i, err := AddIssue(t, r, domain.Issue{Title: r.Title, Body: r.Body, Acceptance: strings.TrimSpace(a.Acceptance), Size: a.Size, DependsOn: a.DependsOn, Origin: "user"})
+	i, err := AddIssue(t, r, domain.Issue{Title: r.Title, Body: r.Body, Acceptance: r.Acceptance, Size: a.Size, DependsOn: a.DependsOn, Origin: "user"})
 	if err != nil {
 		return Result{}, err
 	}

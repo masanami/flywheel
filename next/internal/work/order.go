@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -80,12 +81,10 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 		if d, n = d.RedactDraft(nil); n > 0 {
 			doubts = append(doubts, fmt.Sprintf("個人情報か認証情報らしい文字を %d か所除きました。残すのは、除いた後の内容です。", n))
 		}
-		said, err := conversation(t, a)
-		if err != nil {
+		if copied, err := copies(t, d); err != nil {
 			return Result{}, err
-		}
-		if n := d.Copied(said); n > domain.MaxCopied {
-			return Result{}, invalid("会話の発言が %d 件そのまま入っています。会話の写しは文書に残せません。合意と理由だけに絞ってください", n)
+		} else if copied {
+			return Result{}, invalid("会話のやり取りがそのまま入っています。会話の写しは文書に残せません。合意と理由だけに絞ってください")
 		}
 	}
 	same, err := duplicate(t, d)
@@ -194,7 +193,16 @@ func (w *Service) document(t *store.Tx, a Action, d domain.Draft, o *domain.Orde
 	if err != nil {
 		return err
 	}
-	if r.Status == domain.Declined { // 見送った仕事には加えられない
+	// 元の仕事の委譲に従うので、ここでの指定は効かない。効いたと思わせずに断る。
+	if a.Scope != "" || a.Exclusions != nil || a.Protected != nil || a.TokenLimit != nil || a.Ask != nil || a.Method != "" {
+		return invalid("仕事「%s」についての会話から頼む文書は、その仕事で任せた範囲に従います。範囲や着手前の確認は、仕事の画面で変えてください", r.Title)
+	}
+	if r.Status == domain.Declined { // 見送った仕事には加えられない。元の制限を引き継いだ新しい仕事にし、着手の前に尋ねる
+		ask := true
+		a.Ask, a.Scope = &ask, domain.ScopeIssue
+		if old := r.Delegation; old != nil {
+			a.Exclusions, a.Protected, a.TokenLimit, a.Method = &old.Exclusions, old.Protected, &old.TokenLimit, old.Method
+		}
 		return w.entrust(t, a, d, o)
 	}
 	s, err := t.Settings()
@@ -237,6 +245,25 @@ func conversation(t *store.Tx, a Action) ([]domain.Message, error) {
 		all = slices.DeleteFunc(all, func(m domain.Message) bool { return m.ConversationID != a.ConversationID })
 	}
 	return all, err
+}
+
+// copies は、内容がどれかの会話の写しか。新しい会話から頼むときや、別の会話から貼ったときも見分ける。
+func copies(t *store.Tx, d domain.Draft) (bool, error) {
+	all, err := store.List[domain.Message](t)
+	if err != nil {
+		return false, err
+	}
+	talks := map[string][]domain.Message{}
+	for _, m := range all {
+		id := cmp.Or(m.ConversationID, "past:"+m.Kind+":"+m.TargetID)
+		talks[id] = append(talks[id], m)
+	}
+	for _, said := range talks {
+		if d.Copied(said) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // candidates は、この会話の、まだ依頼していない下書き。新しい順に 3 件まで。

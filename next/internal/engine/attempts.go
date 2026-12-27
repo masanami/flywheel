@@ -187,7 +187,8 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 			return err
 		}
 		// 起動の直前に、いまの委譲と照合する。依頼を読んだ後に範囲を合わせ直していたら、前の範囲の依頼では始めず、読み直しに任せる。
-		if stale = now.run.Delegation != v.run.Delegation; stale {
+		// 準備の間に止められた実行も、始めない。結果はもう会話に返っている。
+		if stale = now.run.Delegation != v.run.Delegation || !now.run.Active(); stale {
 			return nil
 		}
 		if refused, limited = now.mayLaunch(); refused != "" {

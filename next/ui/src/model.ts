@@ -14,6 +14,7 @@ export type Request = {
   id: string;
   title: string;
   body: string;
+  acceptance?: string; // 利用者と合意した受入条件
   status: string;
   priority: number;
   plan: boolean;

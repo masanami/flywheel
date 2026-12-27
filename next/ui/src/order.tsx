@@ -193,7 +193,7 @@ export function OrderCard({ s, m, stop, busy }: { s: State; m: Message; stop: (r
 }
 
 // ReportCard は、依頼の結果の根拠と未確認点。結果の文章は、発言として上に出る。
-export function ReportCard({ m, again, busy }: { m: Message; again?: () => void; busy: boolean }) {
+export function ReportCard({ m, again, edit, busy }: { m: Message; again?: () => void; edit?: () => void; busy: boolean }) {
   const r = m.report;
   if (!r) return null;
   return (
@@ -209,9 +209,14 @@ export function ReportCard({ m, again, busy }: { m: Message; again?: () => void;
         </span>
       )}
       {again && (
-        <button type="button" disabled={busy} onClick={again}>
-          同じ内容でもう一度依頼する
-        </button>
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={again}>
+            同じ内容でもう一度依頼する
+          </button>
+          <button type="button" disabled={busy} onClick={edit}>
+            書き直して依頼
+          </button>
+        </div>
       )}
     </div>
   );

@@ -310,6 +310,20 @@ func Hide(s string, found []string) (string, int) {
 	return s, n
 }
 
+// Unhidable は、SV が個人情報だと見分けたのに Hide では除けず、残す文章に残る文字。
+// 1 文字を一律に置き換えると無関係な語を壊すので、除かずに利用者へ書き直しを頼む。
+func (d Draft) Unhidable(found []string) []string {
+	d, _ = d.RedactDraft(found)
+	text := strings.ReplaceAll(d.Title+"\n"+d.Body+"\n"+d.Reason, masked, "")
+	var out []string
+	for _, x := range found {
+		if x = strings.TrimSpace(x); x != "" && strings.Contains(text, x) && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 // RedactDraft は、文書に残す項目から個人情報を除く。
 func (d Draft) RedactDraft(found []string) (Draft, int) {
 	total := 0
@@ -328,19 +342,35 @@ func (d Draft) Hollow() bool {
 	return left(d.Body) == "" || left(d.Reason) == ""
 }
 
-// Copied は、内容にそのまま入っている会話の発言の数。合意と理由は 1 つずつの発言で足りるので、3 つ以上なら会話の写しとみなす。
-func (d Draft) Copied(said []Message) int {
-	text, _ := Redact(d.Body + "\n" + d.Reason) // 個人情報を除いた発言も、同じ発言として数える
-	seen := map[string]bool{}
+// Copied は、内容が 1 つの会話 said の写しか。次のどちらかなら写しとみなす。
+//   - 長さのある発言が 3 つ以上、そのまま入っている。合意と理由は 1 つずつの発言で足りる。
+//   - 利用者と AI のやり取りの、すべての発言が入っている。短い会話は、全文でも 3 つに届かない。
+func (d Draft) Copied(said []Message) bool {
+	plain := func(s string) string { // 貼り付けで変わる空白と改行、除いた個人情報の違いを、同じ発言とみなす
+		s, _ = Redact(strings.TrimSpace(s))
+		return strings.Join(strings.Fields(s), "")
+	}
+	text := plain(d.Title + "\n" + d.Body + "\n" + d.Reason)
+	seen, roles, size, all := map[string]bool{}, map[string]bool{}, 0, true
 	for _, m := range said {
-		if t, _ := Redact(strings.TrimSpace(m.Text)); m.Order == nil && m.Report == nil && utf8.RuneCountInString(t) >= 10 && strings.Contains(text, t) {
+		if m.Order != nil || m.Report != nil {
+			continue
+		}
+		t := plain(m.Text)
+		if !strings.Contains(text, t) {
+			all = false
+			continue
+		}
+		roles[m.Role] = true
+		size += utf8.RuneCountInString(t)
+		if utf8.RuneCountInString(t) >= 10 {
 			seen[t] = true
 		}
 	}
-	return len(seen)
+	// 「はい」のような短い発言だけの会話は、偶然すべて含まれうる。長い発言があるか、内容の半分以上を占めるときだけ写しとみなす。
+	whole := all && len(roles) > 1 && (len(seen) > 0 || size*2 >= utf8.RuneCountInString(text))
+	return whole || len(seen) > 2
 }
-
-const MaxCopied = 2
 
 // KnowledgeText は、業務知識に残す Markdown。利用者が確かめた合意と理由だけでできている。
 func (d Draft) KnowledgeText(day, source string) string {

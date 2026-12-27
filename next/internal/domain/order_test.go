@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,16 +78,51 @@ func TestRedactPersonalButKeepTheDecision(t *testing.T) {
 func TestCopiedCountsWholeMessages(t *testing.T) {
 	said := []Message{{Text: "一つ目の発言はこの文です"}, {Text: "二つ目の発言はこの文です"}, {Text: "三つ目の発言はこの文です"}, {Text: "はい"}}
 	d := Draft{Body: "一つ目の発言はこの文です\n二つ目の発言はこの文です", Reason: "はい"}
-	if n := d.Copied(said); n != 2 {
-		t.Errorf("写し %d", n)
+	if d.Copied(said) {
+		t.Error("合意と理由だけを、写しとみなした")
 	}
 	d.Reason = "三つ目の発言はこの文です"
-	if n := d.Copied(said); n <= MaxCopied {
-		t.Errorf("会話の写し %d", n)
+	if !d.Copied(said) {
+		t.Error("会話の写しを見落とした")
 	}
 	said[2].Text = "三つ目は me@example.com の発言です"
-	if d, _ = (Draft{Body: d.Body, Reason: said[2].Text}).RedactDraft(nil); d.Copied(said) <= MaxCopied {
+	if d, _ = (Draft{Body: d.Body, Reason: said[2].Text}).RedactDraft(nil); !d.Copied(said) {
 		t.Errorf("個人情報を除いた写し = %+v", d)
+	}
+}
+
+func TestCopiedFindsAWholeShortTalk(t *testing.T) {
+	talk := func(texts ...string) (out []Message) {
+		for i, x := range texts {
+			out = append(out, Message{Role: []string{"user", "ai"}[i%2], Text: x})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		said []Message
+		d    Draft
+		want bool
+	}{
+		"1 往復の全文":        {talk("今日は雨だった。10 件は許可でよいか", "はい、案内と合います"), Draft{Body: "あなた: 今日は雨だった。10 件は許可でよいか\n\nAI: はい、\n案内と合います", Reason: "記録"}, true},
+		"短い発言だけの全文":      {talk("許可でよい？", "よいです"), Draft{Body: "許可でよい？\nよいです", Reason: "記録"}, true},
+		"合意と理由に分けた全文":    {talk("10 件ちょうどは許可する", "案内の表記と合わせるためです"), Draft{Body: "10 件ちょうどは許可する", Reason: "案内の表記と合わせるためです"}, true},
+		"利用者の発言だけ":       {talk("10 件ちょうどは許可する", "承知しました。ほかに決めることはありますか"), Draft{Body: "10 件ちょうどは許可する", Reason: "案内と合わせる"}, false},
+		"短い相づちが偶然含まれる":   {talk("許可", "はい"), Draft{Body: "はい・いいえの選択肢を持つ確認画面では、管理者の許可を求める", Reason: "誤操作を減らすため"}, false},
+		"応答の無い、1 つの発言だけ": {talk("10 件ちょうどは許可する"), Draft{Body: "10 件ちょうどは許可する", Reason: "案内と合わせる"}, false},
+	} {
+		if got := c.d.Copied(c.said); got != c.want {
+			t.Errorf("%s: 写し = %v", name, got)
+		}
+	}
+}
+
+func TestUnhidableNamesAreReported(t *testing.T) {
+	d := Draft{Title: "林道の決定", Body: "担当は林。山本 太郎も同席", Reason: "案内と合わせる"}
+	if got := d.Unhidable([]string{"林", "山本 太郎", "", "森"}); !slices.Equal(got, []string{"林"}) {
+		t.Errorf("除けない文字 = %q", got)
+	}
+	if got := d.Unhidable([]string{"担当は林", "林道"}); len(got) != 0 {
+		t.Errorf("除けた文字 = %q", got)
 	}
 }
 
