@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/engine"
@@ -155,7 +156,8 @@ type stateBody struct {
 	Workspace workspaceInfo    `json:"workspace"`
 	Slots     []slotBody       `json:"slots"`
 	Limits    []resource.Limit `json:"limits"`
-	Unknown   []string         `json:"unknown"` // 読めなかったもの: slots|limits。空いている、制限が無い、とは言えない
+	Quotas    []resource.Quota `json:"quotas"`  // 契約枠。取得できないハーネスも、その理由とともに示す
+	Unknown   []string         `json:"unknown"` // 読めなかったもの: slots|limits|quotas。空いている、制限が無い、取得していない、とは言えない
 }
 
 // slotBody は枠の使用状況。枠は PC 全体で共有するが、別のワークスペースの名前や仕事は渡さない。
@@ -204,7 +206,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		s.Log.Error("枠の使用状況を読めません", "err", err)
 		unknown = append(unknown, "slots")
 	}
-	body := stateBody{State: view.Build(*rec), Slots: slotUse(slots, s.Engine.Owner(), filepath.Base(s.Engine.Dir)), Limits: []resource.Limit{}, Workspace: workspaceInfo{
+	body := stateBody{State: view.Build(*rec), Slots: slotUse(slots, s.Engine.Owner(), filepath.Base(s.Engine.Dir)), Limits: []resource.Limit{}, Quotas: []resource.Quota{}, Workspace: workspaceInfo{
 		Name: filepath.Base(s.Engine.Repo.Source), Demo: s.Engine.Demo, Repo: s.Engine.Repo.Source, Dir: s.Engine.Dir, Confined: isolate.CanConfine()}}
 	body.Chats = []chatBody{}
 	for _, c := range body.State.Chats {
@@ -229,7 +231,15 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			l.Reason = "" // 別のワークスペースの処理の出力が入ることがある
 			body.Limits = append(body.Limits, *l)
 		}
+		q, err := s.Engine.Machine.Quota(name)
+		if err != nil { // 記録が読めなくても、画面の全体は出す
+			s.Log.Error("契約枠の記録を読めません", "harness", name, "err", err)
+			unknown = append(unknown, "quotas")
+		}
+		q.How = harness.QuotaSource(name)
+		body.Quotas = append(body.Quotas, q)
 	}
+	slices.Sort(unknown)
 	body.Unknown = slices.Compact(unknown)
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -249,7 +259,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 
 // records は、一貫した時点の全部の記録を読む。
 func records(st *store.Store) (*view.Records, error) {
-	r := &view.Records{}
+	r := &view.Records{Now: time.Now().UnixMilli()}
 	return r, st.Read(func(t *store.Tx) error {
 		var err error
 		get := func(fn func() error) {

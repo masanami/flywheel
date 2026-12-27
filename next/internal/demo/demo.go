@@ -2,6 +2,7 @@
 //
 // 実際のハーネスと同じ仕組み（独立したプロセス、作業場所、出力の形、提出、検証）で動かし、つなぎ方を確かめるためのもの。
 // 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[軽微な違反]] [[権限の相違]] [[残存リスク]] [[性質テスト]] [[性質の破れ]] [[実施不能]]
+// 自動提案の流れは次の印で試せる: [[解決済み]] [[重複]] [[観察で足りる]] [[根拠不足]] [[保留中に解決]] [[提案を多く]]
 package demo
 
 import (
@@ -73,6 +74,15 @@ type task struct {
 	Findings []finding `json:"findings"` // SV が判断する指摘
 	Previous []finding `json:"previous"` // 解消を確かめる前の指摘
 	Probes   []finding `json:"probes"`   // 作る追加検証
+	Held     []idea    `json:"held"`     // 保留していて、いま確かめ直す提案の候補
+}
+
+type idea struct {
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Acceptance string `json:"acceptance"`
+	Size       string `json:"size"`
+	Why        string `json:"why"`
 }
 
 type finding struct {
@@ -367,20 +377,53 @@ func judge(t task) m {
 	return m{"summary": fmt.Sprintf("指摘 %d 件への対応を決めました。", len(calls)), "calls": calls}
 }
 
+// propose は、確かめた結果を添えた次の課題の候補。
+func propose(t task, i idea) m {
+	p := m{"title": i.Title, "body": i.Body, "acceptance": i.Acceptance, "size": i.Size, "why": i.Why, "same": "",
+		"standing": "needed", "need": "normal", "unconfirmed": "",
+		"checked": "境界値の動きは、終わった課題の受入テストで確認済みです。実際の利用での件数は、どの課題も出荷検証も確かめていません。",
+		"reason":  "修正の効果を示す実測がなく、ほかの検査では代えられません。",
+		"skip":    "正しい依頼の拒否が本当になくなったかは、分からないまま残ります。"}
+	switch {
+	case t.has("解決済み"), t.has("保留中に解決") && t.Kind == "reconsider":
+		p["standing"], p["reason"] = "resolved", "現在の版ではすでに満たされています。"
+	case t.has("重複"):
+		p["standing"], p["reason"] = "duplicate", "同じ範囲を、ほかの課題が同じ版で確かめています。"
+	case t.has("観察で足りる"):
+		p["standing"], p["reason"] = "observe", "ふだんの利用の記録を見れば足ります。"
+	case t.has("根拠不足"):
+		p["standing"], p["reason"], p["unconfirmed"] = "unknown", "", "実際の利用で 10 件ちょうどの依頼がどれだけあるか、記録がありません。"
+	}
+	return p
+}
+
 func advise(t task) m {
-	next := m{"title": "実際の利用で拒否の件数を比べる", "body": "変更の前後で、10 件ちょうどの依頼が拒否された数を同じ条件で比べる。", "acceptance": "変更前後の件数と、比べた条件が残っている。", "size": "M",
-		"why": "修正の効果がまだ実測されていません。"}
+	one := idea{"実際の利用で拒否の件数を比べる", "変更の前後で、10 件ちょうどの依頼が拒否された数を同じ条件で比べる。", "変更前後の件数と、比べた条件が残っている。", "M", "修正の効果がまだ実測されていません。"}
+	next := []m{propose(t, one)}
+	if t.has("提案を多く") {
+		for n := 2; n <= 5; n++ {
+			more := one
+			more.Title = fmt.Sprintf("%s（条件 %d）", one.Title, n)
+			next = append(next, propose(t, more))
+		}
+	}
 	switch t.Kind {
 	case "plan":
 		return m{"summary": "すぐに確かめられる境界値の修正から始めます。効果の確認は、実際の利用の記録が要るため残しています。",
 			"issues":     []m{{"key": "fix", "title": "境界値の判定を直す", "body": t.Body, "acceptance": "9 を拒否し、10 と 11 を許可する。", "size": "S", "depends_on": []string{}}},
 			"conditions": []m{{"text": "10 以上が許可され、9 以下は拒否される", "covered": true}, {"text": "実際の利用で、正しい依頼の拒否がなくなる", "covered": false}}}
 	case "assess":
-		return m{"summary": "境界値の動きは確かめられました。実際の利用での効果は、まだ測っていません。", "next": []m{next},
+		return m{"summary": "境界値の動きは確かめられました。実際の利用での効果は、まだ測っていません。", "next": next,
 			"conditions": []m{{"text": "10 以上が許可され、9 以下は拒否される", "status": "met", "basis": "提出版の受入テストに合格"},
 				{"text": "実際の利用で、正しい依頼の拒否がなくなる", "status": "unknown", "basis": "利用の実測がありません"}}}
+	case "reconsider":
+		again := []m{}
+		for _, h := range t.Held {
+			again = append(again, propose(t, h))
+		}
+		return m{"summary": "保留していた候補を、現在の版と記録で確かめ直しました。", "next": again, "conditions": []m{}}
 	case "propose":
-		return m{"summary": "未確認の効果を確かめる案です。", "next": []m{next}, "conditions": []m{}}
+		return m{"summary": "未確認の効果を確かめる案です。", "next": next, "conditions": []m{}}
 	case "retrospect":
 		return m{"summary": "## 振り返り（試験用の代役）\n\n- **決めたこと**　比較の条件だけを直し、呼び出し方は変えませんでした。\n- **観測した結果**　変更前は 10 が拒否され、提出版では許可されました。\n- **まだ分からないこと**　実際の利用での効果は測っていません。\n- **次に任せるとき**　境界の前後の値を受入条件に書くと、直し方と確かめ方がぶれません。", "next": []m{}, "conditions": []m{}}
 	}

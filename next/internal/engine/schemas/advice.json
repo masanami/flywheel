@@ -67,6 +67,42 @@
      "same": {
       "type": "string",
       "description": "記録にある後続候補と同じ仕事なら、その ID。無ければ空"
+     },
+     "standing": {
+      "type": "string",
+      "enum": [
+       "needed",
+       "resolved",
+       "duplicate",
+       "observe",
+       "unknown"
+      ],
+      "description": "確かめた結果。needed 現行版でもまだ要る、resolved すでに解決、duplicate 確認済みの範囲と重なる、observe 実際の利用の観察で足りる、unknown 根拠が足りず決められない"
+     },
+     "checked": {
+      "type": "string",
+      "description": "他の課題と出荷検証で確認済みの範囲と、その対象の版"
+     },
+     "unconfirmed": {
+      "type": "string",
+      "description": "根拠が足りず、確かめられていないこと。無ければ空"
+     },
+     "reason": {
+      "type": "string",
+      "description": "採用の理由。現行版での価値と、独立した仕事にする費用に見合う訳"
+     },
+     "skip": {
+      "type": "string",
+      "description": "見送ったときに残る影響"
+     },
+     "need": {
+      "type": "string",
+      "enum": [
+       "high",
+       "normal",
+       "low"
+      ],
+      "description": "この要求にとっての必要性"
      }
     },
     "required": [

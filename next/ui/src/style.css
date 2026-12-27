@@ -1132,3 +1132,8 @@ summary {
 
 /* 判断のカードへ直接進んだとき、上に留まる見出しの下に隠さない。 */
 [id^="decision-"] { scroll-margin-top: 120px; }
+
+.held-list { display: grid; gap: 12px; margin: 10px 0 0; padding-left: 1.2em; }
+.held-list small { display: block; color: var(--muted); }
+.quotas { display: grid; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--edge); }
+h3 > .status { margin-left: 10px; }

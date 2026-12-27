@@ -271,6 +271,17 @@ func kitPrompt(v *view, ps []domain.Probe, refs []place) (full, follow string) {
 	return s.String(), "前の続きです。中断した追加検証の作成を続け、前と同じ形で結果を返してください。"
 }
 
+// beforeProposing は、次の課題を挙げる前に確かめること。どの経路の提案にも同じものを使う。
+const beforeProposing = `
+
+next に書く前に、案ごとに次を確かめてください。
+- 確認済みの範囲: 「確認済みの範囲」と記録から、他の課題と出荷検証が、どの版で何を確かめたかを見て、対象の版とともに checked に書く。
+- 現行版での価値: いまの版でまだ起きる問題か。すでに解決したこと、確認済みの範囲を環境や条件だけ変えて繰り返す検証は、課題にしない。
+- 観察で足りるか: 実際の利用を見ていれば分かることは、独立した仕事にしない。
+- 独立した仕事にする価値が、費用と利用者の手間に見合うか。見合う理由を reason に、見送ると何が残るかを skip に書く。
+- standing には結果を選ぶ。根拠が足りないときは needed と断定せず unknown にし、足りない根拠を unconfirmed に書く。
+- need には、この要求の達成にどれだけ要るかを選ぶ。`
+
 var adviseTasks = map[string]string{
 	domain.KindPlan: `要求を、受入条件を確かめられる課題に分けてください。
 - 必要な課題だけを作り、1 件で足りるなら 1 件にします。成果が無いと始められないものだけを depends_on にし、先に行うものから並べてください。
@@ -278,13 +289,18 @@ var adviseTasks = map[string]string{
 - conditions には、この要求が実現したと言える条件を、観測できる形で書いてください。`,
 	domain.KindAssess: `終わった課題の証拠を、要求の達成条件と 1 つずつ照合してください。
 - met は、記録された証拠で確かめられたものだけです。効果の実測が無いものは unknown、満たさないと分かっているものは unmet にします。
-- 残りに効く次の課題があれば next に書いてください。無理に作る必要はありません。「後続候補」は利用者が採否を決めるので、next に書かないでください。重なる案を書くときは、その候補の ID を same に入れてください。`,
+- 残りに効く次の課題があれば next に書いてください。無理に作る必要はありません。「後続候補」は利用者が採否を決めるので、next に書かないでください。重なる案を書くときは、その候補の ID を same に入れてください。
+- 「保留中の自動提案」と同じ仕事を書くときは、題名を変えないでください。` + beforeProposing,
 	domain.KindPropose: `要求と現状の差から、次に取り組む課題の案を next に最大 3 件書いてください。
 - 既存の課題と重ならず、どの未達・未確認に効くかを why に書いてください。案が無ければ空にして、summary に理由を書いてください。
-- 採るかどうかは利用者が決めます。conditions には現在の判定を書いてください。`,
+- 採るかどうかは利用者が決めます。conditions には現在の判定を書いてください。` + beforeProposing,
+	domain.KindReconsider: `前に挙げたまま利用者に尋ねていない提案の候補（「確かめ直す候補」）が、いまも要るかを確かめ直してください。
+- いまの作業ディレクトリは、元の枝の現在の版に、この要求の未反映の成果を合わせたものです。候補を挙げた後の変更と記録に照らしてください。
+- まだ要るものだけを、必要性の高い順に next に書いてください。題名は変えず、内容はいまの状態に合わせて直します。新しい案は足さないでください。
+- 要らなくなったものは next に書かないか、standing に理由を選び、summary に何で解決したかを書いてください。conditions は空で構いません。` + beforeProposing,
 	domain.KindRetrospect: `この仕事を、後から学べる形で振り返り、summary に Markdown で書いてください。
 - 誰が何を決めたか、選ばなかった案、期待したことと実際に観測した結果、次に似た仕事を任せるときに役立つことを扱ってください。
-- 結果がまだ分からない判断は、分からないと書いてください。conditions と next は空で構いません。`,
+- 結果がまだ分からない判断は、分からないと書いてください。conditions と next は空で構いません。` + beforeProposing,
 	domain.KindConsult: `利用者の相談に reply で答えてください。
 - 根拠になる記録やコードがあれば示し、選択肢があれば、それぞれが向く条件を添えてください。
 - 利用者が新しい仕事を頼みたいときは、draft に依頼の下書きを書いてください。利用者が確かめて送るまで、仕事は始まりません。
@@ -297,8 +313,15 @@ func advisePrompt(v *view, m material, refs []place) string {
 	s.WriteString(v.method.Prompts["advise"])
 	s.add("今回すること", adviseTasks[v.run.Kind])
 	s.add("記録", m.text())
+	if hs := considered(v); len(hs) > 0 {
+		s.add("確かめ直す候補", heldText(hs))
+	}
 	s.add("参照資料", references(refs))
-	s.add("リポジトリ", "いまの作業ディレクトリ（版 "+v.run.Base+"、読むだけ）")
+	where := "いまの作業ディレクトリ（版 " + v.run.Base + "、読むだけ）"
+	if v.run.Head != "" {
+		where += "\n元の枝 " + v.settings.Branch + " の現在の版: " + v.run.Head
+	}
+	s.add("リポジトリ", where)
 	return s.String()
 }
 

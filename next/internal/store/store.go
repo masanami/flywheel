@@ -430,7 +430,10 @@ func (t *Tx) Settings() (domain.Settings, error) {
 	if err != nil || v == "" {
 		return s, err
 	}
-	return s, json.Unmarshal([]byte(v), &s)
+	err = json.Unmarshal([]byte(v), &s)
+	auto := s.Auto() // 設定が増える前の記録にも、効いている値を示す
+	s.AutoProposals = &auto
+	return s, err
 }
 
 func (t *Tx) SetSettings(s domain.Settings) error {

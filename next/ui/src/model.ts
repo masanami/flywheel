@@ -107,6 +107,35 @@ export type Run = {
   evidence: EvidenceShort[];
   mock: boolean;
 };
+// 次の課題の候補。standing より後は、挙げる前に SV が確かめたこと。この確認が無かった頃の提案には無い。
+export type Proposal = {
+  title: string;
+  body: string;
+  acceptance: string;
+  size: string;
+  why: string;
+  standing?: string;
+  checked?: string;
+  unconfirmed?: string;
+  reason?: string;
+  skip?: string;
+  need?: string;
+};
+// 自動提案の様子。held は、休止か上限のためにまだ尋ねていない候補。
+export type Proposals = {
+  paused: boolean;
+  limit: number;
+  open: number;
+  held: { requestId: string; title: string; why: string; need: string; revision: string; at: number; wait: string }[];
+};
+// ハーネスが知らせた契約枠。used が null なら未取得で、0% ではない。
+export type Quota = {
+  harness: string;
+  status: string; // none|fresh|stale
+  source?: string;
+  how: string;
+  windows: { name: string; minutes?: number; used: number | null; resetsAt: string | null; at: string; stale?: string }[];
+};
 export type Decision = {
   id: string;
   kind: string;
@@ -120,7 +149,9 @@ export type Decision = {
   alternative: string;
   impact: string;
   options: { id: string; label: string; effect: string }[];
-  proposal?: { title: string; body: string; acceptance: string; size: string; why: string };
+  proposal?: Proposal;
+  origin?: string; // sv 自動提案、user 頼まれた提案。提案でない判断と後で直す候補には無い
+  notifiedAt?: number; // ブラウザの通知を、いずれかの画面が受け持った時刻
   paths?: string[];
   revision: string;
   findingKey?: string; // レビューか追加検証の指摘から残した後続候補
@@ -182,6 +213,7 @@ export type Settings = {
   refs: { name: string; path: string }[] | null;
   seen: number;
   seenAt?: number;
+  autoProposals?: { paused: boolean; limit: number };
 };
 export type Candidate = {
   id: string;
@@ -252,7 +284,9 @@ export type State = {
   workspace: { name: string; demo: boolean; repo: string; dir: string; confined: boolean };
   slots: { name: string; limit: number; holders: { by?: string; runId?: string; role?: string }[] | null }[]; // by は self|other|unknown
   limits: { harness: string; until: string; until_estimated?: boolean }[];
-  unknown?: string[]; // 読めなかったもの: slots|limits
+  unknown?: string[]; // 読めなかったもの: slots|limits|quotas
+  proposals?: Proposals;
+  quotas?: Quota[];
 };
 export type Agent = { harness: string; model: string; effort: string; minutes: number };
 export type Method = {
@@ -330,7 +364,7 @@ export type RunDetail = {
   tests: { name: string; body: string }[];
   fetch: string;
 };
-export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean };
+export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean; claimed?: string[] };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
 export type Consult = (t: Target, conversation?: string) => void; // conversation があれば、話題の最後の会話ではなく、その会話を開く

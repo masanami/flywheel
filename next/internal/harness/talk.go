@@ -35,6 +35,7 @@ type TalkEvent struct {
 	Doubted string   // 取り下げられたかもしれない質問。答えは渡せる
 	Early   bool     // 発言を渡していないのに、会話が動き始めた（質問、許可の求め、応答）。何も答えていない
 	Done    *Outcome // 発言への応答の終わり
+	Quota   []Window // ハーネスが知らせた契約枠
 }
 
 // Ask は、応答の途中での利用者への質問。答えるまで、応答は終わらない。
@@ -166,7 +167,10 @@ func (t *claudeTalk) Open() (bool, error) {
 	return false, t.put(object{"type": "control_request", "request_id": statusRequest, "request": object{"subtype": "get_status"}})
 }
 
-const statusRequest = "flywheel-status"
+const (
+	statusRequest = "flywheel-status"
+	quotaRequest  = "flywheel-quota"
+)
 
 // opened は、開いた会話の識別子 id を確かめる。渡す前に食い違えば、発言はどこにも届いていない。
 func (t *claudeTalk) opened(id string) []TalkEvent {
@@ -268,6 +272,10 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 		return nil, nil
 	}
 	switch l.Type {
+	case "rate_limit_event":
+		if ws := claudeQuota(line); len(ws) > 0 {
+			return []TalkEvent{{Quota: ws}}, nil
+		}
 	case "system":
 		if l.Subtype != "init" {
 			return nil, nil
@@ -527,7 +535,14 @@ func (t *codexTalk) open() error {
 			return fails("session", sessionChanged), nil
 		}
 		t.thread, t.model = r.Thread.ID, cmp.Or(r.Model, t.req.Model)
-		return []TalkEvent{{Opened: t.thread}}, nil
+		// 契約枠を読む。モデルは呼ばない。答えが無くても会話は進め、会話を進める要求の番号とも混ぜない。
+		t.calls[strconv.Quote(quotaRequest)] = func(raw json.RawMessage, _ *codexError) ([]TalkEvent, error) {
+			if ws := codexQuota(raw); len(ws) > 0 {
+				return []TalkEvent{{Quota: ws}}, nil
+			}
+			return nil, nil
+		}
+		return []TalkEvent{{Opened: t.thread}}, t.put(object{"id": quotaRequest, "method": "account/rateLimits/read", "params": object{"excludeResetCreditDetails": true}})
 	})
 }
 
@@ -654,6 +669,12 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 	}
 	if t.active && t.turn == "" && p.ThreadID == t.thread { // 前のターンのものかもしれないので、決まってから読む
 		t.held = append(t.held, slices.Clone(line))
+		return nil, nil
+	}
+	if l.Method == "account/rateLimits/updated" { // 契約全体の知らせで、会話の進みとは関係しない
+		if ws := codexQuota(line); len(ws) > 0 {
+			return []TalkEvent{{Quota: ws}}, nil
+		}
 		return nil, nil
 	}
 	if len(l.ID) > 0 {

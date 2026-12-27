@@ -120,6 +120,9 @@ func (e *Engine) tick(ctx context.Context) error {
 			e.spawn(ctx, "sv:"+r.ID, func() error { return e.supervise(r.ID) })
 		}
 	}
+	if slices.ContainsFunc(requests, func(r domain.Request) bool { return len(r.Held) > 0 }) {
+		e.spawn(ctx, "reconsider", e.reconsider)
+	}
 	if time.Since(e.refreshed) > 10*time.Second {
 		e.refreshed = time.Now()
 		e.spawn(ctx, "refresh", func() error { return e.refresh(ctx) })

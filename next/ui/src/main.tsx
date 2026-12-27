@@ -8,6 +8,7 @@ import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
 import { ImprovePage } from "./improve.tsx";
 import { type Ctx, Denied, type Draft, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
+import { claims, notice } from "./notify.ts";
 import { Link } from "./run.tsx";
 import { SettingsForm } from "./settings.tsx";
 import { RequestPage, WorkPage } from "./work.tsx";
@@ -36,6 +37,13 @@ function Root() {
   );
 }
 
+// 通知から判断を開く。同じ判断をすでに指していても、そのカードまで進める。
+function goto(id: string) {
+  const to = `#inbox/${id}`;
+  if (location.hash === to) document.getElementById(`decision-${id}`)?.scrollIntoView();
+  else location.hash = to;
+}
+
 function App({ link, relink }: { link: string; relink: (key: string) => void }) {
   const [s, setState] = useState<State>();
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -53,12 +61,13 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), flight: { at: "" } });
   const tag = useRef("");
   const lock = useRef(false);
+  const latest = useRef<State>(undefined);
 
   const refresh = useCallback(async () => {
     try {
       const r = await call<State>(link, "/api/state", undefined, tag.current);
       tag.current = r.tag;
-      if (r.value) setState(r.value);
+      if (r.value) setState((latest.current = r.value));
       setOffline(false);
       setDenied(false);
     } catch (e) {
@@ -76,8 +85,15 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   useEffect(() => {
     let timer = 0;
     let on = true;
+    let read = 0;
+    const announce = claims();
     const poll = async () => {
-      if (!document.hidden) await refresh();
+      // 見えていないタブは、判断待ちを通知するときだけ、間を空けて読む。
+      if (!document.hidden || (notice() === "on" && Date.now() - read >= 10_000)) {
+        read = Date.now();
+        await refresh();
+      }
+      if (on && latest.current) await announce(latest.current, async (body) => (await call<Result>(link, "/api/action", body)).value, goto);
       if (on) timer = window.setTimeout(poll, 1500);
     };
     poll();

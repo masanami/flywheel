@@ -364,6 +364,9 @@ func (v *view) mayLaunch() (string, bool) {
 			return "あなたの判断を待っています", false
 		}
 		return domain.MayAdvise(v.settings, v.req, v.spent)
+	case domain.KindReconsider:
+		reason, _ := domain.MayAdvise(v.settings, v.req, v.spent) // 上限に達しても、提案のために判断を求めない
+		return reason, false
 	case domain.KindConsult:
 		return "", false // 相談は読むだけで、仕事を進めない
 	}
@@ -420,6 +423,12 @@ func askStuck(t *store.Tx, v *view, role, title, detail string, extra []domain.O
 		v.run.Status, v.run.Wait, v.run.Reason, v.run.EndedAt = domain.Failed, "", title+": "+detail, t.Now()
 		if err := failLinked(t, v.run); err != nil {
 			return err
+		}
+		if k == domain.KindReconsider { // 候補は残し、続けて失敗を重ねない
+			v.req.HeldUntil = t.Now() + reconsiderAfter.Milliseconds()
+			if err := store.Update(t, &v.req); err != nil {
+				return err
+			}
 		}
 		return t.Emit(domain.Event{Kind: "run.failed", RequestID: v.run.RequestID, RunID: v.run.ID, Text: subject})
 	}

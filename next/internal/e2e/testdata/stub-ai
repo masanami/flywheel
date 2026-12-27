@@ -176,6 +176,8 @@ def claude_talk():
         if "[[取り下げ]]" in said:
             put({"type": "control_request", "request_id": "q1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [ASK]}}})
             withdraw({"type": "control_cancel_request", "request_id": "q1"})
+        if hook("quota.json"):  # 契約枠の知らせ
+            put({"type": "rate_limit_event", "session_id": m.session, "rate_limit_info": json.loads(hook("quota.json"))})
         cost += 0.000004
         put({"type": "assistant", "parent_tool_use_id": None, "message": {"model": opt["--model"][0]}})
         put({"type": "result", "subtype": "success", "is_error": False, "session_id": m.session, "result": "", "structured_output": m.reply(more), "total_cost_usd": cost,
@@ -221,6 +223,9 @@ def codex_talk():
                 put({"id": o["id"], "error": {"code": -32601, "message": "unknown method"}})
             else:
                 answer({"config": {"mcp_servers": {"mail": {"command": "x"}}}})
+        elif method == "account/rateLimits/read":  # quota.json が無ければ、応えない版のまま
+            if hook("quota.json"):
+                answer(json.loads(hook("quota.json")))
         elif method in ("thread/start", "thread/resume"):
             assert p["sandbox"] == "read-only" and p["approvalPolicy"] == "never", p
             if os.path.exists(os.path.join(home, "broken")):

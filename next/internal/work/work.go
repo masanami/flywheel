@@ -73,6 +73,10 @@ type Action struct {
 	New            bool   `json:"new,omitempty"`            // 新しい会話で始める
 
 	Settings *domain.Settings `json:"settings"`
+
+	Paused *bool `json:"paused,omitempty"` // 自動提案を休止するか
+	Limit  *int  `json:"limit,omitempty"`  // 未回答の自動提案の上限
+	IDs    IDs   `json:"ids,omitempty"`    // 通知する判断
 }
 
 // Result は操作の結果。
@@ -85,6 +89,8 @@ type Result struct {
 
 	ConversationID string `json:"conversationId,omitempty"`
 	Already        bool   `json:"already,omitempty"` // すでに同じ状態で、何も変えていない
+
+	Claimed []string `json:"claimed,omitempty"` // この操作で通知を受け持った判断
 }
 
 type Service struct {
@@ -102,6 +108,7 @@ func (w *Service) Do(a Action) (Result, error) {
 		"pause": w.pause, "resume": w.resume, "decline": w.decline, "withdraw": w.withdraw,
 		"undepend": w.undepend, "priority": w.priority, "achieve": w.achieve, "switch-method": w.switchMethod,
 		"seen": w.seen, "consult": w.consult, "propose": w.advise, "retrospect": w.advise, "settings": w.settings,
+		"proposals": w.proposals, "notify": w.notify,
 	}[a.Action]
 	if fn == nil {
 		return Result{}, invalid("知らない操作です: %q", a.Action)
@@ -450,7 +457,7 @@ func (w *Service) decline(t *store.Tx, a Action) (Result, error) {
 
 // Decline は要求を見送りにする。
 func Decline(t *store.Tx, r *domain.Request) error {
-	r.Status, r.Assess, r.EndedAt = domain.Declined, false, t.Now()
+	r.Status, r.Assess, r.EndedAt, r.Held = domain.Declined, false, t.Now(), nil
 	if err := store.Update(t, r); err != nil {
 		return err
 	}
@@ -606,7 +613,7 @@ func (w *Service) achieve(t *store.Tx, a Action) (Result, error) {
 
 // Achieve は要求を達成にする。
 func Achieve(t *store.Tx, r *domain.Request, by string) error {
-	r.Status, r.Assess, r.EndedAt = domain.Achieved, false, t.Now()
+	r.Status, r.Assess, r.EndedAt, r.Held = domain.Achieved, false, t.Now(), nil // 達成した要求の候補は、もう要らない
 	if err := store.Update(t, r); err != nil {
 		return err
 	}
@@ -805,6 +812,11 @@ func (w *Service) settings(t *store.Tx, a Action) (Result, error) {
 	}
 	s.Mode, s.Method, s.Branch, s.FullCheck = n.Mode, n.Method, strings.TrimSpace(n.Branch), strings.TrimSpace(n.FullCheck)
 	s.CheckNetwork, s.AllowUnconfined, s.Refs = n.CheckNetwork, n.AllowUnconfined, n.Refs
+	if n.AutoProposals != nil { // この項目を知らない前の画面から保存しても、休止と上限は変えない
+		if err := setAuto(t, &s, n.AutoProposals.Paused, n.AutoProposals.Limit); err != nil {
+			return Result{}, err
+		}
+	}
 	names := map[string]bool{"knowledge": true}
 	for _, r := range s.Refs {
 		if names[r.Name] {

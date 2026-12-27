@@ -25,6 +25,7 @@ type Records struct {
 	Since      []domain.Event // 確認済みより後の全部
 	Methods    []domain.Method
 	LastSeq    int64
+	Now        int64
 }
 
 // Usage は使用量の集計。値が無ければ nil（未計測）で、計測できなかった処理の数を添える。
@@ -75,6 +76,64 @@ type State struct {
 	Home       Home               `json:"home"`
 	Improve    []MethodStats      `json:"improve"`
 	Seq        int64              `json:"seq"`
+	Proposals  Proposals          `json:"proposals"`
+}
+
+// Proposals は自動提案の様子。必須の判断、利用者が頼んだ提案、後で直す候補は含まない。
+type Proposals struct {
+	Paused bool   `json:"paused"`
+	Limit  int    `json:"limit"`
+	Open   int    `json:"open"` // 未回答の数
+	Held   []Held `json:"held"` // 尋ねずに保留した候補。次に確かめ直す順ではなく、要求ごと
+}
+
+type Held struct {
+	RequestID string `json:"requestId"`
+	Title     string `json:"title"`
+	Why       string `json:"why"`
+	Need      string `json:"need"`
+	Revision  string `json:"revision"`
+	At        int64  `json:"at"`
+	Wait      string `json:"wait"` // 待っている理由
+}
+
+func proposals(r Records, ds []domain.Decision, attempts map[string][]domain.Attempt) Proposals {
+	a := r.Settings.Auto()
+	p := Proposals{Paused: a.Paused, Limit: a.Limit, Held: []Held{}}
+	for _, d := range ds {
+		if d.Status == domain.Open && d.Origin == domain.OriginSV {
+			p.Open++
+		}
+	}
+	for _, q := range r.Requests {
+		if len(q.Held) == 0 {
+			continue
+		}
+		var spent []domain.Attempt
+		var checking []string
+		for _, x := range r.Runs {
+			if x.RequestID != q.ID {
+				continue
+			}
+			if x.Kind != domain.KindConsult {
+				spent = append(spent, attempts[x.ID]...)
+			}
+			if x.Kind == domain.KindReconsider && x.Active() {
+				checking = x.Considers
+			}
+		}
+		wait := domain.HeldWait(domain.HeldFacts{Settings: r.Settings, Request: q, Room: domain.Room(a, p.Open), Attempts: spent, Now: r.Now})
+		hs := slices.Clone(q.Held)
+		domain.SortHeld(hs)
+		for _, h := range hs {
+			w := cmp.Or(wait, "優先度の順に確かめ直します")
+			if wait == "" && slices.Contains(checking, h.Title) {
+				w = "いまの版で確かめ直しています"
+			}
+			p.Held = append(p.Held, Held{RequestID: q.ID, Title: h.Title, Why: h.Why, Need: h.Need, Revision: h.Revision, At: h.At, Wait: w})
+		}
+	}
+	return p
 }
 
 // Run は一覧に要る分だけの実行。詳しい記録は実行ごとに読む。
@@ -214,8 +273,13 @@ func Build(r Records) State {
 			s.Activities = append(s.Activities, b)
 		}
 	}
+	kinds := map[string]string{}
+	for _, x := range r.Runs {
+		kinds[x.ID] = x.Kind
+	}
 	for i, d := range s.Decisions {
 		s.Decisions[i].Why = domain.OwnWhy(d)
+		s.Decisions[i].Origin = domain.ProposalOrigin(d, kinds[d.RunID])
 		if d.Status != domain.Open || d.Role != domain.RoleDevelop {
 			continue
 		}
@@ -226,6 +290,7 @@ func Build(r Records) State {
 			}
 		}
 	}
+	s.Proposals = proposals(r, s.Decisions, attempts)
 	s.Home = home(r, s.Runs)
 	s.Improve = improve(r, s.Runs, attempts)
 	return s
@@ -392,6 +457,18 @@ func outlook(r Records, h Home, runs []Run) string {
 	}
 	if stopped > 0 && !r.Settings.Paused {
 		parts = append(parts, fmt.Sprintf("%d 件は停止中です。", stopped))
+	}
+	held := 0
+	for _, q := range r.Requests {
+		held += len(q.Held)
+	}
+	switch {
+	case r.Settings.Auto().Paused && held > 0:
+		kept += fmt.Sprintf("自動提案は休止中で、%d 件を保留しています。", held)
+	case r.Settings.Auto().Paused:
+		kept += "自動提案は休止中です。"
+	case held > 0:
+		kept += fmt.Sprintf("自動提案 %d 件を保留しています。", held)
 	}
 	if h.Todo+h.Running == 0 && len(parts) == 0 {
 		if len(r.Requests) == 0 {

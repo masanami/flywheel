@@ -410,6 +410,8 @@ func (k *keeper) line(line []byte) error {
 	}
 	for _, e := range events {
 		switch {
+		case len(e.Quota) > 0:
+			k.measure(e.Quota)
 		case e.Opened != "":
 			k.c.ready, k.s.SessionID = true, e.Opened
 			if err := k.save(); err != nil {
@@ -491,6 +493,21 @@ func (k *keeper) line(line []byte) error {
 		}
 	}
 	return nil
+}
+
+// measure は、ハーネスが知らせた契約枠を PC 全体の記録に残す。残せなくても会話は続ける。
+func (k *keeper) measure(ws []harness.Window) {
+	fleet, err := k.fleet()
+	if err == nil {
+		var out []resource.Window
+		for _, w := range ws {
+			out = append(out, resource.Window{Name: w.Name, Minutes: w.Minutes, Used: w.Used, ResetsAt: w.ResetsAt, At: k.now().UTC()})
+		}
+		err = resource.New(fleet).Measure(k.spec.Request.Harness, ws[0].Source, out)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "契約枠を記録できません:", err)
+	}
 }
 
 // gone は、ハーネスが自分から終わったときの後始末。

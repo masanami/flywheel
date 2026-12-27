@@ -48,6 +48,9 @@ type Request struct {
 	Added      int          `json:"added"`      // 委譲の範囲内で SV が追加した課題の数
 	CreatedAt  int64        `json:"createdAt"`
 	EndedAt    int64        `json:"endedAt,omitempty"`
+
+	Held      []HeldProposal `json:"held,omitempty"`      // 休止か上限のために尋ねていない自動提案
+	HeldUntil int64          `json:"heldUntil,omitempty"` // 確かめ直しに失敗した後、次に試す時刻
 }
 
 // Condition は要求の達成の目安の 1 つ。Status は met（確認済み）・unmet（未達）・unknown（未確認）。
@@ -112,6 +115,7 @@ const (
 	KindPlan       = "plan"
 	KindAssess     = "assess"
 	KindPropose    = "propose"
+	KindReconsider = "reconsider" // 保留した自動提案を、現在の版と記録で確かめ直す
 	KindRetrospect = "retrospect"
 	KindConsult    = "consult"
 	KindRelease    = "release"
@@ -132,6 +136,7 @@ type Run struct {
 	MethodReason  string `json:"methodReason"`
 	Base          string `json:"base"`
 	Revision      string `json:"revision"`
+	Head          string `json:"head,omitempty"` // 提案や照合で、元の枝がどの版だったか
 	Refs          []Ref  `json:"refs"`
 	Delegation    int    `json:"delegation"` // どの版の委譲で動いているか
 
@@ -152,6 +157,8 @@ type Run struct {
 	Allowed     []string       `json:"allowed,omitempty"`  // 変更を認めた保護対象。AllowedIn の委譲でだけ効く
 	AllowedIn   int            `json:"allowedIn,omitempty"`
 	Accepted    *Acceptance    `json:"accepted,omitempty"` // 利用者が受け入れた残存リスク。同じ版・委譲・判断にだけ効く
+
+	Considers []string `json:"considers,omitempty"` // 確かめ直す候補の題名
 
 	Summary     string   `json:"summary"`
 	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと
@@ -389,6 +396,8 @@ type Decision struct {
 	Finding     string    `json:"finding,omitempty"`    // 対象の指摘（Finding.ID）
 	FindingKey  string    `json:"findingKey,omitempty"` // 同じ指摘を後続候補に重ねないための値
 	Adopted     string    `json:"adopted,omitempty"`    // 採用して作った課題
+	Origin      string    `json:"origin,omitempty"`     // 提案の出どころ（ProposalOrigin）
+	NotifiedAt  int64     `json:"notifiedAt,omitempty"` // ブラウザ通知で知らせた時刻。通知は承認にならない
 	Status      string    `json:"status"`
 	Answer      string    `json:"answer"`
 	Note        string    `json:"note"`
@@ -409,6 +418,14 @@ type Proposal struct {
 	Acceptance string `json:"acceptance"`
 	Size       string `json:"size"`
 	Why        string `json:"why"`
+
+	// SV が提案の前に確かめたこと。以前の提案には無い。
+	Reason      string `json:"reason,omitempty"`      // 採用の理由（現行版での価値と、独立した仕事にする費用）
+	Skip        string `json:"skip,omitempty"`        // 見送りの影響
+	Checked     string `json:"checked,omitempty"`     // 確認済みの範囲と対象の版
+	Unconfirmed string `json:"unconfirmed,omitempty"` // 根拠が足りず、確かめられていないこと
+	Standing    string `json:"standing,omitempty"`
+	Need        string `json:"need,omitempty"` // 必要性: high|normal|low
 }
 
 // Candidate は出荷候補。版・参照・検査の設定の組を固定し、その組について 1 度だけフル検査する。
@@ -507,6 +524,8 @@ type Settings struct {
 	Refs            []RefSource `json:"refs"`
 	Seen            int64       `json:"seen"` // 確認済みにしたイベントの番号
 	SeenAt          int64       `json:"seenAt,omitempty"`
+
+	AutoProposals *AutoProposals `json:"autoProposals,omitempty"` // 無ければ初期値。読むときは Auto を使う
 }
 
 type RefSource struct {
