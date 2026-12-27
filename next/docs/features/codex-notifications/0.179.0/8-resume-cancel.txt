@@ -1,0 +1,892 @@
+codex-cli 0.179.0（モデル名の指定 gpt-6.2-sol、応答は模擬）
+場面 8-resume-cancel: 応答の取り消しと再開。奇数の発言は、製品が応答を取り消すときと同じ手順（入力を閉じて 3 秒待ち、残れば TERM、KILL）で止め、起動し直して偶数の発言をふつうに終える。T1 は 2 回目の返事の途中、T3 は 1 回目の返事の途中、T5 は途中の文章が届いた直後、T7 は 1 回目の使用量が届いた直後に止める
+実行: 20 回、違う並び 4 通り
+
+調べたこと（起きた発言と回数）
+- 完了の後に、その発言の使用量が、同じプロセスから届いた: この条件では観測しなかった
+- 再開の後に、前のプロセスの発言の累計が、前に届いたのと同じ値でもう一度届いた: T1（20/20 回）、T2（20/20 回）、T3（20/20 回）、T4（20/20 回）、T5（20/20 回）、T6（20/20 回）、T7（20/20 回）
+- 再開の後に、前のプロセスの発言の累計が、前に届いたのと違う値で届いた: この条件では観測しなかった
+- 再開の後の、前のプロセスの発言の累計が、次の発言（turn/start）を送った後に届いた: T1（10/20 回）、T2（10/20 回）、T3（10/20 回）、T4（10/20 回）、T5（10/20 回）、T6（10/20 回）、T7（10/20 回）
+- 模擬モデルが送った使用量の一部が、その発言の累計に入らなかった: T5（20/20 回）
+- 前の発言で累計に入らなかった分が、この発言の累計に現れた: この条件では観測しなかった
+- 製品が、その発言で送られた量より多い使用量を伝えた: この条件では観測しなかった
+- 完了した文章が、もう一度届いた（同じ項目）: この条件では観測しなかった
+- 途中の文章が、別の文章の後にもう一度届いた（同じ項目か、同じ本文）: この条件では観測しなかった
+- 同じプロセスで、別の質問が前と同じ要求の番号を使った: この条件では観測しなかった
+- 起動し直した後の質問が、前のプロセスと同じ要求の番号を使った: この条件では観測しなかった
+
+==== 並び 1（合間に待つ 10 回、すぐ送る 0 回。最初の 1 回を写す）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/start 番号2
+← remoteControl/status/changed
+← 返事 番号2
+＝ 会話が開いた
+← thread/started
+→ turn/start 番号3
+← 返事 T1 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T1 inProgress
+← item/started T1 userMessage i1
+← item/completed T1 userMessage i1
+← item/started T1 agentMessage i2
+← item/agentMessage/delta T1 i2 "T1途中"
+← item/completed T1 agentMessage i2 "T1途中"
+← item/started T1 commandExecution i3
+← item/completed T1 commandExecution i3
+← thread/tokenUsage/updated T1 累計=110
+← account/rateLimits/updated
+← item/started T1 agentMessage i4
+← item/agentMessage/delta T1 i4 "T1未完"
+← item/completed T1 agentMessage i4 "T1未完"
+・ 入力を閉じる
+・ 自分で終わった
+---- 2 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+← thread/tokenUsage/updated T1 累計=110
+← thread/goal/cleared
+→ turn/start 番号3
+← 返事 T2 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T2 inProgress
+← item/started T2 userMessage i5
+← item/completed T2 userMessage i5
+← item/started T2 agentMessage i6
+← item/agentMessage/delta T2 i6 "T2最後"
+← item/completed T2 agentMessage i6 "T2最後"
+← thread/tokenUsage/updated T2 累計=440
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T2 completed items:agentMessage T2最後
+＝ 応答の終わり T2 使用量=330 "T2最後"
+---- 3 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+← thread/tokenUsage/updated T2 累計=440
+← thread/goal/cleared
+→ turn/start 番号3
+← 返事 T3 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T3 inProgress
+← item/started T3 userMessage i7
+← item/completed T3 userMessage i7
+← item/started T3 agentMessage i8
+← item/agentMessage/delta T3 i8 "T3未完"
+← item/completed T3 agentMessage i8 "T3未完"
+・ 入力を閉じる
+・ 自分で終わった
+---- 4 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+← thread/tokenUsage/updated T3 累計=440
+← thread/goal/cleared
+→ turn/start 番号3
+← 返事 T4 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T4 inProgress
+← item/started T4 userMessage i9
+← item/completed T4 userMessage i9
+← item/started T4 agentMessage i10
+← item/agentMessage/delta T4 i10 "T4最後"
+← item/completed T4 agentMessage i10 "T4最後"
+← thread/tokenUsage/updated T4 累計=990
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T4 completed items:agentMessage T4最後
+＝ 応答の終わり T4 使用量=550 "T4最後"
+---- 5 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+← thread/tokenUsage/updated T4 累計=990
+← thread/goal/cleared
+→ turn/start 番号3
+← 返事 T5 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T5 inProgress
+← item/started T5 userMessage i11
+← item/completed T5 userMessage i11
+← item/started T5 agentMessage i12
+← item/agentMessage/delta T5 i12 "T5途中"
+← item/completed T5 agentMessage i12 "T5途中"
+・ 入力を閉じる
+・ 自分で終わった
+---- 6 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+← thread/tokenUsage/updated T5 累計=990
+← thread/goal/cleared
+→ turn/start 番号3
+← 返事 T6 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T6 inProgress
+← item/started T6 userMessage i13
+← item/completed T6 userMessage i13
+← item/started T6 agentMessage i14
+← item/agentMessage/delta T6 i14 "T6最後"
+← item/completed T6 agentMessage i14 "T6最後"
+← thread/tokenUsage/updated T6 累計=1760
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T6 completed items:agentMessage T6最後
+＝ 応答の終わり T6 使用量=770 "T6最後"
+---- 7 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+← thread/tokenUsage/updated T6 累計=1760
+← thread/goal/cleared
+→ turn/start 番号3
+← 返事 T7 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T7 inProgress
+← item/started T7 userMessage i15
+← item/completed T7 userMessage i15
+← item/started T7 agentMessage i16
+← item/agentMessage/delta T7 i16 "T7途中"
+← item/completed T7 agentMessage i16 "T7途中"
+← item/started T7 commandExecution i17
+← item/completed T7 commandExecution i17
+← thread/tokenUsage/updated T7 累計=2640
+・ 入力を閉じる
+← account/rateLimits/updated
+・ 自分で終わった
+---- 8 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+← thread/tokenUsage/updated T7 累計=2640
+← thread/goal/cleared
+→ turn/start 番号3
+← 返事 T8 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T8 inProgress
+← item/started T8 userMessage i18
+← item/completed T8 userMessage i18
+← item/started T8 agentMessage i19
+← item/agentMessage/delta T8 i19 "T8最後"
+← item/completed T8 agentMessage i19 "T8最後"
+← thread/tokenUsage/updated T8 累計=3630
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T8 completed items:agentMessage T8最後
+＝ 応答の終わり T8 使用量=990 "T8最後"
+
+模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容
+要求 1: なし
+要求 2: 文章 "T1途中"、道具の返事 Process exited with code 71
+要求 3: なし
+要求 4: なし
+要求 5: なし
+要求 6: なし
+要求 7: なし
+要求 8: なし
+要求 9: なし
+
+==== 並び 2（合間に待つ 0 回、すぐ送る 8 回。最初の 1 回を写す）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/start 番号2
+← remoteControl/status/changed
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/started
+← 返事 T1 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T1 inProgress
+← item/started T1 userMessage i1
+← item/completed T1 userMessage i1
+← item/started T1 agentMessage i2
+← item/agentMessage/delta T1 i2 "T1途中"
+← item/completed T1 agentMessage i2 "T1途中"
+← item/started T1 commandExecution i3
+← item/completed T1 commandExecution i3
+← thread/tokenUsage/updated T1 累計=110
+← account/rateLimits/updated
+← item/started T1 agentMessage i4
+・ 入力を閉じる
+← item/agentMessage/delta T1 i4 "T1未完"
+・ 自分で終わった
+---- 2 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T1 累計=110
+← thread/goal/cleared
+← 返事 T2 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T2 inProgress
+← item/started T2 userMessage i5
+← item/completed T2 userMessage i5
+← item/started T2 agentMessage i6
+← item/agentMessage/delta T2 i6 "T2最後"
+← item/completed T2 agentMessage i6 "T2最後"
+← thread/tokenUsage/updated T2 累計=440
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T2 completed items:agentMessage T2最後
+＝ 応答の終わり T2 使用量=330 "T2最後"
+---- 3 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T2 累計=440
+← thread/goal/cleared
+← 返事 T3 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T3 inProgress
+← item/started T3 userMessage i7
+← item/completed T3 userMessage i7
+← item/started T3 agentMessage i8
+・ 入力を閉じる
+← item/agentMessage/delta T3 i8 "T3未完"
+・ 自分で終わった
+---- 4 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T3 累計=440
+← thread/goal/cleared
+← 返事 T4 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T4 inProgress
+← item/started T4 userMessage i9
+← item/completed T4 userMessage i9
+← item/started T4 agentMessage i10
+← item/agentMessage/delta T4 i10 "T4最後"
+← item/completed T4 agentMessage i10 "T4最後"
+← thread/tokenUsage/updated T4 累計=990
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T4 completed items:agentMessage T4最後
+＝ 応答の終わり T4 使用量=550 "T4最後"
+---- 5 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T4 累計=990
+← thread/goal/cleared
+← 返事 T5 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T5 inProgress
+← item/started T5 userMessage i11
+← item/completed T5 userMessage i11
+← item/started T5 agentMessage i12
+← item/agentMessage/delta T5 i12 "T5途中"
+← item/completed T5 agentMessage i12 "T5途中"
+・ 入力を閉じる
+・ 自分で終わった
+---- 6 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T5 累計=990
+← thread/goal/cleared
+← 返事 T6 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T6 inProgress
+← item/started T6 userMessage i13
+← item/completed T6 userMessage i13
+← item/started T6 agentMessage i14
+← item/agentMessage/delta T6 i14 "T6最後"
+← item/completed T6 agentMessage i14 "T6最後"
+← thread/tokenUsage/updated T6 累計=1760
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T6 completed items:agentMessage T6最後
+＝ 応答の終わり T6 使用量=770 "T6最後"
+---- 7 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T6 累計=1760
+← thread/goal/cleared
+← 返事 T7 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T7 inProgress
+← item/started T7 userMessage i15
+← item/completed T7 userMessage i15
+← item/started T7 agentMessage i16
+← item/agentMessage/delta T7 i16 "T7途中"
+← item/completed T7 agentMessage i16 "T7途中"
+← item/started T7 commandExecution i17
+← item/completed T7 commandExecution i17
+← thread/tokenUsage/updated T7 累計=2640
+・ 入力を閉じる
+← account/rateLimits/updated
+・ 自分で終わった
+---- 8 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T7 累計=2640
+← thread/goal/cleared
+← 返事 T8 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T8 inProgress
+← item/started T8 userMessage i18
+← item/completed T8 userMessage i18
+← item/started T8 agentMessage i19
+← item/agentMessage/delta T8 i19 "T8最後"
+← item/completed T8 agentMessage i19 "T8最後"
+← thread/tokenUsage/updated T8 累計=3630
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T8 completed items:agentMessage T8最後
+＝ 応答の終わり T8 使用量=990 "T8最後"
+
+模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容
+要求 1: なし
+要求 2: 文章 "T1途中"、道具の返事 Process exited with code 71
+要求 3: なし
+要求 4: なし
+要求 5: なし
+要求 6: なし
+要求 7: なし
+要求 8: なし
+要求 9: なし
+
+==== 並び 3（合間に待つ 0 回、すぐ送る 1 回。最初の 1 回を写す）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/start 番号2
+← remoteControl/status/changed
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/started
+← 返事 T1 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T1 inProgress
+← item/started T1 userMessage i1
+← item/completed T1 userMessage i1
+← item/started T1 agentMessage i2
+← item/agentMessage/delta T1 i2 "T1途中"
+← item/completed T1 agentMessage i2 "T1途中"
+← item/started T1 commandExecution i3
+← item/completed T1 commandExecution i3
+← thread/tokenUsage/updated T1 累計=110
+← account/rateLimits/updated
+← item/started T1 agentMessage i4
+・ 入力を閉じる
+← item/agentMessage/delta T1 i4 "T1未完"
+・ 自分で終わった
+---- 2 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T1 累計=110
+← thread/goal/cleared
+← 返事 T2 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T2 inProgress
+← item/started T2 userMessage i5
+← item/completed T2 userMessage i5
+← item/started T2 agentMessage i6
+← item/agentMessage/delta T2 i6 "T2最後"
+← item/completed T2 agentMessage i6 "T2最後"
+← thread/tokenUsage/updated T2 累計=440
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T2 completed items:agentMessage T2最後
+＝ 応答の終わり T2 使用量=330 "T2最後"
+---- 3 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T2 累計=440
+← thread/goal/cleared
+← 返事 T3 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T3 inProgress
+← item/started T3 userMessage i7
+← item/completed T3 userMessage i7
+・ 入力を閉じる
+← item/started T3 agentMessage i8
+← item/agentMessage/delta T3 i8 "T3未完"
+・ 自分で終わった
+---- 4 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T3 累計=440
+← thread/goal/cleared
+← 返事 T4 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T4 inProgress
+← item/started T4 userMessage i9
+← item/completed T4 userMessage i9
+← item/started T4 agentMessage i10
+← item/agentMessage/delta T4 i10 "T4最後"
+← item/completed T4 agentMessage i10 "T4最後"
+← thread/tokenUsage/updated T4 累計=990
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T4 completed items:agentMessage T4最後
+＝ 応答の終わり T4 使用量=550 "T4最後"
+---- 5 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T4 累計=990
+← thread/goal/cleared
+← 返事 T5 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T5 inProgress
+← item/started T5 userMessage i11
+← item/completed T5 userMessage i11
+← item/started T5 agentMessage i12
+← item/agentMessage/delta T5 i12 "T5途中"
+← item/completed T5 agentMessage i12 "T5途中"
+・ 入力を閉じる
+・ 自分で終わった
+---- 6 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T5 累計=990
+← thread/goal/cleared
+← 返事 T6 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T6 inProgress
+← item/started T6 userMessage i13
+← item/completed T6 userMessage i13
+← item/started T6 agentMessage i14
+← item/agentMessage/delta T6 i14 "T6最後"
+← item/completed T6 agentMessage i14 "T6最後"
+← thread/tokenUsage/updated T6 累計=1760
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T6 completed items:agentMessage T6最後
+＝ 応答の終わり T6 使用量=770 "T6最後"
+---- 7 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T6 累計=1760
+← thread/goal/cleared
+← 返事 T7 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T7 inProgress
+← item/started T7 userMessage i15
+← item/completed T7 userMessage i15
+← item/started T7 agentMessage i16
+← item/agentMessage/delta T7 i16 "T7途中"
+← item/completed T7 agentMessage i16 "T7途中"
+← item/started T7 commandExecution i17
+← item/completed T7 commandExecution i17
+← thread/tokenUsage/updated T7 累計=2640
+・ 入力を閉じる
+← account/rateLimits/updated
+・ 自分で終わった
+---- 8 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T7 累計=2640
+← thread/goal/cleared
+← 返事 T8 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T8 inProgress
+← item/started T8 userMessage i18
+← item/completed T8 userMessage i18
+← item/started T8 agentMessage i19
+← item/agentMessage/delta T8 i19 "T8最後"
+← item/completed T8 agentMessage i19 "T8最後"
+← thread/tokenUsage/updated T8 累計=3630
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T8 completed items:agentMessage T8最後
+＝ 応答の終わり T8 使用量=990 "T8最後"
+
+模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容
+要求 1: なし
+要求 2: 文章 "T1途中"、道具の返事 Process exited with code 71
+要求 3: なし
+要求 4: なし
+要求 5: なし
+要求 6: なし
+要求 7: なし
+要求 8: なし
+要求 9: なし
+
+==== 並び 4（合間に待つ 0 回、すぐ送る 1 回。最初の 1 回を写す）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/start 番号2
+← remoteControl/status/changed
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/started
+← 返事 T1 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T1 inProgress
+← item/started T1 userMessage i1
+← item/completed T1 userMessage i1
+← item/started T1 agentMessage i2
+← item/agentMessage/delta T1 i2 "T1途中"
+← item/completed T1 agentMessage i2 "T1途中"
+← item/started T1 commandExecution i3
+← item/completed T1 commandExecution i3
+← thread/tokenUsage/updated T1 累計=110
+← account/rateLimits/updated
+← item/started T1 agentMessage i4
+・ 入力を閉じる
+← item/agentMessage/delta T1 i4 "T1未完"
+・ 自分で終わった
+---- 2 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T1 累計=110
+← thread/goal/cleared
+← 返事 T2 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T2 inProgress
+← item/started T2 userMessage i5
+← item/completed T2 userMessage i5
+← item/started T2 agentMessage i6
+← item/agentMessage/delta T2 i6 "T2最後"
+← item/completed T2 agentMessage i6 "T2最後"
+← thread/tokenUsage/updated T2 累計=440
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T2 completed items:agentMessage T2最後
+＝ 応答の終わり T2 使用量=330 "T2最後"
+---- 3 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T2 累計=440
+← thread/goal/cleared
+← 返事 T3 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T3 inProgress
+← item/started T3 userMessage i7
+← item/completed T3 userMessage i7
+・ 入力を閉じる
+・ 自分で終わった
+---- 4 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T3 累計=440
+← thread/goal/cleared
+← 返事 T4 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T4 inProgress
+← item/started T4 userMessage i8
+← item/completed T4 userMessage i8
+← item/started T4 agentMessage i9
+← item/agentMessage/delta T4 i9 "T4最後"
+← item/completed T4 agentMessage i9 "T4最後"
+← thread/tokenUsage/updated T4 累計=990
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T4 completed items:agentMessage T4最後
+＝ 応答の終わり T4 使用量=550 "T4最後"
+---- 5 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T4 累計=990
+← thread/goal/cleared
+← 返事 T5 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T5 inProgress
+← item/started T5 userMessage i10
+← item/completed T5 userMessage i10
+← item/started T5 agentMessage i11
+← item/agentMessage/delta T5 i11 "T5途中"
+← item/completed T5 agentMessage i11 "T5途中"
+・ 入力を閉じる
+・ 自分で終わった
+---- 6 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T5 累計=990
+← thread/goal/cleared
+← 返事 T6 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T6 inProgress
+← item/started T6 userMessage i12
+← item/completed T6 userMessage i12
+← item/started T6 agentMessage i13
+← item/agentMessage/delta T6 i13 "T6最後"
+← item/completed T6 agentMessage i13 "T6最後"
+← thread/tokenUsage/updated T6 累計=1760
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T6 completed items:agentMessage T6最後
+＝ 応答の終わり T6 使用量=770 "T6最後"
+---- 7 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T6 累計=1760
+← thread/goal/cleared
+← 返事 T7 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T7 inProgress
+← item/started T7 userMessage i14
+← item/completed T7 userMessage i14
+← item/started T7 agentMessage i15
+← item/agentMessage/delta T7 i15 "T7途中"
+← item/completed T7 agentMessage i15 "T7途中"
+← item/started T7 commandExecution i16
+← item/completed T7 commandExecution i16
+← thread/tokenUsage/updated T7 累計=2640
+・ 入力を閉じる
+← account/rateLimits/updated
+・ 自分で終わった
+---- 8 回目の起動（再開）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/resume 番号2
+← remoteControl/status/changed
+← thread/status/changed idle
+← 返事 番号2
+＝ 会話が開いた
+→ turn/start 番号3
+← thread/tokenUsage/updated T7 累計=2640
+← thread/goal/cleared
+← 返事 T8 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T8 inProgress
+← item/started T8 userMessage i17
+← item/completed T8 userMessage i17
+← item/started T8 agentMessage i18
+← item/agentMessage/delta T8 i18 "T8最後"
+← item/completed T8 agentMessage i18 "T8最後"
+← thread/tokenUsage/updated T8 累計=3630
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T8 completed items:agentMessage T8最後
+＝ 応答の終わり T8 使用量=990 "T8最後"
+
+模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容
+要求 1: なし
+要求 2: 文章 "T1途中"、道具の返事 Process exited with code 71
+要求 3: なし
+要求 4: なし
+要求 5: なし
+要求 6: なし
+要求 7: なし
+要求 8: なし
+要求 9: なし
