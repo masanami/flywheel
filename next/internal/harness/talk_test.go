@@ -107,7 +107,21 @@ func TestClaudeTalkChecksResumedSession(t *testing.T) {
 			t.Errorf("%s → %+v", line, es)
 		}
 	}
-	k, _ := talkWith(t, Request{Harness: "claude", SessionID: "s"})
+	// 先に届いた init で確かめた会話は、後から届く識別子の無い返事では失敗にしない。食い違う返事なら止める。
+	k, _ := talkWith(t, Request{Harness: "claude", SessionID: "s", Resume: true})
+	if _, err := k.Open(); err != nil {
+		t.Fatal(err)
+	}
+	if es := feed(t, k, `{"type":"system","subtype":"init","session_id":"s"}`); len(es) != 1 || es[0].Opened != "s" {
+		t.Errorf("init = %+v", es)
+	}
+	if es := feed(t, k, `{"type":"control_response","response":{"subtype":"success","request_id":"flywheel-status","response":{}}}`); len(es) != 0 {
+		t.Errorf("識別子の無い返事 = %+v", es)
+	}
+	if es := feed(t, k, status("other")); len(es) != 1 || es[0].Done == nil || es[0].Done.Error.Kind != "session" {
+		t.Errorf("食い違う返事 = %+v", es)
+	}
+	k, _ = talkWith(t, Request{Harness: "claude", SessionID: "s"})
 	if o, err := k.Open(); !o || err != nil {
 		t.Errorf("新しい会話 = %v %v", o, err)
 	}

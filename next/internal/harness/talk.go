@@ -142,6 +142,7 @@ type claudeTalk struct {
 	cost   float64 // 会話の累計。報告は累計なので、前回との差を今回の費用にする
 	model  string
 	said   bool                       // 発言を渡した
+	known  bool                       // 開いた会話が、頼んだ会話だと確かめた
 	asks   map[string]json.RawMessage // 答えを待つ質問の、道具の入力
 }
 
@@ -160,6 +161,7 @@ const statusRequest = "flywheel-status"
 func (t *claudeTalk) opened(id string) []TalkEvent {
 	switch {
 	case id == t.req.SessionID:
+		t.known = true
 		return []TalkEvent{{Opened: id}}
 	case t.said:
 		return fails(Strayed, sessionChanged)
@@ -232,6 +234,7 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 		Response struct {
 			RequestID string          `json:"request_id"`
 			Response  json.RawMessage `json:"response"`
+			Error     string          `json:"error"`
 		} `json:"response"`
 	}
 	if json.Unmarshal(line, &l) != nil {
@@ -251,8 +254,15 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 			return nil, nil
 		}
 		id := claudeSession(l.Response.Response)
+		if t.known && (id == "" || id == t.req.SessionID) { // もう init で確かめている
+			return nil, nil
+		}
 		if id == "" { // 確かめられないまま渡すと、別の会話に混ざっても止められない
-			return fails("session", "この版の Claude Code では、開いた会話を確かめられません（get_status に識別子がありません）"), nil
+			why := "識別子がありません"
+			if e := l.Response.Error; e != "" {
+				why = clip(e, 200)
+			}
+			return fails("session", "この Claude Code では、開いた会話を確かめられません（get_status への返事: "+why+"）"), nil
 		}
 		return t.opened(id), nil
 	case "assistant":
