@@ -247,7 +247,7 @@ func (e *Engine) probe(ctx context.Context, v *view) (bool, error) {
 		}
 	}
 	if v.run.Stage != stageProbe { // 残りがあるときだけ段を変える。揃った後のレビューや判断の段を戻さない
-		return false, e.state(v.run.ID, domain.Running, stageProbe, "", 0)
+		return false, e.state(v.run.ID, domain.Running, stageProbe)
 	}
 	return false, next()
 }

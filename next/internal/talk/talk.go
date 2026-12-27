@@ -85,6 +85,8 @@ type Spec struct {
 type Turn struct {
 	Dir     string            `json:"dir"`
 	Holder  string            `json:"holder"`
+	Owner   string            `json:"owner,omitempty"` // 枠を使うワークスペースと実行。画面が、自分の仕事かを見分ける
+	Run     string            `json:"run,omitempty"`
 	Prompt  string            `json:"prompt"`
 	Task    json.RawMessage   `json:"task"`
 	Facts   map[string]string `json:"facts"`

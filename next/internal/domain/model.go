@@ -96,7 +96,8 @@ type Issue struct {
 	Base       string   `json:"base"`
 	Revision   string   `json:"revision"`
 	Wait       string   `json:"wait"`
-	Merged     bool     `json:"merged"` // 提出版が元のリポジトリの既定の枝に入っている
+	WaitKind   string   `json:"waitKind,omitempty"` // 委譲・判断・先行課題・停止のほかで待つときだけ、その種類
+	Merged     bool     `json:"merged"`             // 提出版が元のリポジトリの既定の枝に入っている
 	CreatedAt  int64    `json:"createdAt"`
 	StartedAt  int64    `json:"startedAt,omitempty"`
 	EndedAt    int64    `json:"endedAt,omitempty"`
@@ -154,7 +155,8 @@ type Run struct {
 	Summary     string   `json:"summary"`
 	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと
 	Unconfirmed []string `json:"unconfirmed"`
-	Wait        string   `json:"wait"`
+	Wait        string   `json:"wait"`            // 待つ理由。Waits の先頭の文章。空なら Waits は使わない
+	Waits       []Wait   `json:"waits,omitempty"` // 並行する担当ごとの、待つ理由の全部
 	RetryAt     int64    `json:"retryAt,omitempty"`
 	Reason      string   `json:"reason"`
 	StartedAt   int64    `json:"startedAt"`

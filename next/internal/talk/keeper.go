@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/masanami/flywheel/next/internal/attempt"
+	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/harness"
 	"github.com/masanami/flywheel/next/internal/resource"
 )
@@ -317,6 +318,11 @@ func (k *keeper) advance() {
 	}
 }
 
+// by は、枠の使い手の説明。
+func (t *current) by() resource.Holder {
+	return resource.Holder{Holder: t.Holder, Owner: t.Owner, Run: t.Run, Role: domain.RoleAdvise}
+}
+
 // guard は、いまの実行枠をハーネスにも結び付ける。発言や答えを伝える前に行う。
 func (k *keeper) guard() error { return k.t.lease.Guard(k.c.alive) }
 
@@ -333,7 +339,7 @@ func (k *keeper) acquire(t *current) (*resource.Lease, string, error) {
 			return nil, k.spec.Request.Harness + " の利用制限が解けるのを待っています", err
 		}
 	}
-	return m.Acquire(k.spec.Slot, t.Holder)
+	return m.Hold(k.spec.Slot, t.by())
 }
 
 // fleet は、いまの実行枠の置き場。
@@ -351,7 +357,7 @@ func (k *keeper) fleet() (string, error) {
 // move は、応答の途中で実行枠の置き場が変わったときに、新しい置き場の枠へ移る。空いていなければ、空くまで応答を止めておく。
 func (k *keeper) move(fleet string) {
 	t := k.t
-	l, _, err := resource.New(fleet).Acquire(k.spec.Slot, t.Holder)
+	l, _, err := resource.New(fleet).Hold(k.spec.Slot, t.by())
 	if err != nil {
 		return // 置き場を読めない間は、いまの枠のままにして次に試す
 	}

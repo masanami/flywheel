@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "./art.tsx";
 import { short, time } from "./format.ts";
 import type { Ctx, Decision, State } from "./model.ts";
@@ -19,7 +19,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
   const risky = d.options.some((o) => o.id === "accept-risk"); // リスクを読んでから選ぶ判断では、続きを枠の中に隠さない
   if (d.status !== "open" && !kept)
     return (
-      <div className="box settled">
+      <div className="box settled" id={`decision-${d.id}`} tabIndex={-1}>
         <div className="spread">
           <strong>{d.question}</strong>
           <Status value={d.status} text={d.status === "answered" ? d.options.find((o) => o.id === d.answer)?.label || d.answer : "取消"} />
@@ -34,7 +34,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
       </div>
     );
   return (
-    <section className={kept ? "box stack" : "box waiting-card stack"} aria-label={`${kept ? "後続候補" : "判断依頼"}: ${d.question}`}>
+    <section id={`decision-${d.id}`} tabIndex={-1} className={kept ? "box stack" : "box waiting-card stack"} aria-label={`${kept ? "後続候補" : "判断依頼"}: ${d.question}`}>
       <div className="row">
         <Status value={d.status} text={kept ? "後で直す候補" : d.kind === "proposal" ? "提案" : "判断が必要"} />
         {!compact && request && (
@@ -110,7 +110,14 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
   );
 }
 
-export function Inbox(p: Ctx) {
+// Inbox は判断の一覧。at があれば、その判断のカードまで進める。答えた後なら、結果のカードになる。
+export function Inbox({ at, ...p }: Ctx & { at?: string }) {
+  useEffect(() => {
+    const card = at && document.getElementById(`decision-${at}`);
+    if (!card) return;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView();
+  }, [at]);
   const open = openDecisions(p.s);
   const kept = keptDecisions(p.s);
   const past = p.s.decisions.filter((d) => d.status !== "open" && d.status !== "kept").reverse();

@@ -181,7 +181,7 @@ func (e *Engine) judge(ctx context.Context, v *view, review domain.Evidence) err
 	j := domain.JudgeOf(v.evidence, v.run, review)
 	if j == nil {
 		if v.run.Stage != stageJudge {
-			return e.state(v.run.ID, domain.Running, stageJudge, "", 0)
+			return e.state(v.run.ID, domain.Running, stageJudge)
 		}
 		_, err := e.ensure(ctx, v, e.judgeJob(v, review))
 		return err

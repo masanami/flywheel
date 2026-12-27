@@ -73,6 +73,7 @@ const labels: Record<string, string> = {
   passed: "検査に合格",
   prepare: "準備",
   work: "開発と受入テスト作成",
+  rework: "修正",
   verify: "受入テスト",
   review: "独立レビュー",
   develop: "開発",
@@ -97,6 +98,11 @@ const labels: Record<string, string> = {
   S: "小",
 };
 export const label = (k: string) => labels[k] || k;
+
+// 実行枠の名前。AI の枠は、Flywheel が同時に動かす AI の処理の数で、AI の内部の人数や契約枠の利用率ではない。
+const slots: Record<string, string> = { ai: "AI同時実行枠", chat: "チャット枠", check: "テスト枠", heavy: "フル検査枠" };
+export const slotName = (k: string) => slots[k] || k;
+export const slotUnit = (k: string) => (k === "ai" ? "AI枠" : slotName(k)); // 件数や待ちに添える短い名前
 
 // 指摘への判断は合否ではないので、結果を言葉で示す。
 const judged: Record<string, string> = { pass: "今回直す指摘なし", fail: "今回直す指摘あり", unknown: "決めきれない指摘あり" };

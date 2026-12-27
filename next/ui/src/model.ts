@@ -49,6 +49,7 @@ export type Issue = {
   runId?: string;
   revision: string;
   wait: string;
+  waitKind?: string; // setup なら、設定を直すまで着手できない
   merged: boolean;
   accepted?: Acceptance;
 };
@@ -95,6 +96,7 @@ export type Run = {
   choices: { what: string; why: string; alternative: string }[] | null;
   unconfirmed: string[] | null;
   wait: string;
+  waits?: { role?: string; kind: string; on?: string; text: string; retryAt?: number }[]; // 並行する担当ごとの待つ理由
   reason: string;
   startedAt: number;
   endedAt?: number;
@@ -108,6 +110,7 @@ export type Decision = {
   kind: string;
   requestId: string;
   issueId: string;
+  runId?: string;
   question: string;
   why: string;
   recommend: string;
@@ -160,6 +163,8 @@ export type Conversation = {
   alive: boolean;
   lost: string;
   wait: string;
+  waitKind?: string;
+  waitOn?: string;
   ask: Ask | null;
 };
 export type Draft = { title: string; body: string };
@@ -243,8 +248,9 @@ export type State = {
   improve: MethodStats[];
   seq: number;
   workspace: { name: string; demo: boolean; repo: string; dir: string; confined: boolean };
-  slots: { name: string; limit: number; holders: unknown[] | null }[];
-  limits: { harness: string; reason: string; until: string }[];
+  slots: { name: string; limit: number; holders: { by?: string; runId?: string; role?: string }[] | null }[]; // by は self|other|unknown
+  limits: { harness: string; until: string; until_estimated?: boolean }[];
+  unknown?: string[]; // 読めなかったもの: slots|limits
 };
 export type Agent = { harness: string; model: string; effort: string; minutes: number };
 export type Method = {
@@ -325,7 +331,8 @@ export type RunDetail = {
 export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
-export type Ctx = { s: State; send: Send; busy: boolean; consult: (t: Target) => void };
+export type Consult = (t: Target, conversation?: string) => void; // conversation があれば、話題の最後の会話ではなく、その会話を開く
+export type Ctx = { s: State; send: Send; busy: boolean; consult: Consult };
 
 export class Denied extends Error {}
 

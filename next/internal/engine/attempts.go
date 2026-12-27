@@ -3,7 +3,9 @@ package engine
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/harness"
 	"github.com/masanami/flywheel/next/internal/isolate"
+	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/store"
 	"github.com/masanami/flywheel/next/internal/talk"
 	"github.com/masanami/flywheel/next/internal/work"
@@ -103,7 +106,7 @@ func (e *Engine) ensure(ctx context.Context, v *view, j job) (*domain.Attempt, e
 		switch last.Status {
 		case domain.AttemptLive:
 			if last.Unsure {
-				return nil, e.waiting(v, "", "処理が動いているか確かめられません。二重に始めず、終わるのを待っています", 0)
+				return nil, e.waiting(v, "", domain.Wait{Role: j.role, Kind: domain.WaitUnsure, Text: "処理が動いているか確かめられません。二重に始めず、終わるのを待っています"})
 			}
 			return nil, nil
 		case domain.AttemptOK:
@@ -119,7 +122,7 @@ func (e *Engine) ensure(ctx context.Context, v *view, j job) (*domain.Attempt, e
 					return nil, e.stuck(v, j.role, roleName(j.role)+"を続けられません", last.Error, nil)
 				}
 				if at := last.RetryAt; at > time.Now().UnixMilli() {
-					return nil, e.waiting(v, "", "一時的な失敗のため、時間を置いてやり直します: "+firstLine(last.Error), at)
+					return nil, e.waiting(v, "", domain.Wait{Role: j.role, Kind: domain.WaitRetry, Text: "一時的な失敗のため、時間を置いてやり直します: " + firstLine(last.Error), RetryAt: at})
 				}
 			}
 		}
@@ -131,6 +134,9 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	if reason, limit := v.mayLaunch(); reason != "" {
 		return e.refuse(v, reason, limit)
 	}
+	wait := func(kind, on, why string, retryAt int64) error {
+		return e.waiting(v, "", domain.Wait{Role: j.role, Kind: kind, On: on, Text: why, RetryAt: retryAt})
+	}
 	agent, ai := v.method.Agent(j.role), j.ai != nil || j.deliver != nil
 	if j.agent != nil {
 		agent = *j.agent
@@ -139,29 +145,29 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		cfg, ok := e.Harness[agent.Harness]
 		h := harness.New(agent.Harness)
 		if !ok || h == nil {
-			return e.waiting(v, "", fmt.Sprintf("ハーネス %s はこの環境で使えません。設定か開発方法を変えると続きます", agent.Harness), 0)
+			return wait(domain.WaitSetup, agent.Harness, fmt.Sprintf("ハーネス %s はこの環境で使えません。設定か開発方法を変えると続きます", agent.Harness), 0)
 		}
 		if err := h.Available(cfg); err != nil {
-			return e.waiting(v, "", err.Error()+"。使えるようになると続きます", 0)
+			return wait(domain.WaitSetup, agent.Harness, err.Error()+"。使えるようになると続きます", 0)
 		}
 		l, err := e.Machine.Blocked(agent.Harness)
 		if err != nil {
 			return err
 		}
 		if l != nil {
-			return e.waiting(v, "", fmt.Sprintf("%s の利用制限が解けるのを待っています", agent.Harness), l.Until.UnixMilli())
+			return wait(domain.WaitLimit, agent.Harness, fmt.Sprintf("%s の利用制限が解けるのを待っています", agent.Harness), l.Until.UnixMilli())
 		}
 	} else if why := e.holdCheck(v.settings); why != "" {
-		return e.waiting(v, "", why, 0)
+		return wait(domain.WaitSetup, "", why, 0)
 	}
 	var held *os.File
 	if j.deliver == nil { // 会話の枠は、発言を渡した先で番人が取る
-		lease, busy, err := e.Machine.Acquire(j.slot, filepath.Base(e.Dir)+" "+v.run.ID+" "+roleName(j.role))
+		lease, busy, err := e.Machine.Hold(j.slot, e.holder(v.run.ID, j.role))
 		if err != nil {
 			return err
 		}
 		if lease == nil {
-			return e.waiting(v, "", busy, 0)
+			return wait(domain.WaitSlot, j.slot, busy, 0)
 		}
 		// 渡した子がロックを持ち続けるので、こちらは閉じるだけでよい。
 		defer func() { _ = lease.Close() }()
@@ -226,7 +232,8 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 			return err
 		}
 		if now.run.Status != domain.Running || now.run.Wait != "" {
-			now.run.Status, now.run.Wait, now.run.RetryAt = domain.Running, "", 0
+			now.run.Status = domain.Running
+			now.run.SetWaits(now.run.WaitsBut(j.role)) // 並行する担当は、まだ待っている
 			return store.Update(t, &now.run)
 		}
 		return nil
@@ -368,7 +375,14 @@ func (v *view) mayLaunch() (string, bool) {
 
 func (e *Engine) refuse(v *view, reason string, limit bool) error {
 	if !limit {
-		return e.waiting(v, "", reason, 0)
+		kind := domain.WaitOther
+		switch {
+		case v.settings.Paused || v.req.Paused:
+			kind = domain.WaitPaused
+		case v.ask() != nil:
+			kind = domain.WaitDecision
+		}
+		return e.waiting(v, "", domain.Wait{Kind: kind, Text: reason})
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		if v.ask() != nil {
@@ -580,6 +594,24 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 
 // orphaned は、前の管理側が記録した試行か。
 func (e *Engine) orphaned(a domain.Attempt) bool { return a.StartedAt < e.booted.UnixMilli() }
+
+// holder は、枠の使い手の説明。別のワークスペースの同じ番号の実行と取り違えないよう、保存先から決まる値を添える。
+func (e *Engine) holder(run, role string) resource.Holder {
+	return resource.Holder{Holder: filepath.Base(e.Dir) + " " + run + " " + roleName(role), Owner: e.Owner(), Run: run, Role: role}
+}
+
+// Owner は、枠を使うワークスペースとして記す値。
+func (e *Engine) Owner() string {
+	dir := e.Dir
+	if p, err := filepath.Abs(dir); err == nil {
+		dir = p
+	}
+	if p, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = p
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return hex.EncodeToString(sum[:12])
+}
 
 func (e *Engine) stop(live []domain.Attempt) error {
 	for _, a := range live {
