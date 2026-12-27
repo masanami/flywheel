@@ -314,6 +314,24 @@ func TestQuestionAndTokenLimit(t *testing.T) {
 	a.done(l.IssueID)
 }
 
+// 提案に答えない間は、課題が終わっても達成を照合しない。画面は、この印と未回答の提案から、回答待ちと分かる。
+func TestOpenProposalHoldsAssessment(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"body": "[[待機]]"}))
+	a.do(h{"action": "propose", "id": r.RequestID})
+	d := a.until("提案", func(s state) bool { return s.open(domain.AskProposal) != nil }).open(domain.AskProposal)
+	a.done(r.IssueID)
+	a.until("照合の印", func(s state) bool { return s.request(r.RequestID).Assess })
+	time.Sleep(1500 * time.Millisecond)
+	s := a.state()
+	if q := s.request(r.RequestID); q.Status != domain.Adopted || !q.Assess || s.open(domain.AskProposal) == nil {
+		t.Fatalf("回答を待たずに進んだ: %+v", q)
+	}
+	a.do(h{"action": "answer", "id": d.ID, "answer": "reject"})
+	a.until("達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
+}
+
 // 大きな要求は一部から始め、確かめられない条件を残し、委譲外の次の課題は提案して待つ。
 func TestPlanAssessPropose(t *testing.T) {
 	t.Parallel()

@@ -19,7 +19,7 @@ export type Item = {
   href: string;
   procs: Proc[];
   reasons: Reason[]; // 先に示すものから
-  chain: Link[]; // 終わっていない先行課題。近いものから、先行課題の先行課題まで
+  chain: Link[]; // 終わっていない先行課題と、その先行課題。必ず、先に終わるべきものを前に置く
   beyond: string[]; // chain のうち、直接の先行課題ではないものの題名
   affects: Link[]; // これを先行課題として待つ仕事
   chat?: { on: Target; id: string }; // 相談なら、その会話
@@ -130,6 +130,13 @@ export function slotViews(s: State): SlotView[] | null {
   });
 }
 
+// 課題は終わったが、答えの無い提案があるために、達成の確認を始められない要求の、その提案。
+export function blocking(s: State, r: Request): Decision[] {
+  const own = s.issues.filter((i) => i.requestId === r.id);
+  if (r.status !== "adopted" || !r.assess || !own.some((i) => i.status === "done") || own.some((i) => i.status === "todo" || i.status === "running")) return [];
+  return s.decisions.filter((d) => d.status === "open" && d.kind === "proposal" && d.requestId === r.id);
+}
+
 export function board(s: State): Board {
   const requests = new Map(s.requests.map((r) => [r.id, r]));
   const issues = new Map(s.issues.map((i) => [i.id, i]));
@@ -189,6 +196,22 @@ export function board(s: State): Board {
     items.push(make(run.id, `${title}（${label(run.kind)}）`, r ? `#work/${r.id}` : "#work", run, run.endedAt ? [] : [...asked(open.filter((d) => d.runId === run.id)), ...stopped(r, run.active.length > 0), ...waits(s, run)]));
   }
 
+  // 整理や照合の実行がまだ無い要求。動いている実行は、上で示している。
+  const blocked = new Set<Decision>();
+  for (const r of s.requests) {
+    const kind = r.plan && !r.planned ? "plan" : "assess";
+    if (!entrusted(r) || (kind === "assess" && !r.assess) || s.activities.some((x) => x.requestId === r.id && x.kind === kind && !x.endedAt)) continue;
+    if (kind === "assess" && s.issues.some((i) => i.requestId === r.id && (i.status === "todo" || i.status === "running"))) continue;
+    const wait = blocking(s, r);
+    const reasons = stopped(r, false);
+    if (wait.length) {
+      const names = wait.slice(0, 2).map((d) => `「${clip(d.proposal?.title || d.question, 40)}」`).join("") + (wait.length > 2 ? `ほか ${wait.length - 2} 件` : "");
+      reasons.push({ kind: "decision", label: "要回答", text: `要求の達成の確認が、提案${names}への回答を待っています。`, why: "この要求の課題は終わりましたが、答えていない提案がある間は、達成の確認を始めません。採用すると、その課題が終わった後に確認します。", decision: wait[0] });
+      for (const d of wait) blocked.add(d);
+    }
+    items.push(build(`${kind}:${r.id}`, `${r.title}（${label(kind)}）`, `#work/${r.id}`, [], undefined, reasons));
+  }
+
   items.push(...talks(s, build));
 
   // 先行課題のつながり。どこで止まっているかを、離れた先行課題までたどる。
@@ -197,7 +220,8 @@ export function board(s: State): Board {
     if (!item) return i.status === "withdrawn" ? "取り下げ" : "まだ任されていません";
     const why = primary(item);
     const doing = item.procs.length ? `進行中（${item.procs.map((p) => p.text).join("・")}）` : "";
-    return why && (needsYou(why.kind) || !doing) ? why.label : doing;
+    if (doing && !(why && needsYou(why.kind))) return doing;
+    return why ? why.label + (why.kind === "depends" ? `（${why.text}）` : "") : "";
   };
   const link = (i: Issue, text: string): Link => ({ title: i.title, href: `#work/${i.requestId}`, text });
   for (const [id, item] of byIssue) {
@@ -205,16 +229,16 @@ export function board(s: State): Board {
     if (self?.status !== "todo") continue;
     const direct = pending(self);
     const seen = new Set([id]);
-    for (let next = direct; next.length; ) {
-      const found = next.filter((x, n) => !seen.has(x) && next.indexOf(x) === n).flatMap((x) => issues.get(x) || []);
-      for (const d of found) {
-        seen.add(d.id);
-        item.chain.push(link(d, near(d)));
-        if (!direct.includes(d.id)) item.beyond.push(d.title);
-        byIssue.get(d.id)?.affects.push(link(self, item.reasons.find((x) => x.kind === "depends")?.text || ""));
-      }
-      next = found.flatMap(pending);
-    }
+    const trace = (x: string) => {
+      const d = issues.get(x);
+      if (!d || seen.has(x)) return;
+      seen.add(x);
+      pending(d).forEach(trace); // 自分の先行課題を並べ終えてから、自分を並べる
+      item.chain.push(link(d, near(d)));
+      if (!direct.includes(x)) item.beyond.push(d.title);
+      byIssue.get(x)?.affects.push(link(self, item.reasons.find((r) => r.kind === "depends")?.text || ""));
+    };
+    direct.forEach(trace);
   }
 
   const first = (i: Item) => primary(i)?.kind || "none";
@@ -226,7 +250,7 @@ export function board(s: State): Board {
     const name = primary(i)?.label || "";
     tally.set(name, (tally.get(name) || 0) + 1);
   }
-  const busy = new Set([...s.issues.filter((i) => byIssue.has(i.id)).map((i) => i.requestId), ...s.activities.filter((r) => !r.endedAt && r.kind !== "consult").map((r) => r.requestId), ...s.decisions.filter((d) => d.status === "open").map((d) => d.requestId)]);
+  const busy = new Set([...s.issues.filter((i) => byIssue.has(i.id)).map((i) => i.requestId), ...s.activities.filter((r) => !r.endedAt && r.kind !== "consult").map((r) => r.requestId), ...open.map((d) => d.requestId), ...[...blocked].map((d) => d.requestId)]);
   return {
     items,
     running,
@@ -234,7 +258,7 @@ export function board(s: State): Board {
     held,
     slots: slotViews(s),
     counts: [...(running.length ? [`進行中 ${running.length} 件`] : []), ...[...tally].map(([k, n]) => `${k} ${n} 件`)],
-    proposals: s.decisions.filter((d) => d.status === "open" && d.kind === "proposal").length,
+    proposals: s.decisions.filter((d) => d.status === "open" && d.kind === "proposal" && !blocked.has(d)).length,
     unentrusted: s.requests.filter((r) => r.status === "considering").length,
     idle: s.requests.filter((r) => entrusted(r) && !busy.has(r.id)).length,
   };
