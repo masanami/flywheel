@@ -67,6 +67,9 @@ func (e *Engine) supervise(id string) error {
 			return store.Update(t, r)
 		case domain.AssessReuse:
 			basis := "提出版 " + short(last.Revision) + " が受入テストに合格し、別モデルのレビューで今回直す問題は残っていません"
+			if x := last.Accepted; x != nil {
+				basis = fmt.Sprintf("提出版 %s が受入テストに合格しました。別モデルのレビューの指摘 %d 件は直っておらず、利用者が残存リスクとして受け入れました", short(last.Revision), len(x.Risks))
+			}
 			if n, err := waitingFindings(t, id); err != nil {
 				return err
 			} else if n > 0 {
@@ -327,6 +330,11 @@ func suggest(t *store.Tx, v *view, next []nextOut) error {
 	var titles []string
 	for _, i := range issues {
 		titles = append(titles, titleKey(i.Title))
+		if i.Accepted != nil && v.run.Kind == domain.KindAssess { // 受け入れたリスクを、頼まれないまま直し始めない
+			for _, x := range i.Accepted.Risks {
+				titles = append(titles, titleKey(x.Title))
+			}
+		}
 	}
 	for _, d := range v.open {
 		if d.Proposal != nil {
@@ -524,6 +532,12 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 			continue
 		}
 		fmt.Fprintf(b, "- 課題 %s「%s」: %s、%d pt。%s\n", i.ID, i.Title, statusName(i.Status), i.Points, i.Wait)
+		if a := i.Accepted; a != nil {
+			fmt.Fprintf(b, "  - 利用者が残存リスクを受け入れて完了（判断 %s、版 %s）。直っていないが、直す課題は利用者が頼むまで始めない。%s\n", a.Decision, short(a.Revision), clip(a.Note, 1000))
+			for _, x := range a.Risks {
+				fmt.Fprintf(b, "    - 残存リスク「%s」: %s（条件: %s）\n", x.Title, clip(x.Impact, 600), clip(x.Condition, 600))
+			}
+		}
 		if i.RunID == "" {
 			continue
 		}

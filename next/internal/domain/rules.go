@@ -228,14 +228,23 @@ type CompletionFacts struct {
 // Missing は完了に足りないもの。空なら完了にしてよい。
 // 未実施・判定不能・対象違いは合格に数えない。
 func Missing(f CompletionFacts) []string {
+	out := missingProof(f)
+	if p := pausedBy(f.Settings, f.Request); p != "" {
+		out = append(out, p)
+	}
+	if e := Find(f.Evidence, f.Run, EvidenceReview); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
+		out = append(out, "レビューの指摘のうち、今回直すものの解消と、判断の残りの決着")
+	}
+	return out
+}
+
+// missingProof は、利用者がどう判断しても省けない条件のうち、足りないもの。
+func missingProof(f CompletionFacts) []string {
 	var out []string
 	add := func(s string) { out = append(out, s) }
 	r := f.Run
 	if f.Request.Delegation == nil || r.Delegation != f.Request.Delegation.Version || f.Request.Status == Declined {
 		add("いまの委譲と一致する実行")
-	}
-	if p := pausedBy(f.Settings, f.Request); p != "" {
-		add(p)
 	}
 	if !r.Active() || f.Issue.Status != Running || f.Issue.RunID != r.ID {
 		add("進行中の実行")
@@ -264,8 +273,6 @@ func Missing(f CompletionFacts) []string {
 		}
 		if HasCritical(e.Findings) {
 			add("重大な指摘の解消")
-		} else if !Judged(f.Evidence, r, *e) {
-			add("レビューの指摘のうち、今回直すものの解消と、判断の残りの決着")
 		}
 	}
 	if slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID }) {

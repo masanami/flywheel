@@ -25,6 +25,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         </div>
         <p className="sub">
           {time(d.endedAt)}
+          {d.revision ? `・対象の版 ${short(d.revision)}` : ""}
           {d.voidReason ? `・${d.voidReason}` : ""}
           {d.note ? `・補足: ${d.note}` : ""}
         </p>
@@ -52,7 +53,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
       )}
       <dl className="basis">
         <dt>{kept ? "根拠" : "推奨の根拠"}</dt>
-        <dd>{d.reason}</dd>
+        <dd className="pre">{d.reason}</dd>
         <dt>別の案が向く条件</dt>
         <dd>{d.alternative}</dd>
         <dt>影響</dt>

@@ -100,6 +100,8 @@ type Issue struct {
 	CreatedAt  int64    `json:"createdAt"`
 	StartedAt  int64    `json:"startedAt,omitempty"`
 	EndedAt    int64    `json:"endedAt,omitempty"`
+
+	Accepted *Acceptance `json:"accepted,omitempty"` // 残存リスクを受け入れて完了した記録。通常の完了では空
 }
 
 // 実行の種類。develop 以外は課題を持たないことがある。
@@ -144,6 +146,7 @@ type Run struct {
 	Guidance    []string       `json:"guidance,omitempty"` // 判断への回答に添えられた説明
 	Allowed     []string       `json:"allowed,omitempty"`  // 変更を認めた保護対象。AllowedIn の委譲でだけ効く
 	AllowedIn   int            `json:"allowedIn,omitempty"`
+	Accepted    *Acceptance    `json:"accepted,omitempty"` // 利用者が受け入れた残存リスク。同じ版・委譲・判断にだけ効く
 
 	Summary     string   `json:"summary"`
 	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと

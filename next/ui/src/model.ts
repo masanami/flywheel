@@ -25,6 +25,15 @@ export type Request = {
   assess: boolean;
   createdAt: number;
 };
+// 残存リスクを受け入れて完了した記録。
+export type Acceptance = {
+  decision: string;
+  revision: string;
+  risks: { id: string; title: string; where: string; condition: string; impact: string; now?: string; reason: string; by: string }[];
+  by: string;
+  note?: string;
+  at: number;
+};
 export type Issue = {
   id: string;
   requestId: string;
@@ -41,6 +50,7 @@ export type Issue = {
   revision: string;
   wait: string;
   merged: boolean;
+  accepted?: Acceptance;
 };
 export type UsageT = {
   tokens: number | null;
@@ -174,6 +184,7 @@ export type MethodStats = {
   mock: boolean;
   runs: number;
   done: number;
+  accepted: number; // 完了のうち、残存リスクを受け入れたもの
   ended: number;
   firstPass: number;
   handsOff: number;
@@ -191,6 +202,7 @@ export type Home = {
   headline: string;
   outlook: string;
   completed: string[];
+  accepted: number;
   remaining: { size: string; points: number; todo: number; running: number; done: number }[];
   left: number;
   todo: number;
