@@ -488,10 +488,16 @@ func TestHeldRetrospectIsAskedNotStarted(t *testing.T) {
 }
 
 // 追加の課題を任せていても、SV に頼んだ後で除外事項を加えたら、その答えからは始めずに尋ねる。照合でも確かめ直しでも同じ。
+// 保留した候補は、確かめ直しを始める前に除外事項を加えたときも尋ねる。
 func TestExclusionAddedWhileAsking(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{domain.KindAssess, domain.KindReconsider} {
-		t.Run(kind, func(t *testing.T) {
+	for _, when := range []string{"照合の間", "確かめ直しの前", "確かめ直しの間"} {
+		t.Run(when, func(t *testing.T) {
+			kind := domain.KindReconsider
+			if when == "照合の間" {
+				kind = domain.KindAssess
+			}
+			exclude := h{"action": "scope", "scope": "request", "exclusions": "「候補」は本人が採用するまで課題にしない"}
 			t.Parallel()
 			a, calls := harness(t, []h{}, []h{})
 			put := hooks(t, a)
@@ -503,7 +509,12 @@ func TestExclusionAddedWhileAsking(t *testing.T) {
 				a.do(h{"action": "proposals", "paused": true})
 				r = a.do(fix(h{"scope": "issue"}))
 				a.until("保留", func(s state) bool { return len(s.Proposals.Held) == 1 })
-				a.do(h{"action": "scope", "id": r.RequestID, "scope": "request"})
+				exclude["id"] = r.RequestID
+				if when == "確かめ直しの前" {
+					a.do(exclude)
+				} else {
+					a.do(h{"action": "scope", "id": r.RequestID, "scope": "request"})
+				}
 				put("hold", "")
 				a.do(h{"action": "proposals", "paused": false})
 			} else {
@@ -514,7 +525,9 @@ func TestExclusionAddedWhileAsking(t *testing.T) {
 				return len(s.activity(r.RequestID, kind)) == 1 && len(calls("other")) > 0 &&
 					(kind == domain.KindAssess || strings.Contains(calls("other")[len(calls("other"))-1].Prompt, "確かめ直す候補"))
 			})
-			a.do(h{"action": "scope", "id": r.RequestID, "exclusions": "「候補」は本人が採用するまで課題にしない"})
+			if exclude["id"] = r.RequestID; when != "確かめ直しの前" {
+				a.do(exclude)
+			}
 			must(t, os.Remove(filepath.Join(filepath.Dir(a.args[1]), "hold")))
 			a.until("提案", func(s state) bool { return len(s.auto()) == 1 })
 			time.Sleep(time.Second)

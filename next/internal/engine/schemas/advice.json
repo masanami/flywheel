@@ -64,6 +64,10 @@
       "type": "string",
       "description": "どの未達・未確認に効くか"
      },
+     "candidate": {
+      "type": "integer",
+      "description": "「確かめ直す候補」への答えなら、その番号。ほかの依頼では 0"
+     },
      "same": {
       "type": "string",
       "description": "記録にある後続候補と同じ仕事なら、その ID。無ければ空"

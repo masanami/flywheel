@@ -86,10 +86,11 @@ func (v *view) considers(title string) bool {
 	return slices.ContainsFunc(v.run.Considers, func(x string) bool { return titleKey(x) == titleKey(title) })
 }
 
-func heldText(hs []domain.HeldProposal) string {
+func heldText(v *view) string {
 	var b strings.Builder
-	for _, h := range hs {
-		fmt.Fprintf(&b, "- %s\n  - 内容: %s\n  - 確かめ方: %s\n  - 挙げた理由: %s\n  - 挙げたときの版: %s（%s）\n", h.Title, clip(h.Body, 3000), clip(h.Acceptance, 1500), clip(h.Why, 1500),
+	for _, h := range considered(v) {
+		n := slices.IndexFunc(v.run.Considers, func(x string) bool { return titleKey(x) == titleKey(h.Title) }) + 1
+		fmt.Fprintf(&b, "- 番号 %d: %s\n  - 内容: %s\n  - 確かめ方: %s\n  - 挙げた理由: %s\n  - 挙げたときの版: %s（%s）\n", n, h.Title, clip(h.Body, 3000), clip(h.Acceptance, 1500), clip(h.Why, 1500),
 			short(h.Revision), time.UnixMilli(h.At).Format("2006-01-02 15:04"))
 	}
 	return b.String()
@@ -126,48 +127,68 @@ func newerDone(t *store.Tx, v *view) (bool, error) {
 	return slices.ContainsFunc(issues, func(i domain.Issue) bool { return i.Status == domain.Done && i.EndedAt >= v.run.StartedAt }), err
 }
 
-// matchHeld は、確かめ直しの答えを、いまも保留中の候補 hs に題名で結び付ける。
+// unclear は、どの候補への答えかを決められないこと。
+const unclear = -2
+
+// candidate は、答えが Considers の何番目の候補を指すか。どの候補の番号も題名も無ければ -1。
+func (v *view) candidate(n nextOut) int {
+	named := slices.IndexFunc(v.run.Considers, func(x string) bool { return titleKey(x) == titleKey(n.Title) })
+	switch i := n.Candidate - 1; {
+	case n.Candidate == 0:
+		return named
+	case i < 0 || i >= len(v.run.Considers) || (named >= 0 && named != i): // 番号と題名が別の候補を指す
+		return unclear
+	default:
+		return i
+	}
+}
+
+// matchHeld は、確かめ直しの答えを、いまも保留中の候補 hs に番号と題名で結び付ける。
 // 確かめ直す間に保留から外れた候補（頼まれて提案した、見送ったなど）への答えは使わない。新しい案も足さない。
-// 題名を変えた答えは、答えの無い候補の代わりとみなす。外れた候補の言い換えかもしれないときは ok を false にする。
-// 題名が、今回は確かめていない保留中の候補や、ほかの答えと重なるものは、別の候補の内容かもしれないので使わない。
-// そのとき答えの無かった候補は、要らないと答えたのか分からないので、keep として保留に残す。
-func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut, keep []domain.HeldProposal, ok bool) {
-	rest, asked := slices.Clone(hs), slices.Clone(v.run.Considers)
-	var renamed []nextOut
-	mixed := false // 使えない題名の答えがある
+// 題名や番号がほかの答えと重なるもの、今回は確かめていない保留中の候補の題名のものは、別の候補の内容かもしれないので使わない。
+// 使えない答えがあれば、答えの無かった候補は、要らないと答えたのか分からないので、keep として保留に残す。
+func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut, keep []domain.HeldProposal) {
+	titles, answers := map[string]int{}, map[int]int{}
 	for _, n := range next {
-		k := titleKey(n.Title)
-		if i := slices.IndexFunc(asked, func(x string) bool { return titleKey(x) == k }); i >= 0 {
-			asked = slices.Delete(asked, i, i+1)
-			if i := slices.IndexFunc(rest, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }); i >= 0 {
-				h := rest[i]
-				n.held, rest = &h, slices.Delete(rest, i, i+1)
-				out = append(out, n)
-			}
-		} else if k == "" || v.considers(n.Title) || slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }) {
-			mixed = true
-		} else {
+		titles[titleKey(n.Title)]++
+		answers[v.candidate(n)]++
+	}
+	rest, doubt := slices.Clone(hs), false
+	var renamed []nextOut // 番号が無く、題名も候補と違う答え
+	for _, n := range next {
+		k, c := titleKey(n.Title), v.candidate(n)
+		other := !v.considers(n.Title) && slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k })
+		if k == "" || titles[k] > 1 || other || c == unclear || (c >= 0 && answers[c] > 1) {
+			doubt = true
+			continue
+		}
+		if c < 0 {
 			renamed = append(renamed, n)
+			continue
 		}
-	}
-	if len(renamed) > 0 && len(hs) < len(v.run.Considers) {
-		return nil, nil, false
-	}
-	if slices.ContainsFunc(rest, func(h domain.HeldProposal) bool { return !domain.Addable(h.Kind) }) {
-		for i := range out { // 答えの無い振り返りの案が、ほかの候補の題名で書かれているかもしれない
-			out[i].held.Kind = ""
+		i := slices.IndexFunc(rest, func(h domain.HeldProposal) bool { return titleKey(h.Title) == titleKey(v.run.Considers[c]) })
+		if i < 0 { // もう保留から外れた候補。題名だけでは、残っている候補の言い換えかもしれない
+			doubt = doubt || n.Candidate == 0
+			continue
 		}
-	}
-	if mixed {
-		return out, rest, true
-	}
-	for i, n := range renamed[:min(len(renamed), len(rest))] {
 		h := rest[i]
-		h.Kind = "" // どの候補のことか確かではないので、聞かずに加えることはしない
-		n.held = &h
+		n.held, rest = &h, slices.Delete(rest, i, i+1)
 		out = append(out, n)
 	}
-	return out, nil, true
+	if len(renamed) > 0 {
+		if doubt || len(hs) < len(v.run.Considers) || len(renamed) != len(rest) {
+			doubt = true
+		} else { // 答えの無い候補と数が合うので、その言い換えとみなす
+			for i := range renamed {
+				renamed[i].held = &rest[i]
+			}
+			return append(out, renamed...), nil
+		}
+	}
+	if doubt {
+		keep = rest
+	}
+	return out, keep
 }
 
 // release は、確かめ直した候補を保留から外す。
@@ -177,7 +198,7 @@ func release(t *store.Tx, v *view) error {
 	return store.Update(t, &v.req)
 }
 
-// putBack は、答えを決められなかった候補を、元の内容と出どころのまま保留に戻す。1 件も進まなかったら、続けては試さない。
+// putBack は、答えを決められなかった候補を、元の内容のまま保留に戻す。1 件も進まなかったら、続けては試さない。
 func putBack(t *store.Tx, v *view, keep []domain.HeldProposal, moved bool) error {
 	if len(keep) == 0 {
 		return nil
@@ -201,13 +222,15 @@ func noteDropped(t *store.Tx, v *view, hs []domain.HeldProposal, next []nextOut)
 	}
 	for _, x := range hs {
 		title := x.Title
-		k := titleKey(title)
+		keys := []string{titleKey(title)}
 		if i := slices.IndexFunc(next, func(n nextOut) bool { return n.held.Title == title }); i >= 0 {
-			k = titleKey(next[i].Title) // 題名を変えて出したもの
+			keys = append(keys, titleKey(next[i].Title)) // 題名を変えて出したもの
 		}
-		if slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }) ||
-			slices.ContainsFunc(open, func(d domain.Decision) bool { return d.Proposal != nil && titleKey(d.Proposal.Title) == k }) ||
-			slices.ContainsFunc(issues, func(i domain.Issue) bool { return titleKey(i.Title) == k }) {
+		if slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return slices.Contains(keys, titleKey(h.Title)) }) ||
+			slices.ContainsFunc(open, func(d domain.Decision) bool {
+				return d.Proposal != nil && slices.Contains(keys, titleKey(d.Proposal.Title))
+			}) ||
+			slices.ContainsFunc(issues, func(i domain.Issue) bool { return slices.Contains(keys, titleKey(i.Title)) }) {
 			continue
 		}
 		if err := t.Emit(domain.Event{Kind: "proposal.dropped", Actor: "sv", RequestID: v.req.ID, RunID: v.run.ID, Text: title}); err != nil {

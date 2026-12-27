@@ -116,11 +116,16 @@ func (b *table) begin(kind string) string {
 	return id
 }
 
+// answer は、SV の答えを記録に反映する。「2:題名」は、候補の番号を添えた答え。
 func (b *table) answer(run string, titles ...string) {
 	b.Helper()
 	next := []map[string]any{}
 	for _, x := range titles {
-		next = append(next, map[string]any{"title": x, "body": x + "の内容", "size": "S", "why": "残る", "standing": "needed"})
+		n := 0
+		if no, title, ok := strings.Cut(x, ":"); ok {
+			x, n = title, int(no[0]-'0')
+		}
+		next = append(next, map[string]any{"title": x, "candidate": n, "body": x + "の内容", "size": "S", "why": "残る", "standing": "needed"})
 	}
 	raw, err := json.Marshal(map[string]any{"summary": "", "conditions": []any{}, "next": next})
 	if err != nil {
@@ -211,27 +216,28 @@ func TestRetrospectProposalIsAlwaysAsked(t *testing.T) {
 	b.expect("", "A", "", "")
 }
 
-// 照合から挙がった案は、確かめ直しでも、任せた範囲の追加として扱う。照合からの新しい案は、これまでどおり加わる。
-func TestAssessedProposalMayBeAdded(t *testing.T) {
-	b := newTable(t, domain.ScopeIssue)
-	b.pause(true)
-	b.advise(domain.KindAssess, "A")
-	b.write(func(t *store.Tx) error {
-		r, err := store.Get[domain.Request](t, b.req)
-		if err != nil {
-			return err
-		}
-		r.Delegation.Scope = domain.ScopeRequest // 後から、追加の課題も任せた
-		return store.Update(t, r)
-	})
-	b.pause(false)
-	b.advise(domain.KindReconsider, "A")
-	b.expect("A", "", "", "")
-
-	b = newTable(t, domain.ScopeRequest)
+// 照合からの新しい案は、これまでどおり 1 回 3 件まで聞かずに加わる。
+// 一度保留した案は、後から追加の課題も任せても、確かめ直しでも照合がもう一度挙げても、尋ねるまで始めない。
+func TestHeldProposalIsNeverAdded(t *testing.T) {
+	b := newTable(t, domain.ScopeRequest)
 	b.pause(true)
 	b.advise(domain.KindAssess, "B", "C", "D", "E")
 	b.expect("B,C,D", "", "", "")
+
+	for _, again := range []string{domain.KindReconsider, domain.KindAssess} {
+		for _, scope := range []string{
+			`{"action":"scope","scope":"request"}`,
+			`{"action":"scope","scope":"request","exclusions":"A は本人の採用まで課題にしない"}`, // 確かめ直しの前に除く
+		} {
+			b = newTable(t, domain.ScopeIssue)
+			b.pause(true)
+			b.advise(domain.KindAssess, "A")
+			b.scope(scope)
+			b.pause(false)
+			b.advise(again, "A")
+			b.expect("", "A", "", "")
+		}
+	}
 }
 
 // 確かめ直しの間に、頼まれた提案として一部が保留から外れても、残りの候補を失わず、見送った案を始めない。
@@ -271,120 +277,100 @@ func TestRejectedProposalIsNotAdded(t *testing.T) {
 	b.expect("B", "", "", "")
 }
 
-// 題名を変えて答えたとき、候補が変わっていなければ尋ねる。候補が変わっていて、どれのことか分からなければ、使わずに確かめ直す。
-func TestReconsiderRenamed(t *testing.T) {
+// AI に頼んだ後で委譲が変わったら、照合の答えからは課題を始めずに尋ねる。
+func TestScopeChangedWhileAsking(t *testing.T) {
+	b := newTable(t, domain.ScopeRequest)
+	run := b.begin(domain.KindAssess)
+	b.scope(`{"action":"scope","exclusions":"A は本人が採用するまで課題にしない"}`)
+	b.answer(run, "A")
+	b.expect("", "A", "", "")
+}
+
+// 確かめ直しの答えは、番号と題名で候補に結び付ける。どの候補への答えか決められないものは使わず、候補を元の内容のまま残す。
+func TestMatchHeld(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		held                string // 確かめ直す候補。4 件目からは対象外
+		leaves              string // 答えの前に、頼まれた提案として出て、見送られる候補
+		answers             string
+		open, keep, dropped string
+		wait                bool // 1 件も進まないので、間を空ける
+	}{
+		{"そのまま", "A,B", "", "A,B", "A,B", "", "", false},
+		{"番号つき", "A,B", "", "2:B,1:A", "A,B", "", "", false},
+		{"要らないものを書かない", "A,B", "", "B", "B", "", "A", false},
+		{"新しい案は足さない", "A,B", "", "A,B,新しい案", "A,B", "", "", false},
+		{"言い換え", "A,B", "", "A の別名,B", "A の別名,B", "", "", false},
+		{"番号つきの言い換え", "A,B", "", "2:X", "X", "", "A", false},
+		{"言い換えと新しい案", "A", "", "X,Y", "", "A", "", true},
+		{"言い換えが足りない", "A,B", "", "X", "", "A,B", "", true},
+		{"同じ新しい題名", "A,B", "", "X,X", "", "A,B", "", true},
+		{"番号つきの同じ新しい題名", "A,B", "", "1:X,2:X", "", "A,B", "", true},
+		{"候補の題名が重なる", "A,B,D", "", "D,B,D", "B", "A,D", "", false},
+		{"同じ番号", "A,B", "", "1:X,1:Y", "", "A,B", "", true},
+		{"片方の番号の取り違え", "A,B", "", "1:A,1:B", "A", "B", "", false},
+		{"番号と題名で同じ候補", "A,B", "", "1:X,A", "", "A,B", "", true},
+		{"番号と題名の食い違い", "A,B", "", "1:B", "", "A,B", "", true},
+		{"無い番号", "A,B", "", "3:A,2:B", "B", "A", "", false},
+		{"対象外の候補の題名", "A,B,C,D", "", "D,B,C", "B,C", "A,D", "", false},
+		{"対象外の候補の題名だけ", "A,B,C,D", "", "1:D", "", "A,B,C,D", "", true},
+		{"空の題名", "A,B", "", "1:,B", "B", "A", "", false},
+		{"外れた候補", "A,D", "A", "A,D", "D", "", "", false},
+		{"外れた候補の内容が、残りの題名で重なる", "A,D", "A", "D,D", "", "D", "", false},
+		{"外れた候補の題名だけ", "A,D", "A", "A", "", "D", "", false},
+		{"外れた候補の番号つきの答えだけ", "A,D", "A", "1:A", "", "", "D", false},
+		{"外れた候補の言い換え", "A,D", "A", "X,D", "D", "", "", false},
+		{"外れた候補かもしれない言い換え", "A,D", "A", "X", "", "D", "", false},
+		{"見送った題名への言い換え", "A,B,D", "A", "2:A,3:D", "D", "B", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newTable(t, domain.ScopeIssue)
+			b.pause(true)
+			held := strings.Split(c.held, ",")
+			b.advise(domain.KindRetrospect, held[:min(len(held), 3)]...)
+			if len(held) > 3 {
+				b.advise(domain.KindAssess, held[3:]...)
+				b.write(func(t *store.Tx) error {
+					r, err := store.Get[domain.Request](t, b.req)
+					if err != nil {
+						return err
+					}
+					r.Held[3].Need = "low"
+					return store.Update(t, r)
+				})
+			}
+			b.scope(`{"action":"scope","scope":"request"}`)
+			before := b.request().Held
+			b.pause(false)
+			run := b.begin(domain.KindReconsider)
+			if c.leaves != "" {
+				b.advise(domain.KindPropose, c.leaves)
+				b.reject(c.leaves)
+			}
+			b.answer(run, strings.Split(c.answers, ",")...)
+			b.expect("", c.open, c.keep, c.dropped)
+			r := b.request()
+			for _, h := range r.Held {
+				if !slices.Contains(before, h) {
+					t.Errorf("元のまま残っていない: %+v", h)
+				}
+			}
+			if (r.HeldUntil > 0) != c.wait {
+				t.Errorf("次に試す時刻 = %d", r.HeldUntil)
+			}
+		})
+	}
+}
+
+// 言い換えた題名が、すでにある課題や尋ねている提案と重なったら、黙って捨てず、元の候補を残す。
+func TestRenamedToExistingWork(t *testing.T) {
 	b := newTable(t, domain.ScopeIssue)
+	b.advise(domain.KindPropose, "X")
 	b.pause(true)
 	b.advise(domain.KindAssess, "A", "B")
 	b.pause(false)
-	run := b.begin(domain.KindReconsider)
-	b.advise(domain.KindPropose, "A")
-	b.reject("A")
-	b.answer(run, "A の別名", "B")
-	b.expect("", "", "B", "")
-	b.advise(domain.KindReconsider, "B の別名", "頼んでいない案")
-	b.expect("", "B の別名", "", "") // 新しい案は足さない
-}
-
-// AI に頼んだ後で委譲が変わったら、照合でも確かめ直しでも、その答えからは課題を始めずに尋ねる。
-// 空きが無くて保留に戻しても、始めてよい案には戻らない。
-func TestScopeChangedWhileAsking(t *testing.T) {
-	exclude := func(b *table) {
-		b.scope(`{"action":"scope","scope":"request","exclusions":"A は本人が採用するまで課題にしない"}`)
-	}
-	b := newTable(t, domain.ScopeRequest)
-	run := b.begin(domain.KindAssess)
-	exclude(b)
-	b.answer(run, "A")
-	b.expect("", "A", "", "")
-
-	for _, paused := range []bool{false, true} {
-		b = newTable(t, domain.ScopeIssue)
-		b.pause(true)
-		b.advise(domain.KindAssess, "A")
-		b.scope(`{"action":"scope","scope":"request"}`)
-		b.pause(false)
-		run = b.begin(domain.KindReconsider)
-		exclude(b)
-		if paused {
-			b.pause(true)
-			b.answer(run, "A")
-			b.expect("", "", "A", "")
-			b.pause(false)
-			run = b.begin(domain.KindReconsider)
-		}
-		b.answer(run, "A")
-		b.expect("", "A", "", "")
-	}
-}
-
-// 確かめ直しの答えの題名が、ほかの保留中の候補や別の答えと重なったら、その答えは使わない。
-// 振り返りの案を照合の案として始めず、どちらの候補も元の内容と出どころのまま残す。
-func TestReconsiderRenamedToAnother(t *testing.T) {
-	mixed := func(low bool, retro ...string) *table {
-		b := newTable(t, domain.ScopeIssue)
-		b.pause(true)
-		b.advise(domain.KindAssess, "D")
-		b.advise(domain.KindRetrospect, retro...)
-		b.write(func(t *store.Tx) error {
-			r, err := store.Get[domain.Request](t, b.req)
-			if err != nil {
-				return err
-			}
-			if low {
-				r.Held[0].Need = "low"
-			}
-			return store.Update(t, r)
-		})
-		b.scope(`{"action":"scope","scope":"request"}`)
-		b.pause(false)
-		return b
-	}
-	same := func(b *table, title, from string) {
-		t.Helper()
-		for _, h := range b.request().Held {
-			if h.Title == title && h.Kind == from && h.Body == title+"の内容" {
-				return
-			}
-		}
-		t.Errorf("%s が元のまま残っていない: %+v", title, b.request().Held)
-	}
-
-	b := mixed(true, "A", "B", "C")
-	b.answer(b.begin(domain.KindReconsider), "D", "B", "C") // A を、対象外の D の題名で答えた
-	b.expect("", "B,C", "A,D", "")
-	same(b, "A", domain.KindRetrospect)
-	same(b, "D", domain.KindAssess)
-	b.advise(domain.KindReconsider, "A", "D") // 次は両方を確かめ、出どころのとおりに扱う
-	b.expect("D", "A,B,C", "", "")
-
-	b = mixed(true, "A", "B", "C")
-	b.answer(b.begin(domain.KindReconsider), "D") // 使える答えが無ければ、間を置く
-	b.expect("", "", "A,B,C,D", "")
-	if b.request().HeldUntil == 0 {
-		t.Error("続けて確かめ直す")
-	}
-
-	b = mixed(false, "A")
-	b.answer(b.begin(domain.KindReconsider), "D", "D") // 同じ回の中で題名が重なった
-	b.expect("", "D", "A", "")
-	same(b, "A", domain.KindRetrospect)
-
-	b = mixed(false, "A")
-	b.advise(domain.KindReconsider, "D") // A が要らないのか、D の題名で書いたのか分からない
-	b.expect("", "D", "", "A")
-}
-
-// 照合から挙がった候補でも、振り返りが内容を書き直したら尋ねる。
-func TestRetrospectRewritesHeld(t *testing.T) {
-	b := newTable(t, domain.ScopeIssue)
-	b.pause(true)
-	b.advise(domain.KindAssess, "A")
-	b.advise(domain.KindRetrospect, "A")
-	b.scope(`{"action":"scope","scope":"request"}`)
-	b.pause(false)
-	b.advise(domain.KindReconsider, "A")
-	b.expect("", "A", "", "")
+	b.advise(domain.KindReconsider, "1:X", "2:B")
+	b.expect("", "B,X", "A", "")
 }
 
 // 出荷検証は、ほかの課題の記録がどれだけ長くても、対象の版と結果が残る。課題も、どの版で終わったかは全部残る。

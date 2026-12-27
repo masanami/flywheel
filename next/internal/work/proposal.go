@@ -60,9 +60,17 @@ func Propose(t *store.Tx, r domain.Request, run domain.Run, p domain.Proposal, o
 	if p.Standing != domain.StandingNeeded { // 要ると確かめていないものを、勧めない
 		recommend, reason = "", "いまも必要かを確かめられていないため、SV の推奨はありません。"
 	}
+	s, err := t.Settings()
+	if err != nil {
+		return nil, err
+	}
+	waits := "いま任されている範囲には含まれないため、始めずに待っています。"
+	if domain.MayAdd(s, r) { // 追加の課題も任されているが、保留を経た案や振り返りの案などは尋ねる
+		waits = "SV の判断だけでは始めない案のため、始めずに待っています。"
+	}
 	return Ask(t, domain.Decision{Kind: domain.AskProposal, RequestID: r.ID, RunID: run.ID, Delegation: version, Proposal: &p, Origin: origin, Revision: run.Base,
 		Question:    fmt.Sprintf("次の課題「%s」を始めますか？", p.Title),
-		Why:         p.Why + "\nいま任されている範囲には含まれないため、始めずに待っています。",
+		Why:         p.Why + "\n" + waits,
 		Recommend:   recommend,
 		Reason:      cmp.Or(p.Reason, reason),
 		Alternative: "いまの成果で十分なら、見送って要求をそのまま残すか、達成にできます。",
@@ -73,7 +81,7 @@ func Propose(t *store.Tx, r domain.Request, run domain.Run, p domain.Proposal, o
 
 // Offer は自動提案を 1 件扱う。空きがあれば尋ね、休止中・上限・先に尋ねる候補があるときは r に保留する。r は保存まで行う。
 // 数えることと尋ねることを同じトランザクションで行うので、完了が重なっても上限を超えない。
-// h には、案と、最初に挙げた実行の種類と時刻を入れて渡す。
+// h には、案と、最初に挙げた時刻を入れて渡す。
 // first は、先に尋ねる候補があっても空きを使う（確かめ直した候補のうち 1 件は必ず進め、同じ確認を繰り返さない）。
 func Offer(t *store.Tx, r *domain.Request, run domain.Run, h domain.HeldProposal, first bool) (*domain.Decision, error) {
 	room, err := Room(t)

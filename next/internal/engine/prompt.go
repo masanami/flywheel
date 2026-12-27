@@ -296,7 +296,7 @@ var adviseTasks = map[string]string{
 - 採るかどうかは利用者が決めます。conditions には現在の判定を書いてください。` + beforeProposing,
 	domain.KindReconsider: `前に挙げたまま利用者に尋ねていない提案の候補（「確かめ直す候補」）が、いまも要るかを確かめ直してください。
 - いまの作業ディレクトリは、元の枝の現在の版に、この要求の未反映の成果を合わせたものです。候補を挙げた後の変更と記録に照らしてください。
-- まだ要るものだけを、必要性の高い順に next に書いてください。題名は変えず、内容はいまの状態に合わせて直します。新しい案は足さないでください。
+- まだ要るものだけを、必要性の高い順に next に書いてください。candidate に候補の番号を書き、題名は変えず、内容はいまの状態に合わせて直します。1 つの候補への答えは 1 件にし、候補をまとめたり、新しい案を足したりしないでください。
 - 要らなくなったものは next に書かないか、standing に理由を選び、summary に何で解決したかを書いてください。conditions は空で構いません。` + beforeProposing,
 	domain.KindRetrospect: `この仕事を、後から学べる形で振り返り、summary に Markdown で書いてください。
 - 誰が何を決めたか、選ばなかった案、期待したことと実際に観測した結果、次に似た仕事を任せるときに役立つことを扱ってください。
@@ -314,7 +314,7 @@ func advisePrompt(v *view, m material, refs []place) string {
 	s.add("今回すること", adviseTasks[v.run.Kind])
 	s.add("記録", m.text())
 	if hs := considered(v); len(hs) > 0 {
-		s.add("確かめ直す候補", heldText(hs))
+		s.add("確かめ直す候補", heldText(v))
 	}
 	s.add("参照資料", references(refs))
 	where := "いまの作業ディレクトリ（版 " + v.run.Base + "、読むだけ）"

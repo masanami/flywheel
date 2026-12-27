@@ -83,17 +83,13 @@ func (p Proposal) Unneeded() bool {
 }
 
 // HeldProposal は、休止か上限のために尋ねなかった自動提案。そのままでは出さず、空きができたときに現在の版で確かめ直す。
+// 確かめ直した後も、任せた範囲の追加とはみなさず、いつも尋ねる。
 type HeldProposal struct {
 	Proposal
-	Kind     string `json:"from,omitempty"` // 最初に挙げた実行の種類。確かめ直しても引き継ぐ
 	RunID    string `json:"runId"`
 	Revision string `json:"revision"` // 挙げたときに見ていた版
 	At       int64  `json:"at"`
 }
-
-// Addable は、挙げた実行の種類から、任せた範囲の追加の課題にしてよい案か。
-// 照合から挙がった案だけが当たる。振り返りや、出どころの分からない案は、いつも尋ねる。
-func Addable(from string) bool { return from == KindAssess }
 
 func need(p Proposal) int {
 	switch p.Need {
