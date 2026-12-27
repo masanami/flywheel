@@ -197,7 +197,11 @@ func (e *Engine) judge(ctx context.Context, v *view, review domain.Evidence) err
 				from = "独立レビューと追加検証の指摘"
 			}
 			f.Confirm(c.Touches) // SV が認めた害は、想定ではなく確かめた害として伝える
-			fmt.Fprintf(&fix, "\n- %s  - 今回直す理由: %s\n", report(f), strings.TrimSpace(c.Reason+" "+c.Why))
+			why := c.Reason
+			if c.Why != "" { // SV が今回直すと答えたのではないので、規則による理由と分ける
+				why = c.Why + "（Flywheel の規則）\n  - SV の見解: " + svView(c)
+			}
+			fmt.Fprintf(&fix, "\n- %s  - 今回直す理由: %s\n", report(f), why)
 		}
 	}
 	if n > 0 {
@@ -265,11 +269,21 @@ func judgeEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
 		return nil, err
 	}
 	for i := range out.Calls {
-		out.Calls[i].By = "sv"
+		out.Calls[i].By, out.Calls[i].Rule = "sv", v.method.Judge // 実行を始めたときの方針
 	}
 	calls, verdict := domain.Judge(fs, out.Calls)
 	return &domain.Evidence{RunID: v.run.ID, AttemptID: a.ID, Kind: domain.EvidenceJudge, Revision: a.Revision, RefsKey: domain.RefsKey(v.run.Refs), Delegation: a.Delegation,
 		Model: a.ModelActual, SessionID: a.SessionID, About: a.About, Verdict: verdict, Summary: out.Summary, Calls: calls}, nil
+}
+
+// svView は、規則を当てる前の SV の答え。SV が認めた害は、理由に書かれていなくても、すべて示す。
+func svView(c domain.Call) string {
+	view := map[string]string{domain.ActNow: "今回直す", domain.ActLater: "後で直す", domain.ActNone: "対応しない"}[c.Action]
+	view = cmp.Or(view, "決められない") + "。"
+	if admitted, _ := (domain.Finding{Touches: c.Touches}).Harms(); admitted != "" {
+		view += "SV が認めた害: " + admitted + "。"
+	}
+	return view + c.Reason
 }
 
 // askFinding は、SV だけでは決められない指摘を 1 件ずつ利用者に確かめる。
@@ -282,10 +296,10 @@ func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c doma
 		_, err := work.Ask(t, domain.Decision{Kind: domain.AskFinding, RequestID: v.req.ID, IssueID: v.issue.ID, RunID: v.run.ID, Role: domain.RoleJudge,
 			Delegation: v.req.Delegation.Version, Revision: v.run.Revision, Evidence: j.ID, Finding: f.ID,
 			Question:    fmt.Sprintf("%s「%s」を、今回直しますか？", map[bool]string{true: "レビューの指摘", false: "追加検証の指摘"}[f.Probe == ""], f.Title),
-			Why:         c.Why + "。課題を完了にする前に決める必要があります。\n\n" + clip(report(f), 6000) + "\nSV の見方: " + clip(c.Reason, 2000),
-			Recommend:   "approve",
-			Reason:      "受入条件、権限、情報、データに関わる問題や、確かめられない問題は、SV の判断だけで先送りしません。",
-			Alternative: "指摘の条件が実際には起きない、または影響を受け入れられると分かっているなら、後で直す方が早く完了します。",
+			Why:         "課題を完了にする前に決める必要があります。\n\nFlywheel の規則: " + c.Why + "。\nSV の見解: " + clip(svView(c), 2000) + "\n\n報告された事実:\n" + clip(report(f), 6000),
+			Recommend:   "", // 規則で止めたことを、SV の勧めに見せない
+			Reason:      "どれを選ぶかの推奨はありません。" + domain.Held(c.Rule) + "に関わる問題と、直ったかなどを確かめられない問題は、Flywheel の規則により、SV の見解だけでは先送りせず、利用者が決めます。",
+			Alternative: "条件が起きうるか、影響が大きいか分からないなら、今回直す方が向いています。条件が実際には起きない、または影響を受け入れられると分かっているなら、後で直す方が早く完了します。",
 			Impact:      cmp.Or(c.Remaining, f.Impact),
 			Options: []domain.Option{{ID: "approve", Label: "今回直す", Effect: "指摘と根拠を開発担当に返します。直した版は、あらためて検証します。"},
 				{ID: "later", Label: "後で直す", Effect: "後続候補に残し、この指摘では完了を止めません。"},
@@ -402,16 +416,22 @@ func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 				goal = "次の条件で追加検証を実施し、結果を確かめられる: "
 			}
 		}
+		breach := ""
+		for _, b := range v.issue.Breaches {
+			if b.ID == f.ID {
+				breach = breachNote(b)
+			}
+		}
 		d, err := work.KeepFinding(t, c.Same, domain.Decision{Kind: domain.AskProposal, RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Delegation: r.Delegation, Revision: r.Revision,
 			Evidence: j.ID, Finding: f.ID, FindingKey: domain.FindingKey(f),
 			Question:    fmt.Sprintf(ask, f.Title),
-			Why:         "課題「" + v.issue.Title + "」の提出版 " + short(r.Revision) + " に残っています。\n後で直すと決めた理由: " + c.Reason,
+			Why:         "課題「" + v.issue.Title + "」の提出版 " + short(r.Revision) + " に残っています。\n" + breach + "後で直すと決めた理由: " + c.Reason,
 			Recommend:   "approve",
 			Reason:      reason,
 			Alternative: "残る影響を受け入れられるなら、見送って記録だけを残せます。急がなければ、このまま置いておけます。",
 			Impact:      "残る影響: " + cmp.Or(c.Remaining, f.Impact) + "\n規模の目安は " + size + "（" + fmt.Sprint(domain.Points(size)) + " pt）。始めると AI の使用量が発生します。",
 			Proposal: &domain.Proposal{Title: f.Title, Size: size, Why: c.Reason,
-				Body:       from + "（対象の版 " + short(r.Revision) + "）。\n\n" + report(f) + "  - 後で直すと決めた理由: " + c.Reason,
+				Body:       from + "（対象の版 " + short(r.Revision) + "）。\n" + breach + "\n" + report(f) + "  - 後で直すと決めた理由: " + c.Reason,
 				Acceptance: goal + f.Condition},
 			Options: []domain.Option{{ID: "approve", Label: "採用して始める", Effect: "課題に加えて、すぐに着手します。元の課題の成果の上で直します。"},
 				{ID: "reject", Label: "見送る", Effect: "始めません。指摘と理由は記録に残ります。"}}})
@@ -423,6 +443,17 @@ func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 		}
 	}
 	return out, nil
+}
+
+// breachNote は、受入条件の違反の報告を残したことと、違反かどうかの見解の説明。
+func breachNote(b domain.Breach) string {
+	who := "独立レビューが受入条件の違反と報告し、SV も認めています"
+	if !b.Admitted {
+		who = "独立レビューは受入条件の違反と報告し、SV は違反と認めていません"
+	} else if !b.Reported {
+		who = "独立レビューは受入条件の違反と報告していませんが、SV が違反と認めています"
+	}
+	return who + "。課題は、この報告を残したまま完了しています。\n"
 }
 
 // retried は、その証拠の後で、もう一度任せると利用者が決めたか。

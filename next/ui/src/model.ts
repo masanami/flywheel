@@ -34,6 +34,7 @@ export type Acceptance = {
   note?: string;
   at: number;
 };
+export type Breach = { id: string; title: string; condition: string; remaining: string; reported: boolean; admitted: boolean; outcome: string; reason: string; by: string; revision: string; judge: string };
 export type Issue = {
   id: string;
   requestId: string;
@@ -52,6 +53,7 @@ export type Issue = {
   waitKind?: string; // setup なら、設定を直すまで着手できない
   merged: boolean;
   accepted?: Acceptance;
+  breaches?: Breach[]; // 受入条件の違反の報告を残して完了した記録
 };
 export type UsageT = {
   tokens: number | null;
@@ -318,7 +320,7 @@ export type RunDetail = {
     probes?: Probe[]; // 選んだ追加検証か、動かした 1 件
     findings?: Finding[]; // この版に残る指摘
     checks?: { id: string; title?: string; state: string; basis: string }[]; // 前の版の指摘を確かめた結果
-    calls?: { id: string; title: string; reason: string; remaining?: string; by: string; outcome: string; why?: string }[]; // 指摘への対応の判断
+    calls?: { id: string; title: string; reason: string; remaining?: string; by: string; action?: string; touches?: string[]; outcome: string; why?: string }[]; // 指摘への対応の判断
     model?: string;
     unconfined?: boolean;
     at: number;

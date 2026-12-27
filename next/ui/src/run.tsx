@@ -175,7 +175,12 @@ export function RunView({ run, title }: { run: Run; title: string }) {
                     {c.by === "user" ? "" : "SV の理由: "}
                     {c.reason}
                   </span>
-                  {c.why && <span>{c.why}</span>}
+                  {c.by !== "user" && !!c.touches?.length && <span className="pre">SV が認めた害: {c.touches.map(label).join("、")}</span>}
+                  {c.why && (
+                    <span className="pre">
+                      Flywheel の規則で「{label(c.outcome)}」にした理由: {c.why}
+                    </span>
+                  )}
                   {c.outcome !== "now" && c.remaining && <span className="pre">残る影響: {c.remaining}</span>}
                 </div>
               ))}

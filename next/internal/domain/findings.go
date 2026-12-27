@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -9,9 +10,14 @@ import (
 
 // 独立レビューは見つけた事実を報告し、今回直すかは SV が決める。ここには、その判断をどこまで受け入れるかの規則を置く。
 
-// JudgeBySV は、レビューの指摘への対応を SV が決める方針。開発方法の版に含めて固定する。
-// 空の版（この方針より前に始まった実行）は、レビュー担当の重大判定で差し戻す。
-const JudgeBySV = "sv-1"
+// レビューの指摘への対応を SV が決める方針。開発方法の版に含めて固定し、判断の 1 件ごとに Call.Rule として残す。
+// 始まっている実行は、始めたときの方針のまま終わる。空の版（この方針より前に始まった実行）は、レビュー担当の重大判定で差し戻す。
+const (
+	// JudgeBySV は、いまの方針。独立レビューの指摘のうち受入条件に関わるものも、SV が今回直すかを決める。
+	JudgeBySV = "sv-2"
+	// JudgeStrict は、前の方針。受入条件の不成立も、権限・情報・データの害と同じく、SV だけでは先送りできない。
+	JudgeStrict = "sv-1"
+)
 
 // 指摘が起こすと確かめた害。重大度ではなく、先送りしてよいかを照合するための事実。
 const (
@@ -55,19 +61,26 @@ type Call struct {
 	Same      string   `json:"same,omitempty"` // 同じ問題をすでに残した後続候補か、先に挙がった指摘
 	By        string   `json:"by"`             // sv|user
 	Outcome   string   `json:"outcome"`        // 規則を当てた後の対応
-	Why       string   `json:"why,omitempty"`  // Action のとおりにしなかった理由
+	Why       string   `json:"why,omitempty"`  // Action のとおりにしなかった、Flywheel の規則による理由。SV の見解ではない
+	Rule      string   `json:"rule,omitempty"` // 当てた規則（方針の版）。空なら JudgeStrict
 }
 
 // Settle は、判断に規則を当てる。害のある問題を、SV の先送りだけでは残せない。
 //
 //   - SV も害を認めたなら、今回直す。
 //   - レビューが確かめた害を SV が認めないか、前の問題の解消を確かめられないなら、利用者が決める。
+//
+// JudgeBySV では、独立レビューの指摘が受入条件を満たさないことは、この害に数えない。SV が認めていてもいなくても、SV の答えに従う。
+// ほかの害が混ざっていれば、その害について同じ規則を当てる。追加検証の結果は、通常の条件で破れたかが決まっていないので、これまでどおり数える。
 func Settle(f Finding, c Call) (outcome, why string) {
 	if c.Action != ActNow && c.Action != ActLater && c.Action != ActNone {
-		return ActAsk, "SV は、いまの記録だけでは決められないと判断しました"
+		return ActAsk, "SV が決められない指摘は、利用者が決めるまで完了にしません"
 	}
 	if c.Action == ActNow || c.By == "user" {
 		return c.Action, ""
+	}
+	if c.Rule == JudgeBySV && f.Probe == "" { // 知らない版には、厳しい方を当てる
+		f.Touches, c.Touches = without(f.Touches, []string{TouchAcceptance}), without(c.Touches, []string{TouchAcceptance})
 	}
 	if len(c.Touches) > 0 {
 		return ActNow, "SV が認めた問題（" + touchNames(c.Touches) + "）は先送りできないため、今回直します"
@@ -76,7 +89,7 @@ func Settle(f Finding, c Call) (outcome, why string) {
 		return ActAsk, "追加検証が不合格です。通常想定する条件で性質が破れたのなら「" + touchNames(f.Supposed) + "」につながりますが、どちらの条件での不合格かは記録だけでは決まらず、SV はこの版でその害を認めていません"
 	}
 	if len(f.Touches) > len(f.Supposed) {
-		return ActAsk, "レビューは「" + touchNames(f.Touches) + "」と報告し、SV はそう見ていません"
+		return ActAsk, "レビューは「" + touchNames(f.Touches) + "」と報告し、SV はそう見ていません。この種の問題は、SV の判断だけでは先送りしません"
 	}
 	if f.State == Unknown && f.Probe != "" {
 		return ActAsk, "追加検証を実施できず、破れると影響の大きい性質を確かめられていません"
@@ -85,6 +98,44 @@ func Settle(f Finding, c Call) (outcome, why string) {
 		return ActAsk, "前の提出版の問題が直ったかを確かめられていません"
 	}
 	return c.Action, ""
+}
+
+// Breach は、受入条件の違反の報告を残したまま、課題を完了にしたことの記録。違反が無くなったことにはしない。
+type Breach struct {
+	ID        string `json:"id"` // Finding.ID
+	Title     string `json:"title"`
+	Condition string `json:"condition"`
+	Remaining string `json:"remaining"` // 残る影響
+	Reported  bool   `json:"reported"`  // 独立レビューが違反と報告した
+	Admitted  bool   `json:"admitted"`  // SV も違反と認めた
+	Outcome   string `json:"outcome"`   // later|none
+	Reason    string `json:"reason"`
+	By        string `json:"by"` // 残すと決めた者: sv|user
+	Revision  string `json:"revision"`
+	Judge     string `json:"judge"` // 判断の証拠
+}
+
+// Breaches は、受入条件の違反の報告のうち、直さずに残すもの。
+// 対応しないと決めたものは、SV も違反と認めたときだけ数える。事実と違うとされた報告は、判断の証拠にだけ残る。
+func Breaches(review, j Evidence) (out []Breach) {
+	calls, _ := Judge(review.Findings, j.Calls)
+	for i, c := range calls {
+		f := review.Findings[i]
+		b := Breach{ID: f.ID, Title: f.Title, Condition: f.Condition, Remaining: cmp.Or(c.Remaining, f.Impact), Outcome: c.Outcome, Reason: c.Reason, By: c.By, Revision: j.Revision, Judge: j.ID,
+			Reported: f.Probe == "" && slices.Contains(without(f.Touches, f.Supposed), TouchAcceptance), Admitted: slices.Contains(c.Touches, TouchAcceptance)}
+		if c.Outcome == ActLater && (b.Reported || b.Admitted) || c.Outcome == ActNone && b.Admitted {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// Held は、その規則で、SV の判断だけでは先送りできない害の名前。
+func Held(rule string) string {
+	if rule == JudgeBySV {
+		return touchNames([]string{TouchPermission, TouchSecret, TouchLoss})
+	}
+	return touchNames([]string{TouchAcceptance, TouchPermission, TouchSecret, TouchLoss})
 }
 
 // Harms は、起きると確かめた害と、想定しただけの害の名前。

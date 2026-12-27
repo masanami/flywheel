@@ -178,10 +178,10 @@ func TestUndecidedFindingAsksUser(t *testing.T) {
 		t.Errorf("判断の記録 = %+v", j)
 	}
 
-	o := a.do(fix(h{"body": "[[見解の相違]]"}))
+	o := a.do(fix(h{"body": "[[権限の相違]]"}))
 	s = a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
 	q = s.open(domain.AskFinding)
-	if !strings.Contains(q.Why, "受入条件を満たさない") {
+	if !strings.Contains(q.Why, "レビューは「権限の逸脱」と報告し") {
 		t.Errorf("違いの説明 = %s", q.Why)
 	}
 	a.do(h{"action": "answer", "id": q.ID, "answer": "approve"})
@@ -189,7 +189,7 @@ func TestUndecidedFindingAsksUser(t *testing.T) {
 	if rev := of(a.detail(run.ID), "review"); run.Rework != 1 || run.ReworkFloor != 0 || len(rev) != 2 || rev[1].Checks[0].State != domain.StateResolved {
 		t.Errorf("実行 = %+v", run)
 	}
-	o = a.do(fix(h{"body": "[[見解の相違]]"}))
+	o = a.do(fix(h{"body": "[[権限の相違]]"}))
 	s = a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
 	a.do(h{"action": "answer", "id": s.open(domain.AskFinding).ID, "answer": "reject"})
 	if s = a.state(); s.issue(o.IssueID).Status != domain.Withdrawn {

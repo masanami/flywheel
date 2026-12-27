@@ -32,6 +32,78 @@ func TestSettle(t *testing.T) {
 	}
 }
 
+// いまの方針では、独立レビューの受入条件の指摘だけを、SV の答えどおりに扱う。ほかの害、確かめられない問題、追加検証の結果は、前の方針と同じに扱う。
+func TestSettleAcceptance(t *testing.T) {
+	const acc = TouchAcceptance
+	list := func(ts ...string) []string { return ts }
+	probe := ProbeFinding(Evidence{About: "P", Verdict: Fail, Probes: []Probe{{ID: "V1", Touches: list(acc)}}})
+	blocked := ProbeFinding(Evidence{About: "P", Verdict: Unknown, Probes: []Probe{{ID: "V1", Touches: list(acc)}}})
+	for name, c := range map[string]struct {
+		f           Finding
+		action      string
+		touches     []string
+		now, strict string
+	}{
+		"認めて後で直す":       {Finding{Touches: list(acc)}, ActLater, list(acc), ActLater, ActNow},
+		"見解が違い後で直す":     {Finding{Touches: list(acc)}, ActLater, nil, ActLater, ActAsk},
+		"対応しない":         {Finding{Touches: list(acc)}, ActNone, nil, ActNone, ActAsk},
+		"SV だけが認めた":     {Finding{}, ActLater, list(acc), ActLater, ActNow},
+		"今回直す":          {Finding{Touches: list(acc)}, ActNow, list(acc), ActNow, ActNow},
+		"決められない":        {Finding{Touches: list(acc)}, Unknown, list(acc), ActAsk, ActAsk},
+		"残っている前の指摘":     {Finding{Touches: list(acc), State: StateRemains}, ActLater, list(acc), ActLater, ActNow},
+		"直ったか不明":        {Finding{Touches: list(acc), State: Unknown}, ActLater, list(acc), ActAsk, ActNow},
+		"逸脱が混ざる":        {Finding{Touches: list(acc, TouchPermission)}, ActLater, list(acc), ActAsk, ActNow},
+		"混入が混ざり対応しない":   {Finding{Touches: list(TouchSecret, acc)}, ActNone, nil, ActAsk, ActAsk},
+		"SV が消失も認めた":    {Finding{Touches: list(acc)}, ActLater, list(acc, TouchLoss), ActNow, ActNow},
+		"追加検証の不合格":      {probe, ActLater, nil, ActAsk, ActAsk},
+		"不合格で違反を認めた":    {probe, ActLater, list(acc), ActNow, ActNow},
+		"追加検証を実施できていない": {blocked, ActLater, nil, ActAsk, ActAsk},
+	} {
+		for rule, want := range map[string]string{JudgeBySV: c.now, JudgeStrict: c.strict, "": c.strict, "sv-9": c.strict} {
+			f, call := c.f, Call{Action: c.action, Touches: slices.Clone(c.touches), By: "sv", Rule: rule}
+			got, why := Settle(f, call)
+			if got != want || (got != c.action) != (why != "") {
+				t.Errorf("%s（%q）= %s %q、期待 %s", name, rule, got, why, want)
+			}
+			if !slices.Equal(f.Touches, c.f.Touches) || !slices.Equal(call.Touches, c.touches) {
+				t.Errorf("%s: 報告を書き換えた", name)
+			}
+		}
+	}
+}
+
+// 残した違反は、報告と見解の両方を記録する。残しても、受入テストの不合格や版の違いは通らず、残存リスクの受け入れも広がらない。
+func TestBreaches(t *testing.T) {
+	f := limited()
+	f.Evidence[2].Findings = []Finding{{ID: "F1", Title: "甲", Condition: "空", Impact: "影響", Touches: []string{TouchAcceptance}}, {ID: "F2", Title: "乙"}, {ID: "F3", Title: "丙", Touches: []string{TouchAcceptance}}, {ID: "F4"}}
+	sv := func(id, action string, touches ...string) Call {
+		return Call{ID: id, Action: action, Reason: id, Touches: touches, By: "sv", Rule: JudgeBySV}
+	}
+	f.Evidence[3].Calls = []Call{sv("F1", ActLater), sv("F2", ActLater, TouchAcceptance), sv("F3", ActNone), sv("F4", ActLater)}
+	if m := Missing(f); len(m) != 0 {
+		t.Fatalf("不足 = %q", m)
+	}
+	b := Breaches(f.Evidence[2], f.Evidence[3])
+	if len(b) != 2 || b[0].ID != "F1" || !b[0].Reported || b[0].Admitted || b[0].Remaining != "影響" || b[0].Revision != "r" || b[0].Judge != "V-4" || b[1].ID != "F2" || b[1].Reported || !b[1].Admitted {
+		t.Errorf("残した違反 = %+v", b)
+	}
+	for name, edit := range map[string]func(*CompletionFacts){
+		"受入の不合格": func(f *CompletionFacts) { f.Evidence[1].Verdict = Fail }, "受入の未検証": func(f *CompletionFacts) { f.Evidence[1].Verdict = Unknown },
+		"別の版の判断": func(f *CompletionFacts) { f.Evidence[3].Revision = "old" }, "前の方針の判断": func(f *CompletionFacts) { f.Evidence[3].Calls[0].Rule = "" },
+	} {
+		g := f
+		g.Evidence = slices.Clone(f.Evidence)
+		g.Evidence[3].Calls = slices.Clone(f.Evidence[3].Calls)
+		if edit(&g); len(Missing(g)) == 0 {
+			t.Errorf("%s でも完了になる", name)
+		}
+	}
+	f.Evidence[3].Calls[3].Action = ActNow
+	if _, blocks := ResidualRisks(f); len(blocks) == 0 {
+		t.Error("受入条件の違反が残る版で、残存リスクの受け入れを選べる")
+	}
+}
+
 func TestCompletionNeedsJudgement(t *testing.T) {
 	with := func(v string, calls ...Call) CompletionFacts {
 		f := complete()
