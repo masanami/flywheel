@@ -223,6 +223,7 @@ type CompletionFacts struct {
 	Developer Attempt // 提出版を作った試行
 	Evidence  []Evidence
 	Open      []Decision
+	Verify    string // 開発方法の版に固定した、追加検証の選び方
 }
 
 // Missing は完了に足りないもの。空なら完了にしてよい。
@@ -261,6 +262,7 @@ func missingProof(f CompletionFacts) []string {
 	if e := Find(f.Evidence, r, EvidenceAfter); e == nil || e.Verdict != Pass {
 		add("提出版での受入テストの合格")
 	}
+	out = append(out, missingProbes(f)...)
 	if e := Find(f.Evidence, r, EvidenceReview); e == nil || (e.Verdict != Pass && e.Verdict != Found) {
 		add("提出版の独立レビューの合格")
 	} else {
@@ -281,10 +283,10 @@ func missingProof(f CompletionFacts) []string {
 	return out
 }
 
-// Find は、いまの提出版（before は開始版）・受入テスト・参照・委譲に一致する証拠のうち最新のもの。
+// Find は、いまの提出版（before と pick は開始版）・受入テスト・参照・委譲に一致する証拠のうち最新のもの。
 func Find(all []Evidence, r Run, kind string) *Evidence {
 	revision := r.Revision
-	if kind == EvidenceBefore {
+	if kind == EvidenceBefore || kind == EvidencePick {
 		revision = r.Base
 	}
 	for i := len(all) - 1; i >= 0; i-- {
@@ -465,6 +467,9 @@ func CheckMethod(m Method) error {
 	}
 	if SameModel(m.Develop.Model, m.Review.Model) {
 		return fmt.Errorf("開発方法 %s は、開発とレビューに別のモデルが必要です", m.Name)
+	}
+	if m.Verify != "" && m.Verify != VerifyBySV {
+		return fmt.Errorf("開発方法 %s の verify は、%s か空で指定してください", m.Name, VerifyBySV)
 	}
 	if m.Rework < 0 || m.Rework > 10 {
 		return fmt.Errorf("開発方法 %s の差し戻しの回数は 0〜10 で指定してください", m.Name)

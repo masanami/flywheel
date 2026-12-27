@@ -142,10 +142,11 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
   const run = runs[0];
   const live = i.status === "todo" || i.status === "running";
   const by: Record<string, string> = { provisional: "仮の規模", ai: "担当の見積もり", user: "指定の規模" };
-  const steps = ["before", "after", "review", "judge"].map((k) => {
-    const e = run?.evidence.filter((x) => x.kind === k && x.current).pop();
+  const steps = ["before", "after", "pick", "probe", "review", "judge"].map((k) => {
+    const all = run?.evidence.filter((x) => x.kind === k && x.current) || [];
+    const e = all.find((x) => x.verdict === "fail") || all.find((x) => x.verdict === "unknown") || all.at(-1); // 追加検証が複数あれば、合格していないものを先に示す
     return { k, e, active: run?.active.includes(k) };
-  }).filter((x) => x.k !== "judge" || x.e || x.active); // 指摘が無ければ、判断の段は無い
+  }).filter((x) => !["judge", "pick", "probe"].includes(x.k) || x.e || x.active); // 指摘が無ければ判断の段は無く、選ばなければ追加検証の段は無い
   return (
     <section className="stack" aria-label={i.title}>
       <div className="spread">

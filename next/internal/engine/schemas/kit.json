@@ -1,0 +1,23 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {"type": "string", "description": "作った検証の要点"},
+  "items": {
+   "type": "array",
+   "description": "頼まれた追加検証ごとに 1 件",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {"type": "string", "description": "依頼の番号（V1 など）"},
+     "command": {"type": "array", "items": {"type": "string"}, "description": "対象の版の一番上のディレクトリで実行するコマンド。作れなければ空"},
+     "proof": {"type": "string", "description": "実際に確かめて合格したときだけ出力に現れる文字列。作れなければ空"},
+     "blocked": {"type": "string", "description": "作れない理由。作れたなら空"}
+    },
+    "required": ["id", "command", "proof", "blocked"]
+   }
+  }
+ },
+ "required": ["summary", "items"]
+}

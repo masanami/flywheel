@@ -23,6 +23,7 @@ const (
 	stageWork    = "work"    // 開発と受入テストの作成
 	stageVerify  = "verify"  // 固定した版での受入テスト
 	stageReview  = "review"  // 別モデルのレビュー
+	stageProbe   = "probe"   // SV が選んだ追加検証
 	stageJudge   = "judge"   // レビューの指摘を今回直すかの判断
 	stageRework  = "rework"  // 修正
 )
@@ -67,6 +68,11 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 		} else if a != nil {
 			return e.takeSuite(v, *a)
 		}
+	}
+	if err := e.arrange(ctx, v); err != nil {
+		return err
+	}
+	if testing {
 		return nil
 	}
 	// 変更前の失敗は、提出を待たずに確かめておく。
@@ -100,6 +106,9 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 		return e.redoSuite(v, "提出版で受入テストを最後まで実行できませんでした。\n"+after.Detail)
 	case domain.Fail:
 		return e.rework(v, "提出版 "+short(r.Revision)+" が受入テストに合格しませんでした。\n"+after.Detail)
+	}
+	if ok, err := e.probe(ctx, v); err != nil || !ok {
+		return err
 	}
 	review := domain.Find(v.evidence, r, domain.EvidenceReview)
 	if review == nil || (review.Verdict == domain.Unknown && v.retried(*review)) {
@@ -458,7 +467,7 @@ func (e *Engine) complete(v *view) error {
 		if err != nil {
 			return false, err
 		}
-		r.Unconfirmed = clean(append(developer, reviewer...))
+		r.Unconfirmed = clean(slices.Concat(developer, reviewer, v.unproven()))
 		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
 		i := &v.issue
 		i.Status, i.Revision, i.Wait, i.EndedAt = domain.Done, r.Revision, "", t.Now()
@@ -490,7 +499,7 @@ func (e *Engine) complete(v *view) error {
 
 // facts は、完了にしてよいかを決める事実。
 func (v *view) facts() domain.CompletionFacts {
-	return domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Developer: domain.DeveloperOf(v.run, v.attempts), Evidence: v.evidence, Open: v.open}
+	return domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Developer: domain.DeveloperOf(v.run, v.attempts), Evidence: v.evidence, Open: v.open, Verify: v.method.Verify}
 }
 
 // unconfirmed は、提出版について確かめられなかったと、開発担当とレビュー担当がそれぞれ報告したこと。

@@ -16,6 +16,13 @@ func acceptRisk(t *store.Tx, r *domain.Request, d *domain.Decision, run *domain.
 		return err
 	}
 	f.Issue = *i
+	if run.MethodVersion != "" {
+		m, err := store.Get[domain.Method](t, run.MethodVersion)
+		if err != nil {
+			return err
+		}
+		f.Verify = m.Verify
+	}
 	if f.Evidence, err = store.Under[domain.Evidence](t, run.ID); err != nil {
 		return err
 	}

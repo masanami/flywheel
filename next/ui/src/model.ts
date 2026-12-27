@@ -59,6 +59,19 @@ export type UsageT = {
   costUnknown: number;
   calls: number;
 };
+// 必須の検証に加えて、SV が選んだ検証。
+export type Probe = {
+  id: string;
+  kind: string;
+  aim: string;
+  why: string;
+  normal: string;
+  assumed: string;
+  uncovered: string;
+  impact: string;
+  minutes: number;
+  command: string[] | null;
+};
 export type EvidenceShort = { kind: string; verdict: string; revision: string; summary: string; current: boolean };
 export type Run = {
   id: string;
@@ -244,6 +257,7 @@ export type Method = {
   review: Agent;
   advise: Agent;
   rework: number;
+  verify?: string; // sv なら、追加検証を SV が選ぶ
   prompts: Record<string, string>;
 };
 export type Setup = {
@@ -294,6 +308,7 @@ export type RunDetail = {
     verdict: string;
     summary: string;
     detail: string;
+    probes?: Probe[]; // 選んだ追加検証か、動かした 1 件
     findings?: Finding[]; // この版に残る指摘
     checks?: { id: string; title?: string; state: string; basis: string }[]; // 前の版の指摘を確かめた結果
     calls?: { id: string; title: string; reason: string; remaining?: string; by: string; outcome: string; why?: string }[]; // 指摘への対応の判断

@@ -93,6 +93,9 @@ func reviewPrompt(v *view, m reviewMaterial, suite string, refs []place) string 
 	s.add("開発担当の説明（確かめる対象であり、根拠ではありません）", v.run.Summary)
 	r := v.run
 	s.add("Flywheel が実行した受入テスト", testRecord(v, suite))
+	if record := probeRecord(v); record != "" {
+		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", record+reviewProbes)
+	}
 	s.add("参照資料", references(refs))
 	if r.Revision == r.Base {
 		s.add("開始版からの差分", "（変更はありません。開始版が受入条件を満たすかを確かめてください）")
@@ -154,6 +157,9 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry,
 	s.add("対象の版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ、読むだけ）。開始版は %s です。", v.run.Revision, v.run.Base))
 	s.add("開発担当の説明（根拠ではありません）", v.run.Summary)
 	s.add("Flywheel が実行した受入テスト", testRecord(v, suite))
+	if len(v.probeResults()) > 0 {
+		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v)+judgeProbes)
+	}
 	s.add("独立レビューの要約", review.Summary)
 	s.add("レビューの指摘", reports(review.Findings))
 	var past strings.Builder
@@ -171,6 +177,72 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry,
 	s.add("前の答えを使えなかった理由", retry)
 	s.add("参照資料", references(refs))
 	return s.String()
+}
+
+// reviewProbes と judgeProbes は、追加検証の結果の読み方。
+const reviewProbes = `
+合格は、上の条件の範囲で破れが見つからなかったことだけを示します。受入条件の確認は省かないでください。コマンドがリポジトリの中の検証を使うなら、提出版がその検証を弱めていないかを差分で確かめ、弱めていれば findings に書いてください。合格していない結果は、あなたが書かなくても SV の判断に渡ります。提出版の変更に対して、選んだ検証では足りない危険があれば、起きる条件と影響を添えて findings に書いてください。`
+
+const judgeProbes = `
+題名が「追加検証で」「追加検証を」で始まる指摘は、上の結果を Flywheel が加えたものです。
+
+- 合格していないことを、合格とみなさないでください。出力の反例が、通常想定する条件で起きるか、耐性試験の仮定だけで起きるかを見分け、理由に書いてください。
+- 提出版の誤りなら、ほかの指摘と同じ基準で決めます。検証の側が誤っているなら、その根拠を添えて「対応しない」にします。
+- 実施できなかったものは、分からないままになる影響を remaining に書いてください。`
+
+// pickTask は、追加検証を使うかを SV が決めるときの基準。
+const pickTask = `この課題の提出版に、必須の検証（独立した受入テストと、別モデルのレビュー）のほかに、性質テストやモデル検査を加えるかを決めてください。必須の検証はどちらを選んでも行われ、あなたの選択では省けません。
+
+- 要求と受入条件、変わりそうな場所、状態遷移や並行性の有無、壊れたときの影響、検証を作って動かす費用を、作業ディレクトリ（開始版）で確かめて比べます。
+- 多くの課題は通常の検証で足ります。文言、見た目、局所的な修正や、例を数件挙げれば確かめられる変更では、probes を空にして理由だけを書いてください。
+- 入力の組み合わせや、通知の順番・重複・遅れが結果を変え、例を数件挙げるだけでは見落とすときは、性質テスト（property）が向いています。
+- 枠、承認、再試行、完了判定のように、複数の操作の順序や同時の実行で状態が変わり、誤ると取り返しがつかないときは、モデル検査（model）が向いています。
+- リポジトリに同じ目的の検証がすでにあれば、command でそれを使ってください。無ければ空にすると、開発担当とは別の担当が作ります。同じ危険に 2 つの検証を重ねないでください。
+- 通常想定する条件（normal）と、耐える力を試すための仮定（assumed）を混ぜないでください。実際に起きると確かめていないことを normal に書くと、直す必要の無い問題で差し戻すことになります。
+
+` + probeRules
+
+// probeRules は、追加検証のコマンドの決まり。
+const probeRules = `コマンドは、提出版の写しの一番上のディレクトリで、受入テストと同じ制限の中で動きます。書けるのはその写しとキャッシュだけで、外部へ通信できないことがあります。終了コードは、合格が 0、性質が破れたときが 1、動かせないときは 2 以上にします（make は失敗をすべて 2 にするので、道具を直接呼びます）。終了コードが 0 でも、proof の文字列が出力に無ければ合格になりません。対象の試験が 1 件も動かなくても 0 で終わる道具では、動いた試験の名前や数が出る指定にしてください。`
+
+func pickPrompt(v *view, retry string, refs []place) string {
+	s := &sheet{}
+	s.WriteString(v.method.Prompts["advise"])
+	s.add("今回すること", pickTask)
+	brief(s, v)
+	s.add("任せた範囲", boundary(v))
+	s.add("対象の版", "開始版 "+v.run.Base+"（いまの作業ディレクトリ、読むだけ）。開発は並行して進んでいます。")
+	s.add("前の答えを使えなかった理由", retry)
+	s.add("参照資料", references(refs))
+	return s.String()
+}
+
+// kitTask は、選んだ追加検証を作る担当への依頼。
+const kitTask = `あなたは追加検証の担当です。開発担当とは独立に、下の追加検証を作ってください。受入テストは別の担当が作るので、ここでは作りません。
+
+- ` + "`repo/`" + ` は変更前の版で、読むためだけに使います。作ったものは ` + "`tests/`" + ` に置いてください。依頼元が固定し、提出版で実行します。
+- コマンドの中では、` + "`tests/`" + ` の場所を環境変数 ` + "`FLYWHEEL_TESTS`" + `、対象の版を ` + "`FLYWHEEL_TARGET`" + ` で受け取れます。シェルの展開が要るときは ` + "`[\"sh\",\"-c\",\"…\"]`" + ` を使ってください。対象のパッケージの中に置く必要があれば、` + "`tests/overlay/`" + ` の下に対象と同じパスで、対象に無い名前で置きます。
+- 性質テストでは、種を固定して入力や順番を機械で作り、見つけた反例を縮めて、同じ反例を試す方法と一緒に出力してください。
+- モデル検査では、小さな状態モデルで操作の順序をたどり、同じ操作列を対象の実装にも行わせて比べてください。モデルの中だけで確かめても、実装を確かめたことになりません。探索を途中で打ち切ったら合格にしないでください。
+- 通常想定する条件と、耐性試験の仮定を分けて動かし、どちらで破れたかを出力に書いてください。要求に無い性質を足さないでください。
+- 決められた時間に収め、確かめた数と範囲を出力してください。作れないものは blocked に理由を書きます。
+
+` + probeRules
+
+func kitPrompt(v *view, ps []domain.Probe, refs []place) (full, follow string) {
+	var list strings.Builder
+	for _, p := range ps {
+		list.WriteString(describeProbe(p))
+		fmt.Fprintf(&list, "  - 性質が破れたときの影響: %s\n  - かけてよい時間: %d 分\n", p.Impact, p.Minutes)
+	}
+	s := &sheet{}
+	s.WriteString(kitTask)
+	brief(s, v)
+	s.add("作る追加検証", list.String())
+	s.add("任せる範囲", boundary(v))
+	s.add("参照資料", references(refs))
+	s.add("作り直しの理由", v.run.KitNote)
+	return s.String(), "前の続きです。中断した追加検証の作成を続け、前と同じ形で結果を返してください。"
 }
 
 var adviseTasks = map[string]string{

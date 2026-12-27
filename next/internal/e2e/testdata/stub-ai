@@ -347,7 +347,7 @@ else:
 
 prompt = sys.stdin.read()
 props = schema["properties"]
-role = "develop" if "choices" in props else "judge" if "calls" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
+role = "pick" if "probes" in props else "kit" if "items" in props else "develop" if "choices" in props else "judge" if "calls" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
 os.chdir(cwd)
 with open(os.path.join(home, "calls.jsonl"), "a") as f:
     f.write(json.dumps({"cli": me, "role": role, "model": model, "resumed": resumed, "session": session, "prompt": prompt, "env": sorted(os.environ)}) + "\n")
@@ -361,6 +361,11 @@ elif role == "develop":
     open("limit.py", "w").write(re.sub(r"n >=? 1[01]", "n >= 11" if first else "n >= 10", src))
     if hook("reviews.json") and "前回の提出への証拠" in prompt:  # 指摘を受けて、何かを直した
         open("fixed.txt", "a").write("直した\n")
+    edits, n = json.loads(hook("edits.json") or "[]"), sum(json.loads(l)["role"] == "develop" for l in open(os.path.join(home, "calls.jsonl")))
+    for x in edits[n - 1] if n <= len(edits) else []:  # 隣の edits.json には、呼ばれるたびに行う置き換えを並べる
+        body = open(x["file"]).read()
+        assert body.count(x["from"]) == 1, x
+        open(x["file"], "w").write(body.replace(x["from"], x["to"]))
     if "[[長い差分]]" in prompt:
         open("big.txt", "w").write("長い行の内容\n" * 9000)
     out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": json.loads(hook("unconfirmed.json") or "[]")}
@@ -383,6 +388,15 @@ elif role == "review":
     # 隣の reviews.json に並べた報告を、呼ばれるたびに順に返す。
     plan, n = json.loads(hook("reviews.json") or "[]"), sum(json.loads(l)["role"] == "review" for l in open(os.path.join(home, "calls.jsonl")))
     out.update(plan[n - 1] if n <= len(plan) else {})
+elif role == "pick":  # 隣の picks.json に並べた選択を、呼ばれるたびに順に返す。無ければ、追加検証なし
+    plan, n = json.loads(hook("picks.json") or "[]"), sum(json.loads(l)["role"] == "pick" for l in open(os.path.join(home, "calls.jsonl")))
+    out = plan[n - 1] if n <= len(plan) else {"reason": "局所的な変更なので、受入テストとレビューで足ります", "probes": []}
+elif role == "kit":  # 隣の kits.json には、置くファイルと答えを並べる
+    plan, n = json.loads(hook("kits.json") or "[]"), sum(json.loads(l)["role"] == "kit" for l in open(os.path.join(home, "calls.jsonl")))
+    kit = plan[n - 1]
+    for name, body in kit["files"].items():
+        open(os.path.join("tests", name), "w").write(body)
+    out = {"summary": "作りました", "items": kit["items"]}
 elif role == "judge":
     plan, n = json.loads(hook("judges.json") or "[]"), sum(json.loads(l)["role"] == "judge" for l in open(os.path.join(home, "calls.jsonl")))
     out = {"summary": "決めました", "calls": plan[n - 1] if n <= len(plan) else []}

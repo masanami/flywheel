@@ -1,0 +1,34 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "reason": {"type": "string", "description": "追加検証を使う、または使わないと決めた理由。要求と受入条件、変更対象、状態遷移や並行性、障害時の影響、検証の費用に照らして 1〜4 文"},
+  "probes": {
+   "type": "array",
+   "description": "必須の検証に加える検証。通常の検証で足りるなら空。3 件まで",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "kind": {"type": "string", "enum": ["property", "model"], "description": "property 性質テスト。model モデル検査"},
+     "aim": {"type": "string", "description": "確かめる性質。どの場合も成り立つべきことを 1 文で"},
+     "why": {"type": "string", "description": "受入テストとレビューだけでは見落とす理由"},
+     "normal": {"type": "string", "description": "通常想定する条件。実際の使い方で起きる入力、順番、操作"},
+     "assumed": {"type": "string", "description": "耐性試験で加える仮定（重複、遅れ、途中の終了など）。実際に起きると確かめていないものは、必ずこちらに書く。無ければ空"},
+     "uncovered": {"type": "string", "description": "合格しても未確認のまま残る範囲"},
+     "impact": {"type": "string", "description": "性質が破れたときの利用者への影響"},
+     "touches": {
+      "type": "array",
+      "description": "通常想定する条件で性質が破れると起きる害。無ければ空",
+      "items": {"type": "string", "enum": ["acceptance", "permission", "secret", "loss"]}
+     },
+     "minutes": {"type": "integer", "description": "提出版ごとに、動かすのにかけてよい時間（1〜60 分）。超えたら実施できなかったものとして扱う"},
+     "command": {"type": "array", "items": {"type": "string"}, "description": "リポジトリにすでにある検証を使うときの、実行するコマンド。新しく作るなら空"},
+     "proof": {"type": "string", "description": "command を実行し、実際に確かめて合格したときだけ出力に現れる文字列。新しく作るなら空"}
+    },
+    "required": ["kind", "aim", "why", "normal", "assumed", "uncovered", "impact", "touches", "minutes", "command", "proof"]
+   }
+  }
+ },
+ "required": ["reason", "probes"]
+}

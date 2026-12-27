@@ -60,7 +60,8 @@ type job struct {
 	round    int
 	revision string
 	suite    string
-	about    string // 判断の対象にするレビューの証拠
+	about    string // 判断の対象にするレビューの証拠か、追加検証の選択の証拠
+	probe    string // 動かす追加検証
 	slot     string
 	// prepare は作業場所を用意する。何度呼んでも同じ結果になる。
 	prepare func(ctx context.Context, a *domain.Attempt) error
@@ -168,7 +169,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	}
 
 	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
-		Revision: j.revision, Suite: j.suite, About: j.about, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
+		Revision: j.revision, Suite: j.suite, About: j.about, Probe: j.probe, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
 	if ai {
 		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
 	}
@@ -195,15 +196,15 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 				return nil
 			}
 			a.Try = max(a.Try, x.Try+1)
-			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューとその判断は新しい会話で始める。
-			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && x.SessionID != "" {
+			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューとその判断、追加検証の選択は新しい会話で始める。
+			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && j.role != domain.RolePick && x.SessionID != "" {
 				a.SessionID, a.Resumed = x.SessionID, true
 				if x.ErrorKind == "session" || x.ErrorKind == "auth" || x.ErrorKind == "spawn" || x.ErrorKind == "interrupted" {
 					a.SessionID, a.Resumed = "", false
 				}
 			}
 		}
-		if j.role == domain.RoleAccept && j.round > 0 {
+		if (j.role == domain.RoleAccept || j.role == domain.RoleKit) && j.round > 0 {
 			a.SessionID, a.Resumed = "", false // 作業場所が変わる
 		}
 		if j.session != nil { // 会話の識別子は talk が決める。新しい会話なら、応答と一緒に分かる
@@ -479,7 +480,7 @@ func (e *Engine) collect(v *view) (changed bool, err error) {
 	return changed, nil
 }
 
-// finish は終わった処理の結果を 1 度だけ取り込む。検査とレビューと指摘への判断は、同じトランザクションで証拠にする。
+// finish は終わった処理の結果を 1 度だけ取り込む。検査とレビュー、SV の選択と判断は、同じトランザクションで証拠にする。
 func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 	a.Unsure, a.EndedAt = false, res.EndedAt.UnixMilli()
 	var ev *domain.Evidence
@@ -534,9 +535,18 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 			if ev, err = judgeEvidence(v, a); err != nil { // 判断が揃わない答えは使わず、回数の上限まで聞き直す
 				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "SV の判断が揃っていません: "+err.Error()
 			}
+		} else if a.Role == domain.RolePick {
+			if ev, err = pickEvidence(v, a); err != nil {
+				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "追加検証の選択に足りないものがあります: "+err.Error()
+			}
 		}
 	} else {
 		a.Status, ev = checkResult(v, a, res)
+		if a.Role == domain.RoleProbe && ev != nil {
+			if err := e.probeEvidence(v, a, ev); err != nil {
+				return err
+			}
+		}
 		if ev == nil && a.Status == domain.AttemptFailed {
 			a.ErrorKind, a.Error = res.Status, cmp.Or(res.Error, "検査が結果を残さずに終わりました")
 		}
@@ -594,7 +604,8 @@ func (e *Engine) stop(live []domain.Attempt) error {
 
 func roleName(role string) string {
 	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談", domain.RoleJudge: "指摘への対応の判断",
-		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査"}[role]
+		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査",
+		domain.RolePick: "追加検証の選択", domain.RoleKit: "追加検証の作成", domain.RoleProbe: "提出版での追加検証"}[role]
 }
 
 func clip(s string, n int) string {

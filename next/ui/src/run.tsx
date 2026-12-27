@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { label, measured, money, span, time, verdict } from "./format.ts";
-import { type Finding, type Run, type RunDetail, call } from "./model.ts";
+import { type Finding, type Probe, type Run, type RunDetail, call } from "./model.ts";
 import { Rev, Status } from "./parts.tsx";
 
 // Link は、画面がいまつないでいる先の鍵。
@@ -39,6 +39,27 @@ function Report({ f }: { f: Finding }) {
       {f.detail && <span>{f.detail}</span>}
       {rows.map(([k, v]) => v && <span className="pre" key={k}>{`${k}: ${v}`}</span>)}
       <code>{f.where}</code>
+    </div>
+  );
+}
+
+// ProbeView は、追加検証の内容。通常想定する条件と、耐性試験の仮定を分けて示す。
+export function ProbeView({ p }: { p: Probe }) {
+  const rows = [
+    ["選んだ理由", p.why],
+    ["通常想定する条件", p.normal],
+    ["耐性試験の仮定（起きると確かめたものではない）", p.assumed || "なし"],
+    ["合格しても未確認の範囲", p.uncovered],
+    ["性質が破れたときの影響", p.impact],
+    ["時間の上限", p.minutes ? `${p.minutes} 分` : ""],
+  ];
+  return (
+    <div className="candidate">
+      <strong>
+        {label(p.kind)}: {p.aim}
+      </strong>
+      {rows.map(([k, v]) => v && <span className="pre" key={k}>{`${k}: ${v}`}</span>)}
+      {!!p.command?.length && <code>{p.command.join(" ")}</code>}
     </div>
   );
 }
@@ -125,11 +146,14 @@ export function RunView({ run, title }: { run: Run; title: string }) {
                 <span className="sub">
                   版 <Rev v={e.revision} />
                   {e.model ? `・${e.model}` : ""}
-                  {e.revision !== run.revision && e.kind !== "before" ? "・以前の提出版" : ""}
+                  {e.revision !== run.revision && e.kind !== "before" && e.kind !== "pick" ? "・以前の提出版" : ""}
                 </span>
               </summary>
               <p className="pre">{e.summary}</p>
               {e.unconfined && <p className="note">この検査は、書き込み先と通信を OS で制限せずに動かしました。</p>}
+              {e.probes?.map((p) => (
+                <ProbeView key={p.id} p={p} />
+              ))}
               {e.checks?.map((c) => (
                 <div className="candidate" key={c.id}>
                   <strong>

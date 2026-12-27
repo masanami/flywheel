@@ -86,7 +86,13 @@ func TestOverlayCannotReplaceSubmission(t *testing.T) {
 	r := a.do(fix(h{"body": "[[手戻り]] [[overlay]]"}))
 	run := a.done(r.IssueID).runs(r.IssueID)[0]
 	var got []string
+	if picks := of(a.detail(run.ID), domain.EvidencePick); len(picks) != 1 || picks[0].Verdict != domain.Plain {
+		t.Errorf("追加検証の選択 = %+v", picks)
+	}
 	for _, e := range a.detail(run.ID).Evidence {
+		if e.Kind == domain.EvidencePick { // 開発と並行して選ぶので、順番は決まらない
+			continue
+		}
 		got = append(got, e.Kind+":"+e.Verdict)
 		if e.Verdict == "unknown" && !strings.Contains(e.Detail, "limit.py") {
 			t.Errorf("断った理由 = %+v", e)

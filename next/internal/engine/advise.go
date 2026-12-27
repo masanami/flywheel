@@ -558,6 +558,9 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		}
 		for _, x := range evidence {
 			fmt.Fprintf(b, "  - 証拠 %s（版 %s）: %s %s\n", x.Kind, short(x.Revision), x.Verdict, firstLine(x.Summary))
+			for _, p := range x.Probes {
+				fmt.Fprintf(b, "    - %s「%s」: 通常想定する条件 %s／耐性試験の仮定 %s／未確認の範囲 %s\n", domain.ProbeName(p.Kind), p.Aim, clip(p.Normal, 300), clip(orNone(p.Assumed), 300), clip(p.Uncovered, 300))
+			}
 			for _, c := range x.Calls {
 				fmt.Fprintf(b, "    - 指摘「%s」: %s（%s）\n", c.Title, actionName(c.Outcome), clip(c.Reason, 600))
 			}

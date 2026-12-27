@@ -143,6 +143,9 @@ type Run struct {
 	Floor       map[string]int `json:"floor,omitempty"` // 役割ごとの、人が再試行を認めた時点の試行の通し数
 	Feedback    string         `json:"feedback,omitempty"`
 	SuiteNote   string         `json:"suiteNote,omitempty"`
+	Kit         *Kit           `json:"kit,omitempty"`      // 新しく作って固定した追加検証
+	KitRound    int            `json:"kitRound,omitempty"` // 追加検証の作成の依頼の番号
+	KitNote     string         `json:"kitNote,omitempty"`
 	Guidance    []string       `json:"guidance,omitempty"` // 判断への回答に添えられた説明
 	Allowed     []string       `json:"allowed,omitempty"`  // 変更を認めた保護対象。AllowedIn の委譲でだけ効く
 	AllowedIn   int            `json:"allowedIn,omitempty"`
@@ -211,6 +214,9 @@ const (
 	RoleReview  = "review"
 	RoleAdvise  = "advise"
 	RoleJudge   = "judge"  // レビューの指摘を、今回直すかの SV の判断
+	RolePick    = "pick"   // 追加検証を使うかの SV の選択
+	RoleKit     = "kit"    // 選んだ追加検証の作成
+	RoleProbe   = "probe"  // 提出版での追加検証
 	RoleBefore  = "before" // 開始版での受入テスト（修正前の失敗を確かめる）
 	RoleAfter   = "after"  // 提出版での受入テスト
 	RoleFull    = "full"
@@ -218,7 +224,7 @@ const (
 
 // IsAI は、その役割を AI のハーネスが担うか。
 func IsAI(role string) bool {
-	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge
+	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge || role == RolePick || role == RoleKit
 }
 
 // 試行の状態。
@@ -245,7 +251,8 @@ type Attempt struct {
 	Resumed     bool            `json:"resumed"`
 	Revision    string          `json:"revision"`
 	Suite       string          `json:"suite,omitempty"`
-	About       string          `json:"about,omitempty"` // 判断の対象にしたレビューの証拠
+	About       string          `json:"about,omitempty"` // 判断の対象にしたレビューの証拠か、追加検証の選択の証拠
+	Probe       string          `json:"probe,omitempty"` // 動かした追加検証（Probe.ID）
 	Delegation  int             `json:"delegation"`
 	Unconfined  bool            `json:"unconfined,omitempty"`
 	Usage       *Usage          `json:"usage"` // 取れなければ nil（未計測）
@@ -284,6 +291,8 @@ const (
 	EvidenceReview = "review"
 	EvidenceFull   = "full"
 	EvidenceJudge  = "judge" // レビューの指摘への対応の判断
+	EvidencePick   = "pick"  // 追加検証を使うかの SV の選択。対象は開始版
+	EvidenceProbe  = "probe" // 提出版での追加検証の結果
 
 	Pass    = "pass"
 	Fail    = "fail"
@@ -307,7 +316,8 @@ type Evidence struct {
 	Findings   []Finding `json:"findings,omitempty"` // この版に残る指摘
 	Checks     []Check   `json:"checks,omitempty"`   // 前の版の指摘を確かめた結果
 	Calls      []Call    `json:"calls,omitempty"`    // 指摘への対応の判断（judge だけ）
-	About      string    `json:"about,omitempty"`    // 判断の対象にしたレビューの証拠（judge だけ）
+	About      string    `json:"about,omitempty"`    // 判断の対象にしたレビューの証拠（judge）か、追加検証の選択の証拠（probe）
+	Probes     []Probe   `json:"probes,omitempty"`   // 選んだ追加検証（pick）か、動かした 1 件（probe）
 	Model      string    `json:"model,omitempty"`
 	SessionID  string    `json:"sessionId,omitempty"`
 	Unconfined bool      `json:"unconfined,omitempty"`
@@ -326,6 +336,8 @@ type Finding struct {
 	Touches    []string `json:"touches,omitempty"`    // 起きると確かめた害
 	State      string   `json:"state,omitempty"`      // 前の版からの指摘なら remains|unknown
 	Now        string   `json:"now,omitempty"`        // この版で確かめ直したこと
+	Probe      string   `json:"probe,omitempty"`      // 追加検証の結果なら ProbeKey。レビュー担当の報告では空
+	Result     string   `json:"result,omitempty"`     // その結果: fail|unknown
 
 	// レビュー担当の重大判定で差し戻していた頃の項目。以前の実行の記録にだけある。
 	Severity string `json:"severity,omitempty"` // critical|minor
@@ -508,8 +520,9 @@ type Method struct {
 	Accept   Agent             `json:"accept" yaml:"accept"`
 	Review   Agent             `json:"review" yaml:"review"`
 	Advise   Agent             `json:"advise" yaml:"advise"`
-	Rework   int               `json:"rework" yaml:"rework"`     // 人に戻すまでの差し戻しの回数
-	Judge    string            `json:"judge,omitempty" yaml:"-"` // レビューの指摘の扱い（JudgeBySV）。空なら、重大判定で差し戻していた頃の版
+	Rework   int               `json:"rework" yaml:"rework"`                     // 人に戻すまでの差し戻しの回数
+	Verify   string            `json:"verify,omitempty" yaml:"verify,omitempty"` // 必須の検証に加える検証の選び方（VerifyBySV）。空なら加えない
+	Judge    string            `json:"judge,omitempty" yaml:"-"`                 // レビューの指摘の扱い（JudgeBySV）。空なら、重大判定で差し戻していた頃の版
 	Prompts  map[string]string `json:"prompts" yaml:"-"`
 	Recorded int64             `json:"recorded" yaml:"-"`
 }
@@ -525,7 +538,7 @@ func (m Method) Agent(role string) Agent {
 	switch role {
 	case RoleDevelop:
 		return m.Develop
-	case RoleAccept:
+	case RoleAccept, RoleKit:
 		return m.Accept
 	case RoleReview:
 		return m.Review

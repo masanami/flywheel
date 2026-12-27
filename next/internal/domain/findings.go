@@ -72,8 +72,14 @@ func Settle(f Finding, c Call) (outcome, why string) {
 	if len(c.Touches) > 0 {
 		return ActNow, "SV が認めた問題（" + touchNames(c.Touches) + "）は先送りできないため、今回直します"
 	}
+	if len(f.Touches) > 0 && f.Probe != "" {
+		return ActAsk, "追加検証で「" + touchNames(f.Touches) + "」につながる性質が破れ、SV はそう見ていません"
+	}
 	if len(f.Touches) > 0 {
 		return ActAsk, "レビューは「" + touchNames(f.Touches) + "」と報告し、SV はそう見ていません"
+	}
+	if f.State == Unknown && f.Probe != "" {
+		return ActAsk, "追加検証を実施できず、破れると影響の大きい性質を確かめられていません"
 	}
 	if f.State == Unknown { // 前に後回しにした指摘でも、いまの影響が分からないままでは先送りできない
 		return ActAsk, "前の提出版の問題が直ったかを確かめられていません"
@@ -254,7 +260,10 @@ func Number(evidence []Evidence, fs []Finding) []Finding {
 	}
 	out := []Finding{}
 	for i, f := range fs {
-		f.ID, f.State, f.Now = "F"+strconv.Itoa(last+i+1), "", ""
+		f.ID = "F" + strconv.Itoa(last+i+1)
+		if f.Probe == "" { // 新しい指摘に、前の版からの続きの印は付かない。追加検証の結果だけは、実施できなかったことを残す
+			f.State, f.Now = "", ""
+		}
 		out = append(out, f)
 	}
 	return out

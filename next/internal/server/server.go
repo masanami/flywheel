@@ -375,6 +375,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		Accept  *domain.Agent  `json:"accept"`
 		Review  *domain.Agent  `json:"review"`
 		Advise  *domain.Agent  `json:"advise"`
+		Verify  *string        `json:"verify"`
 		Slots   map[string]int `json:"slots"`
 
 		Answers map[string]string `json:"answers"`
@@ -388,7 +389,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	case "candidate":
 		out, err = s.Engine.Candidate(r.Context(), a.Retry)
 	case "method":
-		out, err = s.saveMethod(a.ID, a.Develop, a.Accept, a.Review, a.Advise)
+		out, err = s.saveMethod(a.ID, a.Verify, a.Develop, a.Accept, a.Review, a.Advise)
 	case "consult-answer":
 		out, err = s.Engine.ReplyAsk(a.Key, a.ConversationID, a.ID, a.Answers)
 	case "slots":
@@ -406,7 +407,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, out)
 }
 
-func (s *Server) saveMethod(name string, agents ...*domain.Agent) (work.Result, error) {
+func (s *Server) saveMethod(name string, verify *string, agents ...*domain.Agent) (work.Result, error) {
 	dir := filepath.Join(s.Engine.Dir, "methods")
 	m, err := method.Load(dir, name)
 	if m == nil {
@@ -420,6 +421,9 @@ func (s *Server) saveMethod(name string, agents ...*domain.Agent) (work.Result, 
 			return work.Result{}, &work.Error{Status: 400, Msg: "ハーネス " + agents[i].Harness + " はこの環境で使えません"}
 		}
 		*to = *agents[i]
+	}
+	if verify != nil {
+		m.Verify = *verify
 	}
 	if err := method.Save(dir, *m); err != nil {
 		return work.Result{}, &work.Error{Status: 400, Msg: err.Error()}

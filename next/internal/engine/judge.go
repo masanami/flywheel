@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,7 +37,7 @@ func (e *Engine) reviewMaterial(v *view, dir string) (*reviewMaterial, error) {
 	r := v.run
 	m := &reviewMaterial{}
 	if v.method.Judge != "" {
-		m.carried = domain.Carried(v.evidence)
+		m.carried = v.carried()
 		for _, x := range v.evidence {
 			if x.Kind == domain.EvidenceReview && x.Revision != r.Revision {
 				m.since = x.Revision
@@ -96,7 +97,7 @@ func outputSchema(v *view, role string) json.RawMessage {
 	if role != domain.RoleReview || v.method.Judge == "" {
 		return raw
 	}
-	carried := domain.Carried(v.evidence)
+	carried := v.carried()
 	if len(carried) == 0 {
 		return raw
 	}
@@ -120,9 +121,15 @@ func outputSchema(v *view, role string) json.RawMessage {
 
 // foundEvidence は、報告された事実を証拠にする。合否は決めず、問題があれば判断の対象として残す。
 func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence {
-	open, checks, fresh := domain.Recheck(domain.Carried(v.evidence), out.Previous, out.Findings)
+	carried, answers := domain.Carried(v.evidence), maps.Clone(out.Previous)
+	known, failed := domain.ProbeChecks(carried, v.probeResults())
+	if answers == nil {
+		answers = map[string]domain.Check{}
+	}
+	maps.Copy(answers, known) // 追加検証で分かることは、レビュー担当の答えではなく結果で決める
+	open, checks, fresh := domain.Recheck(carried, answers, out.Findings)
 	ev.Summary, ev.Checks = out.Summary, checks
-	ev.Findings = append(open, domain.Number(v.evidence, fresh)...)
+	ev.Findings = append(open, domain.Number(v.evidence, append(fresh, failed...))...)
 	switch {
 	case out.Verdict == domain.Unknown:
 		// 調べきれていない。見つけた分は、次のレビューで確かめ直すまで残す

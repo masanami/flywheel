@@ -1,7 +1,7 @@
 // Package demo は試験用の代役。AI を呼ばず、limit.py の境界値の題材にだけ、決まった動きで答える。
 //
 // 実際のハーネスと同じ仕組み（独立したプロセス、作業場所、出力の形、提出、検証）で動かし、つなぎ方を確かめるためのもの。
-// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[残存リスク]]
+// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[残存リスク]] [[性質テスト]] [[性質の破れ]] [[実施不能]]
 package demo
 
 import (
@@ -37,6 +37,28 @@ for n, want in [(9, False), (10, True), (11, True)]:
 sys.exit(1 if failed else 0)
 `
 
+// propertyScript は、例を挙げる受入テストでは見落とす破れも見つける性質テスト。種を固定し、見つけた反例を縮める。
+const propertyScript = `"""どの整数でも、10 以上だけを許可することを確かめる性質テスト（試験用の代役が作成）。"""
+import importlib.util
+import os
+import random
+import sys
+
+path = os.path.join(os.environ["FLYWHEEL_TARGET"], "limit.py")
+spec = importlib.util.spec_from_file_location("limit_under_test", path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+draw = random.Random(1)
+cases = list(range(-200, 201)) + [draw.randint(-10**6, 10**6) for _ in range(2000)]
+broken = [n for n in cases if module.allowed(n) is not (n >= 10)]
+if broken:
+    n = min(broken, key=abs)
+    print(f"通常想定する条件で性質が破れた: allowed({n}) は {n >= 10} のはずで、実際は {module.allowed(n)}")
+    sys.exit(1)
+print(f"性質を確かめた: 整数 {len(cases)} 個（種 1）")
+`
+
 type task struct {
 	Role    string `json:"role"`
 	Kind    string `json:"kind"`
@@ -50,6 +72,7 @@ type task struct {
 	Judge    string    `json:"judge"`    // 指摘の扱い。空なら、レビュー担当が重大判定をしていた頃の形
 	Findings []finding `json:"findings"` // SV が判断する指摘
 	Previous []finding `json:"previous"` // 解消を確かめる前の指摘
+	Probes   []finding `json:"probes"`   // 作る追加検証
 }
 
 type finding struct {
@@ -110,6 +133,10 @@ func answer(t task) (m, error) {
 		return review(t)
 	case "judge":
 		return judge(t), nil
+	case "pick":
+		return pick(t), nil
+	case "kit":
+		return kit(t)
 	case "advise":
 		return advise(t), nil
 	}
@@ -150,6 +177,9 @@ func develop(t task) (m, error) {
 	if t.has("手戻り") && t.Rework == 0 {
 		op = "n >= 11" // わざと直し損ね、受入テストの証拠で差し戻される流れを試す
 	}
+	if t.has("性質の破れ") && t.Rework == 0 {
+		op = "n >= 10 and n != 50" // 受入テストの 3 件では見つからない誤りを残す
+	}
 	if t.has("今直す") {
 		if t.Rework == 0 { // 受入テストでは見つからない問題を残し、レビューの指摘で差し戻される流れを試す
 			// 元からあるファイルには、内容が同じでも触れない。自分が作ることを先に作業場所へ記し、あるときだけ後で消す。
@@ -169,7 +199,7 @@ func develop(t task) (m, error) {
 		}
 	}
 	fixed := src
-	for _, old := range []string{"n > 10", "n >= 11"} {
+	for _, old := range []string{"n > 10", "n >= 11", "n >= 10 and n != 50"} {
 		fixed = strings.Replace(fixed, old, op, 1)
 	}
 	if t.has("見解の相違") && t.Rework > 0 && !strings.Contains(fixed, numbersOnly) {
@@ -282,6 +312,29 @@ func report(t task, out m, bad bool) m {
 		out["verdict"], out["summary"] = "fail", fmt.Sprintf("報告する問題が %d 件あります。", len(findings))
 	}
 	return out
+}
+
+// pick は、印があるときだけ性質テストを選ぶ。
+func pick(t task) m {
+	if !t.has("性質テスト") && !t.has("性質の破れ") && !t.has("実施不能") {
+		return m{"reason": "比較を 1 か所直すだけで、境界の前後の例で確かめられます。状態や順番は関わりません。", "probes": []m{}}
+	}
+	return m{"reason": "どの件数でも正しく判定することが要求で、例を数件挙げるだけでは、ほかの値での誤りを見落とします。計算だけなので数秒で確かめられます。",
+		"probes": []m{{"kind": "property", "aim": "どの整数でも、10 以上だけを許可する", "why": "受入テストは境界の前後の 3 件だけを見ます。", "normal": "-100 万から 100 万までの整数", "assumed": "",
+			"uncovered": "整数以外の値と、範囲の外の大きな数", "impact": "正しい件数の依頼が拒否される", "touches": []string{"acceptance"}, "minutes": 2, "command": []string{}, "proof": ""}}}
+}
+
+// kit は、選ばれた性質テストを tests/ に作る。
+func kit(t task) (m, error) {
+	items := []m{}
+	for _, p := range t.Probes {
+		x := m{"id": p.ID, "command": []string{"sh", "-c", `exec python3 "$FLYWHEEL_TESTS/property_limit.py"`}, "proof": "性質を確かめた: 整数", "blocked": ""}
+		if t.has("実施不能") {
+			x["command"], x["proof"], x["blocked"] = []string{}, "", "確かめるのに要る環境がありません（代役が、作れない例を示しています）。"
+		}
+		items = append(items, x)
+	}
+	return m{"summary": "整数を機械で作って確かめる性質テストです。", "items": items}, os.WriteFile(filepath.Join("tests", "property_limit.py"), []byte(propertyScript), 0o644)
 }
 
 // judge は、害のある指摘を今回直し、ほかは後に回す。
