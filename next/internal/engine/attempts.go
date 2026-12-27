@@ -32,8 +32,11 @@ func schema(name string) json.RawMessage {
 	return b
 }
 
-// schemaFor は、実行の種類と役割に合う出力の形の名前。
-func schemaFor(kind, role string) string {
+// schemaFor は、実行の種類と役割に合う出力の形の名前。judge は、開発方法の版に固定した指摘の扱い。
+func schemaFor(kind, role, judge string) string {
+	if role == domain.RoleReview && judge == "" {
+		return "review-severity" // レビュー担当が重大判定をしていた頃に始めた実行
+	}
 	if role != domain.RoleAdvise {
 		return role
 	}
@@ -57,6 +60,7 @@ type job struct {
 	round    int
 	revision string
 	suite    string
+	about    string // 判断の対象にするレビューの証拠
 	slot     string
 	// prepare は作業場所を用意する。何度呼んでも同じ結果になる。
 	prepare func(ctx context.Context, a *domain.Attempt) error
@@ -164,7 +168,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	}
 
 	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
-		Revision: j.revision, Suite: j.suite, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
+		Revision: j.revision, Suite: j.suite, About: j.about, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
 	if ai {
 		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
 	}
@@ -188,8 +192,8 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 				return nil
 			}
 			a.Try = max(a.Try, x.Try+1)
-			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューは新しい会話で始める。
-			if j.ai != nil && j.role != domain.RoleReview && x.SessionID != "" {
+			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューとその判断は新しい会話で始める。
+			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && x.SessionID != "" {
 				a.SessionID, a.Resumed = x.SessionID, true
 				if x.ErrorKind == "session" || x.ErrorKind == "auth" || x.ErrorKind == "spawn" || x.ErrorKind == "interrupted" {
 					a.SessionID, a.Resumed = "", false
@@ -335,7 +339,7 @@ func (e *Engine) startCheck(runID string, j job, a *domain.Attempt, dir string, 
 func (e *Engine) request(v *view, a domain.Attempt, cost float64) (harness.Request, error) {
 	minutes := cmp.Or(v.method.Agent(a.Role).Minutes, 60)
 	return harness.Request{AttemptID: a.ID, Dir: e.path("attempts", a.ID), PrivateDir: e.Dir, Model: a.Model, Effort: a.Effort,
-		Schema: schema(schemaFor(v.run.Kind, a.Role)), SessionID: a.SessionID, Resume: a.Resumed, SessionCostUSD: cost,
+		Schema: outputSchema(v, a.Role), SessionID: a.SessionID, Resume: a.Resumed, SessionCostUSD: cost,
 		Config: e.Harness[a.Harness], TimeoutS: minutes * 60}, nil
 }
 
@@ -472,7 +476,7 @@ func (e *Engine) collect(v *view) (changed bool, err error) {
 	return changed, nil
 }
 
-// finish は終わった処理の結果を 1 度だけ取り込む。検査とレビューは、同じトランザクションで証拠にする。
+// finish は終わった処理の結果を 1 度だけ取り込む。検査とレビューと指摘への判断は、同じトランザクションで証拠にする。
 func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 	a.Unsure, a.EndedAt = false, res.EndedAt.UnixMilli()
 	var ev *domain.Evidence
@@ -523,6 +527,10 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 			}
 		} else if a.Role == domain.RoleReview {
 			ev = reviewEvidence(v, a)
+		} else if a.Role == domain.RoleJudge {
+			if ev, err = judgeEvidence(v, a); err != nil { // 判断が揃わない答えは使わず、回数の上限まで聞き直す
+				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "SV の判断が揃っていません: "+err.Error()
+			}
 		}
 	} else {
 		a.Status, ev = checkResult(v, a, res)
@@ -582,7 +590,7 @@ func (e *Engine) stop(live []domain.Attempt) error {
 }
 
 func roleName(role string) string {
-	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談",
+	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談", domain.RoleJudge: "指摘への対応の判断",
 		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査"}[role]
 }
 

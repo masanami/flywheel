@@ -1,0 +1,213 @@
+package domain
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// 害のある問題と、確かめられない問題は、SV の先送りだけでは残らない。
+func TestSettle(t *testing.T) {
+	harm := func(ts ...string) Finding { return Finding{ID: "F1", Touches: ts} }
+	for name, c := range map[string]struct {
+		f    Finding
+		c    Call
+		want string
+	}{
+		"軽い指摘の先送り":       {harm(), Call{Action: ActLater}, ActLater},
+		"軽い指摘でも今回直せる":    {harm(), Call{Action: ActNow}, ActNow},
+		"対応しない":          {harm(), Call{Action: ActNone}, ActNone},
+		"SV も受入の不成立を認めた": {harm(TouchAcceptance), Call{Action: ActLater, Touches: []string{TouchAcceptance}}, ActNow},
+		"SV だけが混入に気付いた":  {harm(), Call{Action: ActLater, Touches: []string{TouchSecret}}, ActNow},
+		"消失の見解が分かれた":     {harm(TouchLoss), Call{Action: ActLater}, ActAsk},
+		"逸脱を対応しない":       {harm(TouchPermission), Call{Action: ActNone}, ActAsk},
+		"判断不能":           {harm(), Call{Action: Unknown}, ActAsk},
+		"判断なし":           {harm(), Call{}, ActAsk},
+		"直ったか不明":         {Finding{State: Unknown}, Call{Action: ActLater}, ActAsk},
+		"利用者の先送り":        {harm(TouchLoss), Call{Action: ActLater, By: "user"}, ActLater},
+	} {
+		if got, why := Settle(c.f, c.c); got != c.want || (got != c.c.Action && why == "") {
+			t.Errorf("%s = %s %q", name, got, why)
+		}
+	}
+}
+
+func TestCompletionNeedsJudgement(t *testing.T) {
+	with := func(v string, calls ...Call) CompletionFacts {
+		f := complete()
+		r := &f.Evidence[2]
+		r.ID, r.Verdict, r.Findings = "V-3", Found, []Finding{{ID: "F1"}, {ID: "F2"}}
+		if v != "" {
+			f.Evidence = append(f.Evidence, Evidence{RunID: "E", Kind: EvidenceJudge, Revision: "r", RefsKey: "a@1;", Delegation: 2, About: v, Verdict: Pass, Calls: calls})
+		}
+		return f
+	}
+	later, now, none := Call{ID: "F1", Action: ActLater}, Call{ID: "F2", Action: ActNow}, Call{ID: "F2", Action: ActNone}
+	if m := Missing(with("V-3", later, none)); len(m) != 0 {
+		t.Errorf("後で直すだけなのに不足 = %q", m)
+	}
+	old := with("V-3", later, none)
+	old.Evidence[3].Revision = "old"
+	scope := with("V-3", later, none)
+	scope.Evidence[3].Delegation = 1
+	red := with("V-3", later, none)
+	red.Evidence[1].Verdict = Fail
+	quiet := with("")
+	quiet.Evidence[2].Verdict = Pass // 指摘を残した合格
+	same := with("V-3", later, none)
+	same.Evidence[2].Model = "opus"
+	unsure := with("V-3", later, none)
+	unsure.Evidence[2].Verdict = Unknown
+	for name, f := range map[string]CompletionFacts{"判断なし": with(""), "今回直す指摘": with("V-3", later, now), "一部だけの判断": with("V-3", later), "別のレビューへの判断": with("V-1", later, none),
+		"前の版への判断": old, "前の委譲での判断": scope, "受入不合格の先送り": red, "指摘を隠した合格": quiet, "開発と同じモデル": same, "調べきれないレビュー": unsure} {
+		if len(Missing(f)) == 0 {
+			t.Errorf("%s でも完了になる", name)
+		}
+	}
+}
+
+// 前の指摘は、解消を確かめるまで残る。報告に無いことを解消とみなさない。
+func TestCarriedFindings(t *testing.T) {
+	first := Evidence{Kind: EvidenceReview, Findings: Number(nil, []Finding{{ID: "F9", Title: "a", Touches: []string{TouchLoss}}, {Title: "b"}, {Title: "c"}, {Title: "d"}})}
+	calls, verdict := Judge(first.Findings, []Call{{ID: "F1", Action: ActNow}, {ID: "F2", Action: ActLater}, {ID: "F3", Action: ActNone}, {ID: "F4", Action: ActNow}})
+	if verdict != Fail {
+		t.Fatalf("判定 = %s", verdict)
+	}
+	log := []Evidence{{Kind: EvidenceReview, Findings: []Finding{{Severity: "critical", Title: "以前の形"}}}, first, {Kind: EvidenceJudge, Calls: calls}}
+	was := Carried(log)
+	if len(was) != 3 || was[0].ID != "F1" {
+		t.Fatalf("残り = %+v", was)
+	}
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "一部は直った"}, "F2": {State: StateResolved, Basis: "直った"}, "F7": {State: StateResolved}}, []Finding{{Title: "e"}})
+	if len(fresh) != 1 || len(checks) != 3 || len(open) != 2 || open[0].State != StateRemains || len(open[0].Touches) != 1 || open[1].ID != "F4" || open[1].State != Unknown {
+		t.Errorf("確認 = %+v %+v", open, checks)
+	}
+	log = append(log, Evidence{Kind: EvidenceReview, Checks: checks, Findings: append(open, Number(log, fresh)...)})
+	if got := Carried(log); len(got) != 3 || got[2].ID != "F5" {
+		t.Errorf("次へ残る指摘 = %+v", got)
+	}
+}
+
+// 残った問題が新しい指摘として報告されても、元の指摘のまま数える。直ったという答えと食い違えば、残っているとみなす。
+func TestReportedAgain(t *testing.T) {
+	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1"}, {ID: "F2", Title: "乙", Where: "a.py:9"}}
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateResolved, Basis: "直った"}, "F2": {State: StateResolved, Basis: "直った"}},
+		[]Finding{{Title: "丙", Where: "a.py:1"}, {Title: "甲", Where: "a.py:4", Basis: "再現した", Touches: []string{TouchLoss}}})
+	if len(open) != 1 || open[0].ID != "F1" || open[0].State != StateRemains || len(open[0].Touches) != 1 || checks[0].State != StateRemains || checks[1].State != StateResolved {
+		t.Errorf("残り = %+v %+v", open, checks)
+	}
+	if len(fresh) != 1 || fresh[0].Title != "丙" {
+		t.Errorf("新しい指摘 = %+v", fresh)
+	}
+}
+
+// 再報告をまとめても、どちらかが報告した害と事実を失わない。条件が違えば、題名が同じでも別の指摘のまま判断する。
+func TestMergingKeepsHarm(t *testing.T) {
+	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Condition: "空の 入力", Impact: "元の影響", Touches: []string{TouchLoss, TouchSecret}}}
+	same := Finding{Title: "甲", Where: "a.py:4", Condition: "空の\n入力", Impact: "別の書き方の影響", Basis: "見た", Touches: []string{TouchAcceptance}}
+	for name, got := range map[string]Check{
+		"残る":     {State: StateRemains, Basis: "消えた"},
+		"直ったと矛盾": {State: StateResolved, Basis: "直った"},
+		"不明":     {State: Unknown, Basis: "動かせない"},
+	} {
+		open, _, fresh := Recheck(was, map[string]Check{"F1": got}, []Finding{same})
+		if len(fresh) != 0 || len(open) != 1 || (open[0].State == Unknown) != (got.State == Unknown) || !slices.Equal(open[0].Touches, []string{TouchLoss, TouchSecret, TouchAcceptance}) {
+			t.Fatalf("%s: %+v %+v", name, open, fresh)
+		}
+		if f := open[0]; f.Impact != "元の影響" || !strings.Contains(f.Now, got.Basis) || !strings.Contains(f.Now, "別の書き方の影響") {
+			t.Errorf("%s: 事実を失った %+v", name, f)
+		}
+		if _, verdict := Judge(open, []Call{{ID: "F1", Action: ActLater}}); verdict == Pass {
+			t.Errorf("%s: 害を先送りだけで残した", name)
+		}
+	}
+	if len(was[0].Touches) != 2 {
+		t.Errorf("元の記録を書き換えた: %+v", was)
+	}
+	other := same
+	other.Condition = "同時に保存する"
+	open, _, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "消えた"}}, []Finding{other})
+	if len(fresh) != 1 || len(open) != 1 || len(open[0].Touches) != 2 {
+		t.Errorf("別の問題をまとめた: %+v %+v", open, fresh)
+	}
+}
+
+// 害を確かめた指摘は、説明の無い「直った」では消えない。害の無い指摘なら消え、説明が無かったことが残る。
+func TestResolvedWithHarmNeedsBasis(t *testing.T) {
+	for name, c := range map[string]struct {
+		touches []string
+		got     Check
+		state   string
+	}{
+		"害があり説明なし": {[]string{TouchLoss}, Check{State: StateResolved, Basis: " \n"}, Unknown},
+		"害があり説明あり": {[]string{TouchLoss}, Check{State: StateResolved, Basis: "起きない"}, StateResolved},
+		"害が無く説明なし": {nil, Check{State: StateResolved}, StateResolved},
+		"害が無く不明":   {nil, Check{State: Unknown}, Unknown},
+		"害があり残る":   {[]string{TouchLoss}, Check{State: StateRemains}, StateRemains},
+		"知らない答え":   {nil, Check{State: "ok", Basis: "直った"}, Unknown},
+	} {
+		open, checks, _ := Recheck([]Finding{{ID: "F1", Title: "甲", Touches: c.touches}}, map[string]Check{"F1": c.got}, nil)
+		if checks[0].State != c.state || (len(open) == 0) != (c.state == StateResolved) || (c.state == StateResolved && checks[0].Basis == "") {
+			t.Errorf("%s: %+v %+v", name, open, checks)
+		} else if len(open) > 0 && len(open[0].Touches) != len(c.touches) {
+			t.Errorf("%s: 害を失った %+v", name, open[0])
+		}
+	}
+	// レビューが挙げず、SV が認めた害も同じに扱う。
+	was := Carried([]Evidence{{Kind: EvidenceReview, Findings: []Finding{{ID: "F1"}}}, {Kind: EvidenceJudge, Calls: []Call{{ID: "F1", Outcome: ActNow, Touches: []string{TouchSecret}}}}})
+	if open, _, _ := Recheck(was, map[string]Check{"F1": {State: StateResolved}}, nil); len(open) != 1 {
+		t.Errorf("SV が認めた害を、説明なしで消した: %+v", was)
+	}
+}
+
+// 確かめられないという答えは、同じ問題の再報告では解けない。害が無くても、SV の先送りや「対応しない」だけでは合格にしない。
+func TestReportDoesNotSettleUnknown(t *testing.T) {
+	was := []Finding{{ID: "F2", Title: "乙", Where: "a.py:1", Condition: "空の入力", Impact: "元の影響"}}
+	again := Finding{Title: "乙", Where: "a.py:3", Condition: "空の入力", Impact: "いまの影響", Basis: "推測"}
+	for name, got := range map[string]map[string]Check{"不明": {"F2": {State: Unknown, Basis: "動かせない"}}, "答えなし": {}} {
+		open, checks, fresh := Recheck(was, got, []Finding{again})
+		if len(fresh) != 0 || len(open) != 1 || open[0].State != Unknown || checks[0].State != Unknown || open[0].Impact != "元の影響" || !strings.Contains(open[0].Now, "いまの影響") {
+			t.Fatalf("%s: %+v %+v %+v", name, open, checks, fresh)
+		}
+		for _, action := range []string{ActLater, ActNone} {
+			if _, verdict := Judge(open, []Call{{ID: "F2", Action: action}}); verdict != Unknown {
+				t.Errorf("%s: %s だけで %s になった", name, action, verdict)
+			}
+		}
+	}
+}
+
+// 前は軽く見えた指摘でも、再レビューで分かった害は、SV の先送りだけでは残らない。「直った」という答えと食い違っても同じ。
+func TestHarmFoundOnRecheck(t *testing.T) {
+	was := []Finding{{ID: "F1", Title: "甲"}}
+	for _, state := range []string{StateRemains, StateResolved, Unknown} {
+		open, _, _ := Recheck(was, map[string]Check{"F1": {State: state, Basis: "保存した行が消えた", Touches: []string{TouchLoss}}}, nil)
+		if calls, verdict := Judge(open, []Call{{ID: "F1", Action: ActLater}}); len(open) != 1 || verdict != Unknown || calls[0].Outcome != ActAsk {
+			t.Errorf("%s: %+v %+v", state, open, calls)
+		}
+	}
+}
+
+func TestCheckCalls(t *testing.T) {
+	fs := []Finding{{ID: "F1"}, {ID: "F2"}}
+	ok := func(id string) Call { return Call{ID: id, Action: ActLater, Reason: "x", Remaining: "y"} }
+	if err := CheckCalls(fs, []Call{ok("F2"), ok("F1")}); err != nil {
+		t.Error(err)
+	}
+	bare, silent := ok("F1"), ok("F1")
+	bare.Reason, silent.Remaining = " ", ""
+	for name, cs := range map[string][]Call{"抜け": {ok("F1")}, "重なり": {ok("F1"), ok("F1"), ok("F2")}, "知らない指摘": {ok("F1"), ok("F2"), ok("F3")}, "理由なし": {bare, ok("F2")}, "残る影響なし": {silent, ok("F2")}} {
+		if CheckCalls(fs, cs) == nil {
+			t.Errorf("%s を受け入れた", name)
+		}
+	}
+	if FindingKey(Finding{Title: "a  b", Where: "x.py:3"}) != FindingKey(Finding{Title: "a b", Where: "x.py:99"}) {
+		t.Error("行番号や空白の違いで別の指摘になる")
+	}
+	if FindingKey(Finding{Title: "a", Where: "x.py", Condition: "-R を指定"}) == FindingKey(Finding{Title: "a", Where: "x.py", Condition: "-r を指定"}) {
+		t.Error("大文字と小文字の違う条件を同じ指摘とみなした")
+	}
+	if FindingKey(Finding{Title: "a", Where: "x.py", Condition: "空"}) == FindingKey(Finding{Title: "a", Where: "x.py", Condition: "長い"}) {
+		t.Error("発生条件の違う問題を同じ指摘とみなした")
+	}
+}

@@ -307,8 +307,11 @@ func headline(r Records, h Home) string {
 
 func outlook(r Records, h Home, runs []Run) string {
 	var parts []string
-	asks, proposals := 0, 0
+	asks, proposals, later, kept := 0, 0, 0, ""
 	for _, d := range r.Decisions {
+		if d.Status == domain.Kept {
+			later++
+		}
 		if d.Status != domain.Open {
 			continue
 		}
@@ -323,6 +326,9 @@ func outlook(r Records, h Home, runs []Run) string {
 	}
 	if proposals > 0 {
 		parts = append(parts, fmt.Sprintf("次の課題の提案が %d 件あります。", proposals))
+	}
+	if later > 0 {
+		kept = fmt.Sprintf("後で直す候補を %d 件残しています。", later)
 	}
 	moving, stopped := 0, 0
 	for _, x := range runs {
@@ -345,9 +351,9 @@ func outlook(r Records, h Home, runs []Run) string {
 		if len(r.Requests) == 0 {
 			return ""
 		}
-		return "残っている課題はありません。"
+		return "残っている課題はありません。" + kept
 	}
-	return strings.Join(parts, "")
+	return strings.Join(parts, "") + kept
 }
 
 func improve(r Records, runs []Run, attempts map[string][]domain.Attempt) []MethodStats {
@@ -378,7 +384,7 @@ func improve(r Records, runs []Run, attempts map[string][]domain.Attempt) []Meth
 		}
 		answers := 0
 		for _, d := range r.Decisions {
-			if d.RunID != x.ID || d.Status != domain.Answered {
+			if d.RunID != x.ID || d.Status != domain.Answered || d.Kind == domain.AskProposal { // 後続候補への答えは、この実行を待たせていない
 				continue
 			}
 			answers++

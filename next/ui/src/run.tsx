@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { label, measured, money, span, time } from "./format.ts";
-import { type Run, type RunDetail, call } from "./model.ts";
+import { label, measured, money, span, time, verdict } from "./format.ts";
+import { type Finding, type Run, type RunDetail, call } from "./model.ts";
 import { Rev, Status } from "./parts.tsx";
 
 // Link は、画面がいまつないでいる先の鍵。
@@ -17,6 +17,29 @@ function Diff({ text }: { text: string }) {
         </div>
       ))}
     </pre>
+  );
+}
+
+// Report は、レビューが報告した事実。直す時期は、この下の「指摘への判断」にある。
+function Report({ f }: { f: Finding }) {
+  const rows = [
+    ["発生条件", f.condition],
+    ["利用者への影響", f.impact],
+    ["再現性と根拠", f.basis],
+    ["受入条件との関係", f.acceptance],
+    ["起きると確かめた害", f.touches?.map(label).join("、")],
+    [`この版での確認（${f.state === "remains" ? "残っている" : "確かめられない"}）`, f.now],
+  ];
+  return (
+    <div className="candidate">
+      <strong>
+        {f.severity ? (f.severity === "critical" ? "重要: " : "軽微: ") : ""}
+        {f.title}
+      </strong>
+      {f.detail && <span>{f.detail}</span>}
+      {rows.map(([k, v]) => v && <span className="pre" key={k}>{`${k}: ${v}`}</span>)}
+      <code>{f.where}</code>
+    </div>
   );
 }
 
@@ -98,7 +121,7 @@ export function RunView({ run, title }: { run: Run; title: string }) {
             <details key={e.id}>
               <summary>
                 {label(e.kind)}
-                <Status value={e.kind === "before" && e.verdict === "fail" ? "met" : e.verdict} text={e.kind === "before" && e.verdict === "fail" ? "変更前の失敗を確認" : undefined} />
+                <Status value={e.kind === "before" && e.verdict === "fail" ? "met" : e.verdict} text={e.kind === "before" && e.verdict === "fail" ? "変更前の失敗を確認" : verdict(e.kind, e.verdict)} />
                 <span className="sub">
                   版 <Rev v={e.revision} />
                   {e.model ? `・${e.model}` : ""}
@@ -107,14 +130,28 @@ export function RunView({ run, title }: { run: Run; title: string }) {
               </summary>
               <p className="pre">{e.summary}</p>
               {e.unconfined && <p className="note">この検査は、書き込み先と通信を OS で制限せずに動かしました。</p>}
-              {e.findings?.map((f) => (
-                <div className="candidate" key={f.title}>
+              {e.checks?.map((c) => (
+                <div className="candidate" key={c.id}>
                   <strong>
-                    {f.severity === "critical" ? "重要: " : "軽微: "}
-                    {f.title}
+                    前回の指摘: {c.title} <Status value={c.state} text={c.state === "unknown" ? "確かめられない" : undefined} />
                   </strong>
-                  <span>{f.detail}</span>
-                  <code>{f.where}</code>
+                  <span className="pre">{c.basis}</span>
+                </div>
+              ))}
+              {e.findings?.map((f) => (
+                <Report key={f.id || f.title} f={f} />
+              ))}
+              {e.calls?.map((c) => (
+                <div className="candidate" key={c.id}>
+                  <strong>
+                    {c.title} <Status value={c.outcome} />
+                  </strong>
+                  <span className="pre">
+                    {c.by === "user" ? "" : "SV の理由: "}
+                    {c.reason}
+                  </span>
+                  {c.why && <span>{c.why}</span>}
+                  {c.outcome !== "now" && c.remaining && <span className="pre">残る影響: {c.remaining}</span>}
                 </div>
               ))}
               {e.detail && <pre>{e.detail}</pre>}

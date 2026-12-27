@@ -63,6 +63,10 @@
      "why": {
       "type": "string",
       "description": "どの未達・未確認に効くか"
+     },
+     "same": {
+      "type": "string",
+      "description": "記録にある後続候補と同じ仕事なら、その ID。無ければ空"
      }
     },
     "required": [
