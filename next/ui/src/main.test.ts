@@ -280,3 +280,25 @@ test("前の版の相談へ送った発言の受け付けを待つ間に、そ�
   await say("その次");
   expect(sent[1]).toMatchObject({ conversationId: "M-1", text: "その次" });
 });
+
+test.each(["待っていた話", "先に確認"])("前の版の相談への送信に失敗した後、引き継がれた発言と同じ文章でも書きかけを消さない（%s）", async (text) => {
+  adopted = false;
+  await go(`#${A}`);
+  await go(`#${F}`);
+  await consult();
+  sent.length = 0;
+  down = true;
+  await say("先に確認");
+  down = false;
+  fireEvent.change(box(), { target: { value: text } });
+  adopted = true;
+  await poll();
+  await screen.findByText(/会話: 待っていた話/);
+  expect(box().value).toBe(text);
+  await act(async () => button("送る"));
+  expect(box().value).toBe("");
+  // 送ったときと同じ文章なら同じ操作を送り直し、書き直していれば新しい発言にする。
+  if (text === "先に確認") expect(sent[1]).toEqual(sent[0]);
+  else expect(sent[1]).toMatchObject({ conversationId: "M-1", text });
+  expect(sent[1]?.key === sent[0]?.key).toBe(text === "先に確認");
+});

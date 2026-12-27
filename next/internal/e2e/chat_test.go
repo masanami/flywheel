@@ -241,6 +241,10 @@ func TestIdleConversationsSleepAndResume(t *testing.T) {
 			t.Fatalf("起動 %d 回", n)
 		}
 		a.waitChat("休止", id, func(c chat) bool { return !c.Alive })
+		// 受け口を閉じてからハーネスを休止するので、自分で終わったという記録は少し遅れて残る。
+		for end := time.Now().Add(10 * time.Second); len(talks(t, bin, "exit")) == 0 && time.Now().Before(end); {
+			time.Sleep(20 * time.Millisecond)
+		}
 		if n := len(talks(t, bin, "exit")); n != 1 {
 			t.Errorf("プロセスの終わり %d 回", n)
 		}
@@ -295,7 +299,7 @@ func TestLostConversationIsNotReplaced(t *testing.T) {
 	})
 }
 
-// 再開で別の会話が開いたら、渡す前なら実行していないと知らせ、渡した後なら実行されたかもしれないと知らせる。
+// 再開で別の会話が開いたか、開いた会話を確かめられなければ、発言を渡さずに知らせる。
 func TestConversationResumedElsewhereIsReported(t *testing.T) {
 	t.Parallel()
 	eachCLI(t, func(t *testing.T, cli string) {
@@ -316,13 +320,14 @@ func TestConversationResumedElsewhereIsReported(t *testing.T) {
 			return
 		}
 		must(t, os.WriteFile(filepath.Join(bin, "status"), []byte("unsupported"), 0o600))
+		said, _ = a.heard(a.say(h{"conversationId": mine.ConversationID, "text": "[[すぐ落ちる]]"}).ID)
+		if said.Cause != domain.CauseSession || !strings.Contains(said.Reason, "確かめられません") || len(talks(t, bin, "say")) != 2 {
+			t.Errorf("確かめられない = %+v", said)
+		}
+		must(t, os.WriteFile(filepath.Join(bin, "status"), []byte("wrong"), 0o600))
 		said, _ = a.heard(a.say(h{"conversationId": mine.ConversationID, "text": "続き"}).ID)
 		if said.Cause != domain.CauseUnsure || !strings.Contains(said.Reason, "実行された可能性") || strings.Contains(said.Reason, "実行していません") {
 			t.Errorf("渡した後 = %+v", said)
-		}
-		time.Sleep(500 * time.Millisecond)
-		if n := len(talks(t, bin, "say")); n > 3 {
-			t.Errorf("自動で送り直した: %d", n)
 		}
 	})
 }
@@ -380,11 +385,11 @@ func patch(change h) func(dir string) error {
 func TestConversationWaitingForSlotStaysAwake(t *testing.T) {
 	t.Parallel()
 	bin, args := stubs(t)
-	a := start(t, append(args, "--chat-idle", "1500ms")...)
+	a := start(t, append(args, "--chat-idle", "5s")...)
 	a.do(h{"action": "slots", "slots": map[string]int{"chat": 1}})
 	other, _ := a.talk(h{"new": true, "text": "別の会話"}) // 先に起動しておき、起動の遅れで休止の時間を過ぎないようにする
 	one, _ := a.talk(h{"new": true, "text": "条件は青"})
-	busy := a.say(h{"conversationId": other.ConversationID, "text": "[[遅い]]"})
+	busy := a.say(h{"conversationId": other.ConversationID, "text": "[[居座る]]"})
 	a.until("枠", func(state) bool { return len(talks(t, bin, "say")) == 3 })
 	next := a.say(h{"conversationId": one.ConversationID, "text": "続き"})
 	if c := a.waitChat("待つ理由", one.ConversationID, func(c chat) bool { return c.Wait != "" }); !c.Alive {
@@ -838,7 +843,12 @@ func TestOnlyOldConsultationCanBeContinued(t *testing.T) {
 	if said, reply := a.heard(m.ID); said.ConversationID != m.ID || !said.Carry || reply.Text != "条件: 待っていた話 / 発言 1 件" {
 		t.Errorf("移した相談 = %+v %q", said, reply.Text)
 	}
-	if next, reply := a.talk(h{"conversationId": "past::", "text": "続き"}); next.ConversationID != m.ID || reply.Text != "条件: 待っていた話 / 発言 2 件" {
+	body := h{"key": "k", "conversationId": "past::", "text": "続き"}
+	next, reply := a.talk(body)
+	if again := a.say(body); again.ID != next.ID || again.ConversationID != m.ID { // 返事を失って送り直しても 1 度だけ
+		t.Errorf("送り直し = %+v", again)
+	}
+	if next.ConversationID != m.ID || reply.Text != "条件: 待っていた話 / 発言 2 件" {
 		t.Errorf("続き = %+v %q", next, reply.Text)
 	}
 	if code, _ := a.call("POST", "/api/action", h{"action": "consult", "conversationId": "past:improve:", "text": "続き"}, nil); code != 404 {

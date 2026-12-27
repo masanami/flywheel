@@ -79,16 +79,31 @@ export function sent(d: Drafts, at: string, text: string, to = at): Drafts {
 export type Keys = Map<string, { body: string; key: string }>;
 
 // 引き継いだ会話のある前の版の相談には、入力欄が無い。そこに残った書きかけを、引き継いだ会話へ移す。
-// ここから送ろうとした文章が、引き継いだ会話にもうあれば、受け付けられたものなので消す。受け付けを待っている flight には触れない。
-export function gather(d: Drafts, s: State, keys: Keys, flight: string): Drafts {
+// 同じ文章の発言があっても、この書きかけが受け付けられたとは限らないので、消さない。受け付けを待っている flight には触れない。
+export function gather(d: Drafts, s: State, flight: string): Drafts {
   let out = d;
   for (const [id, text] of d) {
     const to = heir(s, id);
-    if (!text || !to || id === flight) continue;
-    const known = keys.has(id) && s.messages.some((m) => m.role === "user" && conversationOf(m) === to && m.text === text.trim());
-    out = known ? write(out, id, "") : move(out, id, to);
+    if (text && to && id !== flight) out = move(out, id, to);
   }
   return out;
+}
+
+// 書きかけと一緒に、最後に送った操作も移す。実は受け付けられていた文章を移った先で送り直しても、同じ操作になり、1 度だけ効く。
+export function inherit(keys: Keys, s: State, flight: string) {
+  for (const [id, last] of [...keys]) {
+    const to = heir(s, id);
+    if (!to || id === flight) continue;
+    keys.delete(id);
+    if (!keys.has(to)) keys.set(to, last);
+  }
+}
+
+// 会話 at から文章 text を送る操作の内容。最後に送ったのと同じ文章なら、送ったときの内容を使う。
+export function resend<T extends { text: string }>(keys: Keys, at: string, what: T): T {
+  const last = keys.get(at);
+  const same = last && (JSON.parse(last.body) as T);
+  return same?.text === what.text ? same : what;
 }
 
 // 届いたか分からずに送り直しても、同じ操作は 1 度だけ効くように、会話ごとに、最後に送った内容の鍵を使い続ける。

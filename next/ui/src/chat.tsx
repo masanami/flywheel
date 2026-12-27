@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./art.tsx";
-import { answers, condition, conversationOf, type Drafts, type Form, follow, fresh, gather, heir, type Keys, keyFor, type Picks, pick, sent, settled, start, topic, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, type Form, follow, fresh, gather, heir, inherit, type Keys, keyFor, type Picks, pick, resend, sent, settled, start, topic, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Conversation, Ctx, Draft, Message, Target } from "./model.ts";
 import { Status } from "./parts.tsx";
@@ -35,7 +35,8 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   const { drafts, edit, keys, flight } = memo;
   const waits = unsent(drafts).filter((id) => id !== at);
   useEffect(() => {
-    if (gather(drafts, s, keys, flight.at) !== drafts) edit((d) => gather(d, s, keys, flight.at));
+    inherit(keys, s, flight.at);
+    if (gather(drafts, s, flight.at) !== drafts) edit((d) => gather(d, s, flight.at));
   }, [s, drafts, edit, keys, flight, busy]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 発言や質問が増えたとき、会話を選び直したときに末尾へ動かす
   useEffect(() => {
@@ -48,11 +49,11 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   }
   // 会話 id へ発言を送り、受け付けられた会話を続ける。待つ間に画面を閉じても、開き直しても、続きは同じ会話になる。
   // 待つ間に別の会話を始めても、その会話はそのままにする。
-  async function say(id: string, key: string, text: string) {
+  async function say(id: string, key: string, what: ReturnType<typeof consult>) {
     if (flight.at) return;
     flight.at = id;
     memo.choose((p) => pick(p, target, id, on));
-    const r = await send({ key, ...consult(id, on, text) });
+    const r = await send({ key, ...what });
     flight.at = "";
     const to = r?.conversationId;
     if (to) memo.choose((p) => follow(p, id, to));
@@ -60,7 +61,8 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
   }
   // 入力欄の文章を送る。
   async function ask(id: string, text: string) {
-    const r = await say(id, keyFor(memo.keys, id, JSON.stringify(consult(id, on, text))), text);
+    const what = resend(keys, id, consult(id, on, text));
+    const r = await say(id, keyFor(keys, id, JSON.stringify(what)), what);
     if (!r) return;
     memo.keys.delete(id);
     edit((d) => sent(d, id, text, r.conversationId));
@@ -151,7 +153,7 @@ export function Chat({ s, send, busy, target, close, draft, memo }: Panel & { ta
                 <button type="button" className={failed.cause === "session" ? "primary" : ""} disabled={busy} onClick={() => anew(failed)}>
                   新しい会話でやり直す
                 </button>
-                <button type="button" disabled={busy} onClick={() => say(at, `again-${failed.id}`, failed.text)}>
+                <button type="button" disabled={busy} onClick={() => say(at, `again-${failed.id}`, consult(at, on, failed.text))}>
                   {failed.cause === "session" ? "もう一度再開を試す" : "この会話でもう一度送る"}
                 </button>
               </div>

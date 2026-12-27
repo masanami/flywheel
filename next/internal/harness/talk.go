@@ -17,21 +17,13 @@ import (
 // Talk は、起動したまま続ける会話の入出力。会話の記憶はハーネスが持ち、ここは 1 行ずつの形だけを知る。
 // 呼び手は 1 つの goroutine から使い、標準出力の行を順に Line へ渡す。
 type Talk interface {
-	// Open は会話を開く。発言を送れるようになるまでの待ち方を返す。
-	Open() (Opening, error)
+	// Open は会話を開く。ready なら、すぐに発言を送れる。そうでなければ Opened を待つ。
+	Open() (ready bool, err error)
 	Send(prompt string, task json.RawMessage) error
 	// Answer は質問への回答。answers が nil なら、答えないと伝える。
 	Answer(id string, answers map[string]string) error
 	Line(line []byte) ([]TalkEvent, error)
 }
-
-type Opening int
-
-const (
-	OpenReady Opening = iota // すぐに発言を送れる
-	OpenWait                 // Opened を待つ。来なければ送れない
-	OpenCheck                // 開いた会話を尋ねた。Opened を待つが、答えないハーネスでは、待つのをやめて送ってよい
-)
 
 // TalkEvent は、どれか 1 つの項目だけを持つ。
 type TalkEvent struct {
@@ -155,11 +147,11 @@ type claudeTalk struct {
 
 // Open は、再開のときに、開いた会話の識別子を尋ねる。Claude Code は発言を受け取るまで自分からは知らせない。
 // 会話が無ければ、答えずに終わる。
-func (t *claudeTalk) Open() (Opening, error) {
+func (t *claudeTalk) Open() (bool, error) {
 	if !t.req.Resume {
-		return OpenReady, nil
+		return true, nil
 	}
-	return OpenCheck, t.put(object{"type": "control_request", "request_id": statusRequest, "request": object{"subtype": "get_status"}})
+	return false, t.put(object{"type": "control_request", "request_id": statusRequest, "request": object{"subtype": "get_status"}})
 }
 
 const statusRequest = "flywheel-status"
@@ -258,8 +250,11 @@ func (t *claudeTalk) Line(line []byte) ([]TalkEvent, error) {
 		if l.Response.RequestID != statusRequest {
 			return nil, nil
 		}
-		// 尋ね方を知らない版では確かめられない。再開先は識別子で指定してあるので進め、発言の後の知らせで確かめる。
-		return t.opened(cmp.Or(claudeSession(l.Response.Response), t.req.SessionID)), nil
+		id := claudeSession(l.Response.Response)
+		if id == "" { // 確かめられないまま渡すと、別の会話に混ざっても止められない
+			return fails("session", "この版の Claude Code では、開いた会話を確かめられません（get_status に識別子がありません）"), nil
+		}
+		return t.opened(id), nil
 	case "assistant":
 		if m := l.Message.Model; l.Parent == nil && m != "" && m != "<synthetic>" {
 			t.model = m
@@ -400,8 +395,8 @@ func (t *codexTalk) call(method string, params any, then func(json.RawMessage, *
 	return t.put(object{"id": t.next, "method": method, "params": params})
 }
 
-func (t *codexTalk) Open() (Opening, error) {
-	return OpenWait, t.call("initialize", object{"clientInfo": object{"name": "flywheel", "title": "Flywheel", "version": "1"}, "capabilities": object{"experimentalApi": true, "requestAttestation": false}},
+func (t *codexTalk) Open() (bool, error) {
+	return false, t.call("initialize", object{"clientInfo": object{"name": "flywheel", "title": "Flywheel", "version": "1"}, "capabilities": object{"experimentalApi": true, "requestAttestation": false}},
 		func(_ json.RawMessage, e *codexError) ([]TalkEvent, error) {
 			if e != nil {
 				return t.refused(e), nil
@@ -679,7 +674,7 @@ type demoTalk struct {
 	model string
 }
 
-func (t *demoTalk) Open() (Opening, error) { return OpenReady, nil }
+func (t *demoTalk) Open() (bool, error) { return true, nil }
 
 func (t *demoTalk) Send(_ string, task json.RawMessage) error { return t.put(object{"say": task}) }
 

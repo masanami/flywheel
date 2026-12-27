@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { answers, condition, conversationOf, type Drafts, enter, follow, fresh, gather, heir, type Keys, keyFor, latest, type Picks, pick, sent, settled, start, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
+import { answers, condition, conversationOf, type Drafts, enter, follow, fresh, gather, heir, inherit, type Keys, keyFor, latest, type Picks, pick, resend, sent, settled, start, topicKey, topicOf, unanswered, unborn, unsent, write } from "./conversation.ts";
 import type { Conversation, Message, State } from "./model.ts";
 
 const c = (v: Partial<Conversation>) => ({ id: "M-1", kind: "", targetId: "", pending: false, past: false, alive: false, lost: "", ask: null, ...v }) as Conversation;
@@ -46,19 +46,26 @@ test("待つ間に書き直した文章は、発言が続く会話へ移る", ()
   expect(sent(same, "M-1", "送った", "M-1")).toBe(same);
 });
 
-test("引き継いだ会話ができたら、入力欄の無い旧い相談の書きかけを移し、受け付け済みの文章は消す", () => {
-  const none: Keys = new Map();
+test("引き継いだ会話ができたら、入力欄の無い旧い相談の書きかけと、最後に送った操作を移す", () => {
   const s = { conversations: [c({ id: "past::", past: true })], messages: [m({ text: "昔" })] } as State;
   const d = write(new Map(), "past::", "書き足した");
-  expect(gather(d, s, none, "")).toBe(d); // まだ旧い相談に入力欄がある
+  expect(gather(d, s, "")).toBe(d); // まだ旧い相談に入力欄がある
   const next = { ...s, conversations: [c({ id: "M-3" })], messages: [m({ id: "M-3", conversationId: "M-3", carry: true, text: "待っていた" }), m({ id: "M-4", conversationId: "M-3", text: "続き" })] };
-  const moved = gather(d, next, none, "");
+  const moved = gather(d, next, "");
   expect([moved.get("past::"), moved.get("M-3")]).toEqual(["", "書き足した"]);
-  expect(gather(moved, next, none, "")).toBe(moved);
-  expect(gather(d, next, none, "past::")).toBe(d); // 受け付けを待つ間は、結果に任せる
+  expect(gather(moved, next, "")).toBe(moved);
+  expect(gather(d, next, "past::")).toBe(d); // 受け付けを待つ間は、結果に任せる
   const same = write(new Map(), "past::", " 続き\n");
-  expect(gather(same, next, new Map([["past::", { body: "", key: "k" }]]), "").get("M-3")).toBeUndefined();
-  expect(gather(same, next, none, "").get("M-3")).toBe(" 続き\n"); // 送っていなければ、同じ文章でも残す
+  expect(gather(same, next, "").get("M-3")).toBe(" 続き\n"); // 同じ文章の発言があっても、受け付けられたとは限らない
+  const what = { conversationId: "past::", text: "続き" };
+  const keys: Keys = new Map([["past::", { body: JSON.stringify(what), key: "k" }]]);
+  inherit(keys, next, "past::");
+  expect(keys.has("M-3")).toBe(false);
+  inherit(keys, next, "");
+  const again = resend(keys, "M-3", { conversationId: "M-3", text: "続き" });
+  expect([again, keyFor(keys, "M-3", JSON.stringify(again))]).toEqual([what, "k"]); // 送り直しても同じ操作
+  const other = resend(keys, "M-3", { conversationId: "M-3", text: "別の話" });
+  expect([other.conversationId, keyFor(keys, "M-3", JSON.stringify(other)) === "k"]).toEqual(["M-3", false]);
 });
 
 test("届いたか分からない発言は、別の会話で話した後でも同じ鍵で送り直す", () => {

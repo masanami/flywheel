@@ -96,10 +96,10 @@ func TestClaudeTalkChecksResumedSession(t *testing.T) {
 	for line, want := range map[string]string{
 		status("s"):     "",
 		status("other"): "session",
-		`{"type":"control_response","response":{"subtype":"error","request_id":"flywheel-status","error":"Unsupported control request subtype: get_status"}}`: "",
+		`{"type":"control_response","response":{"subtype":"error","request_id":"flywheel-status","error":"Unsupported control request subtype: get_status"}}`: "session",
 	} {
 		k, w := talkWith(t, Request{Harness: "claude", SessionID: "s", Resume: true})
-		if o, err := k.Open(); o != OpenCheck || err != nil || !strings.Contains(w.String(), `"subtype":"get_status"`) {
+		if o, err := k.Open(); o || err != nil || !strings.Contains(w.String(), `"subtype":"get_status"`) {
 			t.Fatalf("開き方 = %v %v %s", o, err, w)
 		}
 		es := feed(t, k, line)
@@ -108,7 +108,7 @@ func TestClaudeTalkChecksResumedSession(t *testing.T) {
 		}
 	}
 	k, _ := talkWith(t, Request{Harness: "claude", SessionID: "s"})
-	if o, err := k.Open(); o != OpenReady || err != nil {
+	if o, err := k.Open(); !o || err != nil {
 		t.Errorf("新しい会話 = %v %v", o, err)
 	}
 }
@@ -118,7 +118,7 @@ func TestCodexTalkStopsUserServers(t *testing.T) {
 	env := []string{"CODEX_HOME=" + home}
 	open := func() (Talk, *bytes.Buffer) {
 		k, w := talkWith(t, Request{Harness: "codex", Env: env, Access: "read", Resume: true, SessionID: "th", Config: Config{Sandbox: true}})
-		if o, err := k.Open(); o != OpenWait || err != nil {
+		if o, err := k.Open(); o || err != nil {
 			t.Fatal(o, err)
 		}
 		w.Reset()

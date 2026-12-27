@@ -24,8 +24,7 @@ import (
 const (
 	beat      = 100 * time.Millisecond // 受け口・取消・時計を見る間隔
 	hangUp    = 3 * time.Second        // 入力を閉じてから、ハーネスが自分で終わるのを待つ上限
-	openWait  = 2 * time.Minute        // 会話を開く返事を待つ上限
-	checkWait = 5 * time.Second        // 開いた会話を確かめる返事を待つ上限。普通はすぐに返る
+	openWait  = 30 * time.Second       // 会話を開く返事を待つ上限
 	drainWait = time.Second            // 本体が終わった後、残った出力を読む上限
 )
 
@@ -294,13 +293,12 @@ func (k *keeper) advance() {
 		t.phase = opening
 		k.send()
 	case opening:
-		if k.c.opening == harness.OpenCheck && k.now().Sub(k.c.since) > checkWait { // 答えないハーネスでは、発言の後の知らせで確かめる
-			k.c.ready = true
-			k.send()
-			return
-		}
 		if k.now().Sub(t.heard) > openWait {
-			k.abort("spawn", "ハーネスが会話を開く返事をしませんでした")
+			kind := "spawn"
+			if k.s.Kept { // 再開先を確かめられないので、渡さない
+				kind = "session"
+			}
+			k.abort(kind, "ハーネスが会話を開く返事をしませんでした")
 		}
 	case replying:
 		if d := time.Duration(k.spec.SilenceMS) * time.Millisecond; d > 0 && k.now().Sub(t.heard) > d {
@@ -547,19 +545,17 @@ func (k *keeper) save() error {
 // ---- ハーネスのプロセス ----
 
 type child struct {
-	group   *attempt.Group
-	leash   *leash
-	talk    harness.Talk
-	ready   bool // 発言を送れる
-	opening harness.Opening
-	since   time.Time // 会話を開き始めた時刻
-	paused  bool      // 枠を待つ間、止めている
-	lines   chan []byte
-	in      *os.File
-	queue   chan []byte
-	quit    chan struct{}
-	errs    string
-	alive   string // ハーネスが動く間ロックされているファイル
+	group  *attempt.Group
+	leash  *leash
+	talk   harness.Talk
+	ready  bool // 発言を送れる
+	paused bool // 枠を待つ間、止めている
+	lines  chan []byte
+	in     *os.File
+	queue  chan []byte
+	quit   chan struct{}
+	errs   string
+	alive  string // ハーネスが動く間ロックされているファイル
 }
 
 // Write はハーネスへの 1 行を預ける。相手が読まなくても、番人は止まらない。
@@ -658,8 +654,7 @@ func (k *keeper) spawn() error {
 	if c.talk, err = harness.NewTalk(req, c, c.stderr); err != nil {
 		return err
 	}
-	c.opening, err = c.talk.Open()
-	c.ready, c.since = c.opening == harness.OpenReady, k.now()
+	c.ready, err = c.talk.Open()
 	return err
 }
 

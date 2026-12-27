@@ -129,8 +129,8 @@ def claude_talk():
         o = json.loads(line)
         if o["type"] == "control_request" and o["request"]["subtype"] == "get_status":
             how = hook("status")
-            if not how:
-                put({"type": "control_response", "response": {"subtype": "success", "request_id": o["request_id"], "response": {"sections": [{"title": "Session", "rows": [{"label": "Session ID", "value": m.session}]}]}}})
+            if how in ("", "wrong"):  # wrong は、頼まれた会話を開いたと誤って答える
+                put({"type": "control_response", "response": {"subtype": "success", "request_id": o["request_id"], "response": {"sections": [{"title": "Session", "rows": [{"label": "Session ID", "value": resume if how else m.session}]}]}}})
             elif how == "unsupported":
                 put({"type": "control_response", "response": {"subtype": "error", "request_id": o["request_id"], "error": "Unsupported control request subtype: get_status"}})
             continue

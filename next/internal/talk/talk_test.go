@@ -531,45 +531,48 @@ func TestResumeIntoAnotherSessionIsRefused(t *testing.T) {
 	})
 }
 
-// 開いた会話を答えない Claude Code では、少し待ってから渡す。渡した後に別の会話と分かれば、届いたかもしれない失敗にして止める。
-func TestResumeWithoutStatus(t *testing.T) {
+// 開いた会話を確かめられない Claude Code には、発言を渡さず、再開の失敗として知らせる。確かめられるようになれば、同じ会話を続ける。
+func TestResumeWithoutStatusIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"silent", "unsupported"} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
 			b := newBench(t, "claude", Idle)
-			b.ok(os.WriteFile(filepath.Join(b.bin, "status"), []byte(how), 0o600))
-			sleep := func() { b.add(Idle); b.until("休止", func() bool { return !b.alive() }) }
-			resume := func(text string) harness.Outcome {
-				n := len(b.log("launch"))
-				dir := b.say(text)
-				b.until("起動", func() bool { return len(b.log("launch")) == n+1 })
-				if how == "silent" {
-					time.Sleep(10 * beat)
-					if exists(dir, outcomeFile) {
-						b.Fatal("待たずに渡した")
-					}
-					b.add(checkWait + time.Second)
-				}
-				return b.reply(dir)
+			status := filepath.Join(b.bin, "status")
+			b.ok(os.WriteFile(status, []byte(how), 0o600))
+			b.talk("条件は青", "発言 1 件") // 新しい会話は、確かめずに始められる
+			b.add(Idle)
+			b.until("休止", func() bool { return !b.alive() })
+			dir := b.say("続き")
+			b.until("起動", func() bool { return len(b.log("launch")) == 2 })
+			if how == "silent" {
+				b.add(openWait + time.Second)
 			}
-			b.talk("条件は青", "発言 1 件")
-			sleep()
-			if o := resume("続き"); o.Error != nil || !strings.Contains(string(o.Output), "条件は青 / 発言 2 件") {
-				b.Fatalf("続き = %s %+v", o.Output, o.Error)
+			if o := b.reply(dir); o.Error == nil || o.Error.Kind != "session" || len(b.log("say")) != 1 {
+				b.Fatalf("確かめられない再開 = %+v 発言 %+v", o.Error, b.log("say"))
 			}
-			sleep()
-			b.ok(errors.Join(os.WriteFile(filepath.Join(b.bin, "sessions", "other.json"), []byte(`["別の話"]`), 0o600), os.WriteFile(filepath.Join(b.bin, "stray"), []byte("other"), 0o600)))
-			if o := resume("[[働く]]"); o.Error == nil || o.Error.Kind != harness.Strayed {
-				b.Fatalf("別の会話 = %+v", o)
-			}
-			if n := len(b.log("work")); n > 8 {
-				b.Errorf("別の会話と分かった後も働いた: %d", n)
-			}
-			if s, err := Load(b.conv); err != nil || s.Lost == "" || s.SessionID != b.log("launch")[0].Session {
-				b.Errorf("会話 = %+v %v", s, err)
-			}
+			b.until("停止", func() bool { return !b.alive() })
+			b.ok(os.Remove(status))
+			b.talk("続き", "条件は青 / 発言 2 件")
 		})
+	}
+}
+
+// 渡した後で別の会話と分かったら、届いたかもしれない失敗にして、すぐに止める。
+func TestStrayedReplyIsStopped(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "claude", Idle)
+	b.talk("条件は青", "発言 1 件")
+	b.add(Idle)
+	b.until("休止", func() bool { return !b.alive() })
+	for name, text := range map[string]string{"sessions/other.json": `["別の話"]`, "stray": "other", "status": "wrong"} {
+		b.ok(os.WriteFile(filepath.Join(b.bin, name), []byte(text), 0o600))
+	}
+	if o := b.reply(b.say("[[働く]]")); o.Error == nil || o.Error.Kind != harness.Strayed || len(b.log("work")) > 8 {
+		b.Fatalf("別の会話 = %+v 処理 %d", o.Error, len(b.log("work")))
+	}
+	if s, err := Load(b.conv); err != nil || s.Lost == "" || s.SessionID != b.log("launch")[0].Session {
+		b.Errorf("会話 = %+v %v", s, err)
 	}
 }
 
