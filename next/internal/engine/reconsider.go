@@ -146,8 +146,9 @@ func (v *view) candidate(n nextOut) int {
 // matchHeld は、確かめ直しの答えを、いまも保留中の候補 hs に番号と題名で結び付ける。
 // 確かめ直す間に保留から外れた候補（頼まれて提案した、見送ったなど）への答えは使わない。新しい案も足さない。
 // 題名や番号がほかの答えと重なるもの、今回は確かめていない保留中の候補の題名のものは、別の候補の内容かもしれないので使わない。
+// taken は、すでにある仕事の題名。題名がそれに変わった答えも、要らないという答えを含めて使わない。
 // 使えない答えがあれば、答えの無かった候補は、要らないと答えたのか分からないので、keep として保留に残す。
-func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut, keep []domain.HeldProposal) {
+func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut, taken []string) (out []nextOut, keep []domain.HeldProposal) {
 	titles, answers := map[string]int{}, map[int]int{}
 	for _, n := range next {
 		titles[titleKey(n.Title)]++
@@ -157,7 +158,7 @@ func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut
 	var renamed []nextOut // 番号が無く、題名も候補と違う答え
 	for _, n := range next {
 		k, c := titleKey(n.Title), v.candidate(n)
-		other := !v.considers(n.Title) && slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k })
+		other := !v.considers(n.Title) && (slices.Contains(taken, k) || slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }))
 		if k == "" || titles[k] > 1 || other || c == unclear || (c >= 0 && answers[c] > 1) {
 			doubt = true
 			continue

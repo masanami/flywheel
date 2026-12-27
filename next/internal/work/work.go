@@ -640,8 +640,14 @@ func (w *Service) switchMethod(t *store.Tx, a Action) (Result, error) {
 		return Result{}, err
 	}
 	if i.Status == domain.Running {
-		// 着手は済んでいるので、開始の判断は聞き直さない。
-		i.Status, i.Approved = domain.Todo, r.Delegation.Version
+		attempts, err := store.Under[domain.Attempt](t, i.RunID)
+		if err != nil {
+			return Result{}, err
+		}
+		i.Status, i.Auto = domain.Todo, domain.AddedUnasked(*r, *i)
+		if domain.Begun(attempts) || !domain.AskAdded(*r, *i) { // 着手は済んでいるので、開始の判断は聞き直さない
+			i.Approved = r.Delegation.Version
+		}
 		if err := voidFor(t, *i, "開発方法を変えました"); err != nil {
 			return Result{}, err
 		}

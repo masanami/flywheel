@@ -67,7 +67,7 @@ func Propose(t *store.Tx, r domain.Request, run domain.Run, p domain.Proposal, o
 	waits := "いま任されている範囲には含まれないため、始めずに待っています。"
 	switch {
 	case r.Delegation == nil || r.Delegation.Scope != domain.ScopeRequest:
-	case r.Delegation.Exclusions != "":
+	case r.Delegation.Excludes():
 		waits = "追加の課題も任されていますが、除外事項があるため、始めずに待っています。除外事項に当たらないかを確かめてください。"
 	case domain.MayAdd(s, r): // 保留を経た案や振り返りの案などは、任されていても尋ねる
 		waits = "SV の判断だけでは始めない案のため、始めずに待っています。"

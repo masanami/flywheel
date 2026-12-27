@@ -312,6 +312,98 @@ func TestExclusionsMakeAdditionsAsked(t *testing.T) {
 	b.expect("B,C,D", "追加調査,関係の無い案", "休止中の案", "")
 }
 
+// 聞かずに加えた課題も、始める前に除外事項を書けば、着手前に尋ねる。承認はその範囲にだけ効き、除外事項を消せば尋ねない。
+func TestExclusionAddedBeforeStart(t *testing.T) {
+	b := newTable(t, domain.ScopeRequest)
+	b.advise(domain.KindAssess, "A")
+	b.expect("A", "", "", "")
+	issue := func() (i domain.Issue) {
+		b.write(func(t *store.Tx) error {
+			is, err := store.Under[domain.Issue](t, b.req)
+			i = is[0]
+			return err
+		})
+		return i
+	}
+	start := func() *domain.Decision { // 着手を試し、尋ねている判断を返す。始められるなら nil
+		t.Helper()
+		v, _, _, err := b.e.judgeStart(issue().ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.OK {
+			return nil
+		}
+		if err := b.e.start(issue().ID); err != nil {
+			t.Fatal(err)
+		}
+		var ds []domain.Decision
+		b.write(func(t *store.Tx) (err error) { ds, err = work.OpenDecisions(t, b.req); return })
+		if len(ds) != 1 || ds[0].Kind != domain.AskStart || !strings.Contains(ds[0].Why, "除外事項: 追加調査") || issue().Status != domain.Todo {
+			t.Fatalf("判断 = %+v 課題 = %+v", ds, issue())
+		}
+		return &ds[0]
+	}
+	if start() != nil {
+		t.Fatal("除外事項が無いのに尋ねた")
+	}
+	b.scope(`{"action":"scope","exclusions":"追加調査は本人が確認するまで着手しない"}`)
+	d := start()
+	if d == nil {
+		t.Fatal("聞かずに始める")
+	}
+	if _, err := (&work.Service{Store: b.e.Store}).Do(work.Action{Action: "answer", ID: d.ID, Answer: "approve"}); err != nil {
+		t.Fatal(err)
+	}
+	if start() != nil {
+		t.Error("承認した後にまた尋ねた")
+	}
+	b.scope(`{"action":"scope","exclusions":"追加調査は、件数を決めるまで着手しない"}`)
+	if start() == nil {
+		t.Error("前の範囲での承認で始める")
+	}
+	b.scope(`{"action":"scope","exclusions":""}`)
+	if start() != nil {
+		t.Error("除外事項を消しても尋ねる")
+	}
+}
+
+// 停止中に除外事項を書き、開発方法も切り替えたとき、まだ何も動かしていない課題を着手済みとみなさない。動かした後なら聞き直さない。
+func TestSwitchMethodKeepsQuestion(t *testing.T) {
+	for _, begun := range []bool{false, true} {
+		b := newTable(t, domain.ScopeRequest)
+		b.advise(domain.KindAssess, "A")
+		id := ""
+		b.write(func(t *store.Tx) error {
+			is, err := store.Under[domain.Issue](t, b.req)
+			if err != nil {
+				return err
+			}
+			i, run := is[0], domain.Run{Kind: domain.KindDevelop, RequestID: b.req, IssueID: is[0].ID, Status: domain.Running, Delegation: 1}
+			if err := store.Insert(t, &run); err != nil {
+				return err
+			}
+			id, i.Status, i.RunID = i.ID, domain.Running, run.ID
+			kind := "spawn" // 始められなかった試行だけがある
+			if begun {
+				kind = ""
+			}
+			if err := store.Insert(t, &domain.Attempt{RunID: run.ID, Role: domain.RoleDevelop, Try: 1, Status: domain.AttemptCancelled, ErrorKind: kind}); err != nil {
+				return err
+			}
+			return store.Update(t, &i)
+		})
+		b.scope(`{"action":"scope","exclusions":"追加調査は本人が確認するまで着手しない"}`)
+		svc := &work.Service{Store: b.e.Store, HasMethod: func(string) error { return nil }}
+		if _, err := svc.Do(work.Action{Action: "switch-method", ID: id, Method: "other"}); err != nil {
+			t.Fatal(err)
+		}
+		if v, _, _, err := b.e.judgeStart(id); err != nil || v.NeedsApproval == begun {
+			t.Errorf("動かした後 %v = %+v %v", begun, v, err)
+		}
+	}
+}
+
 // 確かめ直しの答えは、番号と題名で候補に結び付ける。どの候補への答えか決められないものは使わず、候補を元の内容のまま残す。
 func TestMatchHeld(t *testing.T) {
 	for _, c := range []struct {
@@ -389,39 +481,62 @@ func TestMatchHeld(t *testing.T) {
 }
 
 // 言い換えた題名が、すでにある課題や尋ねている提案と重なったら、黙って捨てず、元の候補を残す。要らないという答えでも同じ。
+// 使えない答えがあるので、答えの無かった候補も残す。答えのある候補は進める。
 func TestRenamedToExistingWork(t *testing.T) {
 	for _, standing := range []string{"needed", "unknown", "resolved", "duplicate", "observe"} {
 		for _, existing := range []string{"課題", "提案", "見送り"} {
-			t.Run(standing+existing, func(t *testing.T) {
-				b := newTable(t, domain.ScopeIssue)
-				added, open := "", "B"
-				switch existing {
-				case "課題":
-					added = "X"
-					b.write(func(t *store.Tx) error {
-						r, err := store.Get[domain.Request](t, b.req)
-						if err == nil {
-							_, err = work.AddIssue(t, r, domain.Issue{Title: "X", Size: "S"})
+			for _, c := range []struct {
+				answers, open, keep string
+				wait                bool
+			}{
+				{"1:X/" + standing + ",2:B,3:C", "B,C", "A", false},
+				{"1:X/" + standing + ",2:B", "B", "A,C", false},
+				{"1:X/" + standing + ",2:B/resolved", "", "A,C", false},
+				{"1:X/" + standing, "", "A,B,C", true},
+				{"X/" + standing + ",C", "C", "A,B", false},
+				{"X/" + standing + ",Y,C", "C", "A,B", false}, // 番号が無く、Y がどちらの言い換えか分からない
+			} {
+				t.Run(existing+c.answers, func(t *testing.T) {
+					b := newTable(t, domain.ScopeIssue)
+					added, open := "", c.open
+					switch existing {
+					case "課題":
+						added = "X"
+						b.write(func(t *store.Tx) error {
+							r, err := store.Get[domain.Request](t, b.req)
+							if err == nil {
+								_, err = work.AddIssue(t, r, domain.Issue{Title: "X", Size: "S"})
+							}
+							return err
+						})
+					case "提案":
+						open = strings.Trim(open+",X", ",")
+						b.advise(domain.KindPropose, "X")
+					case "見送り":
+						b.advise(domain.KindPropose, "X")
+						b.reject("X")
+					}
+					b.pause(true)
+					b.advise(domain.KindRetrospect, "A", "B", "C")
+					before := b.request().Held
+					b.pause(false)
+					b.advise(domain.KindReconsider, strings.Split(c.answers, ",")...)
+					dropped := ""
+					if strings.Contains(c.answers, "B/resolved") {
+						dropped = "B"
+					}
+					b.expect(added, open, c.keep, dropped)
+					r := b.request()
+					for _, h := range r.Held {
+						if !slices.Contains(before, h) {
+							t.Errorf("元のまま残っていない: %+v", h)
 						}
-						return err
-					})
-				case "提案":
-					open = "B,X"
-					b.advise(domain.KindPropose, "X")
-				case "見送り":
-					b.advise(domain.KindPropose, "X")
-					b.reject("X")
-				}
-				b.pause(true)
-				b.advise(domain.KindRetrospect, "A", "B")
-				before := b.request().Held[0]
-				b.pause(false)
-				b.advise(domain.KindReconsider, "1:X/"+standing, "2:B")
-				b.expect(added, open, "A", "")
-				if h := b.request().Held; len(h) != 1 || h[0] != before {
-					t.Errorf("元のまま残っていない: %+v", h)
-				}
-			})
+					}
+					if (r.HeldUntil > 0) != c.wait {
+						t.Errorf("次に試す時刻 = %d", r.HeldUntil)
+					}
+				})
+			}
 		}
 	}
 	// 重ならない題名か、元の題名のままなら、要らないという答えを使い、記録に残す。

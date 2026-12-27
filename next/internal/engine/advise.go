@@ -301,18 +301,21 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			} else if newer {
 				return done("確かめ直す間に別の課題が終わったため、この結果は使わず、いまの記録で確かめ直します")
 			}
-			next, keep = matchHeld(v, hs, next)
+			titles, declined, _, err := existing(t, v)
+			if err != nil {
+				return false, err
+			}
+			next, keep = matchHeld(v, hs, next, append(titles, declined...))
 			if err := release(t, v); err != nil {
 				return false, err
 			}
 		}
-		left, lost, err := suggest(t, v, next)
+		left, err := suggest(t, v, next)
 		if err != nil {
 			return false, err
 		}
 		if r.Kind == domain.KindReconsider {
-			keep = append(keep, lost...)
-			if err := putBack(t, v, keep, len(next) > len(lost) || len(hs) < len(r.Considers)); err != nil {
+			if err := putBack(t, v, keep, len(next) > 0 || len(hs) < len(r.Considers)); err != nil {
 				return false, err
 			}
 			for _, h := range keep {
@@ -366,17 +369,13 @@ func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
 	return "", store.Update(t, r)
 }
 
-// suggest は次の課題の案を扱う。委譲に含まれるなら加え、含まれないなら提案として答えを待つ。
-// 利用者が頼んでいない提案は、休止中か上限なら保留する。SV が要らないと確かめた案は出さず、その理由を返す。
-// lost は、確かめ直しで題名が変わり、すでにある別の仕事と重なったために出せなかった候補。
-func suggest(t *store.Tx, v *view, next []nextOut) (why string, lost []domain.HeldProposal, err error) {
+// existing は、この要求にすでにある仕事の題名。titles は課題・尋ねている提案・後続候補、declined は見送った提案。
+func existing(t *store.Tx, v *view) (titles, declined []string, kept []domain.Decision, err error) {
 	issues, err := store.Under[domain.Issue](t, v.req.ID)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, nil, err
 	}
-	asked := v.run.Kind == domain.KindPropose
 	supervising := v.run.Kind == domain.KindAssess || v.run.Kind == domain.KindReconsider
-	var titles, declined []string
 	for _, i := range issues {
 		titles = append(titles, titleKey(i.Title))
 		if i.Accepted != nil && supervising { // 受け入れたリスクを、頼まれないまま直し始めない
@@ -387,7 +386,7 @@ func suggest(t *store.Tx, v *view, next []nextOut) (why string, lost []domain.He
 	}
 	all, err := store.Under[domain.Decision](t, v.req.ID)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, nil, err
 	}
 	for _, d := range all {
 		switch {
@@ -398,22 +397,23 @@ func suggest(t *store.Tx, v *view, next []nextOut) (why string, lost []domain.He
 			declined = append(declined, titleKey(d.Proposal.Title))
 		}
 	}
-	kept, err := work.KeptFindings(t, v.req.ID) // 後続候補は、利用者が採るまで課題にしない
-	if err != nil {
-		return "", nil, err
-	}
+	kept, err = work.KeptFindings(t, v.req.ID) // 後続候補は、利用者が採るまで課題にしない
 	for _, d := range kept {
 		titles = append(titles, titleKey(d.Proposal.Title))
 	}
+	return titles, declined, kept, err
+}
+
+// suggest は次の課題の案を扱う。委譲に含まれるなら加え、含まれないなら提案として答えを待つ。
+// 利用者が頼んでいない提案は、休止中か上限なら保留する。SV が要らないと確かめた案は出さず、その理由を返す。
+func suggest(t *store.Tx, v *view, next []nextOut) (string, error) {
+	asked := v.run.Kind == domain.KindPropose
+	titles, declined, kept, err := existing(t, v)
+	if err != nil {
+		return "", err
+	}
 	var left strings.Builder
-	next = slices.DeleteFunc(slices.Clone(next), func(n nextOut) bool { // 要らないという答えも、どの仕事のことか分からないので使わない
-		k := titleKey(n.Title)
-		if n.held == nil || titleKey(n.held.Title) == k || (!slices.Contains(titles, k) && !slices.Contains(declined, k)) {
-			return false
-		}
-		lost = append(lost, *n.held)
-		return true
-	})
+	next = slices.Clone(next)
 	domain.SortByNeed(next, func(n nextOut) domain.Proposal { return n.Proposal })
 	next = slices.DeleteFunc(next, func(n nextOut) bool {
 		if n.Unneeded() {
@@ -454,31 +454,31 @@ func suggest(t *store.Tx, v *view, next []nextOut) (why string, lost []domain.He
 		if d := v.req.Delegation; fresh && d != nil && d.Version == v.run.Delegation && domain.MayAdd(v.settings, v.req) {
 			v.req.Added++
 			if err := store.Update(t, &v.req); err != nil {
-				return "", nil, err
+				return "", err
 			}
-			if _, err := work.AddIssue(t, &v.req, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv"}); err != nil {
-				return "", nil, err
+			if _, err := work.AddIssue(t, &v.req, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv", Auto: true}); err != nil {
+				return "", err
 			}
 			first = false
 			continue
 		}
 		if len(v.req.Held) != had {
 			if err := store.Update(t, &v.req); err != nil {
-				return "", nil, err
+				return "", err
 			}
 		}
 		if asked {
 			if _, err := work.Propose(t, v.req, v.run, p, domain.OriginUser); err != nil {
-				return "", nil, err
+				return "", err
 			}
 			continue
 		}
 		if _, err := work.Offer(t, &v.req, v.run, h, first); err != nil {
-			return "", nil, err
+			return "", err
 		}
 		first = false
 	}
-	return left.String(), lost, nil
+	return left.String(), nil
 }
 
 func standingName(s string) string {

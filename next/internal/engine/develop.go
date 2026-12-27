@@ -168,6 +168,17 @@ func (e *Engine) realign(v *view) error {
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
+		if !domain.Begun(v.attempts) && domain.AskAdded(v.req, v.issue) && v.issue.Approved != v.req.Delegation.Version {
+			// 枠を待つ間などで、まだ何も動かしていない。未着手に戻し、着手の判断から始める。
+			i := v.issue
+			if i.StartedAt >= r.StartedAt {
+				i.StartedAt = 0
+			}
+			i.Status, i.Wait, i.WaitKind = domain.Todo, "", ""
+			r.SetWaits(nil)
+			r.Status, r.Reason, r.RetryAt, r.EndedAt = domain.Cancelled, "始める前に除外事項が変わったため、着手の判断を待ちます", 0, t.Now()
+			return true, store.Update(t, &i)
+		}
 		if r.Base != "" && r.Submitted > r.Round {
 			r.Round = r.Submitted
 		}

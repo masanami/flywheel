@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/store"
 	"github.com/masanami/flywheel/next/internal/view"
 )
@@ -534,6 +535,61 @@ func TestExclusionAddedWhileAsking(t *testing.T) {
 			if s := a.state(); len(s.Issues) != 1 || s.request(r.RequestID).Added != 0 || len(openOf(s)) != 1 {
 				t.Errorf("課題 = %+v 提案 = %+v", s.Issues, openOf(s))
 			}
+		})
+	}
+}
+
+// 聞かずに加えた課題の実行が枠を待つ間に除外事項を書いたら、始めずに未着手へ戻して尋ねる。止めて直してから再開しても同じ。認めれば最後まで進む。
+func TestExclusionAddedWhileQueued(t *testing.T) {
+	t.Parallel()
+	for _, stop := range []bool{false, true} {
+		t.Run(fmt.Sprint(stop), func(t *testing.T) {
+			t.Parallel()
+			a, _ := harness(t, []h{}, []h{})
+			put := hooks(t, a)
+			a.do(h{"action": "slots", "slots": h{"ai": 2}})
+			other := hold(t, a, "ai", resource.Holder{Holder: "ws R-1 開発", Owner: "another", Run: "R-1", Role: domain.RoleDevelop}) // 先頭の枠
+			put("unconfirmed.json", []string{"残る"})
+			put("advice.json", h{"summary": "", "conditions": []h{{"text": "本番", "status": "unknown", "basis": ""}},
+				"next": []h{{"title": "追加調査", "body": "内容", "acceptance": "", "size": "S", "why": "残る", "standing": "needed"}}})
+			put("hold", "")
+			r := a.do(fix(h{"scope": "request"}))
+			a.until("照合の依頼", func(s state) bool {
+				x := s.activity(r.RequestID, domain.KindAssess)
+				return len(x) == 1 && len(x[0].Active) > 0
+			})
+			a.do(h{"action": "slots", "slots": h{"ai": 1}}) // 照合が終わると、空きが無い
+			must(t, os.Remove(filepath.Join(filepath.Dir(a.args[1]), "hold")))
+			added := func(s state) *domain.Issue {
+				for _, i := range s.Issues {
+					if i.Title == "追加調査" {
+						return &i
+					}
+				}
+				return nil
+			}
+			s := a.until("枠待ちの追加の課題", func(s state) bool {
+				i := added(s)
+				return i != nil && len(s.runs(i.ID)) == 1 && len(s.runs(i.ID)[0].Waits) >= 2
+			})
+			id := added(s).ID
+			if stop {
+				a.do(h{"action": "pause", "id": r.RequestID})
+			}
+			a.do(h{"action": "scope", "id": r.RequestID, "exclusions": "追加調査は本人が確認するまで着手しない"})
+			if stop {
+				a.do(h{"action": "resume", "id": r.RequestID})
+			}
+			s = a.until("着手の確認", func(s state) bool { return s.open(domain.AskStart) != nil })
+			must(t, other.Close())
+			time.Sleep(time.Second)
+			s = a.state()
+			if i := s.issue(id); i.Status != domain.Todo || i.StartedAt != 0 || len(s.runs(id)) != 1 || s.runs(id)[0].Status != domain.Cancelled || !strings.Contains(s.open(domain.AskStart).Why, "追加調査は本人が確認するまで") {
+				t.Fatalf("課題 = %+v 実行 = %+v 判断 = %+v", i, s.runs(id), s.open(domain.AskStart))
+			}
+			put("advice.json", h{"summary": "", "conditions": []h{{"text": "本番", "status": "unknown", "basis": ""}}, "next": []h{}})
+			a.do(h{"action": "answer", "id": s.open(domain.AskStart).ID, "answer": "approve"})
+			a.done(id)
 		})
 	}
 }

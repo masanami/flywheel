@@ -94,6 +94,7 @@ type Issue struct {
 	DependsOn  []string `json:"dependsOn"`
 	Origin     string   `json:"origin"`          // user|sv
 	Method     string   `json:"method"`          // この課題だけの開発方法の指定
+	Auto       bool     `json:"auto,omitempty"`  // SV が、任された範囲の追加として、聞かずに加えた
 	Approved   int      `json:"approved"`        // 着手を承認したときの委譲の版
 	RunID      string   `json:"runId,omitempty"` // 最新の実行
 	Base       string   `json:"base"`

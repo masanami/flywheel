@@ -45,7 +45,11 @@ func AskStart(t *store.Tx, r domain.Request, i domain.Issue) (*domain.Decision, 
 		}
 	}
 	why := "依頼のときに、着手前の確認を求められています。"
-	if !r.Delegation.Ask {
+	switch {
+	case r.Delegation.Ask:
+	case domain.AskAdded(r, i):
+		why = "SV が追加した課題です。その後に除外事項が書かれたため、始めずに待っています。除外事項に当たらないかを確かめてください。\n除外事項: " + r.Delegation.Exclusions
+	default:
 		why = "いまの設定では、着手のたびに確かめます。"
 	}
 	return Ask(t, domain.Decision{Kind: domain.AskStart, RequestID: r.ID, IssueID: i.ID, Delegation: r.Delegation.Version,
@@ -123,7 +127,7 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 		return out, w.settleWithdrawn(t, i.RequestID)
 	}
 	if d.Kind == domain.AskStart {
-		i.Approved = r.Delegation.Version
+		i.Auto, i.Approved = domain.AddedUnasked(*r, *i), r.Delegation.Version
 		return out, store.Update(t, i)
 	}
 	return out, w.answerRun(t, r, d)

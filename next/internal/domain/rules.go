@@ -68,8 +68,22 @@ func NeedsApproval(s Settings, r Request, i Issue) bool {
 	if r.Delegation == nil {
 		return true
 	}
-	return (r.Delegation.Ask || s.Mode == "careful") && i.Approved != r.Delegation.Version
+	return (r.Delegation.Ask || s.Mode == "careful" || AskAdded(r, i)) && i.Approved != r.Delegation.Version
 }
+
+// AddedUnasked は、SV が聞かずに加えた課題か。計画で分けた課題と、利用者が採用した提案は当たらない。
+// 印を残していなかった頃の課題は、計画の無い要求なら、承認の無い SV の課題がそれに当たる。
+func AddedUnasked(r Request, i Issue) bool {
+	return i.Auto || (i.Origin == "sv" && !r.Plan && i.Approved == 0)
+}
+
+// AskAdded は、聞かずに加えた課題を、除外事項があるために着手前に尋ねるか。加えた後で除外事項を書いたときに当たる。
+func AskAdded(r Request, i Issue) bool {
+	return r.Delegation != nil && r.Delegation.Excludes() && AddedUnasked(r, i)
+}
+
+// Excludes は、除外事項が書いてあるか。文章なので、個々の仕事が当たるかは規則では決められない。
+func (d Delegation) Excludes() bool { return strings.TrimSpace(d.Exclusions) != "" }
 
 func pausedBy(s Settings, r Request) string {
 	switch {
@@ -389,7 +403,7 @@ func AllMet(cs []Condition) bool {
 // 除外事項は文章で、案が当たるかを規則では決められないので、書いてあれば、関係の無さそうな案でも尋ねる。
 func MayAdd(s Settings, r Request) bool {
 	return r.Delegation != nil && r.Status == Adopted && r.Delegation.Scope == ScopeRequest &&
-		strings.TrimSpace(r.Delegation.Exclusions) == "" && !r.Delegation.Ask && s.Mode != "careful" && r.Added < MaxAdded
+		!r.Delegation.Excludes() && !r.Delegation.Ask && s.Mode != "careful" && r.Added < MaxAdded
 }
 
 // ---- 判断 ----
@@ -488,3 +502,8 @@ func CheckMethod(m Method) error {
 
 // NeverRan は、AI を呼ぶ前に終わった試行か。使用量は発生していない。
 func (a Attempt) NeverRan() bool { return a.ErrorKind == "interrupted" || a.ErrorKind == "spawn" }
+
+// Begun は、実行の中で何かを動かしたか。枠を待つだけの実行は、まだ始まっていない。
+func Begun(as []Attempt) bool {
+	return slices.ContainsFunc(as, func(a Attempt) bool { return !a.NeverRan() })
+}
