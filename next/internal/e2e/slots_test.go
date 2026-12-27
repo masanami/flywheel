@@ -178,3 +178,29 @@ func TestHomeKnowsWhyConsultationWaits(t *testing.T) {
 		t.Errorf("質問の間の枠 = %+v", u)
 	}
 }
+
+// 着手の確認を待つ課題に続く課題があるとき、理由は「この課題だけが待つ」と言わない。前の版が出した確認でも同じ。
+func TestStartReasonAgreesWithFollowers(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	first := a.do(fix(h{"title": "先", "ask": true}))
+	next := a.do(fix(h{"title": "後", "dependsOn": first.IssueID}))
+	d := a.until("着手の確認", func(s state) bool { return s.open(domain.AskStart) != nil }).open(domain.AskStart)
+	want := "依頼のときに、着手前の確認を求められています。"
+	if d.IssueID != first.IssueID || d.Why != want {
+		t.Errorf("確認 = %+v", d)
+	}
+	a.edit(func(tx *store.Tx) error {
+		old, err := store.Get[domain.Decision](tx, d.ID)
+		if err != nil {
+			return err
+		}
+		old.Why += "この課題だけが待っています。ほかの仕事は続きます。"
+		return store.Update(tx, old)
+	})
+	if s := a.state(); s.open(domain.AskStart).Why != want || s.issue(next.IssueID).Status != domain.Todo {
+		t.Errorf("前の版の確認 = %+v", s.open(domain.AskStart))
+	}
+	a.do(h{"action": "answer", "id": d.ID, "answer": "approve"})
+	a.done(next.IssueID)
+}

@@ -50,7 +50,7 @@ func AskStart(t *store.Tx, r domain.Request, i domain.Issue) (*domain.Decision, 
 	}
 	return Ask(t, domain.Decision{Kind: domain.AskStart, RequestID: r.ID, IssueID: i.ID, Delegation: r.Delegation.Version,
 		Question:    fmt.Sprintf("「%s」の開発を始めますか？", i.Title),
-		Why:         why + "この課題だけが待っています。ほかの仕事は続きます。",
+		Why:         why,
 		Recommend:   "approve",
 		Reason:      "変更は隔離した作業場所で行い、受入テストと別モデルのレビューに合格した版だけを提出します。元のリポジトリは変わりません。",
 		Alternative: "目的や受入条件がまだ固まっていない、または先に別の仕事を優先したいときは、見送りか相談が向いています。",

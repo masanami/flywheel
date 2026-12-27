@@ -66,3 +66,13 @@ func TestOldWaitsDoNotNameOthers(t *testing.T) {
 		t.Errorf("待つ理由 = %q", got)
 	}
 }
+
+// 前の版が出した着手の確認の、後に続く課題への影響と食い違う一文は渡さない。ほかの判断の理由と、元の記録は変えない。
+func TestOldStartReasonsDoNotDenyFollowers(t *testing.T) {
+	old := "依頼のときに、着手前の確認を求められています。この課題だけが待っています。ほかの仕事は続きます。"
+	ds := []domain.Decision{{Kind: domain.AskStart, Status: domain.Open, Why: old}, {Kind: domain.AskQuestion, Status: domain.Open, Role: domain.RoleDevelop, Why: old}}
+	got := Build(Records{Decisions: ds}).Decisions
+	if got[0].Why != "依頼のときに、着手前の確認を求められています。" || got[1].Why != old || ds[0].Why != old {
+		t.Errorf("理由 = %q / %q（記録 %q）", got[0].Why, got[1].Why, ds[0].Why)
+	}
+}

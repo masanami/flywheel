@@ -478,7 +478,7 @@ func (e *Engine) material(v *view) (material, error) {
 				return err
 			}
 			var b strings.Builder
-			fmt.Fprintf(&b, "%s（%s）\n理由: %s\n推奨の根拠: %s\n別の案が優れる条件: %s\n影響: %s\n", d.Question, statusName(d.Status), d.Why, d.Reason, d.Alternative, d.Impact)
+			fmt.Fprintf(&b, "%s（%s）\n理由: %s\n推奨の根拠: %s\n別の案が優れる条件: %s\n影響: %s\n", d.Question, statusName(d.Status), domain.OwnWhy(*d), d.Reason, d.Alternative, d.Impact)
 			for _, o := range d.Options {
 				fmt.Fprintf(&b, "- %s: %s\n", o.Label, o.Effect)
 			}

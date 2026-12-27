@@ -208,6 +208,7 @@ func Build(r Records) State {
 		}
 	}
 	for i, d := range s.Decisions {
+		s.Decisions[i].Why = domain.OwnWhy(d)
 		if d.Status != domain.Open || d.Role != domain.RoleDevelop {
 			continue
 		}

@@ -442,6 +442,14 @@ func WithRetest(d Decision, r Run, evidence []Evidence) Decision {
 	return d
 }
 
+// OwnWhy は判断が要る理由。前の版は着手の確認に、後に続く課題があっても「この課題だけが待っている」と書いていたので、それを除く。
+func OwnWhy(d Decision) string {
+	if d.Kind == AskStart {
+		return strings.TrimSuffix(d.Why, "この課題だけが待っています。ほかの仕事は続きます。")
+	}
+	return d.Why
+}
+
 func OptionLabel(d Decision, id string) string {
 	for _, o := range d.Options {
 		if o.ID == id {
