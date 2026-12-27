@@ -150,6 +150,8 @@ export type Conversation = {
   alive: boolean;
   lost: string;
   wait: string;
+  waitKind?: string;
+  waitOn?: string;
   ask: Ask | null;
 };
 export type Draft = { title: string; body: string };
@@ -313,7 +315,8 @@ export type RunDetail = {
 export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
-export type Ctx = { s: State; send: Send; busy: boolean; consult: (t: Target) => void };
+export type Consult = (t: Target, conversation?: string) => void; // conversation があれば、話題の最後の会話ではなく、その会話を開く
+export type Ctx = { s: State; send: Send; busy: boolean; consult: Consult };
 
 export class Denied extends Error {}
 

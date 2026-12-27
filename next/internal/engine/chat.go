@@ -357,6 +357,8 @@ type ChatState struct {
 	Alive     bool         `json:"alive"`    // プロセスが動いている（応答中か、次の発言を待っている）
 	Lost      string       `json:"lost"`     // 再開できなかった理由
 	Wait      string       `json:"wait"`     // 応答を始める前に待っている理由
+	WaitKind  string       `json:"waitKind"` // その種類
+	WaitOn    string       `json:"waitOn"`   // 利用制限なら、そのハーネス。最初の応答までは、会話に Harness が無い
 	Ask       *harness.Ask `json:"ask"`      // 答えを待つ質問
 }
 
@@ -375,7 +377,10 @@ func (e *Engine) Chat(conversation string) (ChatState, error) {
 	if err = e.Store.Read(func(t *store.Tx) error { a, err = speaking(t, conversation); return err }); err != nil || a == nil {
 		return out, err
 	}
-	out.Wait = talk.Waiting(e.path("attempts", a.ID))
+	out.Wait = domain.OwnWait(talk.Waiting(e.path("attempts", a.ID)))
+	if out.WaitKind = domain.ChatWaitKind(out.Wait); out.WaitKind == domain.WaitLimit {
+		out.WaitOn = a.Harness
+	}
 	out.Ask, err = talk.Asked(e.path("attempts", a.ID))
 	if out.Ask != nil && replied(*a, out.Ask.ID) {
 		out.Ask = nil // 答えは受け付けてある

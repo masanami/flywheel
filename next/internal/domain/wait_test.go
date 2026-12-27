@@ -29,3 +29,17 @@ func TestWaitsAreOrderedByWhatTheUserCanDo(t *testing.T) {
 		t.Error("終わった待ちの理由が残る")
 	}
 }
+
+// 前の版が残した文章からは、枠の使い手だけを除く。ほかの理由の文章は変えない。
+func TestOwnWaitDropsOnlySlotUsers(t *testing.T) {
+	for text, want := range map[string]string{
+		"PC 全体の枠 ai（4 本）が空くのを待っています。使用中: ws2 R-3 開発、ws2 R-4 レビュー": "PC 全体の枠 ai（4 本）が空くのを待っています",
+		"PC 全体の枠 ai（4 本）がすべて使用中のため、空くのを待っています":                    "PC 全体の枠 ai（4 本）がすべて使用中のため、空くのを待っています",
+		"時間を置いてやり直します: 失敗。使用中: ファイル":                              "時間を置いてやり直します: 失敗。使用中: ファイル",
+		"": "",
+	} {
+		if got := OwnWait(text); got != want {
+			t.Errorf("%q → %q", text, got)
+		}
+	}
+}

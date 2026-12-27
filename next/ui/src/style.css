@@ -1115,7 +1115,7 @@ summary {
 .move { display: grid; grid-template-columns: 7.4em 1fr; gap: 12px; align-items: start; padding: 10px 0; }
 .moves > .move + .move { border-top: 1px solid var(--edge); }
 .move > .status { justify-self: start; }
-.move a.under { font-weight: 600; }
+.move .under { font-weight: 600; font-size: inherit; color: inherit; text-align: left; white-space: normal; justify-content: start; }
 .move p { font-size: .92rem; }
 .move p.sub { font-size: .85rem; }
 .move summary { padding: 6px 0; font-size: .85rem; }

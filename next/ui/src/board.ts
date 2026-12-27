@@ -1,5 +1,6 @@
+import { conversationOf } from "./conversation.ts";
 import { label, slotName, slotUnit, time } from "./format.ts";
-import type { Decision, Issue, Request, Run, State } from "./model.ts";
+import type { Conversation, Decision, Issue, Request, Run, State, Target } from "./model.ts";
 
 // ホームの「いまの動き」を、記録だけから組み立てる。次に何が始まるかは予測せず、いま確かめられた事実を並べる。
 
@@ -9,7 +10,7 @@ type Kind = "decision" | "setup" | "broken" | "paused" | "limit" | "slot" | "ret
 const order: Kind[] = ["decision", "setup", "broken", "paused", "limit", "slot", "retry", "unsure", "other", "none", "depends"];
 export const needsYou = (k: Kind) => order.indexOf(k) < 3;
 
-export type Reason = { kind: Kind; label: string; text: string; decision?: Decision };
+export type Reason = { kind: Kind; label: string; text: string; why?: string; decision?: Decision }; // why は、回答が要る理由の要点
 export type Proc = { slot: string; text: string }; // slot は使っている枠。返していれば空
 export type Link = { title: string; href: string; text: string };
 export type Item = {
@@ -21,6 +22,7 @@ export type Item = {
   chain: Link[]; // 終わっていない先行課題。近いものから、先行課題の先行課題まで
   beyond: string[]; // chain のうち、直接の先行課題ではないものの題名
   affects: Link[]; // これを先行課題として待つ仕事
+  chat?: { on: Target; id: string }; // 相談なら、その会話
 };
 export type SlotView = { name: string; limit: number; used: number; free: number; own: number; other: number; unsure: number };
 export type Board = {
@@ -53,10 +55,10 @@ function procs(s: State, run: Run | undefined): Proc[] {
   });
 }
 
-function waits(s: State, run: Run): Reason[] {
+function waits(s: State, run: Pick<Run, "kind" | "waits">): Reason[] {
   const out: Reason[] = [];
   for (const w of run.waits || []) {
-    const who = w.role ? `${w.role === "advise" ? label(run.kind) : label(w.role)}: ` : "";
+    const who = w.role && run.kind !== "consult" ? `${w.role === "advise" ? label(run.kind) : label(w.role)}: ` : "";
     const add = (kind: Kind, name: string, text: string) => out.push({ kind, label: name, text: who + text });
     if (w.kind === "setup") add("setup", "設定の確認が必要", w.text);
     else if (w.kind === "limit") {
@@ -71,6 +73,41 @@ function waits(s: State, run: Run): Reason[] {
     // 判断と停止は、待ちの記録ではなく、いまの判断依頼と設定から示す。回答や再開の後に、古い理由を残さない。
   }
   return out;
+}
+
+// 長い記録は、ホームでは要点だけにする。全文は、それぞれの画面で読める。
+const clip = (text: string, n: number) => {
+  const all = [...text.replace(/\s+/g, " ").trim()];
+  return all.length > n ? `${all.slice(0, n).join("")}…` : all.join("");
+};
+
+// 相談は会話ごとに 1 件。発言を渡す前の待ちは実行に、渡した後の待ちと質問は会話に記録される。
+function talks(s: State, make: (key: string, title: string, href: string, active: Proc[], run: Run | undefined, reasons: Reason[]) => Item): Item[] {
+  const runs = new Map<string, Run>(); // 会話ごとの、応答の終わっていない最初の発言
+  for (const run of s.activities) {
+    if (run.kind !== "consult" || run.endedAt) continue;
+    const m = s.messages.find((x) => x.id === run.messageId);
+    const id = m ? conversationOf(m) : run.id;
+    if (!runs.has(id)) runs.set(id, run);
+  }
+  const chats = new Map<string, Conversation | undefined>([...runs.keys()].map((id) => [id, undefined]));
+  for (const c of s.conversations) if (runs.has(c.id) || c.ask || c.wait) chats.set(c.id, c);
+  const holders = s.slots.find((x) => x.name === "chat")?.holders || [];
+  return [...chats].map(([id, c]) => {
+    const run = runs.get(id);
+    const reasons: Reason[] = c?.ask
+      ? [{ kind: "decision", label: "要回答", text: clip(c.ask.questions.map((q) => q.text).join(" "), 120), why: "相談への応答が、この答えを待っています。" }]
+      : c?.wait
+        ? waits(s, { kind: "consult", waits: [{ kind: c.waitKind || "other", on: c.waitOn || "chat", text: c.wait }] })
+        : run
+          ? waits(s, run)
+          : [];
+    const busy = !reasons.length && !!run?.active.length;
+    const held = holders.some((h) => h.by === "self" && h.runId === run?.id);
+    const active = busy ? [held ? { slot: "chat", text: "応答中" } : { slot: "", text: "応答の準備か、結果の確認中" }] : [];
+    const item = make(`chat:${id}`, `相談: ${clip(c?.title || "", 40) || "会話"}`, "", active, run, reasons);
+    return c ? { ...item, chat: { on: { kind: c.kind, id: c.targetId }, id } } : item;
+  });
 }
 
 // 解除の時刻は、ハーネスから届いたものだけを示す。
@@ -99,7 +136,7 @@ export function board(s: State): Board {
   const open = s.decisions.filter((d) => d.status === "open" && d.kind !== "proposal");
   const entrusted = (r?: Request) => r?.status === "adopted" && !!r.delegation;
 
-  const asked = (own: Decision[]): Reason[] => own.map((d) => ({ kind: "decision", label: "要回答", text: d.question, decision: d }));
+  const asked = (own: Decision[]): Reason[] => own.map((d) => ({ kind: "decision", label: "要回答", text: d.question, why: clip(d.why, 120), decision: d }));
   const stopped = (r: Request | undefined, busy: boolean): Reason[] => {
     if (!s.settings.paused && !r?.paused) return [];
     const what = s.settings.paused ? "全体を停止しています。" : "この仕事を停止しています。";
@@ -107,8 +144,7 @@ export function board(s: State): Board {
   };
   const pending = (i: Issue) => (i.dependsOn || []).filter((id) => issues.get(id)?.status !== "done");
 
-  const make = (key: string, title: string, href: string, run: Run | undefined, reasons: Reason[]): Item => {
-    const active = procs(s, run);
+  const build = (key: string, title: string, href: string, active: Proc[], run: Run | undefined, reasons: Reason[]): Item => {
     if (!active.length && !reasons.length) {
       // 理由の記録が無いことを、仕事が無いことや、すぐ始まることと取り違えさせない。
       const prepare = run?.stage === "prepare" && run.status === "running";
@@ -118,6 +154,8 @@ export function board(s: State): Board {
     reasons.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
     return { key, title, href, procs: active, reasons, chain: [], beyond: [], affects: [] };
   };
+
+  const make = (key: string, title: string, href: string, run: Run | undefined, reasons: Reason[]) => build(key, title, href, procs(s, run), run, reasons);
 
   const items: Item[] = [];
   const byIssue = new Map<string, Item>();
@@ -150,6 +188,8 @@ export function board(s: State): Board {
     const title = run.kind === "release" ? "出荷候補" : r?.title || label(run.kind);
     items.push(make(run.id, `${title}（${label(run.kind)}）`, r ? `#work/${r.id}` : "#work", run, run.endedAt ? [] : [...asked(open.filter((d) => d.runId === run.id)), ...stopped(r, run.active.length > 0), ...waits(s, run)]));
   }
+
+  items.push(...talks(s, build));
 
   // 先行課題のつながり。どこで止まっているかを、離れた先行課題までたどる。
   const near = (i: Issue): string => {

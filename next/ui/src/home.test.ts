@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { Inbox } from "./decisions.tsx";
 import { HomePage } from "./home.tsx";
-import type { Decision, Issue, Request, Run, State } from "./model.ts";
+import type { Conversation, Decision, Issue, Message, Request, Run, State } from "./model.ts";
 
 afterEach(cleanup);
 
@@ -176,4 +176,61 @@ test("終わって枠を返した処理は、結果を取り込むまで使用�
   show(state({ requests: [request("A")], issues: [issue("A", [], { status: "running", runId: "R-A" })], runs: [run("A", { active: ["after"] })] }, { check: [{ by: "other" }] }));
   expect(slot("テスト枠")).toBe("テスト枠1 / 2空き 1うち別のワークスペース 1");
   expect(rows("進行中")).toEqual(["進行中A提出版の受入テストの結果を確認中"]);
+});
+
+const say = (n: string, x: Partial<Message> = {}): Message => ({ id: `M-${n}`, conversationId: `M-${n}`, kind: "", targetId: "", role: "user", text: n, status: "pending", at: 1, ...x }) as Message;
+const chat = (n: string, x: Partial<Conversation> = {}): Conversation => ({ id: `M-${n}`, kind: "", targetId: "", title: n, count: 1, at: 1, harness: "claude", sessionId: "", launches: 1, pending: true, past: false, alive: true, lost: "", wait: "", ask: null, ...x }) as Conversation;
+const reply = (n: string, x: Partial<Run> = {}): Run => run(n, { kind: "consult", stage: "advise", requestId: "", issueId: "", messageId: `M-${n}`, active: ["advise"], ...x });
+const question = { id: "K", questions: [{ key: "a", header: "", text: "どの表を\n残しますか？", options: [], multi: false }] } as unknown as NonNullable<Conversation["ask"]>;
+
+test("要回答には、判断カードを開かなくても分かるよう、回答が要る理由の要点を添える", () => {
+  const { again } = show(state({ ...abc, runs: [run("A", { status: "waiting" })], decisions: [ask("A", { why: "同じ指摘が 3 回\n続いています。" })] }));
+  expect(rows("あなたの対応が必要")[0]).toContain("A の扱いは？理由: 同じ指摘が 3 回 続いています。影響を受ける仕事");
+  again(state({ ...abc, runs: [run("A", { status: "waiting" })], decisions: [ask("A", { why: "長".repeat(500) }), ask("A", { id: "D-2", question: "もう一つは？", why: "別の理由。" })] }));
+  const [a] = rows("あなたの対応が必要");
+  expect(a).toContain(`理由: ${"長".repeat(120)}…`);
+  expect(a).not.toContain("長".repeat(121));
+  expect(a).toContain("ほかの理由: 要回答（もう一つは？ 理由: 別の理由）");
+});
+
+test("相談だけが動いているときも、仕事なしと言わない。応答中・要回答・待つ理由を分ける", () => {
+  const one = { messages: [say("甲")], conversations: [chat("甲")] };
+  const { again } = show(state({ ...one, activities: [reply("甲")] }, { chat: [self("甲", "advise")] }));
+  expect(rows("進行中")).toEqual(["進行中相談: 甲応答中（チャット枠 1）"]);
+  expect(text()).not.toContain("仕事なし");
+  again(state({ ...one, activities: [reply("甲")], conversations: [chat("甲", { wait: "枠", waitKind: "slot" })] }, { chat: [{ by: "other" }, { by: "other" }] }));
+  expect(screen.queryByRole("list", { name: "進行中" })).toBeNull(); // 起動していても、応答は始まっていない
+  expect(rows("待機中")[0]).toContain("チャット枠待ち相談: 甲チャット枠が空くのを待っています。別のワークスペースが 2 枠を使っています。");
+  again(state({ ...one, activities: [reply("甲")], conversations: [chat("甲", { harness: "", wait: "制限", waitKind: "limit", waitOn: "claude" })] }));
+  expect(rows("待機中")[0]).toContain("利用制限相談: 甲claude の利用制限の解除待ち。");
+  again(state({ ...one, activities: [reply("甲")], conversations: [chat("甲", { ask: question })] }));
+  expect(rows("あなたの対応が必要")[0]).toContain("要回答相談: 甲どの表を 残しますか？理由: ");
+  // 発言を渡す前の待ちは、実行にだけ記録される。
+  const before = (w: NonNullable<Run["waits"]>[number]) => state({ ...one, activities: [reply("甲", { status: "waiting", active: [], wait: w.text, waits: [w] })] });
+  again(before({ kind: "setup", text: "方法を読めません" }));
+  expect(rows("あなたの対応が必要")[0]).toContain("設定の確認が必要相談: 甲方法を読めません");
+  again(before({ role: "advise", kind: "limit", on: "claude", text: "制限" }));
+  expect(rows("待機中")[0]).toContain("利用制限相談: 甲claude の利用制限の解除待ち。");
+  again(before({ role: "advise", kind: "retry", text: "失敗" }));
+  expect(rows("待機中")[0]).toContain("再試行待ち");
+  again(state({ ...one, activities: [reply("甲", { endedAt: 2, active: [] })] }));
+  expect(text()).toContain("仕事なし");
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("相談は会話ごとに 1 件とし、入口は同じ話題の別の会話ではなく、その会話を開く", () => {
+  const consult = vi.fn();
+  const s = state({
+    messages: [say("甲"), say("甲2", { conversationId: "M-甲" }), say("乙")],
+    conversations: [chat("乙"), chat("甲", { ask: question })],
+    activities: [reply("甲"), reply("甲2", { status: "waiting", active: [], wait: "前", waits: [{ kind: "other", text: "前の発言への応答を待っています" }] }), reply("乙")],
+  });
+  render(createElement(HomePage, { s, send, busy: false, consult, compose }));
+  expect(rows("あなたの対応が必要")).toHaveLength(1);
+  expect(rows("進行中")).toHaveLength(1);
+  expect(text()).not.toContain("前の発言");
+  fireEvent.click(screen.getByRole("button", { name: "相談を開く" }));
+  expect(consult).toHaveBeenLastCalledWith({ kind: "", id: "" }, "M-甲");
+  fireEvent.click(screen.getByRole("button", { name: "相談: 乙" }));
+  expect(consult).toHaveBeenLastCalledWith({ kind: "", id: "" }, "M-乙");
 });

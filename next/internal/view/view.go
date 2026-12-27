@@ -233,7 +233,7 @@ func BuildRun(x domain.Run, attempts []domain.Attempt, evidence []domain.Evidenc
 		}
 		v.Mock = v.Mock || a.Harness == "demo"
 	}
-	v.Waits = waits(x, attempts)
+	v.Wait, v.Waits = domain.OwnWait(x.Wait), waits(x, attempts)
 	for _, e := range evidence {
 		c := domain.Find(evidence, x, e.Kind)
 		v.Evidence = append(v.Evidence, Evidence{Kind: e.Kind, Verdict: e.Verdict, Revision: e.Revision, Summary: e.Summary, Current: c != nil && c.ID == e.ID})

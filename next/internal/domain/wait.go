@@ -3,6 +3,7 @@ package domain
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 // 実行が待つ理由の種類。並びは、利用者の行動が要るものから。文章を解釈しなくても見分けられるように、理由と一緒に記録する。
@@ -26,6 +27,29 @@ type Wait struct {
 	On      string `json:"on,omitempty"`
 	Text    string `json:"text"`
 	RetryAt int64  `json:"retryAt,omitempty"` // 次に試す時刻。分からなければ 0
+}
+
+const slotWait = "PC 全体の枠 " // 枠を待つ文章の書き出し
+
+// OwnWait は、前の版が枠待ちの文章に添えた、枠の使い手の名前を除く。別のワークスペースの名前と仕事が入っている。
+func OwnWait(text string) string {
+	if strings.HasPrefix(text, slotWait) {
+		text, _, _ = strings.Cut(text, "。使用中: ")
+	}
+	return text
+}
+
+// ChatWaitKind は、会話の番人が書いた待つ理由の種類。番人は管理側の更新をまたいで動き続け、文章だけを残す。
+func ChatWaitKind(text string) string {
+	switch {
+	case text == "":
+		return ""
+	case strings.HasPrefix(text, slotWait):
+		return WaitSlot
+	case strings.HasSuffix(text, "の利用制限が解けるのを待っています"):
+		return WaitLimit
+	}
+	return WaitOther
 }
 
 // Waiting は、いま有効な待つ理由。

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Icon } from "./art.tsx";
 import { type Board, board, type Item, needsYou, primary, type SlotView } from "./board.ts";
 import { slotName, slotUnit } from "./format.ts";
-import type { State, Target } from "./model.ts";
+import type { Consult, State } from "./model.ts";
 import { Status } from "./parts.tsx";
 
 const SHOWN = 3; // 一目で読めるよう、それぞれ先頭だけを開いておく
@@ -23,21 +23,38 @@ function Slot({ x }: { x: SlotView }) {
   );
 }
 
+// 仕事は詳細の画面へ、相談はその会話へ進める。
+function Title({ i, consult }: { i: Item; consult: Consult }) {
+  const chat = i.chat;
+  if (chat)
+    return (
+      <button type="button" className="link under" onClick={() => consult(chat.on, chat.id)}>
+        {i.title}
+      </button>
+    );
+  if (!i.href) return <strong>{i.title}</strong>;
+  return (
+    <a className="under" href={i.href}>
+      {i.title}
+    </a>
+  );
+}
+
 // 1 件の待ち方。先に示す理由を文章で、残りは「ほかの理由」に短く添える。
-function Held({ i }: { i: Item }) {
+function Held({ i, consult }: { i: Item; consult: Consult }) {
   const [why, ...more] = i.reasons;
   if (!why) return null;
+  const chat = i.chat;
   const names = i.affects.map((x) => `「${x.title}」`);
   return (
     <li className="move">
       <Status value={why.kind === "decision" ? "open" : why.kind === "setup" || why.kind === "broken" ? "unknown" : why.kind === "paused" ? "paused" : "waiting"} text={why.label} />
       <div>
-        <a className="under" href={i.href}>
-          {i.title}
-        </a>
+        <Title i={i} consult={consult} />
         <p>{why.text}</p>
+        {why.why && <p className="sub">{`理由: ${why.why}`}</p>}
         {i.beyond.length > 0 && why.kind === "depends" && <p className="sub">{`${i.beyond.map((x) => `「${x}」`).join("")}が完了しても、まだ始まりません。`}</p>}
-        {more.length > 0 && <p className="sub">ほかの理由: {more.map((x) => `${x.label}（${x.text.replace(/。$/, "")}）`).join("、")}</p>}
+        {more.length > 0 && <p className="sub">ほかの理由: {more.map((x) => `${x.label}（${[x.text, x.why].filter(Boolean).join(" 理由: ").replace(/。$/, "")}）`).join("、")}</p>}
         {names.length > 0 && needsYou(why.kind) && <p className="sub">{`影響を受ける仕事: ${names.join("")}`}</p>}
         {why.decision && (
           <>
@@ -46,6 +63,11 @@ function Held({ i }: { i: Item }) {
               判断カードを開く <Icon name="arrow" size={15} />
             </a>
           </>
+        )}
+        {chat && needsYou(why.kind) && (
+          <button type="button" className="link" onClick={() => consult(chat.on, chat.id)}>
+            相談を開く <Icon name="arrow" size={15} />
+          </button>
         )}
         {i.chain.length > 1 && (
           <details>
@@ -71,7 +93,7 @@ function Held({ i }: { i: Item }) {
   );
 }
 
-function Moving({ i }: { i: Item }) {
+function Moving({ i, consult }: { i: Item; consult: Consult }) {
   const used = new Map<string, number>();
   for (const p of i.procs) if (p.slot) used.set(p.slot, (used.get(p.slot) || 0) + 1);
   const why = primary(i);
@@ -79,9 +101,7 @@ function Moving({ i }: { i: Item }) {
     <li className="move">
       <Status value="running" text="進行中" />
       <div>
-        <a className="under" href={i.href}>
-          {i.title}
-        </a>
+        <Title i={i} consult={consult} />
         <p>
           {i.procs.map((p) => p.text).join("・")}
           {used.size > 0 && <span className="sub">（{[...used].map(([k, n]) => `${slotUnit(k)} ${n}`).join("、")}）</span>}
@@ -112,8 +132,8 @@ function Rows({ title, items, row }: { title: string; items: Item[]; row: (i: It
 }
 
 // 最初に答えるのは、いま利用者の対応が要るか。
-function verdict(s: State, b: Board, asks: number): { value: string; name: string; text: string } {
-  if (b.acting.length + asks) return { value: "open", name: "対応が必要", text: "あなたの対応を待っている仕事があります。" };
+function verdict(s: State, b: Board): { value: string; name: string; text: string } {
+  if (b.acting.length) return { value: "open", name: "対応が必要", text: "あなたの対応を待っている仕事があります。" };
   if (s.settings.paused) return { value: "paused", name: "停止中", text: "自律実行を停止しています。再開するまで、新しい処理は始まりません。" };
   if (!b.items.length) return { value: "todo", name: "仕事なし", text: "進行中・待機中の仕事はありません。" };
   if (b.held.some((i) => primary(i)?.kind === "paused")) return { value: "paused", name: "停止中あり", text: "回答が必要な判断はありません。停止中の仕事は、再開するまで進みません。" };
@@ -121,13 +141,11 @@ function verdict(s: State, b: Board, asks: number): { value: string; name: strin
   return { value: "done", name: "操作不要", text: "現時点で、あなたの操作は不要です。" };
 }
 
-export function BoardView({ s, consult, compose }: { s: State; consult: (t: Target) => void; compose: () => void }) {
+export function BoardView({ s, consult, compose }: { s: State; consult: Consult; compose: () => void }) {
   const b = board(s);
-  const asks = s.conversations.filter((c) => c.ask);
-  const queued = s.conversations.filter((c) => c.wait && !c.ask).length;
-  const v = verdict(s, b, asks.length);
+  const v = verdict(s, b);
   const free = b.slots?.find((x) => x.name === "ai")?.free || 0;
-  const elsewhere = b.held.filter((i) => !i.reasons.some((x) => x.kind === "slot" || x.kind === "none")).length; // 枠が空いても、それだけでは進まない
+  const elsewhere = b.held.filter((i) => !i.key.startsWith("chat:") && !i.reasons.some((x) => x.kind === "slot" || x.kind === "none")).length; // 枠が空いても、それだけでは進まない
   return (
     <section className="box board" aria-label="いまの動き">
       <div className="spread">
@@ -147,21 +165,9 @@ export function BoardView({ s, consult, compose }: { s: State; consult: (t: Targ
       )}
       {s.unknown?.includes("limits") && <p className="note">利用制限の有無を確認できません。</p>}
       {free > 0 && elsewhere > 0 && !s.settings.paused && <p className="sub">{`AI枠は ${free} つ空いていますが、待機中の ${elsewhere} 件は枠の空き以外の理由で待っています。`}</p>}
-      {asks.map((c) => (
-        <div className="move" key={c.id}>
-          <Status value="open" text="要回答" />
-          <div>
-            <p>相談の途中で、あなたへの質問があります。</p>
-            <button type="button" className="link" onClick={() => consult({ kind: c.kind, id: c.targetId })}>
-              相談を開く <Icon name="arrow" size={15} />
-            </button>
-          </div>
-        </div>
-      ))}
-      <Rows title="あなたの対応が必要" items={b.acting} row={(i) => <Held key={i.key} i={i} />} />
-      <Rows title="進行中" items={b.running} row={(i) => <Moving key={i.key} i={i} />} />
-      <Rows title="待機中" items={b.held} row={(i) => <Held key={i.key} i={i} />} />
-      {queued > 0 && <p className="sub">{`応答を始める前に待っている相談が ${queued} 件あります。理由は相談の画面で確かめられます。`}</p>}
+      <Rows title="あなたの対応が必要" items={b.acting} row={(i) => <Held key={i.key} i={i} consult={consult} />} />
+      <Rows title="進行中" items={b.running} row={(i) => <Moving key={i.key} i={i} consult={consult} />} />
+      <Rows title="待機中" items={b.held} row={(i) => <Held key={i.key} i={i} consult={consult} />} />
       {b.proposals > 0 && (
         <p className="sub">
           急がない提案が {b.proposals} 件あります。答えなくても、ほかの仕事は止まりません。

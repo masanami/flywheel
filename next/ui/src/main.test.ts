@@ -6,11 +6,13 @@ const A = "a".repeat(43);
 const B = "b".repeat(43);
 const OLD = "c".repeat(43); // 会話を分ける前の版の、結果が分からない相談が残っている
 const lost = { id: "M-1", kind: "", targetId: "", role: "user", text: "切れた相談", status: "failed", cause: "unsure", reason: "届いた可能性があります", at: 1 };
+const H = "h".repeat(43); // 同じ話題の、新しくないほうの会話が答えを待っている
+const question = { id: "K", questions: [{ key: "a", header: "", text: "どちらにしますか", options: [{ id: "1", label: "甲案" }], multi: false }] };
 const conversation = (title: string) => ({ id: "M-1", kind: "", targetId: "", title, count: 2, at: 1, harness: "demo", sessionId: "", launches: 1, pending: false, past: false, alive: false, lost: "", wait: "", ask: null });
 // 2 つのワークスペースに、同じ ID の会話がある。
 const state = (key: string) => ({
   requests: [], issues: [], runs: [], activities: [], decisions: [], events: [], candidates: [], messages: key === OLD ? [lost] : key === F ? [{ ...lost, text: "待っていた話", status: "pending", cause: "", reason: "", ...(adopted ? { conversationId: "M-1", carry: true } : {}) }] : [], improve: [], slots: [], limits: [], seq: 0,
-  conversations: key === F && !adopted ? [{ ...conversation("待っていた話"), id: "past::", past: true }] : key === F ? [conversation("待っていた話")] : key === E ? [{ ...conversation("乙"), id: "M-3" }, conversation("甲")] : key === D ? (begun ? [conversation("一つ目")] : []) : [key === OLD ? { ...conversation("切れた相談"), id: "past::", past: true } : key === G ? { ...conversation("失った話"), lost: "別の会話が開きました" } : conversation(key === A ? "甲の話" : "乙の話")],
+  conversations: key === F && !adopted ? [{ ...conversation("待っていた話"), id: "past::", past: true }] : key === F ? [conversation("待っていた話")] : key === H ? [{ ...conversation("新しい話"), id: "M-3" }, { ...conversation("聞かれた話"), ask: question }] : key === E ? [{ ...conversation("乙"), id: "M-3" }, conversation("甲")] : key === D ? (begun ? [conversation("一つ目")] : []) : [key === OLD ? { ...conversation("切れた相談"), id: "past::", past: true } : key === G ? { ...conversation("失った話"), lost: "別の会話が開きました" } : conversation(key === A ? "甲の話" : "乙の話")],
   settings: { revision: 1, mode: "", paused: false, slots: {}, refs: [], seen: 0 },
   home: { gained: 0, total: 0, headline: "", outlook: "", completed: [], remaining: [], left: 0, todo: 0, running: 0, done: 0, provisional: 0, added: 0, working: [], usage: { tokens: 0, tokensUnknown: 0, cost: 0, costUnknown: 0, calls: 0 } },
   workspace: { name: key === A ? "甲" : "乙", demo: true, repo: "/r", dir: "/d", confined: true },
@@ -309,4 +311,18 @@ test.each(["待っていた話", "先に確認"])("前の版の相談への送�
   if (text === "先に確認") expect(sent[1]).toEqual(sent[0]);
   else expect(sent[1]).toMatchObject({ conversationId: "M-1", text });
   expect(sent[1]?.key === sent[0]?.key).toBe(text === "先に確認");
+});
+
+test("ホームの相談の入口は、同じ話題の新しい会話や一覧を開いていても、答えを待つ会話を開く", async () => {
+  await go(`#${A}`);
+  await go(`#${H}`);
+  fireEvent.click(await screen.findByRole("button", { name: /^相談（/ }));
+  await screen.findByText(/会話: 新しい話/);
+  fireEvent.click(await screen.findByRole("button", { name: /会話の一覧/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "相談を開く" }));
+  await screen.findByText(/会話: 聞かれた話/);
+  expect(screen.getByRole("form", { name: "あなたへの質問" }).textContent).toContain("どちらにしますか");
+  close();
+  fireEvent.click(screen.getByRole("button", { name: /^相談（/ })); // 閉じて開き直しても、選んだ会話のまま
+  await screen.findByText(/会話: 聞かれた話/);
 });

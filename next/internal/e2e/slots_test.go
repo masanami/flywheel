@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/resource"
+	"github.com/masanami/flywheel/next/internal/store"
 )
 
 type slotUse struct {
@@ -113,5 +115,66 @@ func TestHomeKnowsWhyWorkWaits(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(a.root, "fleet", "machine.json"), []byte("{"), 0o600))
 	if b = a.board(); len(b.Unknown) != 1 || b.Unknown[0] != "slots" || len(b.Slots) != 0 || b.issue(slow.IssueID).Title != "動く" {
 		t.Errorf("枠を読めないとき = %v %v", b.Unknown, b.Slots)
+	}
+}
+
+// 前の版が保存した枠待ちの文章は、枠を読めずに更新されない間も、別のワークスペースの名前を渡さない。
+func TestHomeHidesUsersInOldWaits(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	a.do(h{"action": "slots", "slots": h{"ai": 1}})
+	hold(t, a, "ai", resource.Holder{Holder: "secret-project R-7 開発"})
+	r := a.do(fix(h{}))
+	a.until("枠待ち", func(s state) bool { x := s.runs(r.IssueID); return len(x) == 1 && x[0].Wait != "" })
+	must(t, os.WriteFile(filepath.Join(a.root, "fleet", "machine.json"), []byte("{"), 0o600))
+	a.edit(func(tx *store.Tx) error {
+		runs, err := store.List[domain.Run](tx)
+		if err != nil {
+			return err
+		}
+		runs[0].Wait, runs[0].Waits = "PC 全体の枠 ai（1 本）が空くのを待っています。使用中: secret-project R-7 開発", nil
+		return store.Update(tx, &runs[0])
+	})
+	b := a.board()
+	run := b.runs(r.IssueID)[0]
+	if run.Wait != "PC 全体の枠 ai（1 本）が空くのを待っています" {
+		t.Errorf("待つ理由 = %q", run.Wait)
+	}
+	_, one := a.call("GET", "/api/run?id="+run.ID, nil, nil)
+	if all := b.raw + string(one); strings.Contains(all, "secret-project") || strings.Contains(all, "R-7") {
+		t.Error("別のワークスペースの名前や仕事を渡した")
+	}
+}
+
+// 相談が待つ理由は、枠待ちと利用制限を見分けられる。質問の間は枠を返す。
+func TestHomeKnowsWhyConsultationWaits(t *testing.T) {
+	t.Parallel()
+	_, args := stubs(t)
+	a := start(t, args...)
+	a.do(h{"action": "slots", "slots": h{"chat": 1}})
+	other := hold(t, a, "chat", resource.Holder{Holder: "secret-project R-7 相談", Owner: "another", Run: "R-7", Role: domain.RoleAdvise})
+	id := a.say(h{"text": "[[確認]]"}).ConversationID
+	if c := a.waitChat("枠待ち", id, func(c chat) bool { return c.Wait != "" }); c.WaitKind != domain.WaitSlot {
+		t.Errorf("枠待ち = %+v", c)
+	}
+	if b := a.board(); strings.Contains(b.raw, "secret-project") || strings.Contains(b.raw, "R-7") {
+		t.Error("別のワークスペースの名前や仕事を渡した")
+	}
+	fleet, until := resource.New(filepath.Join(a.root, "fleet")), time.Now().Add(time.Hour)
+	for _, name := range []string{"claude", "codex"} {
+		must(t, fleet.Block(name, "上限", &until))
+	}
+	if c := a.waitChat("利用制限", id, func(c chat) bool { return c.WaitKind == domain.WaitLimit }); c.WaitOn == "" || !strings.HasPrefix(c.Wait, c.WaitOn) {
+		t.Errorf("利用制限 = %+v", c)
+	}
+	for _, name := range []string{"claude", "codex"} {
+		must(t, fleet.Unblock(name))
+	}
+	must(t, other.Close())
+	if c := a.waitChat("質問", id, func(c chat) bool { return c.Ask != nil }); c.Wait != "" || c.WaitKind != "" {
+		t.Errorf("質問の間 = %+v", c)
+	}
+	if u := a.board().use("chat"); len(u) != 0 {
+		t.Errorf("質問の間の枠 = %+v", u)
 	}
 }

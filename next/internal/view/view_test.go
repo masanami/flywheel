@@ -58,3 +58,11 @@ func TestOnlyCurrentWaitsAreShown(t *testing.T) {
 		}
 	}
 }
+
+// 前の版が保存した待つ理由の、別のワークスペースの名前と仕事は渡さない。
+func TestOldWaitsDoNotNameOthers(t *testing.T) {
+	x := domain.Run{Kind: domain.KindDevelop, Status: domain.Waiting, Wait: "PC 全体の枠 ai（4 本）が空くのを待っています。使用中: ws2 R-3 開発"}
+	if got := Build(Records{Runs: []domain.Run{x}}).Runs[0].Wait; got != "PC 全体の枠 ai（4 本）が空くのを待っています" {
+		t.Errorf("待つ理由 = %q", got)
+	}
+}
