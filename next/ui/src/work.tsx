@@ -21,7 +21,7 @@ function progress(s: State, r: Request): { status: string; text: string } {
   const run = s.runs.find((x) => x.id === running[0]?.runId);
   if (run) return { status: run.status, text: [run.wait || label(run.stage), parts].filter(Boolean).join("・") };
   const todo = issues.find((i) => i.status === "todo");
-  if (todo) return { status: "todo", text: [todo.wait || "まもなく始まります", parts].filter(Boolean).join("・") };
+  if (todo) return { status: "todo", text: [todo.wait || "着手の条件を確認しています", parts].filter(Boolean).join("・") };
   const left = (r.conditions || []).filter((c) => c.status !== "met").length;
   return { status: "adopted", text: [parts || "課題は完了", left ? `未確認・未達の条件 ${left} 件` : r.assess ? "要求と照合しています" : ""].filter(Boolean).join("・") };
 }

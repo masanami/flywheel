@@ -63,7 +63,8 @@ test("判断待ちは、ほかの理由より先に、影響を受ける仕事�
   expect(a).toMatch(/^要回答AA の扱いは？/);
   expect(a).toContain("影響を受ける仕事: 「B」「C」");
   expect(a).toContain("ほかの理由: 利用制限（");
-  expect(a).toContain("すべてがすぐに始まるとは限りません");
+  expect(a).toContain("回答した後も、先行課題・空き枠・利用制限によっては待機が続きます。");
+  expect(document.body.textContent).not.toMatch(/すぐに?始ま|まもなく/); // 打ち消しの文でも、流し読みで取り違える言い方は使わない
   expect(screen.getByRole("link", { name: "判断カードを開く" }).getAttribute("href")).toBe("#inbox/D-A");
   again(state({ ...abc, runs: [run("A")], decisions: [ask("A", { status: "answered", answer: "approve" })] }));
   expect(text()).not.toContain("要回答");

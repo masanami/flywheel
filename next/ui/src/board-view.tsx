@@ -41,7 +41,7 @@ function Held({ i }: { i: Item }) {
         {names.length > 0 && needsYou(why.kind) && <p className="sub">{`影響を受ける仕事: ${names.join("")}`}</p>}
         {why.decision && (
           <>
-            <p className="sub">回答しても、すべてがすぐに始まるとは限りません（先行課題・空き枠・利用制限も確かめます）。</p>
+            <p className="sub">回答した後も、先行課題・空き枠・利用制限によっては待機が続きます。</p>
             <a className="link" href={`#inbox/${why.decision.id}`}>
               判断カードを開く <Icon name="arrow" size={15} />
             </a>
