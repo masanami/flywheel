@@ -386,9 +386,10 @@ func AllMet(cs []Condition) bool {
 }
 
 // MayAdd は、SV が見つけた次の課題を、人に聞かずに加えてよいか。
+// 除外事項は文章で、案が当たるかを規則では決められないので、書いてあれば、関係の無さそうな案でも尋ねる。
 func MayAdd(s Settings, r Request) bool {
 	return r.Delegation != nil && r.Status == Adopted && r.Delegation.Scope == ScopeRequest &&
-		!r.Delegation.Ask && s.Mode != "careful" && r.Added < MaxAdded
+		strings.TrimSpace(r.Delegation.Exclusions) == "" && !r.Delegation.Ask && s.Mode != "careful" && r.Added < MaxAdded
 }
 
 // ---- 判断 ----

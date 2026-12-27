@@ -31,7 +31,7 @@ function ScopeFields({ v, set, methods }: { v: Scope; set: (v: Scope) => void; m
         </label>
         <label className="check">
           <input type="radio" name="scope" checked={v.scope === "request"} onChange={() => set({ ...v, scope: "request" })} />
-          達成に必要な追加の課題も進めてよい（5 件まで）
+          達成に必要な追加の課題も進めてよい（5 件まで。除外事項を書くと、追加は始める前に尋ねます）
         </label>
       </fieldset>
       <label>

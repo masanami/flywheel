@@ -116,16 +116,19 @@ func (b *table) begin(kind string) string {
 	return id
 }
 
-// answer は、SV の答えを記録に反映する。「2:題名」は、候補の番号を添えた答え。
+// answer は、SV の答えを記録に反映する。「2:題名」は候補の番号を、「題名/resolved」は確かめた結果を添えた答え。
 func (b *table) answer(run string, titles ...string) {
 	b.Helper()
 	next := []map[string]any{}
 	for _, x := range titles {
-		n := 0
+		n, standing := 0, "needed"
+		if title, s, ok := strings.Cut(x, "/"); ok {
+			x, standing = title, s
+		}
 		if no, title, ok := strings.Cut(x, ":"); ok {
 			x, n = title, int(no[0]-'0')
 		}
-		next = append(next, map[string]any{"title": x, "candidate": n, "body": x + "の内容", "size": "S", "why": "残る", "standing": "needed"})
+		next = append(next, map[string]any{"title": x, "candidate": n, "body": x + "の内容", "size": "S", "why": "残る", "standing": standing})
 	}
 	raw, err := json.Marshal(map[string]any{"summary": "", "conditions": []any{}, "next": next})
 	if err != nil {
@@ -286,6 +289,29 @@ func TestScopeChangedWhileAsking(t *testing.T) {
 	b.expect("", "A", "", "")
 }
 
+// 除外事項があれば、追加の課題を任せていても、最初の照合から尋ねる。関係の無い案も同じ。無くせば、これまでどおり加わる。
+func TestExclusionsMakeAdditionsAsked(t *testing.T) {
+	b := newTable(t, domain.ScopeRequest)
+	b.scope(`{"action":"scope","exclusions":"追加調査は本人が採用するまで課題にしない"}`)
+	b.advise(domain.KindAssess, "追加調査", "関係の無い案")
+	b.expect("", "追加調査,関係の無い案", "", "")
+	b.write(func(t *store.Tx) error {
+		ds, err := work.OpenDecisions(t, b.req)
+		for _, d := range ds {
+			if !strings.Contains(d.Why, "除外事項があるため") {
+				b.Errorf("理由 = %q", d.Why)
+			}
+		}
+		return err
+	})
+	b.pause(true)
+	b.advise(domain.KindAssess, "休止中の案")
+	b.expect("", "追加調査,関係の無い案", "休止中の案", "")
+	b.scope(`{"action":"scope","exclusions":" "}`)
+	b.advise(domain.KindAssess, "B", "C", "D", "E")
+	b.expect("B,C,D", "追加調査,関係の無い案", "休止中の案", "")
+}
+
 // 確かめ直しの答えは、番号と題名で候補に結び付ける。どの候補への答えか決められないものは使わず、候補を元の内容のまま残す。
 func TestMatchHeld(t *testing.T) {
 	for _, c := range []struct {
@@ -362,15 +388,49 @@ func TestMatchHeld(t *testing.T) {
 	}
 }
 
-// 言い換えた題名が、すでにある課題や尋ねている提案と重なったら、黙って捨てず、元の候補を残す。
+// 言い換えた題名が、すでにある課題や尋ねている提案と重なったら、黙って捨てず、元の候補を残す。要らないという答えでも同じ。
 func TestRenamedToExistingWork(t *testing.T) {
+	for _, standing := range []string{"needed", "unknown", "resolved", "duplicate", "observe"} {
+		for _, existing := range []string{"課題", "提案", "見送り"} {
+			t.Run(standing+existing, func(t *testing.T) {
+				b := newTable(t, domain.ScopeIssue)
+				added, open := "", "B"
+				switch existing {
+				case "課題":
+					added = "X"
+					b.write(func(t *store.Tx) error {
+						r, err := store.Get[domain.Request](t, b.req)
+						if err == nil {
+							_, err = work.AddIssue(t, r, domain.Issue{Title: "X", Size: "S"})
+						}
+						return err
+					})
+				case "提案":
+					open = "B,X"
+					b.advise(domain.KindPropose, "X")
+				case "見送り":
+					b.advise(domain.KindPropose, "X")
+					b.reject("X")
+				}
+				b.pause(true)
+				b.advise(domain.KindRetrospect, "A", "B")
+				before := b.request().Held[0]
+				b.pause(false)
+				b.advise(domain.KindReconsider, "1:X/"+standing, "2:B")
+				b.expect(added, open, "A", "")
+				if h := b.request().Held; len(h) != 1 || h[0] != before {
+					t.Errorf("元のまま残っていない: %+v", h)
+				}
+			})
+		}
+	}
+	// 重ならない題名か、元の題名のままなら、要らないという答えを使い、記録に残す。
 	b := newTable(t, domain.ScopeIssue)
-	b.advise(domain.KindPropose, "X")
 	b.pause(true)
-	b.advise(domain.KindAssess, "A", "B")
+	b.advise(domain.KindRetrospect, "A", "B")
 	b.pause(false)
-	b.advise(domain.KindReconsider, "1:X", "2:B")
-	b.expect("", "B,X", "A", "")
+	b.advise(domain.KindReconsider, "1:Y/resolved", "2:B/duplicate")
+	b.expect("", "", "", "A,B")
 }
 
 // 出荷検証は、ほかの課題の記録がどれだけ長くても、対象の版と結果が残る。課題も、どの版で終わったかは全部残る。

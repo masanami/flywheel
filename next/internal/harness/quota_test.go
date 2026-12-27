@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,46 @@ func TestCodexQuota(t *testing.T) {
 	for _, raw := range []string{``, `null`, `{"rateLimits":null}`, `{"rateLimits":{"primary":null,"secondary":null}}`, `{"rateLimits":{"limitId":"other","primary":{"usedPercent":9}}}`} {
 		if ws := codexQuota([]byte(raw)); len(ws) != 0 {
 			t.Errorf("%s = %+v", raw, ws)
+		}
+	}
+}
+
+// 数値として読めない利用率は、その枠だけを読み飛ばす。0% とも、値の無い計測ともしない。
+func TestQuotaSkipsUnreadableRate(t *testing.T) {
+	names := func(ws []Window) (s string) {
+		for _, w := range ws {
+			s += w.Name
+			if w.Used == nil {
+				s += "=無 "
+			} else {
+				s += fmt.Sprintf("=%v ", *w.Used)
+			}
+		}
+		return strings.TrimSpace(s)
+	}
+	for _, bad := range []string{`"不明"`, `"75"`, `""`, `true`, `false`, `{}`, `[]`, `[0]`, `-1`, `1e999`} {
+		for _, c := range []struct{ name, got, want string }{
+			{"Claude の単独の枠", names(claudeQuota([]byte(`{"rate_limit_info":{"rateLimitType":"five_hour","utilization":` + bad + `,"resetsAt":1800000000}}`))), ""},
+			{"Claude の複数の枠", names(claudeQuota([]byte(`{"rate_limit_info":{"rateLimitType":"five_hour","utilization":` + bad + `,"resetsAt":1800000000,"unifiedWindows":{"five_hour":{"utilization":` + bad + `,"resetsAt":1800000000},"seven_day":{"utilization":0.5}}}}`))), "seven_day=50"},
+			{"Claude の枠ごとの値だけ", names(claudeQuota([]byte(`{"rate_limit_info":{"rateLimitType":"five_hour","resetsAt":1800000000,"unifiedWindows":{"five_hour":{"utilization":` + bad + `,"resetsAt":1800000000}}}}`))), ""},
+			{"Claude のいまの枠だけ", names(claudeQuota([]byte(`{"rate_limit_info":{"rateLimitType":"five_hour","utilization":` + bad + `,"unifiedWindows":{"five_hour":{"utilization":0.25},"seven_day":{"resetsAt":1800000000}}}}`))), "five_hour=25 seven_day=無"},
+			{"Codex の 1 つ目", names(codexQuota([]byte(`{"rateLimits":{"primary":{"usedPercent":` + bad + `,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":61}}}`))), "secondary=61"},
+			{"Codex の 2 つ目", names(codexQuota([]byte(`{"params":{"rateLimits":{"primary":{"usedPercent":0},"secondary":{"usedPercent":` + bad + `,"resetsAt":1800000000}}}}`))), "primary=0"},
+		} {
+			if c.got != c.want {
+				t.Errorf("%s が %s = %q、期待は %q", c.name, bad, c.got, c.want)
+			}
+		}
+	}
+	// 数値の 0 は正しい 0%。無いものと null は、これまでどおり未取得のまま枠を残す。
+	for v, want := range map[string]string{`"utilization":0,`: "five_hour=0", `"utilization":null,`: "five_hour=無", ``: "five_hour=無"} {
+		if got := names(claudeQuota([]byte(`{"rate_limit_info":{"rateLimitType":"five_hour",` + v + `"resetsAt":1800000000}}`))); got != want {
+			t.Errorf("Claude の %q = %q", v, got)
+		}
+	}
+	for v, want := range map[string]string{`"usedPercent":0,`: "primary=0", `"usedPercent":null,`: "primary=無", ``: "primary=無"} {
+		if got := names(codexQuota([]byte(`{"rateLimits":{"primary":{` + v + `"resetsAt":1800000000}}}`))); got != want {
+			t.Errorf("Codex の %q = %q", v, got)
 		}
 	}
 }

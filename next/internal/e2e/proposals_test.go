@@ -538,6 +538,58 @@ func TestExclusionAddedWhileAsking(t *testing.T) {
 	}
 }
 
+// 最初から除外事項を書いて任せた要求では、追加の課題も任せていても、最初の照合の案から尋ねる。採用すれば課題になる。
+func TestExclusionsFromStart(t *testing.T) {
+	t.Parallel()
+	a, _ := harness(t, []h{}, []h{})
+	put := hooks(t, a)
+	put("unconfirmed.json", []string{"残る"})
+	put("advice.json", h{"summary": "", "conditions": []h{{"text": "本番", "status": "unknown", "basis": ""}},
+		"next": []h{{"title": "追加調査", "body": "内容", "acceptance": "", "size": "S", "why": "残る", "standing": "needed"}}})
+	r := a.do(fix(h{"scope": "request", "exclusions": "追加調査は本人が採用するまで課題にしない"}))
+	a.until("提案", func(s state) bool { return len(s.auto()) == 1 })
+	time.Sleep(time.Second)
+	s := a.state()
+	if len(s.Issues) != 1 || s.request(r.RequestID).Added != 0 || len(openOf(s)) != 1 {
+		t.Fatalf("課題 = %+v 提案 = %+v", s.Issues, openOf(s))
+	}
+	put("advice.json", h{"summary": "", "conditions": []h{{"text": "本番", "status": "unknown", "basis": ""}}, "next": []h{}})
+	a.do(h{"action": "answer", "id": s.auto()[0].ID, "answer": "approve"})
+	a.until("採用した課題", func(s state) bool { return len(s.Issues) == 2 })
+}
+
+// 確かめ直しで、候補がすでに尋ねている提案の題名に変わり、要らないと答えられても、元の候補を保留に残す。ほかの候補は進む。
+func TestReconsideredIntoExistingWork(t *testing.T) {
+	t.Parallel()
+	a, _ := harness(t, []h{}, []h{})
+	put := hooks(t, a)
+	idea := func(n int, title, standing string) h {
+		return h{"candidate": n, "title": title, "body": title + "の内容", "acceptance": "", "size": "S", "why": "残る", "standing": standing}
+	}
+	advice := func(next ...h) {
+		put("advice.json", h{"summary": "", "conditions": []h{{"text": "本番", "status": "unknown", "basis": ""}}, "next": append([]h{}, next...)})
+	}
+	put("unconfirmed.json", []string{"残る"})
+	advice()
+	r := a.do(fix(nil))
+	a.until("照合", func(s state) bool { return s.assessed(r.RequestID) })
+	advice(idea(0, "既存", "needed"))
+	a.do(h{"action": "propose", "id": r.RequestID})
+	a.until("頼んだ提案", func(s state) bool { return len(openOf(s)) == 1 })
+	a.do(h{"action": "proposals", "paused": true})
+	advice(idea(0, "甲", "needed"), idea(0, "乙", "needed"))
+	a.do(h{"action": "retrospect", "id": r.RequestID})
+	a.until("保留", func(s state) bool { return len(s.Proposals.Held) == 2 })
+	advice(idea(1, "既存", "resolved"), idea(2, "乙", "needed"))
+	a.do(h{"action": "proposals", "paused": false})
+	a.until("乙の提案", func(s state) bool { return len(s.auto()) == 1 && s.auto()[0].Proposal.Title == "乙" })
+	time.Sleep(time.Second)
+	s := a.state()
+	if held := s.request(r.RequestID).Held; len(held) != 1 || held[0].Title != "甲" || held[0].Body != "甲の内容" || len(s.told("proposal.dropped")) != 0 || len(openOf(s)) != 2 {
+		t.Errorf("保留 = %+v 提案 = %+v 中止 = %v", held, openOf(s), s.told("proposal.dropped"))
+	}
+}
+
 // 契約枠は、知らされるまで未取得のままにし、値を作らない。知らされたら、利用率・リセット・計測時点を示す。
 func TestQuotaIsShownOnlyWhenReported(t *testing.T) {
 	t.Parallel()
@@ -583,5 +635,19 @@ func TestQuotaIsShownOnlyWhenReported(t *testing.T) {
 	}
 	if q := read()["codex"]; q.Status != "none" {
 		t.Errorf("別のハーネスの値にした: %+v", q)
+	}
+	// 数値として読めない利用率では、前の値と計測時点を保ち、ほかの枠だけを新しくする。数値の 0 は 0% として受け取る。
+	for _, x := range []struct {
+		rate any
+		want float64
+	}{{"不明", 25}, {0, 0}} {
+		b, err := json.Marshal(h{"rateLimitType": "five_hour", "utilization": x.rate, "resetsAt": resets, "unifiedWindows": h{"five_hour": h{"utilization": x.rate, "resetsAt": resets}, "seven_day": h{"utilization": 0.5}}})
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(bin, "quota.json"), b, 0o600))
+		a.talk(h{"text": fmt.Sprint("利用率 ", x.rate)})
+		now := read()["claude"]
+		if w := now.Windows; len(w) != 2 || w[0].Used == nil || *w[0].Used != x.want || w[0].At.Equal(q.Windows[0].At) != (x.want == 25) || w[1].Used == nil || *w[1].Used != 50 {
+			t.Errorf("利用率 %v の後 = %+v", x.rate, now)
+		}
 	}
 }

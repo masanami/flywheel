@@ -2,7 +2,6 @@ package harness
 
 import (
 	"encoding/json"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -41,20 +40,42 @@ func epoch(n *float64) *time.Time {
 	return &t
 }
 
-func percent(v *float64, scale float64) *float64 {
-	if v == nil || *v < 0 || math.IsNaN(*v) || math.IsInf(*v, 0) {
+// rate は、知らせの利用率。項目が無いか null なら value は nil（未取得）。
+// 数値として読めない値と負の値は bad にする。0 とみなさず、前の計測も置き換えないために、未取得と分ける。
+type rate struct {
+	value *float64
+	bad   bool
+}
+
+func (r *rate) UnmarshalJSON(b []byte) error {
+	*r = rate{}
+	if string(b) == "null" {
 		return nil
 	}
-	p := *v * scale
+	var v float64
+	if err := json.Unmarshal(b, &v); err != nil || v < 0 {
+		r.bad = true // 誤りにせず、同じ知らせの残りを読む
+		return nil
+	}
+	r.value = &v
+	return nil
+}
+
+func (r rate) percent(scale float64) *float64 {
+	if r.value == nil {
+		return nil
+	}
+	p := *r.value * scale
 	return &p
 }
 
 var claudeMinutes = map[string]int64{"five_hour": 5 * 60, "seven_day": 7 * 24 * 60, "seven_day_opus": 7 * 24 * 60, "seven_day_sonnet": 7 * 24 * 60}
 
 // claudeQuota は rate_limit_event を読む。利用率は 0〜1 の割合、リセットは UNIX 秒。
+// 利用率を読めない枠は、リセットの時刻も含めて読み飛ばす。
 func claudeQuota(line []byte) []Window {
 	type window struct {
-		Utilization *float64 `json:"utilization"`
+		Utilization rate     `json:"utilization"`
 		ResetsAt    *float64 `json:"resetsAt"`
 	}
 	var l struct {
@@ -66,8 +87,12 @@ func claudeQuota(line []byte) []Window {
 	}
 	_ = decode(line, &l)
 	var out []Window
+	bad := map[string]bool{l.Info.Type: l.Info.Utilization.bad}
 	add := func(name string, w window) {
-		x := Window{Name: name, Minutes: claudeMinutes[name], Used: percent(w.Utilization, 100), ResetsAt: epoch(w.ResetsAt), Source: claudeSource}
+		x := Window{Name: name, Minutes: claudeMinutes[name], Used: w.Utilization.percent(100), ResetsAt: epoch(w.ResetsAt), Source: claudeSource}
+		if x.Used == nil && bad[name] { // 同じ枠を 2 か所で知らせ、片方が読めないときも、値の無い記録で置き換えない
+			return
+		}
 		if name != "" && (x.Used != nil || x.ResetsAt != nil) && !slices.ContainsFunc(out, func(y Window) bool { return y.Name == name }) {
 			out = append(out, x)
 		}
@@ -75,6 +100,7 @@ func claudeQuota(line []byte) []Window {
 	for name, raw := range l.Info.Windows {
 		var w window
 		if decode(raw, &w) {
+			bad[name] = bad[name] || w.Utilization.bad
 			add(name, w)
 		}
 	}
@@ -84,9 +110,10 @@ func claudeQuota(line []byte) []Window {
 }
 
 // codexQuota は、account/rateLimits/read の答えと account/rateLimits/updated の知らせを読む。利用率は %、リセットは UNIX 秒。
+// 利用率を読めない枠は、リセットの時刻も含めて読み飛ばす。
 func codexQuota(raw []byte) []Window {
 	type window struct {
-		Used    *float64 `json:"usedPercent"`
+		Used    rate     `json:"usedPercent"`
 		Resets  *float64 `json:"resetsAt"`
 		Minutes *int64   `json:"windowDurationMins"`
 	}
@@ -114,10 +141,10 @@ func codexQuota(raw []byte) []Window {
 		name string
 		w    *window
 	}{{"primary", s.Primary}, {"secondary", s.Secondary}} {
-		if x.w == nil {
+		if x.w == nil || x.w.Used.bad {
 			continue
 		}
-		w := Window{Name: x.name, Used: percent(x.w.Used, 1), ResetsAt: epoch(x.w.Resets), Source: codexSource}
+		w := Window{Name: x.name, Used: x.w.Used.percent(1), ResetsAt: epoch(x.w.Resets), Source: codexSource}
 		if x.w.Minutes != nil {
 			w.Minutes = *x.w.Minutes
 		}

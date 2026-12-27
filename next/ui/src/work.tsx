@@ -369,7 +369,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
           <dl className="receipt">
             <div>
               <dt>範囲</dt>
-              <dd>{d.scope === "request" ? "達成に必要な追加の課題も含む" : "この依頼の課題だけ"}</dd>
+              <dd>{d.scope !== "request" ? "この依頼の課題だけ" : d.exclusions ? "達成に必要な追加の課題も含む（除外事項があるため、追加は始める前に尋ねる）" : "達成に必要な追加の課題も含む"}</dd>
             </div>
             <div>
               <dt>除外事項</dt>

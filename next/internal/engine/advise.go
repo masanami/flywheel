@@ -406,7 +406,14 @@ func suggest(t *store.Tx, v *view, next []nextOut) (why string, lost []domain.He
 		titles = append(titles, titleKey(d.Proposal.Title))
 	}
 	var left strings.Builder
-	next = slices.Clone(next)
+	next = slices.DeleteFunc(slices.Clone(next), func(n nextOut) bool { // 要らないという答えも、どの仕事のことか分からないので使わない
+		k := titleKey(n.Title)
+		if n.held == nil || titleKey(n.held.Title) == k || (!slices.Contains(titles, k) && !slices.Contains(declined, k)) {
+			return false
+		}
+		lost = append(lost, *n.held)
+		return true
+	})
 	domain.SortByNeed(next, func(n nextOut) domain.Proposal { return n.Proposal })
 	next = slices.DeleteFunc(next, func(n nextOut) bool {
 		if n.Unneeded() {
@@ -418,10 +425,6 @@ func suggest(t *store.Tx, v *view, next []nextOut) (why string, lost []domain.He
 	for _, n := range next[:min(len(next), 3)] {
 		p := n.Proposal
 		p.Title = strings.TrimSpace(p.Title)
-		if n.held != nil && titleKey(n.held.Title) != titleKey(p.Title) && (slices.Contains(titles, titleKey(p.Title)) || slices.Contains(declined, titleKey(p.Title))) {
-			lost = append(lost, *n.held)
-			continue
-		}
 		if p.Title == "" || slices.Contains(titles, titleKey(p.Title)) ||
 			slices.ContainsFunc(kept, func(d domain.Decision) bool { return d.ID == n.Same }) {
 			continue
