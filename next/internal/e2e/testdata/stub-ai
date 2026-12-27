@@ -280,14 +280,22 @@ def codex_talk():
                 put({"method": "turn/started", "params": {"threadId": m.session, "turn": {"id": old, "status": "inProgress"}}})
                 asks("item/commandExecution/requestApproval", old, 900)
                 continue
+            again = "[[再送]]" in p["input"][0]["text"]  # 同じ質問が、発言への返事の前、後、答えの後に届く
+            if again:
+                asks("item/tool/requestUserInput", turn["id"], 900)
             answer({"turn": turn})
             said, more = m.hear(p["input"][0]["text"]), ""
             if "[[確認]]" in said:
-                put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
+                put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "itemId": "i", "questions": [dict(ASK, id="k", isSecret=False)]}})
                 if "[[前の取り下げ]]" in said:  # 前の質問の取り下げが、同じ番号で、もう一度届く
                     put({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})
                 got = json.loads(replied())["result"]["answers"]
                 more += " / 答え " + (got["k"]["answers"][0] if got else "なし")
+                if again:
+                    asks("item/tool/requestUserInput", turn["id"], 900)
+                    for _ in range(10):
+                        time.sleep(0.1)
+                        talk_log("work")
             if "[[取り下げ]]" in said:
                 put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
                 withdraw({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})

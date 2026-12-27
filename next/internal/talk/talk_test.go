@@ -689,6 +689,49 @@ func TestCodexQuestionFromAnotherTurnKeepsTheSlot(t *testing.T) {
 	}
 }
 
+// 同じ質問が発言の受け付けをまたいで再送されても、1 度だけ尋ねる。利用者が答えて枠を取り直すまで進ませず、進む間は枠を持つ。
+func TestCodexRepeatedQuestionIsAskedOnce(t *testing.T) {
+	t.Parallel()
+	b := newBench(t, "codex", Idle)
+	slots := resource.New(b.spec.Fleet)
+	b.ok(slots.SetLimits(map[string]int{"chat": 1}))
+	dir := b.say("[[再送]] [[確認]]")
+	b.until("質問", func() bool { return exists(dir, askFile) })
+	ask, err := Asked(dir)
+	b.ok(err)
+	var held *resource.Lease
+	b.until("枠の返却", func() bool {
+		l, _, err := slots.Acquire("chat", "別の会話")
+		b.ok(err)
+		held = l
+		return l != nil
+	})
+	time.Sleep(6 * beat)
+	if now, err := Asked(dir); err != nil || now == nil || now.ID != ask.ID || len(b.log("work")) != 0 || exists(dir, outcomeFile) {
+		b.Fatalf("答える前に進んだ: %+v %v 処理 %d", now, err, len(b.log("work")))
+	}
+	b.ok(Answer(dir, ask.ID, map[string]string{ask.Questions[0].Key: "乙"}))
+	b.until("枠待ち", func() bool { return Waiting(dir) != "" })
+	time.Sleep(4 * beat)
+	if len(b.log("work")) != 0 {
+		b.Fatal("枠を取り直す前に進んだ")
+	}
+	b.ok(held.Close())
+	b.until("処理", func() bool { return len(b.log("work")) >= 3 })
+	l, _, err := slots.Acquire("chat", "別の会話")
+	b.ok(err)
+	if l != nil || exists(dir, askFile) {
+		b.Fatal("答えた後の再送で枠を返した")
+	}
+	if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "発言 1 件 / 答え 乙") {
+		b.Errorf("応答 = %+v %s", o.Error, o.Output)
+	}
+	b.talk("続き", "発言 2 件")
+	if len(b.log("launch")) != 1 || len(b.log("answered")) != 0 {
+		b.Errorf("起動 = %+v 余分な返事 %d", b.log("launch"), len(b.log("answered")))
+	}
+}
+
 // 先着した完了の前後に前のターンの知らせが届いても、プロセスを止めずに、次の発言で使い続ける。
 func TestCodexLateNotesKeepTheProcess(t *testing.T) {
 	t.Parallel()

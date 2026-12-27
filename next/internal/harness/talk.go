@@ -79,7 +79,7 @@ func NewTalk(req Request, w io.Writer, stderr func() string) (Talk, error) {
 	case "claude":
 		return &claudeTalk{req: req, pipe: p, stderr: stderr, cost: req.SessionCostUSD, asks: map[string]json.RawMessage{}}, nil
 	case "codex":
-		return &codexTalk{req: req, pipe: p, calls: map[string]func(json.RawMessage, *codexError) ([]TalkEvent, error){}, asks: map[string]json.RawMessage{}, seen: map[string]int{}, turns: map[string]bool{}}, nil
+		return &codexTalk{req: req, pipe: p, calls: map[string]func(json.RawMessage, *codexError) ([]TalkEvent, error){}, asks: map[string]json.RawMessage{}, seen: map[string]map[string]bool{}, turns: map[string]bool{}}, nil
 	case "demo":
 		return &demoTalk{pipe: p, model: req.Model}, nil
 	}
@@ -438,7 +438,7 @@ type codexTalk struct {
 	base    *codexTokens // 前のターンまでの累計
 	failure string
 	asks    map[string]json.RawMessage // 答えを待つ質問 → 要求の番号
-	seen    map[string]int             // 要求の番号が使われた回数
+	seen    map[string]map[string]bool // 要求の番号 → 使ったターンと項目
 	held    [][]byte                   // いまのターンが決まる前に届いた、この会話の知らせ
 }
 
@@ -619,6 +619,7 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 				Error  *codexError `json:"error"`
 				Items  []codexItem `json:"items"`
 			} `json:"turn"`
+			ItemID     string    `json:"itemId"`
 			Item       codexItem `json:"item"`
 			TokenUsage struct {
 				Total codexTokens `json:"total"`
@@ -656,7 +657,15 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 		return nil, nil
 	}
 	if len(l.ID) > 0 {
-		t.seen["codex-"+strings.Trim(string(l.ID), `"`)]++
+		id, by := "codex-"+strings.Trim(string(l.ID), `"`), p.TurnID+" "+p.ItemID
+		again := p.TurnID != "" && t.seen[id][by]
+		if t.seen[id] == nil {
+			t.seen[id] = map[string]bool{}
+		}
+		t.seen[id][by] = true
+		if _, waiting := t.asks[id]; waiting || again {
+			return nil, nil // 同じ要求の再送。返事をすると、利用者の答えより先に届く
+		}
 	}
 	// どの会話のものでも、発言を渡していない間の応答や、道具の要求には、答えも断りも渡さない。
 	if !t.active && (l.Method == "turn/started" || len(l.ID) > 0 && (strings.HasPrefix(l.Method, "item/") || l.Method == "execCommandApproval" || l.Method == "applyPatchApproval")) {
@@ -718,7 +727,7 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 	case "serverRequest/resolved":
 		id := "codex-" + strings.Trim(string(p.RequestID), `"`)
 		if _, ok := t.asks[id]; ok {
-			if t.seen[id] > 1 { // ターンは書かれていない。前に同じ番号を使った要求のものかもしれない
+			if len(t.seen[id]) > 1 { // ターンは書かれていない。前に同じ番号を使った要求のものかもしれない
 				return []TalkEvent{{Doubted: id}}, nil
 			}
 			delete(t.asks, id)

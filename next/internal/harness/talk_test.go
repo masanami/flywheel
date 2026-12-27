@@ -342,6 +342,35 @@ func TestCodexTalkDoubtsLateNotes(t *testing.T) {
 			t.Errorf("答え = %s %v", w, err)
 		}
 	})
+	t.Run("再送", func(t *testing.T) {
+		q := fmt.Sprintf(ask, "T1")
+		for name, before := range map[string]bool{"受付の前から": true, "受付の後": false} {
+			open(t)
+			if err := k.Send("x", nil); err != nil {
+				t.Fatal(err)
+			}
+			w.Reset()
+			lines := []string{`{"id":3,"result":{"turn":{"id":"T1"}}}`, q, q}
+			if before {
+				lines = []string{q, q, lines[0], q}
+			}
+			if es := feed(t, k, lines...); len(es) != 2 || !es[0].Kept || es[1].Ask == nil || w.Len() > 0 {
+				t.Fatalf("%s = %+v %s", name, es, w)
+			}
+			if err := k.Answer("codex-900", map[string]string{"k": "乙"}); err != nil {
+				t.Fatal(err)
+			}
+			if es := feed(t, k, q, resolved, q); len(es) != 0 || strings.Count(w.String(), `"id":900`) != 1 || !strings.Contains(w.String(), "乙") {
+				t.Errorf("%s 答えた後 = %+v %s", name, es, w)
+			}
+		}
+		// 再送だけなら、番号の使い回しとはみなさない。
+		open(t)
+		w.Reset()
+		if es := turn(t, "T1", q, q, resolved, q); len(es) != 3 || es[2].Unasked != "codex-900" || strings.Contains(w.String(), `"id":900`) {
+			t.Errorf("取り下げの前後の再送 = %+v %s", es, w)
+		}
+	})
 	u := func(id string, n int) string { return fmt.Sprintf(usage, id, n) }
 	failed := func(id, status string) string {
 		return strings.Replace(end(id), `"status":"completed"`, `"status":"`+status+`"`, 1)
