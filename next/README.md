@@ -39,4 +39,5 @@ build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パ�
 ## 確かめる
 
 - `make arch`: 依存の方向（数秒）
+- `go test ./internal/harness -run '^TestCodexSequences$' -v`: Codex の会話の知らせの順番や重複を変えても守る性質（数秒。[範囲と再現の方法](docs/features/chat.md#知らせの順番を変えて確かめる)）
 - `make check`: 整形・静的検査・全部の試験。`internal/e2e` はビルドした実物を一時ディレクトリで起動し、実際の AI は呼ばない
