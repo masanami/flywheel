@@ -127,13 +127,17 @@ func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decis
 		return err
 	}
 	p := d.Proposal
-	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv",
+	var deps []string
+	if d.FindingKey != "" {
+		deps = []string{d.IssueID} // 指摘は、その課題の成果の中にある
+	}
+	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv", DependsOn: deps,
 		Approved: r.Delegation.Version}) // 提案の承認は、その課題への着手の許可を兼ねる
 	if err != nil {
 		return err
 	}
-	out.IssueID = i.ID
-	return nil
+	out.IssueID, d.Adopted = i.ID, i.ID
+	return store.Update(t, d)
 }
 
 // answerRequest は、課題の無い判断（計画や達成の照合の行き詰まり）への回答。
@@ -185,9 +189,19 @@ func liftLimit(t *store.Tx, r *domain.Request) error {
 
 // answerRun は、止まっていた実行を続けられるようにする。続きは engine が進める。
 func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) error {
+	before, err := store.Get[domain.Run](t, d.RunID)
+	if err != nil {
+		return err
+	}
 	run, err := release(t, d.RunID)
 	if err != nil {
 		return err
+	}
+	if d.Kind == domain.AskFinding {
+		run.ReworkFloor = before.ReworkFloor // 指摘を 1 件決めただけなので、自動で直す回数は数え直さない
+		if err := answerFinding(t, d); err != nil {
+			return err
+		}
 	}
 	if d.Kind == domain.AskLimit {
 		if err := liftLimit(t, r); err != nil {
@@ -196,6 +210,8 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 	}
 	note := d.Note
 	switch d.Kind {
+	case domain.AskFinding:
+		note = "" // 判断の証拠に残し、直すなら指摘と一緒に担当へ返す
 	case domain.AskQuestion:
 		note = fmt.Sprintf("問い: %s\n回答: %s", d.Question, domain.OptionLabel(*d, d.Answer))
 		if d.Note != "" {

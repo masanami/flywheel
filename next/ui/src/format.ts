@@ -56,6 +56,19 @@ const labels: Record<string, string> = {
   unknown: "未確認",
   met: "確認済み",
   unmet: "未達",
+  found: "指摘あり",
+  kept: "後続候補",
+  judge: "指摘への判断",
+  now: "今回直す",
+  later: "後で直す",
+  none: "対応しない",
+  ask: "あなたの判断が必要",
+  resolved: "解消を確認",
+  remains: "残っている",
+  acceptance: "受入条件を満たさない",
+  permission: "権限の逸脱",
+  secret: "情報の混入",
+  loss: "データの消失",
   checking: "検査中",
   passed: "検査に合格",
   prepare: "準備",
@@ -78,6 +91,10 @@ const labels: Record<string, string> = {
 };
 export const label = (k: string) => labels[k] || k;
 
+// 指摘への判断は合否ではないので、結果を言葉で示す。
+const judged: Record<string, string> = { pass: "今回直す指摘なし", fail: "今回直す指摘あり", unknown: "決めきれない指摘あり" };
+export const verdict = (kind: string, v: string): string | undefined => (kind === "judge" ? judged[v] : undefined);
+
 const events: Record<string, string> = {
   "request.recorded": "記録しました",
   "request.delegated": "任せました",
@@ -99,6 +116,7 @@ const events: Record<string, string> = {
   "run.tests_fixed": "受入テストを固定しました",
   "run.stopped": "処理が止まりました",
   "run.rework": "差し戻しました",
+  "finding.kept": "後で直す候補に残しました",
   "decision.asked": "判断を求めています",
   "decision.answered": "回答しました",
   "consult.asked": "相談しました",

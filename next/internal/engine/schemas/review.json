@@ -4,57 +4,62 @@
  "properties": {
   "verdict": {
    "type": "string",
-   "enum": [
-    "pass",
-    "fail",
-    "unknown"
-   ]
+   "enum": ["pass", "fail", "unknown"],
+   "description": "調べた結果。pass 調べ終え、問題は見つからなかった。fail 調べ終え、報告する問題がある。unknown 調べきれなかった"
   },
   "summary": {
-   "type": "string"
+   "type": "string",
+   "description": "何をどう確かめたか"
   },
-  "findings": {
+  "previous": {
    "type": "array",
+   "description": "「前回の指摘」に挙がったものを 1 件ずつ。無ければ空",
    "items": {
     "type": "object",
     "additionalProperties": false,
     "properties": {
-     "severity": {
+     "id": {"type": "string"},
+     "state": {
       "type": "string",
-      "enum": [
-       "critical",
-       "minor"
-      ]
+      "enum": ["resolved", "remains", "unknown"],
+      "description": "resolved 解消を確かめた。remains 全部か一部が残る。unknown 確かめられない"
      },
-     "title": {
-      "type": "string"
-     },
-     "detail": {
-      "type": "string"
-     },
-     "where": {
-      "type": "string"
+     "basis": {"type": "string", "description": "確かめ方と結果。残るなら、何が残るか"},
+     "touches": {
+      "type": "array",
+      "description": "いまの版でも起きると確かめた害",
+      "items": {"type": "string", "enum": ["acceptance", "permission", "secret", "loss"]}
      }
     },
-    "required": [
-     "severity",
-     "title",
-     "detail",
-     "where"
-    ]
+    "required": ["id", "state", "basis", "touches"]
+   }
+  },
+  "findings": {
+   "type": "array",
+   "description": "この版で見つけた問題。前回の指摘は previous に書き、ここでは繰り返さない",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "title": {"type": "string"},
+     "where": {"type": "string", "description": "ファイルと行"},
+     "condition": {"type": "string", "description": "発生条件"},
+     "impact": {"type": "string", "description": "利用者への影響"},
+     "basis": {"type": "string", "description": "再現の手順と結果か、確かめたコード。推測なら推測と書く"},
+     "acceptance": {"type": "string", "description": "どの受入条件とどう関わるか。関わらなければ、そう書く"},
+     "touches": {
+      "type": "array",
+      "description": "起きると確かめた害だけ。acceptance 受入条件の結果が得られない、permission 委譲や権限の範囲を越える、secret 秘密などの混入、loss データの消失や破損。無ければ空",
+      "items": {"type": "string", "enum": ["acceptance", "permission", "secret", "loss"]}
+     }
+    },
+    "required": ["title", "where", "condition", "impact", "basis", "acceptance", "touches"]
    }
   },
   "unconfirmed": {
    "type": "array",
-   "items": {
-    "type": "string"
-   }
+   "items": {"type": "string"}
   }
  },
- "required": [
-  "verdict",
-  "summary",
-  "findings",
-  "unconfirmed"
- ]
+ "required": ["verdict", "summary", "findings", "unconfirmed"]
 }

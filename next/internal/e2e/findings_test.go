@@ -1,0 +1,373 @@
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/isolate"
+	"github.com/masanami/flywheel/next/internal/store"
+)
+
+func of(d detail, kind string) (out []domain.Evidence) {
+	for _, e := range d.Evidence {
+		if e.Kind == kind {
+			out = append(out, e)
+		}
+	}
+	return
+}
+
+func (s state) kept() (out []domain.Decision) {
+	for _, d := range s.Decisions {
+		if d.Status == domain.Kept {
+			out = append(out, d)
+		}
+	}
+	return
+}
+
+// 指摘が無ければ、SV の判断を挟まずに完了する。
+func TestNoFindingsNoExtraStep(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(nil))
+	s := a.done(r.IssueID)
+	d := a.detail(s.runs(r.IssueID)[0].ID)
+	if n, _ := live(d, domain.RoleJudge); n != 0 || len(d.Attempts) != 5 || len(of(d, "judge")) != 0 || len(s.kept()) != 0 {
+		t.Errorf("試行 %d 件 判断 %+v", len(d.Attempts), of(d, "judge"))
+	}
+}
+
+// 後で直す指摘だけなら完了し、理由・版・残る影響が後続候補に残る。利用者が採るまで何も始まらず、再起動しても増えない。
+func TestDeferredFindingBecomesCandidate(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"body": "[[後で直す]]", "scope": "request"}))
+	a.done(r.IssueID)
+	s := a.until("達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
+	run := s.runs(r.IssueID)[0]
+	d := a.detail(run.ID)
+	rev, j := of(d, "review"), of(d, "judge")
+	if run.Rework != 0 || len(rev) != 1 || rev[0].Verdict != domain.Found || len(rev[0].Findings) != 1 || rev[0].Findings[0].Severity != "" || len(j) != 1 || j[0].Calls[0].Outcome != domain.ActLater || j[0].About != rev[0].ID || j[0].Revision != run.Revision {
+		t.Fatalf("レビュー %+v 判断 %+v", rev, j)
+	}
+	kept := s.kept()
+	if len(kept) != 1 || kept[0].Revision != run.Revision || kept[0].IssueID != r.IssueID || !strings.Contains(kept[0].Why, "受入条件に含まれず") || !strings.Contains(kept[0].Impact, "いまの動きのまま") || !strings.Contains(kept[0].Proposal.Body, "再現性と根拠") {
+		t.Fatalf("後続候補 = %+v", kept)
+	}
+	if len(s.Issues) != 1 || !strings.Contains(s.request(r.RequestID).Conditions[0].Basis, "後で直す指摘 1 件") || !strings.Contains(s.Home.Outlook, "候補を 1 件") {
+		t.Errorf("課題 %d 件 目安 %+v %s", len(s.Issues), s.request(r.RequestID).Conditions, s.Home.Outlook)
+	}
+	a.kill()
+	a.serve()
+	a.do(h{"action": "scope", "id": r.RequestID, "exclusions": "文書"}) // 範囲を変えても、候補は採れる
+	// 採ると、元の課題の成果の上で始まる。同じ問題がまた残っても、候補は 1 件のまま。
+	got := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve"})
+	s = a.done(got.IssueID)
+	if i := s.issue(got.IssueID); len(i.DependsOn) != 1 || i.DependsOn[0] != r.IssueID || s.runs(i.ID)[0].Base != run.Revision {
+		t.Errorf("採った課題 = %+v", i)
+	}
+	if again := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve"}); !again.Already {
+		t.Error("同じ候補を 2 度採れた")
+	}
+	if s.Improve[0].HandsOff != 2 {
+		t.Errorf("候補への答えを、実行への介入に数えた: %+v", s.Improve[0])
+	}
+}
+
+// 同じ要求の別の実行で同じ指摘が残っても、後続候補は重ならない。
+func TestSameFindingIsKeptOnce(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"body": "[[後で直す]]", "plan": true, "scope": "issue"}))
+	s := a.until("提案", func(s state) bool { return s.open(domain.AskProposal) != nil })
+	first := s.kept()
+	if len(first) != 1 {
+		t.Fatalf("後続候補 = %+v", first)
+	}
+	a.kill()
+	st, err := store.Open(filepath.Join(a.dir, "flywheel.db"), false)
+	must(t, err)
+	var extra domain.Issue
+	must(t, st.Write(func(tx *store.Tx) error { // 同じ問題が残る 2 件目の課題
+		x := s.issue(first[0].IssueID)
+		extra = domain.Issue{RequestID: r.RequestID, Title: "2 件目", Body: x.Body, Status: domain.Todo, Size: "S", Points: 1, DependsOn: []string{x.ID}, Origin: "user"}
+		return store.Insert(tx, &extra)
+	}))
+	must(t, st.Close())
+	a.serve()
+	s = a.done(extra.ID)
+	if j := of(a.detail(s.runs(extra.ID)[0].ID), "judge"); len(j) != 1 || j[0].Calls[0].Outcome != domain.ActLater {
+		t.Fatalf("2 件目の判断 = %+v", j)
+	}
+	if n := len(s.kept()); n != 1 {
+		t.Errorf("後続候補 %d 件", n)
+	}
+}
+
+// 今回直す指摘だけを根拠とともに返し、直した版で解消を確かめる。軽い指摘は後続候補に残る。
+func TestFixNowAndRecheck(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"body": "[[今直す]] [[後で直す]]"}))
+	s := a.done(r.IssueID)
+	run := s.runs(r.IssueID)[0]
+	d := a.detail(run.ID)
+	rev, j := of(d, "review"), of(d, "judge")
+	if run.Rework != 1 || len(run.Submissions) != 2 || len(rev) != 2 || len(j) != 2 || rev[0].Revision == rev[1].Revision || j[0].Verdict != domain.Fail || j[1].Verdict != domain.Pass || j[1].About != rev[1].ID {
+		t.Fatalf("差し戻し %d レビュー %+v 判断 %+v", run.Rework, rev, j)
+	}
+	state := map[string]string{}
+	for _, c := range rev[1].Checks {
+		state[c.Title] = c.State
+	}
+	if state["作業メモが提出版に入っている"] != domain.StateResolved || state["数値以外の扱いが説明されていない"] != domain.StateRemains || len(rev[1].Findings) != 1 {
+		t.Errorf("再確認 = %+v", rev[1])
+	}
+	if k := s.kept(); len(k) != 1 || k[0].Revision != run.Revision {
+		t.Errorf("後続候補 = %+v", k)
+	}
+	dev, sessions := []string{}, map[string]bool{}
+	for _, x := range d.Attempts {
+		if x.Role == domain.RoleDevelop {
+			b, err := os.ReadFile(filepath.Join(a.dir, "attempts", x.ID, "prompt.md"))
+			must(t, err)
+			dev = append(dev, string(b))
+		}
+		if x.Role == domain.RoleReview || x.Role == domain.RoleJudge {
+			if sessions[x.SessionID] || x.Resumed {
+				t.Errorf("会話を使い回した: %+v", x)
+			}
+			sessions[x.SessionID] = true
+		}
+	}
+	if len(dev) != 2 || !strings.Contains(dev[1], "MEMO.txt が提出版にある") || !strings.Contains(dev[1], "今回直す理由") || strings.Contains(dev[1], "数値以外の扱い") {
+		t.Errorf("開発への返し = %s", dev[len(dev)-1])
+	}
+}
+
+// 決められないことと、害についての見解の違いは、利用者が決めるまで完了しない。
+func TestUndecidedFindingAsksUser(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"body": "[[判断不能]]"}))
+	s := a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	q := s.open(domain.AskFinding)
+	if s.issue(r.IssueID).Status == domain.Done || !strings.Contains(q.Why, "発生条件") || q.Revision != s.runs(r.IssueID)[0].Revision {
+		t.Fatalf("判断 = %+v", q)
+	}
+	a.do(h{"action": "answer", "id": q.ID, "answer": "later", "note": "今は使わない"})
+	s = a.done(r.IssueID)
+	j := of(a.detail(s.runs(r.IssueID)[0].ID), "judge")
+	if len(j) != 2 || j[0].Verdict != domain.Unknown || j[1].Calls[0].By != "user" || !strings.Contains(j[1].Calls[0].Reason, "今は使わない") || len(s.kept()) != 1 {
+		t.Errorf("判断の記録 = %+v", j)
+	}
+
+	o := a.do(fix(h{"body": "[[見解の相違]]"}))
+	s = a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	q = s.open(domain.AskFinding)
+	if !strings.Contains(q.Why, "受入条件を満たさない") {
+		t.Errorf("違いの説明 = %s", q.Why)
+	}
+	a.do(h{"action": "answer", "id": q.ID, "answer": "approve"})
+	run := a.done(o.IssueID).runs(o.IssueID)[0]
+	if rev := of(a.detail(run.ID), "review"); run.Rework != 1 || run.ReworkFloor != 0 || len(rev) != 2 || rev[1].Checks[0].State != domain.StateResolved {
+		t.Errorf("実行 = %+v", run)
+	}
+	o = a.do(fix(h{"body": "[[見解の相違]]"}))
+	s = a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	a.do(h{"action": "answer", "id": s.open(domain.AskFinding).ID, "answer": "reject"})
+	if s = a.state(); s.issue(o.IssueID).Status != domain.Withdrawn {
+		t.Errorf("見送り = %+v", s.issue(o.IssueID))
+	}
+}
+
+// harness は、実際の CLI と同じ入出力の代役を、レビューと判断の台本つきで使う。
+func harness(t *testing.T, reviews, judges any) (*app, func(role string) []stubCall) {
+	t.Helper()
+	bin := t.TempDir()
+	stub, err := os.ReadFile("testdata/stub-ai")
+	must(t, err)
+	for _, n := range []string{"claude", "codex"} {
+		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
+	}
+	for n, v := range map[string]any{"reviews.json": reviews, "judges.json": judges} {
+		b, err := json.Marshal(v)
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(bin, n), b, 0o600))
+	}
+	a := start(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
+	if !isolate.CanConfine() { // 検査の隔離はこの試験の対象ではない
+		set := a.state().Settings
+		set.AllowUnconfined = true
+		a.do(h{"action": "settings", "settings": set})
+	}
+	return a, func(role string) (out []stubCall) {
+		b, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
+		must(t, err)
+		for _, l := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+			var c stubCall
+			must(t, json.Unmarshal(l, &c))
+			if c.Role == role {
+				out = append(out, c)
+			}
+		}
+		return
+	}
+}
+
+func finding(title string, touches ...string) h {
+	return h{"title": title, "where": "limit.py:1", "condition": title + "の条件", "impact": title + "の影響", "basis": title + "の根拠", "acceptance": "", "touches": append([]string{}, touches...)}
+}
+
+func call(id, action string, touches ...string) h {
+	return h{"id": id, "action": action, "touches": append([]string{}, touches...), "reason": id + " の理由", "remaining": "残る影響", "size": "M", "same": ""}
+}
+
+func found(previous []h, fs ...h) h {
+	return h{"verdict": "fail", "findings": append([]h{}, fs...), "previous": append([]h{}, previous...)}
+}
+
+func check(id, state string, touches ...string) h {
+	return h{"id": id, "state": state, "basis": id + " を確かめた", "touches": append([]string{}, touches...)}
+}
+
+// 標準と入れ替えの両方の方法で、レビューは時期を決めず、SV が決めた分だけが戻り、再提出では前の指摘と差分を先に見る。
+func TestFindingsThroughHarness(t *testing.T) {
+	t.Parallel()
+	for name, clis := range map[string][2]string{"standard": {"codex", "claude"}, "crosscheck": {"claude", "claude"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, calls := harness(t,
+				[]h{found(nil, finding("甲", "loss"), finding("乙")), found([]h{check("F1", "resolved"), check("F2", "remains")}, finding("丙", "secret")), {"verdict": "pass", "previous": []h{check("F2", "resolved"), check("F3", "resolved")}}},
+				// 1 度目は判断が抜けるので聞き直す。害を認めたのに先送りした丙は、規則で今回直す。
+				[][]h{{call("F1", "now")}, {call("F1", "now", "loss"), call("F2", "later")}, {call("F2", "later"), call("F3", "later", "secret")}})
+			r := a.do(fix(h{"method": name}))
+			s := a.done(r.IssueID)
+			run := s.runs(r.IssueID)[0]
+			d := a.detail(run.ID)
+			j := of(d, "judge")
+			if run.Rework != 2 || len(j) != 2 || j[1].Calls[1].Outcome != domain.ActNow || j[1].Calls[1].Why == "" || len(s.kept()) != 0 {
+				t.Fatalf("差し戻し %d 判断 %+v 候補 %+v", run.Rework, j, s.kept())
+			}
+			rev, sv, dev := calls("review"), calls("judge"), calls("develop")
+			if len(rev) != 3 || len(sv) != 3 || len(dev) != 3 || rev[0].CLI != clis[0] || sv[0].CLI != clis[1] {
+				t.Fatalf("呼び出し レビュー %d 判断 %d 開発 %d", len(rev), len(sv), len(dev))
+			}
+			if strings.Contains(rev[0].Prompt, "前回の指摘") || !strings.Contains(rev[1].Prompt, "F1 甲") || !strings.Contains(rev[1].Prompt, "前に調べた版からの差分") || !strings.Contains(rev[1].Prompt, "開始版からの差分") || strings.Contains(rev[2].Prompt, "F1 甲") {
+				t.Errorf("レビューの依頼 = %s", rev[1].Prompt)
+			}
+			if !strings.Contains(dev[1].Prompt, "甲の根拠") || strings.Contains(dev[1].Prompt, "乙") || !strings.Contains(dev[2].Prompt, "丙の根拠") {
+				t.Errorf("開発への返し = %s", dev[1].Prompt)
+			}
+			for i, c := range append(sv, rev...) {
+				if c.Resumed || c.Session == dev[0].Session {
+					t.Errorf("%d: 会話を分けていない %+v", i, c)
+				}
+			}
+		})
+	}
+}
+
+// 直らない指摘でも、開発方法が決めた自動で直す回数の上限で止まり、人に戻る。
+func TestReworkLimitHolds(t *testing.T) {
+	t.Parallel()
+	reviews, judges := []h{found(nil, finding("甲", "loss"))}, [][]h{}
+	for range 4 {
+		reviews = append(reviews, found([]h{check("F1", "remains", "loss")}))
+		judges = append(judges, []h{call("F1", "now", "loss")})
+	}
+	a, calls := harness(t, reviews, judges)
+	conf := filepath.Join(a.dir, "methods", "standard", "method.yaml")
+	b, err := os.ReadFile(conf)
+	must(t, err)
+	must(t, os.WriteFile(conf, bytes.Replace(b, []byte("rework: 3"), []byte("rework: 1"), 1), 0o600))
+	r := a.do(fix(nil))
+	s := a.until("上限", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	if run := s.runs(r.IssueID)[0]; run.Rework != 2 || len(calls("develop")) != 2 || s.issue(r.IssueID).Status == domain.Done || !strings.Contains(s.open(domain.AskStuck).Why, "甲") {
+		t.Errorf("差し戻し %d 開発 %d 回 %+v", run.Rework, len(calls("develop")), s.open(domain.AskStuck))
+	}
+}
+
+// 解消の報告が無い指摘を直ったことにせず、判断が揃わないまま完了しない。調べきれないレビューは、任せ直すと改めて調べる。
+func TestSilenceIsNotResolved(t *testing.T) {
+	t.Parallel()
+	a, calls := harness(t, []h{found(nil, finding("甲", "loss")), {"verdict": "pass"}}, [][]h{{call("F1", "now")}, {call("F1", "later")}})
+	r := a.do(fix(nil))
+	s := a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	if s.issue(r.IssueID).Status == domain.Done || len(calls("review")) != 2 {
+		t.Error("確かめていない指摘を残して完了した")
+	}
+
+	b, calls := harness(t, []h{found(nil, finding("乙")), {"verdict": "unknown"}, {"verdict": "pass", "previous": []h{}}}, [][]h{})
+	r = b.do(fix(nil))
+	s = b.until("判断の行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	if q := s.open(domain.AskStuck); q.Role != domain.RoleJudge || len(calls("judge")) != 3 || s.issue(r.IssueID).Status == domain.Done {
+		t.Errorf("判断 %d 回 %+v", len(calls("judge")), q)
+	}
+
+	c, calls := harness(t, []h{{"verdict": "unknown", "findings": []h{finding("丙")}}, {"verdict": "pass", "previous": []h{check("F1", "resolved")}}}, [][]h{})
+	r = c.do(fix(nil))
+	s = c.until("レビューの行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	if q := s.open(domain.AskStuck); q.Role != domain.RoleReview || !strings.Contains(q.Why, "丙の根拠") {
+		t.Errorf("行き詰まり = %+v", q)
+	}
+	c.do(h{"action": "answer", "id": s.open(domain.AskStuck).ID, "answer": "approve"})
+	c.done(r.IssueID)
+	if n := len(calls("review")); n != 2 {
+		t.Errorf("レビュー %d 回", n)
+	}
+}
+
+// 差分が依頼に入りきらないとき、省いたことと全文の場所を伝える。
+func TestLongDiffIsNotSilentlyCut(t *testing.T) {
+	t.Parallel()
+	a, calls := harness(t, []h{}, [][]h{})
+	long := strings.Repeat("# 長い注釈の行\n", 8000)
+	must(t, os.WriteFile(filepath.Join(a.repo, "limit.py"), []byte("def allowed(n): return n > 10\n"+long), 0o644))
+	git(t, a.repo, "commit", "-qam", "長い")
+	r := a.do(fix(h{"body": "[[長い差分]]"}))
+	s := a.done(r.IssueID)
+	p := calls("review")[0].Prompt
+	file := filepath.Join(a.dir, "work", s.runs(r.IssueID)[0].ID, "review-0-diff", "since-base.diff")
+	if len(p) > 200_000 || !strings.Contains(p, "一部だけを載せています") || !strings.Contains(p, file) || !strings.Contains(p, "big.txt") {
+		t.Errorf("依頼 %d バイト: %.3000s", len(p), p[max(0, strings.Index(p, "## 開始版からの差分")):])
+	}
+}
+
+// 重大判定をしていた頃の方法で始めた実行は、その形のまま終わり、次の実行から新しい扱いになる。
+func TestRunStartedBeforeJudgement(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"body": "[[待機]] [[後で直す]]"}))
+	s := a.until("開発の開始", func(s state) bool { x := s.runs(r.IssueID); return len(x) == 1 && len(x[0].Active) > 0 })
+	version := s.runs(r.IssueID)[0].MethodVersion
+	a.kill()
+	st, err := store.Open(filepath.Join(a.dir, "flywheel.db"), false)
+	must(t, err)
+	must(t, st.Write(func(tx *store.Tx) error {
+		m, err := store.Get[domain.Method](tx, version)
+		if err != nil {
+			return err
+		}
+		if m.Judge != domain.JudgeBySV {
+			return fmt.Errorf("版に扱いが無い: %+v", m)
+		}
+		m.Judge = ""
+		return store.Update(tx, m)
+	}))
+	must(t, st.Close())
+	a.serve()
+	s = a.done(r.IssueID)
+	run := s.runs(r.IssueID)[0]
+	d := a.detail(run.ID)
+	if run.MethodVersion != version || len(of(d, "judge")) != 0 || of(d, "review")[0].Verdict != domain.Pass {
+		t.Errorf("以前の実行 = %+v", d.Evidence)
+	}
+}

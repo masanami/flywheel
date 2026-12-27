@@ -1,0 +1,299 @@
+package engine
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/store"
+	"github.com/masanami/flywheel/next/internal/work"
+)
+
+// ---- レビューに渡す材料 ----
+
+// reviewMaterial は、レビューで優先して見るものと、累積の差分。
+type reviewMaterial struct {
+	since   string           // 前に調べた提出版。初回は空
+	carried []domain.Finding // 解消を確かめていない前の指摘
+	diffs   []diffText       // 優先する順
+}
+
+type diffText struct {
+	title, body string
+	file        string // 全文の置き場
+}
+
+const inlineDiff = 100_000 // 依頼に直接入れる差分の合計の長さ
+
+// reviewMaterial は、差分の全文を dir に置く。依頼に入りきらない部分があっても、担当は全部を読める。
+func (e *Engine) reviewMaterial(v *view, dir string) (*reviewMaterial, error) {
+	r := v.run
+	m := &reviewMaterial{}
+	if v.method.Judge != "" {
+		m.carried = domain.Carried(v.evidence)
+		for _, x := range v.evidence {
+			if x.Kind == domain.EvidenceReview && x.Revision != r.Revision {
+				m.since = x.Revision
+			}
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	add := func(title, name, from string) error {
+		body, err := e.Git.Diff(context.Background(), mirror, from, r.Revision)
+		if err != nil {
+			return err
+		}
+		d := diffText{title: title, body: body, file: filepath.Join(dir, name)}
+		m.diffs = append(m.diffs, d)
+		return os.WriteFile(d.file, []byte(body), 0o600)
+	}
+	if m.since != "" {
+		if err := add("前に調べた版からの差分", "since-last-review.diff", m.since); err != nil {
+			return nil, err
+		}
+	}
+	return m, add("開始版からの差分", "since-base.diff", r.Base)
+}
+
+// addDiffs は差分を優先する順に入れる。入りきらないものは黙って省かず、全文の場所と変わったファイルを示す。
+func addDiffs(s *sheet, diffs []diffText) {
+	left := inlineDiff
+	for _, d := range diffs {
+		if d.body == "" {
+			s.add(d.title, "（変更はありません）")
+			continue
+		}
+		note, body := "", d.body
+		if len(body) > left {
+			var files []string
+			for l := range strings.Lines(body) {
+				if f, ok := strings.CutPrefix(l, "diff --git "); ok {
+					files = append(files, "- "+strings.TrimSpace(f))
+				}
+			}
+			note = fmt.Sprintf("長いため、ここには一部だけを載せています。全文は %s（%d バイト）にあります。載っていない部分も調べ、調べきれなければ verdict を unknown にしてください。\n変わったファイル:\n%s\n\n", d.file, len(body), clip(strings.Join(files, "\n"), 20_000))
+			body = clip(body, left)
+		}
+		left -= min(left, len(d.body))
+		if body != "" && !strings.HasPrefix(body, "\n…") {
+			note += "```diff\n" + body + "\n```"
+		}
+		s.add(d.title, note)
+	}
+}
+
+// foundEvidence は、報告された事実を証拠にする。合否は決めず、問題があれば判断の対象として残す。
+func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence {
+	open, checks := domain.Recheck(domain.Carried(v.evidence), out.Previous)
+	ev.Summary, ev.Checks = out.Summary, checks
+	ev.Findings = append(open, domain.Number(v.evidence, out.Findings)...)
+	switch {
+	case out.Verdict == domain.Unknown:
+		// 調べきれていない。見つけた分は、次のレビューで確かめ直すまで残す
+	case len(ev.Findings) > 0:
+		ev.Verdict = domain.Found
+	case out.Verdict == domain.Pass:
+		ev.Verdict = domain.Pass
+	default:
+		ev.Summary += "\n（問題があるという報告ですが、指摘の内容がありません）"
+	}
+	return ev
+}
+
+// report は、判断と修正に要る事実を文章にする。
+func report(f domain.Finding) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s（%s）\n", f.ID, f.Title, f.Where)
+	var touches []string
+	for _, t := range f.Touches {
+		touches = append(touches, domain.TouchName(t))
+	}
+	for _, x := range [][2]string{{"発生条件", f.Condition}, {"利用者への影響", f.Impact}, {"再現性と根拠", f.Basis}, {"受入条件との関係", f.Acceptance}, {"起きると確かめた害", orNone(strings.Join(touches, "、"))}, {"この版での確認（" + map[string]string{domain.StateRemains: "残っている", domain.Unknown: "確かめられない"}[f.State] + "）", f.Now}} {
+		if x[1] != "" {
+			fmt.Fprintf(&b, "  - %s: %s\n", x[0], x[1])
+		}
+	}
+	return b.String()
+}
+
+func reports(fs []domain.Finding) string {
+	var b strings.Builder
+	for _, f := range fs {
+		if f.ID != "" { // 以前の形の指摘は、証拠の詳細に入っている
+			b.WriteString("\n- " + report(f))
+		}
+	}
+	return b.String()
+}
+
+// ---- SV の判断 ----
+
+// judge は、レビューの指摘を今回直すかを SV に判断させ、その結果で次へ進める。
+func (e *Engine) judge(ctx context.Context, v *view, review domain.Evidence) error {
+	j := domain.JudgeOf(v.evidence, v.run, review)
+	if j == nil {
+		if v.run.Stage != stageJudge {
+			return e.state(v.run.ID, domain.Running, stageJudge, "", 0)
+		}
+		_, err := e.ensure(ctx, v, e.judgeJob(v, review))
+		return err
+	}
+	calls, _ := domain.Judge(review.Findings, j.Calls)
+	var fix strings.Builder
+	n := 0
+	for i, c := range calls {
+		if c.Outcome == domain.ActNow {
+			n++
+			fmt.Fprintf(&fix, "\n- %s  - 今回直す理由: %s\n", report(review.Findings[i]), strings.TrimSpace(c.Reason+" "+c.Why))
+		}
+	}
+	if n > 0 {
+		return e.rework(v, fmt.Sprintf("提出版 %s の独立レビューの指摘のうち、%d 件を今回直します。\n%s", short(v.run.Revision), n, fix.String()))
+	}
+	i := slices.IndexFunc(calls, func(c domain.Call) bool { return c.Outcome == domain.ActAsk })
+	if i < 0 {
+		return e.stuck(v, domain.RoleJudge, "レビューの指摘への判断が揃っていません", j.Summary, nil)
+	}
+	return e.askFinding(v, *j, review.Findings[i], calls[i])
+}
+
+func (e *Engine) judgeJob(v *view, review domain.Evidence) job {
+	r := v.run
+	round := 0
+	for _, x := range v.attempts { // 利用者の答えでも証拠は増えるので、試行の側で数える
+		if x.Role == domain.RoleJudge && x.About != review.ID {
+			round = max(round, x.Round+1)
+		} else if x.Role == domain.RoleJudge {
+			round = max(round, x.Round)
+		}
+	}
+	dir := e.path("work", r.ID, fmt.Sprintf("judge-%d", round))
+	return job{role: domain.RoleJudge, round: round, revision: r.Revision, about: review.ID, slot: "ai",
+		prepare: func(ctx context.Context, _ *domain.Attempt) error {
+			return e.Git.Checkout(ctx, mirror, r.Revision, dir, "", true)
+		},
+		ai: func(*domain.Attempt) (aiCall, error) {
+			var kept []domain.Decision
+			if err := e.Store.Read(func(t *store.Tx) (err error) {
+				kept, err = work.KeptFindings(t, v.req.ID)
+				return err
+			}); err != nil {
+				return aiCall{}, err
+			}
+			refs := e.refDirs(r.Refs)
+			return aiCall{prompt: judgePrompt(v, review, kept, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash)), access: "read",
+				task: map[string]any{"role": domain.RoleJudge, "title": v.issue.Title, "body": v.issue.Body, "findings": review.Findings}}, nil
+		}}
+}
+
+type judgeOut struct {
+	Summary string        `json:"summary"`
+	Calls   []domain.Call `json:"calls"`
+}
+
+// judgeEvidence は、SV の答えに規則を当てて証拠にする。
+func judgeEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
+	var out judgeOut
+	if err := json.Unmarshal(a.Output, &out); err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(v.evidence, func(x domain.Evidence) bool { return x.ID == a.About })
+	if i < 0 {
+		return nil, fmt.Errorf("対象のレビュー %q がありません", a.About)
+	}
+	fs := v.evidence[i].Findings
+	if err := domain.CheckCalls(fs, out.Calls); err != nil {
+		return nil, err
+	}
+	for i := range out.Calls {
+		out.Calls[i].By = "sv"
+	}
+	calls, verdict := domain.Judge(fs, out.Calls)
+	return &domain.Evidence{RunID: v.run.ID, AttemptID: a.ID, Kind: domain.EvidenceJudge, Revision: a.Revision, RefsKey: domain.RefsKey(v.run.Refs), Delegation: a.Delegation,
+		Model: a.ModelActual, SessionID: a.SessionID, About: a.About, Verdict: verdict, Summary: out.Summary, Calls: calls}, nil
+}
+
+// askFinding は、SV だけでは決められない指摘を 1 件ずつ利用者に確かめる。
+func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c domain.Call) error {
+	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
+		if v.ask() != nil || v.run.Delegation != v.req.Delegation.Version || v.run.Revision != j.Revision {
+			return false, nil
+		}
+		v.run.Status, v.run.Wait = domain.Waiting, "あなたの判断を待っています"
+		_, err := work.Ask(t, domain.Decision{Kind: domain.AskFinding, RequestID: v.req.ID, IssueID: v.issue.ID, RunID: v.run.ID, Role: domain.RoleJudge,
+			Delegation: v.req.Delegation.Version, Revision: v.run.Revision, Evidence: j.ID, Finding: f.ID,
+			Question:    fmt.Sprintf("レビューの指摘「%s」を、今回直しますか？", f.Title),
+			Why:         c.Why + "。課題を完了にする前に決める必要があります。\n\n" + clip(report(f), 6000) + "\nSV の見方: " + clip(c.Reason, 2000),
+			Recommend:   "approve",
+			Reason:      "受入条件、権限、情報、データに関わる問題や、確かめられない問題は、SV の判断だけで先送りしません。",
+			Alternative: "指摘の条件が実際には起きない、または影響を受け入れられると分かっているなら、後で直す方が早く完了します。",
+			Impact:      cmp.Or(c.Remaining, f.Impact),
+			Options: []domain.Option{{ID: "approve", Label: "今回直す", Effect: "指摘と根拠を開発担当に返します。直した版は、あらためて検証します。"},
+				{ID: "later", Label: "後で直す", Effect: "後続候補に残し、この指摘では完了を止めません。"},
+				{ID: "reject", Label: "見送る", Effect: "この課題を取り下げます。ここまでの記録は残ります。"}}})
+		return true, err
+	})
+}
+
+// keepFindings は、後で直すと決めた指摘を後続候補に残す。完了と同じトランザクションで行い、同じ指摘は重ねない。
+func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
+	r := v.run
+	review := domain.Find(v.evidence, r, domain.EvidenceReview)
+	if review == nil {
+		return nil, nil
+	}
+	j := domain.JudgeOf(v.evidence, r, *review)
+	if j == nil {
+		return nil, nil
+	}
+	var out []domain.Decision
+	calls, _ := domain.Judge(review.Findings, j.Calls)
+	for i, c := range calls {
+		if c.Outcome != domain.ActLater {
+			continue
+		}
+		f := review.Findings[i]
+		size := c.Size
+		if domain.Points(size) == 0 {
+			size = "S"
+		}
+		d, err := work.KeepFinding(t, c.Same, domain.Decision{Kind: domain.AskProposal, RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Delegation: r.Delegation, Revision: r.Revision,
+			Evidence: j.ID, Finding: f.ID, FindingKey: domain.FindingKey(f),
+			Question:    fmt.Sprintf("レビューで見つかった「%s」を直す課題を始めますか？", f.Title),
+			Why:         "課題「" + v.issue.Title + "」の提出版 " + short(r.Revision) + " に残っています。\n後で直すと決めた理由: " + c.Reason,
+			Recommend:   "approve",
+			Reason:      "独立レビューが根拠とともに報告した問題です。",
+			Alternative: "残る影響を受け入れられるなら、見送って記録だけを残せます。急がなければ、このまま置いておけます。",
+			Impact:      "残る影響: " + cmp.Or(c.Remaining, f.Impact) + "\n規模の目安は " + size + "（" + fmt.Sprint(domain.Points(size)) + " pt）。始めると AI の使用量が発生します。",
+			Proposal: &domain.Proposal{Title: f.Title, Size: size, Why: c.Reason,
+				Body:       "独立レビューで見つかり、後で直すことにした問題です（対象の版 " + short(r.Revision) + "）。\n\n" + report(f),
+				Acceptance: "次の条件でも問題が起きないことを確かめられる: " + f.Condition},
+			Options: []domain.Option{{ID: "approve", Label: "採用して始める", Effect: "課題に加えて、すぐに着手します。元の課題の成果の上で直します。"},
+				{ID: "reject", Label: "見送る", Effect: "始めません。指摘と理由は記録に残ります。"}}})
+		if err != nil {
+			return nil, err
+		}
+		if d != nil {
+			out = append(out, *d)
+		}
+	}
+	return out, nil
+}
+
+// retried は、その証拠の後で、もう一度任せると利用者が決めたか。
+func (v *view) retried(ev domain.Evidence) bool {
+	for _, a := range v.attempts {
+		if a.ID == ev.AttemptID {
+			return a.Try <= v.run.Floor[a.Role]
+		}
+	}
+	return false
+}

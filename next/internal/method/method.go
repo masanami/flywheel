@@ -110,6 +110,8 @@ func Load(dir, name string) (*domain.Method, error) {
 		m.Prompts[r] = string(b)
 		add(r, b)
 	}
+	m.Judge = domain.JudgeBySV
+	add("judge", []byte(m.Judge)) // 指摘の扱いも版に含める。実行中の版は、始めたときの扱いのまま進む
 	m.Version = name + "-" + hex.EncodeToString(h.Sum(nil))[:12]
 	return m, domain.CheckMethod(*m)
 }

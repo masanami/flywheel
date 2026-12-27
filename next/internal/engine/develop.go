@@ -23,6 +23,7 @@ const (
 	stageWork    = "work"    // 開発と受入テストの作成
 	stageVerify  = "verify"  // 固定した版での受入テスト
 	stageReview  = "review"  // 別モデルのレビュー
+	stageJudge   = "judge"   // レビューの指摘を今回直すかの判断
 	stageRework  = "rework"  // 修正
 )
 
@@ -101,7 +102,7 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 		return e.rework(v, "提出版 "+short(r.Revision)+" が受入テストに合格しませんでした。\n"+after.Detail)
 	}
 	review := domain.Find(v.evidence, r, domain.EvidenceReview)
-	if review == nil {
+	if review == nil || (review.Verdict == domain.Unknown && v.retried(*review)) {
 		if r.Stage != stageReview {
 			return e.state(r.ID, domain.Running, stageReview, "", 0)
 		}
@@ -112,7 +113,10 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	case domain.Fail:
 		return e.rework(v, "提出版 "+short(r.Revision)+" の独立レビューで、直す必要がある指摘がありました。\n"+review.Summary+"\n"+review.Detail)
 	case domain.Unknown:
-		return e.stuck(v, domain.RoleReview, "独立レビューで合否を決められませんでした", review.Summary+"\n"+review.Detail, nil)
+		return e.stuck(v, domain.RoleReview, "独立レビューで合否を決められませんでした", review.Summary+"\n"+review.Detail+reports(review.Findings), nil)
+	}
+	if !domain.Judged(v.evidence, r, *review) {
+		return e.judge(ctx, v, *review)
 	}
 	return e.complete(v)
 }
@@ -393,7 +397,7 @@ func (e *Engine) rework(v *view, evidence string) error {
 		}
 		r.Rework++
 		r.Round++
-		r.Feedback = clip(evidence, 12_000)
+		r.Feedback = clip(evidence, 60_000)
 		if err := t.Emit(domain.Event{Kind: "run.rework", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: firstLine(evidence)}); err != nil {
 			return false, err
 		}
@@ -451,11 +455,20 @@ func (e *Engine) complete(v *view) error {
 				r.Unconfirmed = append(r.Unconfirmed, u)
 			}
 		}
+		kept, err := keepFindings(t, v)
+		if err != nil {
+			return false, err
+		}
 		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
 		i := &v.issue
 		i.Status, i.Revision, i.Wait, i.EndedAt = domain.Done, r.Revision, "", t.Now()
 		if err := store.Update(t, i); err != nil {
 			return false, err
+		}
+		for _, d := range kept {
+			if err := t.Emit(domain.Event{Kind: "finding.kept", Actor: "sv", RequestID: r.RequestID, IssueID: i.ID, RunID: r.ID, Text: d.Proposal.Title}); err != nil {
+				return false, err
+			}
 		}
 		return true, t.Emit(domain.Event{Kind: "issue.done", RequestID: r.RequestID, IssueID: i.ID, RunID: r.ID, Text: i.Title})
 	})

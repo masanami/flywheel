@@ -207,6 +207,7 @@ const (
 	RoleAccept  = "accept"
 	RoleReview  = "review"
 	RoleAdvise  = "advise"
+	RoleJudge   = "judge"  // レビューの指摘を、今回直すかの SV の判断
 	RoleBefore  = "before" // 開始版での受入テスト（修正前の失敗を確かめる）
 	RoleAfter   = "after"  // 提出版での受入テスト
 	RoleFull    = "full"
@@ -214,7 +215,7 @@ const (
 
 // IsAI は、その役割を AI のハーネスが担うか。
 func IsAI(role string) bool {
-	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise
+	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge
 }
 
 // 試行の状態。
@@ -241,6 +242,7 @@ type Attempt struct {
 	Resumed     bool            `json:"resumed"`
 	Revision    string          `json:"revision"`
 	Suite       string          `json:"suite,omitempty"`
+	About       string          `json:"about,omitempty"` // 判断の対象にしたレビューの証拠
 	Delegation  int             `json:"delegation"`
 	Unconfined  bool            `json:"unconfined,omitempty"`
 	Usage       *Usage          `json:"usage"` // 取れなければ nil（未計測）
@@ -278,10 +280,12 @@ const (
 	EvidenceAfter  = "after"
 	EvidenceReview = "review"
 	EvidenceFull   = "full"
+	EvidenceJudge  = "judge" // レビューの指摘への対応の判断
 
 	Pass    = "pass"
 	Fail    = "fail"
 	Unknown = "unknown"
+	Found   = "found" // レビューが問題を見つけた。今回直すかは EvidenceJudge が決める
 )
 
 // Evidence は、ある版について調べて分かったこと。
@@ -297,18 +301,33 @@ type Evidence struct {
 	Verdict    string    `json:"verdict"`
 	Summary    string    `json:"summary"`
 	Detail     string    `json:"detail"`
-	Findings   []Finding `json:"findings,omitempty"`
+	Findings   []Finding `json:"findings,omitempty"` // この版に残る指摘
+	Checks     []Check   `json:"checks,omitempty"`   // 前の版の指摘を確かめた結果
+	Calls      []Call    `json:"calls,omitempty"`    // 指摘への対応の判断（judge だけ）
+	About      string    `json:"about,omitempty"`    // 判断の対象にしたレビューの証拠（judge だけ）
 	Model      string    `json:"model,omitempty"`
 	SessionID  string    `json:"sessionId,omitempty"`
 	Unconfined bool      `json:"unconfined,omitempty"`
 	At         int64     `json:"at"`
 }
 
+// Finding は独立レビューの指摘。レビュー担当は事実を報告し、直す時期は決めない。
 type Finding struct {
-	Severity string `json:"severity"` // critical|minor
-	Title    string `json:"title"`
-	Detail   string `json:"detail"`
-	Where    string `json:"where"`
+	ID         string   `json:"id,omitempty"` // 実行の中の番号。版をまたいで同じ指摘を指す
+	Title      string   `json:"title"`
+	Where      string   `json:"where"`
+	Condition  string   `json:"condition,omitempty"`  // 発生条件
+	Impact     string   `json:"impact,omitempty"`     // 利用者への影響
+	Basis      string   `json:"basis,omitempty"`      // 再現性と根拠
+	Acceptance string   `json:"acceptance,omitempty"` // 受入条件との関係
+	Touches    []string `json:"touches,omitempty"`    // 起きると確かめた害
+	State      string   `json:"state,omitempty"`      // 前の版からの指摘なら remains|unknown
+	Now        string   `json:"now,omitempty"`        // この版で確かめ直したこと
+	Was        string   `json:"was,omitempty"`        // 前の版での対応
+
+	// レビュー担当の重大判定で差し戻していた頃の項目。以前の実行の記録にだけある。
+	Severity string `json:"severity,omitempty"` // critical|minor
+	Detail   string `json:"detail,omitempty"`
 }
 
 // 判断依頼の種類。
@@ -319,6 +338,7 @@ const (
 	AskPaths    = "paths"    // 保護した場所を変更した
 	AskQuestion = "question" // 担当からの問い
 	AskLimit    = "limit"    // 上限に達した・上限を確かめられない
+	AskFinding  = "finding"  // レビューの指摘を今回直すか、SV だけでは決められない
 )
 
 // 判断依頼の状態。
@@ -326,6 +346,7 @@ const (
 	Open     = "open"
 	Answered = "answered"
 	Void     = "cancelled"
+	Kept     = "kept" // 後続候補。答えなくても何も待たせず、利用者が採るまで始めない
 )
 
 type Decision struct {
@@ -346,6 +367,10 @@ type Decision struct {
 	Paths       []string  `json:"paths,omitempty"`
 	Revision    string    `json:"revision"` // 対象の版
 	Delegation  int       `json:"delegation"`
+	Evidence    string    `json:"evidence,omitempty"`   // 根拠にした判断の証拠
+	Finding     string    `json:"finding,omitempty"`    // 対象の指摘（Finding.ID）
+	FindingKey  string    `json:"findingKey,omitempty"` // 同じ指摘を後続候補に重ねないための値
+	Adopted     string    `json:"adopted,omitempty"`    // 採用して作った課題
 	Status      string    `json:"status"`
 	Answer      string    `json:"answer"`
 	Note        string    `json:"note"`
@@ -481,7 +506,8 @@ type Method struct {
 	Accept   Agent             `json:"accept" yaml:"accept"`
 	Review   Agent             `json:"review" yaml:"review"`
 	Advise   Agent             `json:"advise" yaml:"advise"`
-	Rework   int               `json:"rework" yaml:"rework"` // 人に戻すまでの差し戻しの回数
+	Rework   int               `json:"rework" yaml:"rework"`     // 人に戻すまでの差し戻しの回数
+	Judge    string            `json:"judge,omitempty" yaml:"-"` // レビューの指摘の扱い（JudgeBySV）。空なら、重大判定で差し戻していた頃の版
 	Prompts  map[string]string `json:"prompts" yaml:"-"`
 	Recorded int64             `json:"recorded" yaml:"-"`
 }

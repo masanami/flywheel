@@ -852,6 +852,7 @@ select.fit {
 }
 /* 「未確認」は失敗ではないので、赤にしない。 */
 .status.unknown,
+.status.found,
 .status.waiting {
   background: #f5ecd2;
   color: #725213;

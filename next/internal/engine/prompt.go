@@ -78,13 +78,31 @@ func acceptPrompt(v *view, refs []place) (full, follow string) {
 	return s.String(), "前の続きです。中断した受入テストの作成を続け、前と同じ形で結果を返してください。"
 }
 
-func reviewPrompt(v *view, diff, suite string, refs []place) string {
+func reviewPrompt(v *view, m reviewMaterial, suite string, refs []place) string {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["review"])
+	if v.method.Judge != "" {
+		s.add("報告の形", reviewForm)
+	}
 	brief(s, v)
 	s.add("任せた範囲", boundary(v))
 	s.add("調べる版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ）。開始版は %s です。", v.run.Revision, v.run.Base))
+	if m.since != "" || len(m.carried) > 0 {
+		s.add("前回からの確認", recheck(m))
+	}
 	s.add("開発担当の説明（確かめる対象であり、根拠ではありません）", v.run.Summary)
+	r := v.run
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suite))
+	s.add("参照資料", references(refs))
+	if r.Revision == r.Base {
+		s.add("開始版からの差分", "（変更はありません。開始版が受入条件を満たすかを確かめてください）")
+		return s.String()
+	}
+	addDiffs(s, m.diffs)
+	return s.String()
+}
+
+func testRecord(v *view, suite string) string {
 	r := v.run
 	tests := fmt.Sprintf("テストの場所: %s\nコマンド: %q\n", suite, r.Suite.Command)
 	for _, k := range []string{domain.EvidenceBefore, domain.EvidenceAfter} {
@@ -92,12 +110,65 @@ func reviewPrompt(v *view, diff, suite string, refs []place) string {
 			tests += fmt.Sprintf("\n%s（版 %s）: %s\n```\n%s\n```\n", roleName(k), short(e.Revision), e.Verdict, clip(e.Detail, 3000))
 		}
 	}
-	s.add("Flywheel が実行した受入テスト", tests)
-	s.add("参照資料", references(refs))
-	if diff == "" {
-		diff = "（変更はありません。開始版が受入条件を満たすかを確かめてください）"
+	return tests
+}
+
+// reviewForm は、レビュー担当に求める報告。保存先にある以前の指示文に重大判定が残っていても、こちらを使う。
+const reviewForm = `見つけた問題は、重大度や直す時期を付けずに、事実としてすべて報告してください。今回直すかは、あなたの報告をもとに SV が決めます。上の指示に重大度や、指摘による合否の付け方があっても、この形を優先してください。
+
+- 1 件ごとに、発生条件、利用者への影響、再現性と根拠、受入条件との関係を書いてください。
+- touches には、起きると確かめた害だけを選んでください。可能性だけなら basis に書きます。
+- 調べきれなければ、見つけた分を書いたうえで verdict を unknown にしてください。`
+
+// recheck は、再提出のレビューで先に確かめること。
+func recheck(m reviewMaterial) string {
+	var b strings.Builder
+	b.WriteString("前にレビューした版の後の提出です。前の合否は引き継ぎません。次の順に確かめ、開始版からの全体で新しく見つけた問題も報告してください。\n\n")
+	if len(m.carried) > 0 {
+		b.WriteString("1. 下の「前回の指摘」が直ったかを、1 件ずつ previous に書く。\n")
 	}
-	s.add("開始版からの差分", "```diff\n"+clip(diff, 100_000)+"\n```")
+	if m.since != "" {
+		fmt.Fprintf(&b, "2. 前に調べた版 %s からの差分と、その影響が及ぶところに、別の問題が無いかを見る。\n", short(m.since))
+	}
+	if len(m.carried) > 0 {
+		b.WriteString("\n前回の指摘:\n" + reports(m.carried))
+	}
+	return b.String()
+}
+
+// judgeTask は、レビューの指摘への対応を SV が決めるときの基準。
+const judgeTask = `独立レビューの指摘を今回直すかを、1 件ずつ決めてください。レビュー担当は事実を報告しただけで、直す時期は決めていません。
+
+- 要求と受入条件、利用者への影響、発生条件、任せた範囲に照らします。再現できるというだけで、今回直す対象にはしません。
+- 今回直すのは、受入条件の結果が得られない、この変更で利用者が困る、先行する成果を壊すなど、このまま渡せない問題です。まれな条件の軽い問題や、変更の前からある範囲外の問題は、後で直せます。
+- 根拠が足りなければ、作業ディレクトリのコードで確かめてください。事実と違う指摘は、その理由を添えて「対応しない」にします。決められなければ unknown にしてください。
+- 受入条件の不成立、権限の逸脱、情報の混入、データの消失は、後回しにできません。レビューの報告した害を認めないときは、touches を空にして理由を書いてください。利用者が確かめます。
+- 後で直すものは、残る影響を書いてください。候補として残るだけで、利用者が採るまで始まりません。`
+
+func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, suite string, refs []place) string {
+	s := &sheet{}
+	s.WriteString(v.method.Prompts["advise"])
+	s.add("今回すること", judgeTask)
+	brief(s, v)
+	s.add("任せた範囲", boundary(v))
+	s.add("対象の版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ、読むだけ）。開始版は %s です。", v.run.Revision, v.run.Base))
+	s.add("開発担当の説明（根拠ではありません）", v.run.Summary)
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suite))
+	s.add("独立レビューの要約", review.Summary)
+	s.add("レビューの指摘", reports(review.Findings))
+	var past strings.Builder
+	for _, e := range v.evidence {
+		for _, c := range e.Calls {
+			fmt.Fprintf(&past, "- 版 %s の %s %s: %s（%s）\n", short(e.Revision), c.ID, c.Title, actionName(c.Outcome), clip(c.Reason, 600))
+		}
+	}
+	s.add("この課題でのこれまでの判断", past.String())
+	var list strings.Builder
+	for _, d := range kept {
+		fmt.Fprintf(&list, "- %s（%s）%s\n", d.ID, statusName(d.Status), clip(d.Proposal.Title+"\n"+d.Proposal.Body, 1500))
+	}
+	s.add("すでに残した後続候補", list.String())
+	s.add("参照資料", references(refs))
 	return s.String()
 }
 
@@ -108,7 +179,7 @@ var adviseTasks = map[string]string{
 - conditions には、この要求が実現したと言える条件を、観測できる形で書いてください。`,
 	domain.KindAssess: `終わった課題の証拠を、要求の達成条件と 1 つずつ照合してください。
 - met は、記録された証拠で確かめられたものだけです。効果の実測が無いものは unknown、満たさないと分かっているものは unmet にします。
-- 残りに効く次の課題があれば next に書いてください。無理に作る必要はありません。`,
+- 残りに効く次の課題があれば next に書いてください。無理に作る必要はありません。「後続候補」は利用者が採否を決めるので、next に書かないでください。`,
 	domain.KindPropose: `要求と現状の差から、次に取り組む課題の案を next に最大 3 件書いてください。
 - 既存の課題と重ならず、どの未達・未確認に効くかを why に書いてください。案が無ければ空にして、summary に理由を書いてください。
 - 採るかどうかは利用者が決めます。conditions には現在の判定を書いてください。`,

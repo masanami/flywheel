@@ -1,7 +1,7 @@
 // Package demo は試験用の代役。AI を呼ばず、limit.py の境界値の題材にだけ、決まった動きで答える。
 //
 // 実際のハーネスと同じ仕組み（独立したプロセス、作業場所、出力の形、提出、検証）で動かし、つなぎ方を確かめるためのもの。
-// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[待機]] [[未確認]] [[質問]] [[保護]]
+// 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]]
 package demo
 
 import (
@@ -45,6 +45,16 @@ type task struct {
 	Text    string `json:"text"`
 	Waiting int    `json:"waiting"`
 	Done    int    `json:"done"`
+
+	Judge    string    `json:"judge"`    // 指摘の扱い。空なら、レビュー担当が重大判定をしていた頃の形
+	Findings []finding `json:"findings"` // SV が判断する指摘
+	Previous []finding `json:"previous"` // 解消を確かめる前の指摘
+}
+
+type finding struct {
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Touches []string `json:"touches"`
 }
 
 type m = map[string]any
@@ -96,7 +106,9 @@ func answer(t task) (m, error) {
 	case "accept":
 		return accept()
 	case "review":
-		return review()
+		return review(t)
+	case "judge":
+		return judge(t), nil
 	case "advise":
 		return advise(t), nil
 	}
@@ -133,9 +145,21 @@ func develop(t task) (m, error) {
 	if t.has("手戻り") && t.Rework == 0 {
 		op = "n >= 11" // わざと直し損ね、受入テストの証拠で差し戻される流れを試す
 	}
+	if t.has("今直す") {
+		if t.Rework == 0 { // 受入テストでは見つからない問題を残し、レビューの指摘で差し戻される流れを試す
+			if err := os.WriteFile(memo, []byte("代役の作業メモ。提出版に入れてはいけない例\n"), 0o644); err != nil {
+				return nil, err
+			}
+		} else if err := os.Remove(memo); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
 	fixed := src
 	for _, old := range []string{"n > 10", "n >= 11"} {
 		fixed = strings.Replace(fixed, old, op, 1)
+	}
+	if t.has("見解の相違") && t.Rework > 0 && !strings.Contains(fixed, numbersOnly) {
+		fixed += numbersOnly
 	}
 	if t.has("未確認") {
 		out["unconfirmed"] = []string{"実際の利用で、10 件ちょうどの拒否がなくなったかどうか（実測がまだありません）"}
@@ -165,14 +189,78 @@ func accept() (m, error) {
 		"cases": []string{"9 を拒否する", "10 を許可する", "11 を許可する"}, "summary": "境界の前後の 3 件を、関数の呼び出しで確かめます。"}, nil
 }
 
-func review() (m, error) {
+const (
+	memo        = "MEMO.txt"
+	numbersOnly = "# 文字列は扱わない\n"
+)
+
+func review(t task) (m, error) {
 	out := m{"verdict": "pass", "summary": "比較の変更だけで条件を満たしています。ほかの動きは変わっていません。", "findings": []m{}, "unconfirmed": []string{}}
 	src, ok := read(target)
-	if !ok || !strings.Contains(src, "n >= 10") {
+	bad := !ok || !strings.Contains(src, "n >= 10")
+	if t.Judge != "" {
+		return report(t, out, bad), nil
+	}
+	if bad {
 		out["verdict"], out["summary"] = "fail", "10 を許可する条件になっていません。"
 		out["findings"] = []m{{"severity": "critical", "title": "境界値 10 を拒否する", "detail": "allowed(10) が False になります。", "where": target}}
 	}
 	return out, nil
+}
+
+// report は、見つけた事実を返す。直す時期は決めない。
+func report(t task, out m, bad bool) m {
+	_, err := os.Stat(memo)
+	now := map[string]m{}
+	add := func(title, where, condition, impact, basis, acceptance string, touches ...string) {
+		now[title] = m{"title": title, "where": where, "condition": condition, "impact": impact, "basis": basis, "acceptance": acceptance, "touches": append([]string{}, touches...)}
+	}
+	if bad {
+		add("境界値 10 を拒否する", target, "allowed(10) を呼ぶ", "10 件ちょうどの依頼が拒否される", "コードの比較を読んで確かめた", "「10 以上を許可」を満たさない", "acceptance")
+	}
+	if err == nil {
+		add("作業メモが提出版に入っている", memo, "常に", "内部のメモが利用者に渡る", memo+" が提出版にあることを確かめた", "受入条件には直接関わらない", "secret")
+	}
+	if src, _ := read(target); t.has("見解の相違") && !strings.Contains(src, numbersOnly) {
+		add("数値の文字列で判定が例外になる", target+":1", `allowed("10") を呼ぶ`, "呼び出し側で例外になる", "コードを読んで確かめた", "「10 以上を許可」に文字列を含むと読める", "acceptance")
+	}
+	if t.has("後で直す") || t.has("判断不能") {
+		add("数値以外の扱いが説明されていない", target+":1", "数値以外を渡す", "呼び出す人が例外の理由に気付きにくい", "関数に説明が無いことを確かめた", "受入条件には含まれない")
+	}
+	previous, findings := []m{}, []m{}
+	for _, f := range t.Previous {
+		p := m{"id": f.ID, "state": "resolved", "basis": "提出版で起きないことを確かめた", "touches": []string{}}
+		if x, ok := now[f.Title]; ok {
+			p["state"], p["basis"], p["touches"] = "remains", "提出版にも残っている", x["touches"]
+			delete(now, f.Title)
+		}
+		previous = append(previous, p)
+	}
+	for _, x := range now {
+		findings = append(findings, x)
+	}
+	if out["findings"], out["previous"] = findings, previous; len(findings) > 0 {
+		out["verdict"], out["summary"] = "fail", fmt.Sprintf("報告する問題が %d 件あります。", len(findings))
+	}
+	return out
+}
+
+// judge は、害のある指摘を今回直し、ほかは後に回す。
+func judge(t task) m {
+	calls := []m{}
+	for _, f := range t.Findings {
+		c := m{"id": f.ID, "action": "later", "touches": []string{}, "reason": "受入条件に含まれず、影響も限られます。", "remaining": "この条件では、いまの動きのままです。", "size": "S", "same": ""}
+		switch {
+		case t.has("判断不能"):
+			c["action"], c["reason"] = "unknown", "数値以外が渡されることがあるか、記録からは分かりません。"
+		case t.has("見解の相違"):
+			c["reason"] = "受入条件は数値だけを扱うと読めます。"
+		case len(f.Touches) > 0:
+			c["action"], c["touches"], c["reason"], c["remaining"] = "now", f.Touches, "このまま渡せない問題です。", ""
+		}
+		calls = append(calls, c)
+	}
+	return m{"summary": fmt.Sprintf("指摘 %d 件への対応を決めました。", len(calls)), "calls": calls}
 }
 
 func advise(t task) m {

@@ -347,13 +347,13 @@ func (e *Engine) reviewJob(v *view) job {
 			return e.Git.Checkout(ctx, mirror, r.Revision, dir, "", true)
 		},
 		ai: func(*domain.Attempt) (aiCall, error) {
-			diff, err := e.Git.Diff(context.Background(), mirror, r.Base, r.Revision)
+			m, err := e.reviewMaterial(v, dir+"-diff")
 			if err != nil {
 				return aiCall{}, err
 			}
 			refs := e.refDirs(r.Refs)
-			return aiCall{prompt: reviewPrompt(v, diff, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash)), access: "read",
-				task: map[string]any{"role": domain.RoleReview, "title": v.issue.Title, "body": v.issue.Body}}, nil
+			return aiCall{prompt: reviewPrompt(v, *m, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash), dir+"-diff"), access: "read",
+				task: map[string]any{"role": domain.RoleReview, "title": v.issue.Title, "body": v.issue.Body, "previous": m.carried, "judge": v.method.Judge}}, nil
 		}}
 }
 
@@ -361,15 +361,20 @@ type reviewOut struct {
 	Verdict     string           `json:"verdict"`
 	Summary     string           `json:"summary"`
 	Findings    []domain.Finding `json:"findings"`
+	Previous    []domain.Check   `json:"previous"`
 	Unconfirmed []string         `json:"unconfirmed"`
 }
 
+// reviewEvidence は、レビューの報告を証拠にする。
 func reviewEvidence(v *view, a domain.Attempt) *domain.Evidence {
 	var out reviewOut
 	ev := &domain.Evidence{RunID: v.run.ID, AttemptID: a.ID, Kind: domain.EvidenceReview, Revision: a.Revision, RefsKey: domain.RefsKey(v.run.Refs),
 		Delegation: a.Delegation, Model: a.ModelActual, SessionID: a.SessionID, Verdict: domain.Unknown, Summary: "結果を読めませんでした"}
 	if json.Unmarshal(a.Output, &out) != nil {
 		return ev
+	}
+	if v.method.Judge != "" {
+		return foundEvidence(v, ev, out)
 	}
 	ev.Verdict, ev.Summary, ev.Findings = out.Verdict, out.Summary, out.Findings
 	if domain.HasCritical(out.Findings) {

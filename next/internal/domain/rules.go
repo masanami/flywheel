@@ -252,7 +252,7 @@ func Missing(f CompletionFacts) []string {
 	if e := Find(f.Evidence, r, EvidenceAfter); e == nil || e.Verdict != Pass {
 		add("提出版での受入テストの合格")
 	}
-	if e := Find(f.Evidence, r, EvidenceReview); e == nil || e.Verdict != Pass {
+	if e := Find(f.Evidence, r, EvidenceReview); e == nil || (e.Verdict != Pass && e.Verdict != Found) {
 		add("提出版の独立レビューの合格")
 	} else {
 		dev := f.Developer.ModelActual
@@ -264,6 +264,8 @@ func Missing(f CompletionFacts) []string {
 		}
 		if HasCritical(e.Findings) {
 			add("重大な指摘の解消")
+		} else if !Judged(f.Evidence, r, *e) {
+			add("レビューの指摘のうち、今回直すものの解消と、判断の残りの決着")
 		}
 	}
 	if slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID }) {
@@ -397,7 +399,7 @@ func CheckAnswer(d Decision, r Request, answer string) (again bool, err error) {
 	if r.Status == Declined {
 		return false, fmt.Errorf("%w（元の要求は見送られました）", ErrClosed)
 	}
-	if r.Delegation != nil && d.Delegation != r.Delegation.Version {
+	if r.Delegation != nil && d.Delegation != r.Delegation.Version && d.Status != Kept { // 後続候補は、範囲の変更で意味が変わらない
 		return false, ErrStale
 	}
 	return false, nil
