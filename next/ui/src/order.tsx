@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Icon } from "./art.tsx";
 import type { Confirm, Draft, Message, State } from "./model.ts";
 import { Status } from "./parts.tsx";
@@ -67,16 +68,34 @@ const List = ({ title, items }: { title: string; items?: string[] }) =>
 
 export type Act = { go: () => void; edit: () => void; busy: boolean };
 
-// Asking は、登録の前に確かめること。ここを通るまで、何も登録していない。
-export function Asking({ c, go, edit, busy, drop, consult, drafts, pick }: Act & { c: Confirm; drop: () => void; consult?: () => void; drafts?: Message[]; pick?: (m: Message) => void }) {
+// Doubts は、登録の前の確認の見出しと、確かめること。出たことに気づけるように、そこまで動かして焦点を移す。
+export function Doubts({ items }: { items: string[] }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 同じ内容をもう一度送って確認が返り直したときも、焦点を移す
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest" });
+    ref.current?.focus();
+  }, [items]);
   return (
-    <section className="confirm stack" role="alert" aria-label="依頼する前の確認">
-      <b>まだ依頼していません。確かめてください</b>
+    <>
+      <h4 ref={ref} tabIndex={-1}>
+        依頼の前に確認が必要です
+      </h4>
+      <p>まだ依頼していません。次の点を確かめてください。</p>
       <ul>
-        {c.doubts.map((x) => (
+        {items.map((x) => (
           <li key={x}>{x}</li>
         ))}
       </ul>
+    </>
+  );
+}
+
+// Asking は、登録の前の確認。ここを通るまで、何も登録していない。
+export function Asking({ c, go, edit, busy, drop, consult, drafts, pick }: Act & { c: Confirm; drop: () => void; consult?: () => void; drafts?: Message[]; pick?: (m: Message) => void }) {
+  return (
+    <section className="confirm stack" role="alertdialog" aria-label="依頼する前の確認">
+      <Doubts items={c.doubts} />
       {!!drafts?.length && pick && (
         <div className="stack tight">
           <span className="sub">この会話の下書きのことなら、そのまま依頼できます。</span>

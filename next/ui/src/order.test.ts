@@ -80,11 +80,13 @@ test("曖昧な依頼は、確認に答えるまで登録しない。文章を�
   const confirm = { doubts: ["何を指すか分かりません"], order: { kind: "develop", title: "それで", body: "" }, drafts: ["M-2"] };
   replies = [{ ok: false, confirm }, { ok: false, confirm }];
   await press("依頼する");
-  const card = () => within(screen.getByRole("alert", { name: "依頼する前の確認" }));
-  expect(card().getByText("まだ依頼していません。確かめてください")).toBeTruthy();
+  const card = () => within(screen.getByRole("alertdialog", { name: "依頼する前の確認" }));
+  // 読み上げ用の名前だけでなく、目に見える文字で確認だと分かり、そこへ焦点が移る
+  expect(document.activeElement).toBe(card().getByRole("heading", { name: "依頼の前に確認が必要です" }));
+  expect(card().getByText(/^まだ依頼していません/)).toBeTruthy();
   expect(card().getByText("何を指すか分かりません")).toBeTruthy();
   type("依頼の内容", "それでよい");
-  expect(screen.queryByRole("alert", { name: "依頼する前の確認" })).toBeNull();
+  expect(screen.queryByRole("alertdialog", { name: "依頼する前の確認" })).toBeNull();
   await press("依頼する");
   await press("確かめたので、この内容で依頼する");
   expect(sent.map((x) => x.confirmed)).toEqual([undefined, undefined, true]);

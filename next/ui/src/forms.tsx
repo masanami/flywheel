@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Editing } from "./conversation.ts";
 import type { Confirm as Asked, Ctx, DelegationT, Draft, Method, Request, Result, State } from "./model.ts";
-import { bodyLabel, effect, orderKinds, places } from "./order.tsx";
+import { bodyLabel, Doubts, effect, orderKinds, places } from "./order.tsx";
 import { Dialog } from "./parts.tsx";
 
 type Scope = { scope: string; exclusions: string; protected: string; tokenLimit: string; ask: boolean; method: string };
@@ -187,13 +187,8 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
           {s.settings.paused && " いまは全体を停止しているため、再開するまで始まりません。"}
         </p>
         {asked && (
-          <div className="note" role="alert">
-            <b>まだ依頼していません。確かめてください</b>
-            <ul>
-              {asked.doubts.map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
+          <div className="note" role="alertdialog" aria-label="依頼する前の確認">
+            <Doubts items={asked.doubts} />
           </div>
         )}
         <div className="actions">

@@ -1154,3 +1154,5 @@ h3 > .status { margin-left: 10px; }
 .ways .check + .check { margin-top: 0; }
 .ways .sub { flex-basis: 100%; }
 .compose .pair { margin-bottom: 10px; }
+.confirm h4, .note h4 { margin: 0; font-size: 1rem; }
+.confirm p, .note p { margin: 0; }
