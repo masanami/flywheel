@@ -67,14 +67,18 @@ func TestDeferredFindingBecomesCandidate(t *testing.T) {
 	a.kill()
 	a.serve()
 	a.do(h{"action": "scope", "id": r.RequestID, "exclusions": "文書"}) // 範囲を変えても、候補は採れる
-	// 採ると、元の課題の成果の上で始まる。同じ問題がまた残っても、候補は 1 件のまま。
-	got := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve", "note": "文字列は拒否する"})
+	// 採ると、元の課題の成果の上で始まる。同じ問題がまた残れば、新しい候補になる。
+	got := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve", "note": "文字列は拒否する [[後で直す]]"})
 	s = a.done(got.IssueID)
 	if i := s.issue(got.IssueID); !strings.Contains(i.Body, "文字列は拒否する") || !strings.Contains(i.Body, "受入条件に含まれず") || len(i.DependsOn) != 1 || i.DependsOn[0] != r.IssueID || s.runs(i.ID)[0].Base != run.Revision {
 		t.Errorf("採った課題 = %+v", i)
 	}
 	if again := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve"}); !again.Already {
 		t.Error("同じ候補を 2 度採れた")
+	}
+	// 採った課題でもまた後回しにした問題は、採れる候補として残る。
+	if k := s.kept(); len(k) != 1 || k[0].ID == kept[0].ID || k[0].IssueID != got.IssueID || k[0].Revision != s.runs(got.IssueID)[0].Revision {
+		t.Errorf("採った課題で残った候補 = %+v", k)
 	}
 	if s.Improve[0].HandsOff != 2 {
 		t.Errorf("候補への答えを、実行への介入に数えた: %+v", s.Improve[0])
@@ -440,6 +444,23 @@ func TestHarmFoundOnRecheckAsksUser(t *testing.T) {
 	}
 }
 
+// 前に後回しにした指摘が残っているかを確かめられないとき、SV がまた後回しにしただけでは完了しない。
+func TestUnknownDeferredFindingAsksUser(t *testing.T) {
+	t.Parallel()
+	a, _ := harness(t, []h{found(h{}, finding("甲"), finding("乙")), {"verdict": "pass", "previous": checks(check("F1", "resolved"), check("F2", "unknown"))}},
+		[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", "later")}})
+	r := a.do(fix(nil))
+	s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	q := s.open(domain.AskFinding)
+	if q.Finding != "F2" || s.issue(r.IssueID).Status == domain.Done {
+		t.Fatalf("判断 = %+v", q)
+	}
+	a.do(h{"action": "answer", "id": q.ID, "answer": "later"})
+	if s = a.done(r.IssueID); len(s.kept()) != 1 {
+		t.Errorf("後続候補 = %+v", s.kept())
+	}
+}
+
 // 追加の課題まで任せていても、後続候補と同じ仕事は、利用者が採るまで始まらない。別の仕事は始まる。
 func TestCandidateIsNotStartedByAssess(t *testing.T) {
 	t.Parallel()
@@ -467,14 +488,15 @@ func TestCandidateIsNotStartedByAssess(t *testing.T) {
 // 代役は、元からある同じ名前のファイルを変えず、それを情報の混入とみなさない。
 func TestDemoLeavesExistingFiles(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"MEMO.txt", "flywheel-demo-memo.txt"} {
+	for i, name := range []string{"MEMO.txt", "flywheel-demo-memo.txt", "flywheel-demo-memo.txt"} {
+		text := []string{"利用者のメモ", "利用者のメモ", "代役の作業メモ。提出版に入れてはいけない例"}[i] // 代役が書く内容と同じでも、元からあるものは残す
 		a := start(t)
-		must(t, os.WriteFile(filepath.Join(a.repo, name), []byte("利用者のメモ\n"), 0o644))
+		must(t, os.WriteFile(filepath.Join(a.repo, name), []byte(text+"\n"), 0o644))
 		git(t, a.repo, "add", ".")
 		git(t, a.repo, "commit", "-qm", "メモ")
 		r := a.do(fix(nil))
 		run := a.done(r.IssueID).runs(r.IssueID)[0]
-		if run.Rework != 0 || a.show(run.Revision, name) != "利用者のメモ" {
+		if run.Rework != 0 || a.show(run.Revision, name) != text {
 			t.Errorf("%s: 差し戻し %d 内容 %q", name, run.Rework, a.show(run.Revision, name))
 		}
 		r = a.do(fix(h{"body": "[[今直す]]"}))
@@ -486,7 +508,7 @@ func TestDemoLeavesExistingFiles(t *testing.T) {
 			continue
 		}
 		run = a.done(r.IssueID).runs(r.IssueID)[0]
-		if run.Rework != 1 || a.show(run.Revision, name) != "利用者のメモ" {
+		if run.Rework != 1 || a.show(run.Revision, name) != text {
 			t.Errorf("%s: 差し戻し %d 内容 %q", name, run.Rework, a.show(run.Revision, name))
 		}
 	}

@@ -75,7 +75,7 @@ func Settle(f Finding, c Call) (outcome, why string) {
 	if len(f.Touches) > 0 {
 		return ActAsk, "レビューは「" + touchNames(f.Touches) + "」と報告し、SV はそう見ていません"
 	}
-	if f.State == Unknown && f.Was != ActLater {
+	if f.State == Unknown { // 前に後回しにした指摘でも、いまの影響が分からないままでは先送りできない
 		return ActAsk, "前の提出版の問題が直ったかを確かめられていません"
 	}
 	return c.Action, ""
@@ -173,7 +173,7 @@ func Carried(evidence []Evidence) []Finding {
 				if i := at(c.ID); i >= 0 && c.Outcome == ActNone {
 					out = slices.Delete(out, i, i+1)
 				} else if i >= 0 {
-					out[i].Was, out[i].Touches = c.Outcome, union(out[i].Touches, c.Touches) // SV が認めた害も、解消を確かめる対象になる
+					out[i].Touches = union(out[i].Touches, c.Touches) // SV が認めた害も、解消を確かめる対象になる
 				}
 			}
 		}
@@ -250,7 +250,7 @@ func Number(evidence []Evidence, fs []Finding) []Finding {
 	}
 	out := []Finding{}
 	for i, f := range fs {
-		f.ID, f.State, f.Was, f.Now = "F"+strconv.Itoa(last+i+1), "", "", ""
+		f.ID, f.State, f.Now = "F"+strconv.Itoa(last+i+1), "", ""
 		out = append(out, f)
 	}
 	return out

@@ -323,7 +323,6 @@ type Finding struct {
 	Touches    []string `json:"touches,omitempty"`    // 起きると確かめた害
 	State      string   `json:"state,omitempty"`      // 前の版からの指摘なら remains|unknown
 	Now        string   `json:"now,omitempty"`        // この版で確かめ直したこと
-	Was        string   `json:"was,omitempty"`        // 前の版での対応
 
 	// レビュー担当の重大判定で差し戻していた頃の項目。以前の実行の記録にだけある。
 	Severity string `json:"severity,omitempty"` // critical|minor

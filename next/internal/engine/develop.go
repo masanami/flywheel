@@ -458,14 +458,15 @@ func (e *Engine) complete(v *view) error {
 				r.Unconfirmed = append(r.Unconfirmed, u)
 			}
 		}
-		kept, err := keepFindings(t, v)
-		if err != nil {
-			return false, err
-		}
 		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
 		i := &v.issue
 		i.Status, i.Revision, i.Wait, i.EndedAt = domain.Done, r.Revision, "", t.Now()
 		if err := store.Update(t, i); err != nil {
+			return false, err
+		}
+		// 課題を終えてから残す。候補を採ったこの課題でまた後回しにした指摘は、採った候補と重なるとみなさず、新しい候補にする。
+		kept, err := keepFindings(t, v)
+		if err != nil {
 			return false, err
 		}
 		for _, d := range kept {

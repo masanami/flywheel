@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -149,21 +148,17 @@ func develop(t task) (m, error) {
 	}
 	if t.has("今直す") {
 		if t.Rework == 0 { // 受入テストでは見つからない問題を残し、レビューの指摘で差し戻される流れを試す
-			// 元からあるファイルには触れない。
-			f, err := os.OpenFile(memo, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-			if err == nil {
-				_, err = f.WriteString(memoText)
-				err = errors.Join(err, f.Close())
-			}
-			if err != nil && !left() {
-				if !errors.Is(err, fs.ErrExist) {
-					return nil, err
-				}
+			// 元からあるファイルには、内容が同じでも触れない。自分が作ることを先に作業場所へ記し、あるときだけ後で消す。
+			_, exists := os.Lstat(memo)
+			if exists == nil && !mine() {
 				why := memo + " がすでにあるため、[[今直す]] の流れは試せません。元のファイルには触れていません。"
 				out["outcome"], out["summary"], out["blocked"] = "blocked", why, why
 				return out, nil
 			}
-		} else if left() {
+			if err := errors.Join(os.WriteFile(memoMark, nil, 0o600), os.WriteFile(memo, []byte(memoText), 0o644)); err != nil {
+				return nil, err
+			}
+		} else if mine() && left() {
 			if err := os.Remove(memo); err != nil {
 				return nil, err
 			}
@@ -206,9 +201,16 @@ func accept() (m, error) {
 
 const (
 	memo        = "flywheel-demo-memo.txt"
+	memoMark    = ".git/demo-memo"
 	memoText    = "代役の作業メモ。提出版に入れてはいけない例\n"
 	numbersOnly = "# 文字列は扱わない\n"
 )
+
+// mine は、この作業場所のメモを代役が作ったか。
+func mine() bool {
+	_, err := os.Stat(memoMark)
+	return err == nil
+}
 
 // left は、代役が書いた作業メモが残っているか。同じ名前の別のファイルは数えない。
 func left() bool {

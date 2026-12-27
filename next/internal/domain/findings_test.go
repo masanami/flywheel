@@ -23,8 +23,7 @@ func TestSettle(t *testing.T) {
 		"逸脱を対応しない":       {harm(TouchPermission), Call{Action: ActNone}, ActAsk},
 		"判断不能":           {harm(), Call{Action: Unknown}, ActAsk},
 		"判断なし":           {harm(), Call{}, ActAsk},
-		"直ったか不明":         {Finding{State: Unknown, Was: ActNow}, Call{Action: ActLater}, ActAsk},
-		"後回しのまま不明":       {Finding{State: Unknown, Was: ActLater}, Call{Action: ActLater}, ActLater},
+		"直ったか不明":         {Finding{State: Unknown}, Call{Action: ActLater}, ActAsk},
 		"利用者の先送り":        {harm(TouchLoss), Call{Action: ActLater, By: "user"}, ActLater},
 	} {
 		if got, why := Settle(c.f, c.c); got != c.want || (got != c.c.Action && why == "") {
@@ -76,7 +75,7 @@ func TestCarriedFindings(t *testing.T) {
 	}
 	log := []Evidence{{Kind: EvidenceReview, Findings: []Finding{{Severity: "critical", Title: "以前の形"}}}, first, {Kind: EvidenceJudge, Calls: calls}}
 	was := Carried(log)
-	if len(was) != 3 || was[0].ID != "F1" || was[0].Was != ActNow || was[1].Was != ActLater {
+	if len(was) != 3 || was[0].ID != "F1" {
 		t.Fatalf("残り = %+v", was)
 	}
 	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "一部は直った"}, "F2": {State: StateResolved, Basis: "直った"}, "F7": {State: StateResolved}}, []Finding{{Title: "e"}})
@@ -91,10 +90,10 @@ func TestCarriedFindings(t *testing.T) {
 
 // 残った問題が新しい指摘として報告されても、元の指摘のまま数える。直ったという答えと食い違えば、残っているとみなす。
 func TestReportedAgain(t *testing.T) {
-	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Was: ActNow}, {ID: "F2", Title: "乙", Where: "a.py:9", Was: ActLater}}
+	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1"}, {ID: "F2", Title: "乙", Where: "a.py:9"}}
 	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateResolved, Basis: "直った"}, "F2": {State: StateResolved, Basis: "直った"}},
 		[]Finding{{Title: "丙", Where: "a.py:1"}, {Title: "甲", Where: "a.py:4", Basis: "再現した", Touches: []string{TouchLoss}}})
-	if len(open) != 1 || open[0].ID != "F1" || open[0].Was != ActNow || open[0].State != StateRemains || len(open[0].Touches) != 1 || checks[0].State != StateRemains || checks[1].State != StateResolved {
+	if len(open) != 1 || open[0].ID != "F1" || open[0].State != StateRemains || len(open[0].Touches) != 1 || checks[0].State != StateRemains || checks[1].State != StateResolved {
 		t.Errorf("残り = %+v %+v", open, checks)
 	}
 	if len(fresh) != 1 || fresh[0].Title != "丙" {
@@ -104,7 +103,7 @@ func TestReportedAgain(t *testing.T) {
 
 // 再報告をまとめても、どちらかが報告した害と事実を失わない。条件が違えば、題名が同じでも別の指摘のまま判断する。
 func TestMergingKeepsHarm(t *testing.T) {
-	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Condition: "空の 入力", Impact: "元の影響", Touches: []string{TouchLoss, TouchSecret}, Was: ActNow}}
+	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Condition: "空の 入力", Impact: "元の影響", Touches: []string{TouchLoss, TouchSecret}}}
 	same := Finding{Title: "甲", Where: "a.py:4", Condition: "空の\n入力", Impact: "別の書き方の影響", Basis: "見た", Touches: []string{TouchAcceptance}}
 	for name, got := range map[string]Check{
 		"残る":     {State: StateRemains, Basis: "消えた"},
@@ -147,7 +146,7 @@ func TestResolvedWithHarmNeedsBasis(t *testing.T) {
 		"害があり残る":   {[]string{TouchLoss}, Check{State: StateRemains}, StateRemains},
 		"知らない答え":   {nil, Check{State: "ok", Basis: "直った"}, Unknown},
 	} {
-		open, checks, _ := Recheck([]Finding{{ID: "F1", Title: "甲", Touches: c.touches, Was: ActNow}}, map[string]Check{"F1": c.got}, nil)
+		open, checks, _ := Recheck([]Finding{{ID: "F1", Title: "甲", Touches: c.touches}}, map[string]Check{"F1": c.got}, nil)
 		if checks[0].State != c.state || (len(open) == 0) != (c.state == StateResolved) || (c.state == StateResolved && checks[0].Basis == "") {
 			t.Errorf("%s: %+v %+v", name, open, checks)
 		} else if len(open) > 0 && len(open[0].Touches) != len(c.touches) {
@@ -163,7 +162,7 @@ func TestResolvedWithHarmNeedsBasis(t *testing.T) {
 
 // 前は軽く見えた指摘でも、再レビューで分かった害は、SV の先送りだけでは残らない。「直った」という答えと食い違っても同じ。
 func TestHarmFoundOnRecheck(t *testing.T) {
-	was := []Finding{{ID: "F1", Title: "甲", Was: ActLater}}
+	was := []Finding{{ID: "F1", Title: "甲"}}
 	for _, state := range []string{StateRemains, StateResolved, Unknown} {
 		open, _, _ := Recheck(was, map[string]Check{"F1": {State: state, Basis: "保存した行が消えた", Touches: []string{TouchLoss}}}, nil)
 		if calls, verdict := Judge(open, []Call{{ID: "F1", Action: ActLater}}); len(open) != 1 || verdict != Unknown || calls[0].Outcome != ActAsk {
