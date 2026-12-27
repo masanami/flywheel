@@ -52,7 +52,7 @@ type Call struct {
 	Reason    string   `json:"reason"`
 	Remaining string   `json:"remaining,omitempty"` // 直さない間に残る影響
 	Size      string   `json:"size,omitempty"`
-	Same      string   `json:"same,omitempty"` // 同じ問題をすでに残した後続候補
+	Same      string   `json:"same,omitempty"` // 同じ問題をすでに残した後続候補か、先に挙がった指摘
 	By        string   `json:"by"`             // sv|user
 	Outcome   string   `json:"outcome"`        // 規則を当てた後の対応
 	Why       string   `json:"why,omitempty"`  // Action のとおりにしなかった理由
@@ -181,8 +181,11 @@ func Carried(evidence []Evidence) []Finding {
 }
 
 // Recheck は、前の指摘のうち新しい版にも残るもの（確かめられなかったものを含む）と、確かめた結果を返す。
-// 報告に無い指摘は、解消したとみなさない。同じ問題が found に改めて報告されていれば、解消したという答えがあっても残っているとみなし、
-// 新しい指摘に数えない。fresh は、それを除いた新しい指摘。
+//
+//   - 解消したとみなすのは、根拠があり、いま起きる害の報告と食い違わない答えだけ。報告に無い指摘は解消したとみなさない。
+//   - 同じ問題が found に改めて報告されていれば、残っているとみなして元の指摘にまとめる。どちらの事実も、報告された害も捨てない。
+//
+// fresh は、まとめたものを除いた新しい指摘。
 func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []Finding, checks []Check, fresh []Finding) {
 	fresh = slices.Clone(found)
 	for _, f := range carried {
@@ -190,26 +193,48 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 		if !ok {
 			c = Check{State: Unknown, Basis: "レビューの報告にありませんでした"}
 		}
-		if i := slices.IndexFunc(fresh, func(x Finding) bool { return FindingKey(x) == FindingKey(f) }); i >= 0 {
-			x := fresh[i]
-			fresh = slices.Delete(fresh, i, i+1)
-			x.ID, x.Was = f.ID, f.Was
-			f, c = x, Check{State: StateRemains, Basis: "この版でも同じ問題が報告されました。" + x.Basis, Touches: x.Touches}
-		}
 		c.ID, c.Title = f.ID, f.Title
-		checks = append(checks, c)
-		switch c.State {
-		case StateResolved:
-			continue
-		case StateRemains:
-			f.Touches = c.Touches // 一部だけ直ったときは、いま残る害で判断する
-		default:
-			c.State = Unknown
+		switch known := c.State == StateResolved || c.State == StateRemains; {
+		case !known || strings.TrimSpace(c.Basis) == "":
+			if c.State != StateRemains {
+				c.State = Unknown
+			}
+			if strings.TrimSpace(c.Basis) == "" {
+				c.Basis = "レビューの答えに根拠がありませんでした"
+			}
+			c.Touches = union(f.Touches, c.Touches) // 前に確かめた害が無くなったとは言えない
+		case c.State == StateResolved && len(c.Touches) > 0:
+			c.State, c.Basis = StateRemains, "直ったという答えですが、いまの版でも害が起きると報告されています。"+c.Basis
 		}
-		f.State, f.Now = c.State, c.Basis
+		fresh = slices.DeleteFunc(fresh, func(x Finding) bool {
+			if FindingKey(x) != FindingKey(f) {
+				return false
+			}
+			if c.State == StateResolved {
+				c.Touches = f.Touches // 食い違う答えでは、前に確かめた害が無くなったとは言えない
+			}
+			c.State, c.Touches = StateRemains, union(c.Touches, x.Touches)
+			c.Basis += fmt.Sprintf("\nこの版でも同じ問題が報告されました（%s）。影響: %s 根拠: %s 受入条件との関係: %s", x.Where, x.Impact, x.Basis, x.Acceptance)
+			return true
+		})
+		checks = append(checks, c)
+		if c.State == StateResolved {
+			continue
+		}
+		f.State, f.Now, f.Touches = c.State, c.Basis, c.Touches // 一部だけ直ったときは、いま残る害で判断する
 		open = append(open, f)
 	}
 	return open, checks, fresh
+}
+
+func union(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, x := range b {
+		if !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // Number は、新しい指摘に、この実行の中で重ならない ID を付ける。
@@ -252,7 +277,12 @@ func JudgeOf(all []Evidence, r Run, review Evidence) *Evidence {
 }
 
 // FindingKey は、別の実行でも同じ指摘だと分かる値。行番号と空白の違いは無視する。
+// 場所と題名が同じでも発生条件が違えば、別の問題かもしれないので分ける。言い回しだけの違いは SV が見分ける（Call.Same）。
 func FindingKey(f Finding) string {
 	where, _, _ := strings.Cut(f.Where, ":")
-	return strings.ToLower(strings.Join(strings.Fields(where), " ") + "|" + strings.Join(strings.Fields(f.Title), " "))
+	var parts []string
+	for _, s := range []string{where, f.Title, f.Condition} {
+		parts = append(parts, strings.Join(strings.Fields(s), ""))
+	}
+	return strings.ToLower(strings.Join(parts, "|"))
 }

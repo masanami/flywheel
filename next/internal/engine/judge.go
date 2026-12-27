@@ -294,6 +294,9 @@ func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 		if c.Outcome != domain.ActLater {
 			continue
 		}
+		if slices.ContainsFunc(calls[:i], func(x domain.Call) bool { return x.ID == c.Same && x.Outcome == domain.ActLater }) {
+			continue // 同じ問題を先の指摘で残した。判断と理由は証拠に残る
+		}
 		f := review.Findings[i]
 		size := c.Size
 		if domain.Points(size) == 0 {
@@ -308,7 +311,7 @@ func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 			Alternative: "残る影響を受け入れられるなら、見送って記録だけを残せます。急がなければ、このまま置いておけます。",
 			Impact:      "残る影響: " + cmp.Or(c.Remaining, f.Impact) + "\n規模の目安は " + size + "（" + fmt.Sprint(domain.Points(size)) + " pt）。始めると AI の使用量が発生します。",
 			Proposal: &domain.Proposal{Title: f.Title, Size: size, Why: c.Reason,
-				Body:       "独立レビューで見つかり、後で直すことにした問題です（対象の版 " + short(r.Revision) + "）。\n\n" + report(f),
+				Body:       "独立レビューで見つかり、後で直すことにした問題です（対象の版 " + short(r.Revision) + "）。\n\n" + report(f) + "  - 後で直すと決めた理由: " + c.Reason,
 				Acceptance: "次の条件でも問題が起きないことを確かめられる: " + f.Condition},
 			Options: []domain.Option{{ID: "approve", Label: "採用して始める", Effect: "課題に加えて、すぐに着手します。元の課題の成果の上で直します。"},
 				{ID: "reject", Label: "見送る", Effect: "始めません。指摘と理由は記録に残ります。"}}})

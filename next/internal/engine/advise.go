@@ -245,6 +245,13 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			if v.req.Status != domain.Adopted {
 				return done(out.Summary)
 			}
+			issues, err := store.Under[domain.Issue](t, v.req.ID)
+			if err != nil {
+				return false, err
+			}
+			if domain.AssessStale(*r, issues) { // 印を残し、加わった課題が終わってから照合し直す
+				return done("照合の途中で課題が加わったため、この結果は使わず、その課題が終わってから照合し直します")
+			}
 			v.req.Conditions, v.req.Assess = out.Conditions, false
 			if domain.AllMet(out.Conditions) {
 				if err := work.Achieve(t, &v.req, "sv"); err != nil {

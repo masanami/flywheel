@@ -131,7 +131,11 @@ func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decis
 	if d.FindingKey != "" {
 		deps = []string{d.IssueID} // 指摘は、その課題の成果の中にある
 	}
-	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv", DependsOn: deps,
+	body := p.Body
+	if d.Note != "" { // 課題に入れて、開発・受入テスト・レビューの全員に同じ条件を伝える
+		body += "\n\n採用したときの利用者の補足:\n" + d.Note
+	}
+	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv", DependsOn: deps,
 		Approved: r.Delegation.Version}) // 提案の承認は、その課題への着手の許可を兼ねる
 	if err != nil {
 		return err

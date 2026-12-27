@@ -24,7 +24,7 @@
      "reason": {"type": "string", "description": "受入条件、利用者への影響、発生条件、任せた範囲に照らした理由"},
      "remaining": {"type": "string", "description": "直さない間に利用者へ残る影響。now なら空"},
      "size": {"type": "string", "enum": ["S", "M", "L", "XL"], "description": "直す規模の目安。S 数行〜小さな修正、M 半日ほど、L 数日、XL それ以上"},
-     "same": {"type": "string", "description": "すでに残した後続候補と同じ問題なら、その ID。無ければ空"}
+     "same": {"type": "string", "description": "すでに残した後続候補か、この一覧で先に挙がった指摘と同じ問題なら、その ID。発生条件や影響が違う別の問題と、同じものが無いときは空"}
     },
     "required": ["id", "action", "touches", "reason", "remaining", "size", "same"]
    }

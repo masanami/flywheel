@@ -8,7 +8,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/store"
 )
 
-// KeptFindings は、要求に残した、レビューの指摘の後続候補。採用した課題が終わったものは除く。
+// KeptFindings は、要求に残した、レビューの指摘の後続候補。採用した課題が終わったものと、要求の見送りで取り消したものは除く。
 func KeptFindings(t *store.Tx, requestID string) ([]domain.Decision, error) {
 	all, err := store.Under[domain.Decision](t, requestID)
 	if err != nil {
@@ -16,7 +16,7 @@ func KeptFindings(t *store.Tx, requestID string) ([]domain.Decision, error) {
 	}
 	var out []domain.Decision
 	for _, d := range all {
-		if d.FindingKey == "" {
+		if d.FindingKey == "" || d.Status == domain.Void {
 			continue
 		}
 		if d.Adopted != "" { // 直したはずの問題がまた見つかったら、新しい候補にする

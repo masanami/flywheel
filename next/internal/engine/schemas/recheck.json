@@ -7,10 +7,10 @@
    "enum": ["resolved", "remains", "unknown"],
    "description": "resolved 解消を確かめた。remains 全部か一部が残る。unknown 確かめられない"
   },
-  "basis": {"type": "string", "description": "確かめ方と結果。残るなら、何が残るか"},
+  "basis": {"type": "string", "description": "確かめ方と結果。残るなら、何が残るか。空なら、確かめていないものとして扱う"},
   "touches": {
    "type": "array",
-   "description": "いまの版でも起きると確かめた害。無ければ空",
+   "description": "いまの版でも起きると確かめた害。resolved なら空",
    "items": {"type": "string", "enum": ["acceptance", "permission", "secret", "loss"]}
   }
  },

@@ -68,9 +68,9 @@ func TestDeferredFindingBecomesCandidate(t *testing.T) {
 	a.serve()
 	a.do(h{"action": "scope", "id": r.RequestID, "exclusions": "文書"}) // 範囲を変えても、候補は採れる
 	// 採ると、元の課題の成果の上で始まる。同じ問題がまた残っても、候補は 1 件のまま。
-	got := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve"})
+	got := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve", "note": "文字列は拒否する"})
 	s = a.done(got.IssueID)
-	if i := s.issue(got.IssueID); len(i.DependsOn) != 1 || i.DependsOn[0] != r.IssueID || s.runs(i.ID)[0].Base != run.Revision {
+	if i := s.issue(got.IssueID); !strings.Contains(i.Body, "文字列は拒否する") || !strings.Contains(i.Body, "受入条件に含まれず") || len(i.DependsOn) != 1 || i.DependsOn[0] != r.IssueID || s.runs(i.ID)[0].Base != run.Revision {
 		t.Errorf("採った課題 = %+v", i)
 	}
 	if again := a.do(h{"action": "answer", "id": kept[0].ID, "answer": "approve"}); !again.Already {
@@ -322,6 +322,111 @@ func TestFindingReportedAgainIsTheSame(t *testing.T) {
 	s := a.done(r.IssueID)
 	if run := s.runs(r.IssueID)[0]; run.Rework != 1 || len(calls("judge")) != 2 || len(s.kept()) != 2 {
 		t.Errorf("差し戻し %d 判断 %d 回 候補 %+v", run.Rework, len(calls("judge")), s.kept())
+	}
+}
+
+// 根拠の無い「直った」と、害が残るのに「直った」という答えでは、判断を挟まずに完了しない。
+func TestUnfoundedResolutionIsJudged(t *testing.T) {
+	t.Parallel()
+	bare := check("F1", "resolved")
+	bare["basis"] = ""
+	for name, c := range map[string]h{"根拠なし": bare, "害が残る": check("F1", "resolved", "loss")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, calls := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass", "previous": checks(c)}}, [][]h{{call("F1", "now", "loss")}, {call("F1", "later")}})
+			r := a.do(fix(nil))
+			s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+			if s.issue(r.IssueID).Status == domain.Done || len(calls("judge")) != 2 {
+				t.Errorf("判断 %d 回 %+v", len(calls("judge")), s.issue(r.IssueID))
+			}
+		})
+	}
+}
+
+// 今回直す指摘は、根拠がどれだけ長くても、すべて開発担当に届く。
+func TestLongFindingsAllReachDeveloper(t *testing.T) {
+	t.Parallel()
+	long := finding("甲")
+	long["basis"] = strings.Repeat("長い根拠。", 6000) + "甲の結び"
+	a, calls := harness(t, []h{found(h{}, long, finding("乙")), {"verdict": "pass", "previous": checks(check("F1", "resolved"), check("F2", "resolved"))}}, [][]h{{call("F1", "now"), call("F2", "now")}})
+	a.done(a.do(fix(nil)).IssueID)
+	dev := calls("develop")
+	if len(dev) != 2 {
+		t.Fatalf("開発 %d 回", len(dev))
+	}
+	for _, want := range []string{"甲の結び", "F2 乙", "乙の根拠", "F2 の理由"} {
+		if !strings.Contains(dev[1].Prompt, want) {
+			t.Errorf("開発への依頼（%d バイト）に %q が無い", len(dev[1].Prompt), want)
+		}
+	}
+}
+
+// 達成の照合の途中で候補を採っても、加わった課題は進み、終わってから照合し直す。補足は、その課題の全員に伝わる。
+func TestAdoptWhileAssessing(t *testing.T) {
+	t.Parallel()
+	a, calls := harness(t, []h{{"verdict": "fail", "findings": []h{finding("乙")}, "unconfirmed": []string{"実際の利用での効果"}}}, [][]h{{call("F1", "later")}})
+	bin := filepath.Dir(a.args[1])
+	must(t, os.WriteFile(filepath.Join(bin, "advice.json"), []byte(`{"summary": "確かめました", "conditions": [{"text": "境界", "status": "met", "basis": "受入テスト"}]}`), 0o600))
+	hold := filepath.Join(bin, "hold")
+	must(t, os.WriteFile(hold, nil, 0o600))
+	r := a.do(fix(nil))
+	assess := func(s state) (out []string) {
+		for _, x := range s.Activities {
+			if x.Kind == domain.KindAssess {
+				out = append(out, x.Status)
+			}
+		}
+		return
+	}
+	s := a.until("照合の途中", func(s state) bool { return len(assess(s)) == 1 && len(calls("other")) == 1 })
+	got := a.do(h{"action": "answer", "id": s.kept()[0].ID, "answer": "approve", "note": "負の数にも気を付ける"})
+	must(t, os.Remove(hold))
+	s = a.done(got.IssueID)
+	if s.runs(got.IssueID)[0].Base != s.runs(r.IssueID)[0].Revision {
+		t.Errorf("元の成果の上で始めていない: %+v", s.runs(got.IssueID))
+	}
+	s = a.until("照合し直して達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
+	if n := len(assess(s)); n != 2 {
+		t.Errorf("照合 %d 回", n)
+	}
+	for _, role := range []string{"develop", "accept", "review"} {
+		c := calls(role)
+		if len(c) != 2 || strings.Contains(c[0].Prompt, "負の数にも") || !strings.Contains(c[1].Prompt, "負の数にも気を付ける") {
+			t.Errorf("%s に補足が伝わらない（%d 回）", role, len(c))
+		}
+	}
+}
+
+// 要求を見送ると、採れなくなった後続候補も片付く。任せ直して同じ問題が残れば、あらためて候補になる。
+func TestDeclineClosesCandidates(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	r := a.do(fix(h{"body": "[[後で直す]]"}))
+	s := a.until("達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
+	id := s.kept()[0].ID
+	a.do(h{"action": "decline", "id": r.RequestID})
+	s = a.state()
+	if len(s.kept()) != 0 || strings.Contains(s.Home.Outlook, "候補") {
+		t.Errorf("候補が残った: %+v %s", s.kept(), s.Home.Outlook)
+	}
+	a.refused(h{"action": "answer", "id": id, "answer": "approve"}, 409)
+	a.done(a.do(h{"action": "delegate", "id": r.RequestID}).IssueID)
+	if k := a.state().kept(); len(k) != 1 || k[0].ID == id {
+		t.Errorf("任せ直した後の候補 = %+v", k)
+	}
+}
+
+// 同じレビューの、題名が同じで条件の違う問題は、どちらも候補に残る。SV が同じ問題とみなしたものは重ねない。
+func TestSameTitleDifferentProblem(t *testing.T) {
+	t.Parallel()
+	other, again := finding("乙"), finding("乙")
+	other["condition"], again["condition"] = "同時に保存する", "同時に保存したとき"
+	dup := call("F3", "later")
+	dup["same"] = "F2"
+	a, _ := harness(t, []h{found(h{}, finding("乙"), other, again)}, [][]h{{call("F1", "later"), call("F2", "later"), dup}})
+	s := a.done(a.do(fix(nil)).IssueID)
+	if k := s.kept(); len(k) != 2 || k[0].Finding != "F1" || k[1].Finding != "F2" {
+		t.Errorf("後続候補 = %+v", k)
 	}
 }
 

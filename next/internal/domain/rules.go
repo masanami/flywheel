@@ -363,6 +363,14 @@ func Assess(f AssessFacts) string {
 	return AssessReview
 }
 
+// AssessStale は、照合を始めた後に課題が加わったか。後続候補や提案は、照合の途中でも採れる。
+// 照合は、終わっていない課題が無いときにだけ始めるので、いま残っているか、その後に終わった課題は、照合に入っていない。
+func AssessStale(r Run, issues []Issue) bool {
+	return slices.ContainsFunc(issues, func(i Issue) bool {
+		return i.Status == Todo || i.Status == Running || i.EndedAt > r.StartedAt
+	})
+}
+
 // AllMet は、目安が 1 つ以上あり、すべて確認できたか。
 func AllMet(cs []Condition) bool {
 	return len(cs) > 0 && !slices.ContainsFunc(cs, func(c Condition) bool { return c.Status != "met" })
