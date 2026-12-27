@@ -138,12 +138,15 @@ func CheckCalls(fs []Finding, calls []Call) error {
 
 // Check は、前の版の指摘を新しい版で確かめた結果。
 type Check struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title,omitempty"`
-	State   string   `json:"state"` // resolved|remains|unknown
-	Basis   string   `json:"basis"`
-	Touches []string `json:"touches,omitempty"` // いまの版でも残る害
+	ID    string `json:"id"`
+	Title string `json:"title,omitempty"`
+	State string `json:"state"`         // resolved|remains|unknown
+	How   string `json:"how,omitempty"` // 確かめ方: ran|read|none
+	Basis string `json:"basis"`
 }
+
+// checkedBy は、解消の根拠になる確かめ方。
+var checkedBy = map[string]string{"ran": "提出版を動かして確かめました", "read": "提出版のコードをたどって確かめました"}
 
 // Carried は、これまでの版で見つかり、まだ解消を確かめていない指摘。対応しないと決めたものは除く。
 func Carried(evidence []Evidence) []Finding {
@@ -182,8 +185,9 @@ func Carried(evidence []Evidence) []Finding {
 
 // Recheck は、前の指摘のうち新しい版にも残るもの（確かめられなかったものを含む）と、確かめた結果を返す。
 //
-//   - 解消したとみなすのは、根拠があり、いま起きる害の報告と食い違わない答えだけ。報告に無い指摘は解消したとみなさない。
-//   - 同じ問題が found に改めて報告されていれば、残っているとみなして元の指摘にまとめる。どちらの事実も、報告された害も捨てない。
+//   - 解消したとみなすのは、確かめ方のある答えだけ。答えの無い指摘と、確かめていない答えは、解消したとみなさない。
+//   - 同じ問題が found に改めて報告されていれば、解消したという答えがあっても残っているとみなし、元の指摘にまとめる。
+//   - 残る指摘では、前に確かめた害も残っているものとして扱う。レビューが害を減らすには、解消したと答えて、残りを新しい指摘にする。
 //
 // fresh は、まとめたものを除いた新しい指摘。
 func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []Finding, checks []Check, fresh []Finding) {
@@ -194,35 +198,29 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 			c = Check{State: Unknown, Basis: "レビューの報告にありませんでした"}
 		}
 		c.ID, c.Title = f.ID, f.Title
-		switch known := c.State == StateResolved || c.State == StateRemains; {
-		case !known || strings.TrimSpace(c.Basis) == "":
-			if c.State != StateRemains {
-				c.State = Unknown
-			}
-			if strings.TrimSpace(c.Basis) == "" {
-				c.Basis = "レビューの答えに根拠がありませんでした"
-			}
-			c.Touches = union(f.Touches, c.Touches) // 前に確かめた害が無くなったとは言えない
-		case c.State == StateResolved && len(c.Touches) > 0:
-			c.State, c.Basis = StateRemains, "直ったという答えですが、いまの版でも害が起きると報告されています。"+c.Basis
+		by := checkedBy[c.How]
+		switch {
+		case c.State == StateResolved && by == "":
+			c.State, c.Basis = Unknown, strings.TrimSpace("直ったという答えですが、確かめていません。"+c.Basis)
+		case c.State != StateResolved && c.State != StateRemains:
+			c.State = Unknown
+		}
+		if by != "" { // 確かめ方は説明と別に必ず残す。説明が空でも、何を根拠にしたかをたどれる
+			c.Basis = strings.TrimSpace(by + "。" + c.Basis)
 		}
 		fresh = slices.DeleteFunc(fresh, func(x Finding) bool {
 			if FindingKey(x) != FindingKey(f) {
 				return false
 			}
-			if c.State == StateResolved {
-				c.Touches = f.Touches // 食い違う答えでは、前に確かめた害が無くなったとは言えない
-			}
-			c.State, c.Touches = StateRemains, union(c.Touches, x.Touches)
+			c.State, f.Touches = StateRemains, union(f.Touches, x.Touches)
 			c.Basis += fmt.Sprintf("\nこの版でも同じ問題が報告されました（%s）。影響: %s 根拠: %s 受入条件との関係: %s", x.Where, x.Impact, x.Basis, x.Acceptance)
 			return true
 		})
 		checks = append(checks, c)
-		if c.State == StateResolved {
-			continue
+		if c.State != StateResolved {
+			f.State, f.Now = c.State, c.Basis
+			open = append(open, f)
 		}
-		f.State, f.Now, f.Touches = c.State, c.Basis, c.Touches // 一部だけ直ったときは、いま残る害で判断する
-		open = append(open, f)
 	}
 	return open, checks, fresh
 }

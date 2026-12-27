@@ -125,7 +125,7 @@ func recheck(m reviewMaterial) string {
 	var b strings.Builder
 	b.WriteString("前にレビューした版の後の提出です。前の合否は引き継ぎません。次の順に確かめ、開始版からの全体で新しく見つけた問題も報告してください。\n\n")
 	if len(m.carried) > 0 {
-		b.WriteString("1. 下の「前回の指摘」が直ったかを、1 件ずつ確かめて previous に書く。直ったとするには、確かめた根拠が要る。残っているものを findings に繰り返す必要はない。題名が同じでも別の問題なら、発生条件を書き分けて findings に入れる。\n")
+		b.WriteString("1. 下の「前回の指摘」が直ったかを、1 件ずつ確かめて previous に書く。直ったとするには、前と同じ条件で動かすか、コードをたどって確かめ、how に確かめ方、basis に結果を書く。残っているものを findings に繰り返す必要はない。前の害は無くなり別の問題だけが残るなら、resolved にして、残りを findings に入れる。題名が同じでも別の問題なら、発生条件を書き分けて findings に入れる。\n")
 	}
 	if m.since != "" {
 		fmt.Fprintf(&b, "2. 前に調べた版 %s からの差分と、その影響が及ぶところに、別の問題が無いかを見る。\n", short(m.since))

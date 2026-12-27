@@ -248,8 +248,8 @@ func checks(cs ...h) h {
 	return out
 }
 
-func check(id, state string, touches ...string) h {
-	return h{"id": id, "state": state, "basis": id + " を確かめた", "touches": append([]string{}, touches...)}
+func check(id, state string) h {
+	return h{"id": id, "state": state, "how": "ran", "basis": id + " を確かめた"}
 }
 
 // 標準と入れ替えの両方の方法で、レビューは時期を決めず、SV が決めた分だけが戻り、再提出では前の指摘と差分を先に見る。
@@ -297,7 +297,7 @@ func TestReworkLimitHolds(t *testing.T) {
 	t.Parallel()
 	reviews, judges := []h{found(h{}, finding("甲", "loss"))}, [][]h{}
 	for range 4 {
-		reviews = append(reviews, found(checks(check("F1", "remains", "loss"))))
+		reviews = append(reviews, found(checks(check("F1", "remains"))))
 		judges = append(judges, []h{call("F1", "now", "loss")})
 	}
 	a, calls := harness(t, reviews, judges)
@@ -325,21 +325,33 @@ func TestFindingReportedAgainIsTheSame(t *testing.T) {
 	}
 }
 
-// 根拠の無い「直った」と、害が残るのに「直った」という答えでは、判断を挟まずに完了しない。
-func TestUnfoundedResolutionIsJudged(t *testing.T) {
+// 確かめていない「直った」では、判断を挟まずに完了しない。
+func TestUncheckedResolutionIsJudged(t *testing.T) {
 	t.Parallel()
-	bare := check("F1", "resolved")
-	bare["basis"] = ""
-	for name, c := range map[string]h{"根拠なし": bare, "害が残る": check("F1", "resolved", "loss")} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			a, calls := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass", "previous": checks(c)}}, [][]h{{call("F1", "now", "loss")}, {call("F1", "later")}})
-			r := a.do(fix(nil))
-			s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
-			if s.issue(r.IssueID).Status == domain.Done || len(calls("judge")) != 2 {
-				t.Errorf("判断 %d 回 %+v", len(calls("judge")), s.issue(r.IssueID))
-			}
-		})
+	c := check("F1", "resolved")
+	c["how"] = "none"
+	a, calls := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass", "previous": checks(c)}}, [][]h{{call("F1", "now", "loss")}, {call("F1", "later")}})
+	r := a.do(fix(nil))
+	s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
+	if s.issue(r.IssueID).Status == domain.Done || len(calls("judge")) != 2 {
+		t.Errorf("判断 %d 回 %+v", len(calls("judge")), s.issue(r.IssueID))
+	}
+}
+
+// 受入条件を破る指摘を直し、軽い指摘が残る再レビュー。確かめ方だけを答え、説明の文章が空でも、直ったものを SV に聞き直さずに完了する。
+func TestBriefResolutionCompletes(t *testing.T) {
+	t.Parallel()
+	one, two := check("F1", "resolved"), check("F2", "resolved")
+	one["basis"], two["basis"] = "", ""
+	a, calls := harness(t, []h{found(h{}, finding("甲", "acceptance"), finding("乙")), found(checks(one, two), finding("乙"))},
+		[][]h{{call("F1", "now", "acceptance"), call("F2", "later")}, {call("F2", "later")}})
+	s := a.done(a.do(fix(nil)).IssueID)
+	d := a.detail(s.Runs[0].ID)
+	if c := of(d, "review")[1].Checks; c[0].State != domain.StateResolved || !strings.Contains(c[0].Basis, "動かして確かめました") || c[1].State != domain.StateRemains {
+		t.Errorf("再確認 = %+v", c)
+	}
+	if len(calls("judge")) != 2 || len(calls("develop")) != 2 || len(s.kept()) != 1 {
+		t.Errorf("判断 %d 回 開発 %d 回 候補 %+v", len(calls("judge")), len(calls("develop")), s.kept())
 	}
 }
 

@@ -229,9 +229,9 @@ func report(t task, out m, bad bool) m {
 	}
 	previous, findings := m{}, []m{}
 	for _, f := range t.Previous {
-		p := m{"state": "resolved", "basis": "提出版で起きないことを確かめた", "touches": []string{}}
-		if x, ok := now[f.Title]; ok {
-			p["state"], p["basis"], p["touches"] = "remains", "提出版にも残っている", x["touches"]
+		p := m{"state": "resolved", "how": "read", "basis": "提出版で起きないことを確かめた"}
+		if _, ok := now[f.Title]; ok {
+			p["state"], p["basis"] = "remains", "提出版にも残っている"
 			delete(now, f.Title)
 		}
 		previous[f.ID] = p

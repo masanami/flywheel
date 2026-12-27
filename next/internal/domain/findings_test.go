@@ -79,8 +79,8 @@ func TestCarriedFindings(t *testing.T) {
 	if len(was) != 3 || was[0].ID != "F1" || was[0].Was != ActNow || was[1].Was != ActLater {
 		t.Fatalf("残り = %+v", was)
 	}
-	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "一部は直った"}, "F2": {State: StateResolved, Basis: "直った"}, "F7": {State: StateResolved}}, []Finding{{Title: "e"}})
-	if len(fresh) != 1 || len(checks) != 3 || len(open) != 2 || open[0].State != StateRemains || len(open[0].Touches) != 0 || open[1].ID != "F4" || open[1].State != Unknown {
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "一部は直った"}, "F2": {State: StateResolved, How: "ran", Basis: "直った"}, "F7": {State: StateResolved}}, []Finding{{Title: "e"}})
+	if len(fresh) != 1 || len(checks) != 3 || len(open) != 2 || open[0].State != StateRemains || len(open[0].Touches) != 1 || open[1].ID != "F4" || open[1].State != Unknown {
 		t.Errorf("確認 = %+v %+v", open, checks)
 	}
 	log = append(log, Evidence{Kind: EvidenceReview, Checks: checks, Findings: append(open, Number(log, fresh)...)})
@@ -92,7 +92,7 @@ func TestCarriedFindings(t *testing.T) {
 // 残った問題が新しい指摘として報告されても、元の指摘のまま数える。直ったという答えと食い違えば、残っているとみなす。
 func TestReportedAgain(t *testing.T) {
 	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Was: ActNow}, {ID: "F2", Title: "乙", Where: "a.py:9", Was: ActLater}}
-	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateResolved, Basis: "直った"}, "F2": {State: StateResolved, Basis: "直った"}},
+	open, checks, fresh := Recheck(was, map[string]Check{"F1": {State: StateResolved, How: "read", Basis: "直った"}, "F2": {State: StateResolved, How: "read", Basis: "直った"}},
 		[]Finding{{Title: "丙", Where: "a.py:1"}, {Title: "甲", Where: "a.py:4", Basis: "再現した", Touches: []string{TouchLoss}}})
 	if len(open) != 1 || open[0].ID != "F1" || open[0].Was != ActNow || open[0].State != StateRemains || len(open[0].Touches) != 1 || checks[0].State != StateRemains || checks[1].State != StateResolved {
 		t.Errorf("残り = %+v %+v", open, checks)
@@ -105,20 +105,17 @@ func TestReportedAgain(t *testing.T) {
 // 再報告をまとめても、どちらかが報告した害と事実を失わない。条件が違えば、題名が同じでも別の指摘のまま判断する。
 func TestMergingKeepsHarm(t *testing.T) {
 	was := []Finding{{ID: "F1", Title: "甲", Where: "a.py:1", Condition: "空の入力", Impact: "元の影響", Touches: []string{TouchLoss, TouchSecret}, Was: ActNow}}
-	same := Finding{Title: "甲", Where: "a.py:4", Condition: "空の 入力", Impact: "別の書き方の影響", Basis: "見た"}
-	for name, c := range map[string]struct {
-		got  Check
-		want []string
-	}{
-		"害が残る":   {Check{State: StateRemains, Basis: "消えた", Touches: []string{TouchLoss}}, []string{TouchLoss}},
-		"直ったと矛盾": {Check{State: StateResolved, Basis: "直った"}, []string{TouchLoss, TouchSecret}},
-		"不明":     {Check{State: Unknown, Basis: "動かせない"}, []string{TouchLoss, TouchSecret}},
+	same := Finding{Title: "甲", Where: "a.py:4", Condition: "空の 入力", Impact: "別の書き方の影響", Basis: "見た", Touches: []string{TouchAcceptance}}
+	for name, got := range map[string]Check{
+		"残る":     {State: StateRemains, How: "ran", Basis: "消えた"},
+		"直ったと矛盾": {State: StateResolved, How: "ran", Basis: "直った"},
+		"不明":     {State: Unknown, How: "none", Basis: "動かせない"},
 	} {
-		open, _, fresh := Recheck(was, map[string]Check{"F1": c.got}, []Finding{same})
-		if len(fresh) != 0 || len(open) != 1 || open[0].State != StateRemains || !slices.Equal(open[0].Touches, c.want) {
+		open, _, fresh := Recheck(was, map[string]Check{"F1": got}, []Finding{same})
+		if len(fresh) != 0 || len(open) != 1 || open[0].State != StateRemains || !slices.Equal(open[0].Touches, []string{TouchLoss, TouchSecret, TouchAcceptance}) {
 			t.Fatalf("%s: %+v %+v", name, open, fresh)
 		}
-		if f := open[0]; f.Impact != "元の影響" || !strings.Contains(f.Now, c.got.Basis) || !strings.Contains(f.Now, "別の書き方の影響") {
+		if f := open[0]; f.Impact != "元の影響" || !strings.Contains(f.Now, got.Basis) || !strings.Contains(f.Now, "別の書き方の影響") {
 			t.Errorf("%s: 事実を失った %+v", name, f)
 		}
 		if _, verdict := Judge(open, []Call{{ID: "F1", Action: ActLater}}); verdict == Pass {
@@ -130,27 +127,28 @@ func TestMergingKeepsHarm(t *testing.T) {
 	}
 	other := same
 	other.Condition = "同時に保存する"
-	open, _, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "消えた", Touches: []string{TouchLoss}}}, []Finding{other})
-	if len(fresh) != 1 || len(open) != 1 || !slices.Equal(open[0].Touches, []string{TouchLoss}) {
+	open, _, fresh := Recheck(was, map[string]Check{"F1": {State: StateRemains, Basis: "消えた"}}, []Finding{other})
+	if len(fresh) != 1 || len(open) != 1 || len(open[0].Touches) != 2 {
 		t.Errorf("別の問題をまとめた: %+v %+v", open, fresh)
 	}
 }
 
-// 直ったという答えは、根拠があり、害の報告と食い違わないときだけ受け入れる。
-func TestResolvedNeedsBasis(t *testing.T) {
+// 直ったという答えは、確かめ方があるときだけ受け入れる。残るものでは、前に確かめた害を減らさない。
+func TestResolvedNeedsCheck(t *testing.T) {
 	was := []Finding{{ID: "F1", Title: "甲", Touches: []string{TouchLoss}, Was: ActNow}}
 	for name, c := range map[string]struct {
 		got   Check
 		state string
 	}{
-		"根拠なし":    {Check{State: StateResolved, Basis: " \n"}, Unknown},
-		"害が残る":    {Check{State: StateResolved, Basis: "直った", Touches: []string{TouchLoss}}, StateRemains},
-		"根拠も無く残る": {Check{State: StateRemains}, StateRemains},
-		"知らない答え":  {Check{State: "ok", Basis: "直った"}, Unknown},
-		"直った":     {Check{State: StateResolved, Basis: "直った"}, StateResolved},
+		"確かめていない":    {Check{State: StateResolved, How: "none", Basis: "直ったはず"}, Unknown},
+		"確かめ方が無い":    {Check{State: StateResolved, Basis: "直った"}, Unknown},
+		"残る":         {Check{State: StateRemains, How: "ran"}, StateRemains},
+		"知らない答え":     {Check{State: "ok", How: "ran", Basis: "直った"}, Unknown},
+		"直った":        {Check{State: StateResolved, How: "ran", Basis: "起きない"}, StateResolved},
+		"説明は無いが確かめた": {Check{State: StateResolved, How: "read"}, StateResolved},
 	} {
 		open, checks, _ := Recheck(was, map[string]Check{"F1": c.got}, nil)
-		if checks[0].State != c.state || (len(open) == 0) != (c.state == StateResolved) {
+		if checks[0].State != c.state || checks[0].Basis == "" || (len(open) == 0) != (c.state == StateResolved) {
 			t.Errorf("%s: %+v %+v", name, open, checks)
 		} else if len(open) > 0 && (!slices.Contains(open[0].Touches, TouchLoss) || open[0].Now == "") {
 			t.Errorf("%s: 害か理由を失った %+v", name, open[0])
