@@ -133,6 +133,13 @@ type Evidence struct {
 	Revision string `json:"revision"`
 	Summary  string `json:"summary"`
 	Current  bool   `json:"current"` // いまの提出版についての証拠か
+
+	Probes []ProbeShort `json:"probes,omitempty"` // 選んだか、動かした追加検証
+}
+
+type ProbeShort struct {
+	Kind string `json:"kind"`
+	Aim  string `json:"aim"`
 }
 
 type Home struct {
@@ -208,6 +215,7 @@ func Build(r Records) State {
 		}
 	}
 	for i, d := range s.Decisions {
+		s.Decisions[i].Why = domain.OwnWhy(d)
 		if d.Status != domain.Open || d.Role != domain.RoleDevelop {
 			continue
 		}
@@ -225,7 +233,7 @@ func Build(r Records) State {
 
 func BuildRun(x domain.Run, attempts []domain.Attempt, evidence []domain.Evidence) Run {
 	v := Run{Run: x, Active: []string{}, Evidence: []Evidence{}}
-	v.Feedback, v.SuiteNote = "", ""
+	v.Feedback, v.SuiteNote, v.KitNote = "", "", ""
 	for _, a := range attempts {
 		v.Usage.add(a)
 		if a.Status == domain.AttemptLive {
@@ -233,11 +241,29 @@ func BuildRun(x domain.Run, attempts []domain.Attempt, evidence []domain.Evidenc
 		}
 		v.Mock = v.Mock || a.Harness == "demo"
 	}
+	v.Wait, v.Waits = domain.OwnWait(x.Wait), waits(x, attempts)
 	for _, e := range evidence {
 		c := domain.Find(evidence, x, e.Kind)
-		v.Evidence = append(v.Evidence, Evidence{Kind: e.Kind, Verdict: e.Verdict, Revision: e.Revision, Summary: e.Summary, Current: c != nil && c.ID == e.ID})
+		if pick := domain.Find(evidence, x, domain.EvidencePick); e.Kind == domain.EvidenceProbe && pick != nil && len(e.Probes) > 0 { // 1 つの版に、選んだ数だけ結果がある
+			c = domain.ProbeResult(evidence, x, *pick, e.Probes[0].ID)
+		}
+		s := Evidence{Kind: e.Kind, Verdict: e.Verdict, Revision: e.Revision, Summary: e.Summary, Current: c != nil && c.ID == e.ID}
+		for _, p := range e.Probes {
+			s.Probes = append(s.Probes, ProbeShort{Kind: p.Kind, Aim: p.Aim})
+		}
+		v.Evidence = append(v.Evidence, s)
 	}
 	return v
+}
+
+// waits は、いまも当てはまる待つ理由。動き始めた担当の古い理由と、照合が済んだ処理の理由は残さない。
+func waits(x domain.Run, attempts []domain.Attempt) []domain.Wait {
+	return slices.DeleteFunc(slices.Clone(x.Waiting()), func(w domain.Wait) bool {
+		live := slices.ContainsFunc(attempts, func(a domain.Attempt) bool {
+			return a.Status == domain.AttemptLive && a.Role == w.Role && (a.Unsure || w.Kind != domain.WaitUnsure)
+		})
+		return w.Role != "" && live != (w.Kind == domain.WaitUnsure)
+	})
 }
 
 func home(r Records, runs []Run) Home {

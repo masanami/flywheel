@@ -1,0 +1,241 @@
+codex-cli 0.179.0（モデル名の指定 gpt-6.2-sol、応答は模擬）
+場面 3-failure: 失敗。T1 は 2 回目の要求を HTTP 400 で断る。T3 は途中の文章の後に切断し、つなぎ直しで最後の文章を返す。T4 は 2 つの文章の後に切断し、つなぎ直しで同じ 2 つを返す。T5 は response.failed、T6 は response.incomplete（どちらも使用量付き）。T7 は 2 回目の要求がずっと HTTP 500。T8 は 2 つの文章の後に切断し、つなぎ直しでは途中の文章だけを返して終える。T2 と T9 はふつうに終える
+実行: 20 回、違う並び 1 通り
+
+調べたこと（起きた発言と回数）
+- 完了の後に、その発言の使用量が届いた: この条件では観測しなかった
+- 模擬モデルが送った使用量の一部が、その発言の累計に入らなかった: T5（20/20 回）
+- 前の発言で累計に入らなかった分が、この発言の累計に現れた: この条件では観測しなかった
+- 製品が、その発言で送られた量より多い使用量を伝えた: この条件では観測しなかった
+- 完了した文章が、もう一度届いた（同じ項目）: T4（20/20 回）、T8（20/20 回）
+- 途中の文章が、別の文章の後にもう一度届いた（同じ項目か、同じ本文）: T4（20/20 回）、T8（20/20 回）
+- 同じプロセスで、別の質問が前と同じ要求の番号を使った: この条件では観測しなかった
+- 起動し直した後の質問が、前のプロセスと同じ要求の番号を使った: この条件では観測しなかった
+
+==== 並び 1（合間に待つ 10 回、すぐ送る 10 回。最初の 1 回を写す）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/start 番号2
+← remoteControl/status/changed
+← 返事 番号2
+＝ 会話が開いた
+← thread/started
+→ turn/start 番号3
+← 返事 T1 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T1 inProgress
+← item/started T1 userMessage i1
+← item/completed T1 userMessage i1
+← item/started T1 agentMessage i2
+← item/agentMessage/delta T1 i2 "T1途中"
+← item/completed T1 agentMessage i2 "T1途中"
+← item/started T1 commandExecution i3
+← item/completed T1 commandExecution i3
+← thread/tokenUsage/updated T1 累計=110
+← account/rateLimits/updated
+← thread/status/changed systemError
+← error T1 willRetry=false "{\"error\":{\"message\":\"模擬の拒否\",\"type\":\"invalid_request_error\"}}\n"
+← thread/readState/changed
+← turn/completed T1 failed "{\"error\":{\"message\":\"模擬の拒否\",\"type\":\"invalid_request_error\"}}\n"
+＝ 応答の終わり T1 使用量=110 失敗 "T1途中"
+→ turn/start 番号4
+← 返事 T2 番号4
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T2 inProgress
+← item/started T2 userMessage i4
+← item/completed T2 userMessage i4
+← item/started T2 agentMessage i5
+← item/agentMessage/delta T2 i5 "T2最後"
+← item/completed T2 agentMessage i5 "T2最後"
+← thread/tokenUsage/updated T2 累計=440
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T2 completed items:agentMessage T2最後
+＝ 応答の終わり T2 使用量=330 "T2最後"
+→ turn/start 番号5
+← 返事 T3 番号5
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T3 inProgress
+← item/started T3 userMessage i6
+← item/completed T3 userMessage i6
+← item/started T3 agentMessage i7
+← item/agentMessage/delta T3 i7 "T3途中"
+← item/completed T3 agentMessage i7 "T3途中"
+← thread/tokenUsage/updated T3 累計=440
+← account/rateLimits/updated
+← error T3 willRetry=true "Reconnecting... 1/2"
+← item/started T3 agentMessage i8
+← item/agentMessage/delta T3 i8 "T3最後"
+← item/completed T3 agentMessage i8 "T3最後"
+← thread/tokenUsage/updated T3 累計=990
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T3 completed items:agentMessage T3最後
+＝ 応答の終わり T3 使用量=550 "T3最後"
+→ turn/start 番号6
+← 返事 T4 番号6
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T4 inProgress
+← item/started T4 userMessage i9
+← item/completed T4 userMessage i9
+← item/started T4 agentMessage i10
+← item/agentMessage/delta T4 i10 "T4途中"
+← item/completed T4 agentMessage i10 "T4途中"
+← item/started T4 agentMessage i11
+← item/agentMessage/delta T4 i11 "T4最後"
+← item/completed T4 agentMessage i11 "T4最後"
+← thread/tokenUsage/updated T4 累計=990
+← account/rateLimits/updated
+← error T4 willRetry=true "Reconnecting... 1/2"
+← item/started T4 agentMessage i10
+← item/agentMessage/delta T4 i10 "T4途中"
+← item/completed T4 agentMessage i10 "T4途中"
+← item/started T4 agentMessage i11
+← item/agentMessage/delta T4 i11 "T4最後"
+← item/completed T4 agentMessage i11 "T4最後"
+← thread/tokenUsage/updated T4 累計=1760
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T4 completed items:agentMessage T4最後
+＝ 応答の終わり T4 使用量=770 "T4最後"
+→ turn/start 番号7
+← 返事 T5 番号7
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T5 inProgress
+← item/started T5 userMessage i12
+← item/completed T5 userMessage i12
+← item/started T5 agentMessage i13
+← item/agentMessage/delta T5 i13 "T5途中"
+← item/completed T5 agentMessage i13 "T5途中"
+← item/started T5 commandExecution i14
+← item/completed T5 commandExecution i14
+← thread/tokenUsage/updated T5 累計=2640
+← account/rateLimits/updated
+← item/started T5 agentMessage i15
+← item/agentMessage/delta T5 i15 "T5未完"
+← item/completed T5 agentMessage i15 "T5未完"
+← thread/tokenUsage/updated T5 累計=2640
+← account/rateLimits/updated
+← thread/status/changed systemError
+← error T5 willRetry=false "模擬の失敗"
+← thread/readState/changed
+← turn/completed T5 failed "模擬の失敗"
+＝ 応答の終わり T5 使用量=880 失敗 "T5未完"
+→ turn/start 番号8
+← 返事 T6 番号8
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T6 inProgress
+← item/started T6 userMessage i16
+← item/completed T6 userMessage i16
+← item/started T6 agentMessage i17
+← item/agentMessage/delta T6 i17 "T6途中"
+← item/completed T6 agentMessage i17 "T6途中"
+← item/started T6 commandExecution i18
+← item/completed T6 commandExecution i18
+← thread/tokenUsage/updated T6 累計=3740
+← account/rateLimits/updated
+← item/started T6 agentMessage i19
+← item/agentMessage/delta T6 i19 "T6未完"
+← item/completed T6 agentMessage i19 "T6未完"
+← thread/tokenUsage/updated T6 累計=4950
+← account/rateLimits/updated
+← thread/status/changed systemError
+← error T6 willRetry=false "Incomplete response returned, reason: max_output_tokens"
+← thread/readState/changed
+← turn/completed T6 failed "Incomplete response returned, reason: max_output_tokens"
+＝ 応答の終わり T6 使用量=2310 失敗 "T6未完"
+→ turn/start 番号9
+← 返事 T7 番号9
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T7 inProgress
+← item/started T7 userMessage i20
+← item/completed T7 userMessage i20
+← item/started T7 agentMessage i21
+← item/agentMessage/delta T7 i21 "T7途中"
+← item/completed T7 agentMessage i21 "T7途中"
+← item/started T7 commandExecution i22
+← item/completed T7 commandExecution i22
+← thread/tokenUsage/updated T7 累計=6270
+← account/rateLimits/updated
+← error T7 willRetry=true "Reconnecting... 1/2"
+← error T7 willRetry=true "Reconnecting... 2/2"
+← thread/status/changed systemError
+← error T7 willRetry=false "We’re currently experiencing high demand, which may cause temporary errors."
+← thread/readState/changed
+← turn/completed T7 failed "We’re currently experiencing high demand, which may cause temporary errors."
+＝ 応答の終わり T7 使用量=1320 失敗 "T7途中"
+→ turn/start 番号10
+← 返事 T8 番号10
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T8 inProgress
+← item/started T8 userMessage i23
+← item/completed T8 userMessage i23
+← item/started T8 agentMessage i24
+← item/agentMessage/delta T8 i24 "T8途中"
+← item/completed T8 agentMessage i24 "T8途中"
+← item/started T8 agentMessage i25
+← item/agentMessage/delta T8 i25 "T8最後"
+← item/completed T8 agentMessage i25 "T8最後"
+← thread/tokenUsage/updated T8 累計=6270
+← account/rateLimits/updated
+← error T8 willRetry=true "Reconnecting... 1/2"
+← item/started T8 agentMessage i24
+← item/agentMessage/delta T8 i24 "T8途中"
+← item/completed T8 agentMessage i24 "T8途中"
+← thread/tokenUsage/updated T8 累計=8470
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T8 completed items:agentMessage T8途中
+＝ 応答の終わり T8 使用量=2200 "T8途中"
+→ turn/start 番号11
+← 返事 T9 番号11
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T9 inProgress
+← item/started T9 userMessage i26
+← item/completed T9 userMessage i26
+← item/started T9 agentMessage i27
+← item/agentMessage/delta T9 i27 "T9最後"
+← item/completed T9 agentMessage i27 "T9最後"
+← thread/tokenUsage/updated T9 累計=10780
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T9 completed items:agentMessage T9最後
+＝ 応答の終わり T9 使用量=2310 "T9最後"
+
+模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容
+要求 1: なし
+要求 2: 文章 "T1途中"、道具の返事 Process exited with code 71
+要求 3: なし
+要求 4: なし
+要求 5: 文章 "T3途中"
+要求 6: なし
+要求 7: 文章 "T4途中"、文章 "T4最後"
+要求 8: なし
+要求 9: 文章 "T5途中"、道具の返事 Process exited with code 71
+要求 10: なし
+要求 11: 文章 "T6途中"、道具の返事 Process exited with code 71
+要求 12: なし
+要求 13: 文章 "T7途中"、道具の返事 Process exited with code 71
+要求 14: 文章 "T7途中"、道具の返事 Process exited with code 71
+要求 15: 文章 "T7途中"、道具の返事 Process exited with code 71
+要求 16: 文章 "T7途中"、道具の返事 Process exited with code 71
+要求 17: 文章 "T7途中"、道具の返事 Process exited with code 71
+要求 18: 文章 "T7途中"、道具の返事 Process exited with code 71
+要求 19: なし
+要求 20: 文章 "T8途中"、文章 "T8最後"
+要求 21: なし

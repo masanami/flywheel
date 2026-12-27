@@ -109,7 +109,7 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 		return e.pinAdvise(ctx, v)
 	}
 	if v.ask() != nil {
-		return e.waiting(v, "", "あなたの判断を待っています", 0)
+		return e.waiting(v, "", domain.Wait{Kind: domain.WaitDecision, Text: "あなたの判断を待っています"})
 	}
 	dir := e.path("work", v.run.ID, "repo")
 	refs := e.refDirs(v.run.Refs)
@@ -139,7 +139,7 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 	}
 	m, err := method.Load(e.path("methods"), name)
 	if err != nil {
-		return e.waiting(v, "", err.Error(), 0)
+		return e.waiting(v, "", domain.Wait{Kind: domain.WaitSetup, Text: err.Error()})
 	}
 	if v.run.RetryAt > time.Now().UnixMilli() {
 		return nil
@@ -150,7 +150,7 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 		refs, err = e.pinRefs(ctx, v.settings)
 	}
 	if err != nil {
-		return e.waiting(v, "", "読む版を用意できません。時間を置いてやり直します: "+firstLine(err.Error()), time.Now().Add(15*time.Second).UnixMilli())
+		return e.waiting(v, "", domain.Wait{Kind: domain.WaitRetry, Text: "読む版を用意できません。時間を置いてやり直します: " + firstLine(err.Error()), RetryAt: time.Now().Add(15 * time.Second).UnixMilli()})
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
@@ -478,7 +478,7 @@ func (e *Engine) material(v *view) (material, error) {
 				return err
 			}
 			var b strings.Builder
-			fmt.Fprintf(&b, "%s（%s）\n理由: %s\n推奨の根拠: %s\n別の案が優れる条件: %s\n影響: %s\n", d.Question, statusName(d.Status), d.Why, d.Reason, d.Alternative, d.Impact)
+			fmt.Fprintf(&b, "%s（%s）\n理由: %s\n推奨の根拠: %s\n別の案が優れる条件: %s\n影響: %s\n", d.Question, statusName(d.Status), domain.OwnWhy(*d), d.Reason, d.Alternative, d.Impact)
 			for _, o := range d.Options {
 				fmt.Fprintf(&b, "- %s: %s\n", o.Label, o.Effect)
 			}
@@ -547,7 +547,7 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		}
 		fmt.Fprintf(b, "  - 結果: %s（差し戻し %d 回、方法 %s）\n", orNone(run.Summary), run.Rework, run.MethodVersion)
 		for _, u := range run.Unconfirmed {
-			fmt.Fprintf(b, "  - 未確認: %s\n", u)
+			fmt.Fprintf(b, "  - 未確認: %s\n", clip(u, 2000))
 		}
 		for _, c := range run.Choices {
 			fmt.Fprintf(b, "  - 担当の判断: %s（理由: %s）\n", c.What, c.Why)
@@ -558,6 +558,9 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		}
 		for _, x := range evidence {
 			fmt.Fprintf(b, "  - 証拠 %s（版 %s）: %s %s\n", x.Kind, short(x.Revision), x.Verdict, firstLine(x.Summary))
+			for _, p := range x.Probes {
+				fmt.Fprintf(b, "    - %s「%s」: 通常想定する条件 %s／耐性試験の仮定 %s／未確認の範囲 %s\n", domain.ProbeName(p.Kind), p.Aim, clip(p.Normal, 300), clip(orNone(p.Assumed), 300), clip(p.Uncovered, 300))
+			}
 			for _, c := range x.Calls {
 				fmt.Fprintf(b, "    - 指摘「%s」: %s（%s）\n", c.Title, actionName(c.Outcome), clip(c.Reason, 600))
 			}

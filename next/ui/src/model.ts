@@ -49,6 +49,7 @@ export type Issue = {
   runId?: string;
   revision: string;
   wait: string;
+  waitKind?: string; // setup なら、設定を直すまで着手できない
   merged: boolean;
   accepted?: Acceptance;
 };
@@ -59,7 +60,20 @@ export type UsageT = {
   costUnknown: number;
   calls: number;
 };
-export type EvidenceShort = { kind: string; verdict: string; revision: string; summary: string; current: boolean };
+// 必須の検証に加えて、SV が選んだ検証。
+export type Probe = {
+  id: string;
+  kind: string;
+  aim: string;
+  why: string;
+  normal: string;
+  assumed: string;
+  uncovered: string;
+  impact: string;
+  minutes: number;
+  command: string[] | null;
+};
+export type EvidenceShort = { kind: string; verdict: string; revision: string; summary: string; current: boolean; probes?: { kind: string; aim: string }[] };
 export type Run = {
   id: string;
   kind: string;
@@ -82,6 +96,7 @@ export type Run = {
   choices: { what: string; why: string; alternative: string }[] | null;
   unconfirmed: string[] | null;
   wait: string;
+  waits?: { role?: string; kind: string; on?: string; text: string; retryAt?: number }[]; // 並行する担当ごとの待つ理由
   reason: string;
   startedAt: number;
   endedAt?: number;
@@ -95,6 +110,7 @@ export type Decision = {
   kind: string;
   requestId: string;
   issueId: string;
+  runId?: string;
   question: string;
   why: string;
   recommend: string;
@@ -105,7 +121,7 @@ export type Decision = {
   proposal?: { title: string; body: string; acceptance: string; size: string; why: string };
   paths?: string[];
   revision: string;
-  findingKey?: string; // レビューの指摘から残した後続候補
+  findingKey?: string; // レビューか追加検証の指摘から残した後続候補
   adopted?: string; // 採用して作った課題
   status: string; // open|answered|cancelled|kept（後続候補。答えなくても何も待たせない）
   answer: string;
@@ -147,6 +163,8 @@ export type Conversation = {
   alive: boolean;
   lost: string;
   wait: string;
+  waitKind?: string;
+  waitOn?: string;
   ask: Ask | null;
 };
 export type Draft = { title: string; body: string };
@@ -230,8 +248,9 @@ export type State = {
   improve: MethodStats[];
   seq: number;
   workspace: { name: string; demo: boolean; repo: string; dir: string; confined: boolean };
-  slots: { name: string; limit: number; holders: unknown[] | null }[];
-  limits: { harness: string; reason: string; until: string }[];
+  slots: { name: string; limit: number; holders: { by?: string; runId?: string; role?: string }[] | null }[]; // by は self|other|unknown
+  limits: { harness: string; until: string; until_estimated?: boolean }[];
+  unknown?: string[]; // 読めなかったもの: slots|limits
 };
 export type Agent = { harness: string; model: string; effort: string; minutes: number };
 export type Method = {
@@ -244,6 +263,7 @@ export type Method = {
   review: Agent;
   advise: Agent;
   rework: number;
+  verify?: string; // sv なら、追加検証を SV が選ぶ
   prompts: Record<string, string>;
 };
 export type Setup = {
@@ -263,6 +283,7 @@ export type Finding = {
   basis?: string;
   acceptance?: string;
   touches?: string[];
+  supposed?: string[]; // touches のうち、想定しただけで、起きると確かめていない害
   state?: string;
   now?: string;
   severity?: string; // severity と detail は、レビュー担当が重大判定をしていた頃の記録にだけある
@@ -294,6 +315,7 @@ export type RunDetail = {
     verdict: string;
     summary: string;
     detail: string;
+    probes?: Probe[]; // 選んだ追加検証か、動かした 1 件
     findings?: Finding[]; // この版に残る指摘
     checks?: { id: string; title?: string; state: string; basis: string }[]; // 前の版の指摘を確かめた結果
     calls?: { id: string; title: string; reason: string; remaining?: string; by: string; outcome: string; why?: string }[]; // 指摘への対応の判断
@@ -309,7 +331,8 @@ export type RunDetail = {
 export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
-export type Ctx = { s: State; send: Send; busy: boolean; consult: (t: Target) => void };
+export type Consult = (t: Target, conversation?: string) => void; // conversation があれば、話題の最後の会話ではなく、その会話を開く
+export type Ctx = { s: State; send: Send; busy: boolean; consult: Consult };
 
 export class Denied extends Error {}
 

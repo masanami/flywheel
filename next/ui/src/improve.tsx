@@ -50,12 +50,13 @@ const roles = [
   ["advise", "整理・相談"],
 ] as const;
 
-function MethodForm({ m, setup, send, busy, close }: { m: Method; setup: Setup; close: () => void } & Pick<Ctx, "send" | "busy">) {
+export function MethodForm({ m, setup, send, busy, close }: { m: Method; setup: Setup; close: () => void } & Pick<Ctx, "send" | "busy">) {
   const [v, set] = useState({ develop: m.develop, accept: m.accept, review: m.review, advise: m.advise });
+  const [verify, setVerify] = useState(m.verify || "");
   const edit = (k: keyof typeof v, a: Partial<Agent>) => set({ ...v, [k]: { ...v[k], ...a } });
   return (
     <Dialog title={`${m.title} の担当を変更`} close={close}>
-      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await send({ action: "method", id: m.name, ...v })) close(); }}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await send({ action: "method", id: m.name, ...v, verify })) close(); }}>
         {roles.map(([k, n]) => (
           <fieldset key={k}>
             <legend>{n}</legend>
@@ -75,6 +76,11 @@ function MethodForm({ m, setup, send, busy, close }: { m: Method; setup: Setup; 
             </div>
           </fieldset>
         ))}
+        <label className="check">
+          <input type="checkbox" checked={verify === "sv"} onChange={(e) => setVerify(e.target.checked ? "sv" : "")} />
+          性質テストやモデル検査を加えるかを、課題ごとに SV が選ぶ
+        </label>
+        <p className="sub">受入テストと独立レビューは、どちらでも必ず行います。選択のための AI の使用量が課題ごとに加わります。</p>
         <p className="sub">保存すると新しい版になります。進行中の実行は、始めたときの版のまま続きます。レビューには開発と違うモデルが必要です。</p>
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>
@@ -149,6 +155,7 @@ export function ImprovePage({ s, send, busy, consult, setup }: Ctx & { setup: Se
                       </div>
                     ))}
                   </dl>
+                  <p className="sub">追加の検証: {m.verify === "sv" ? "課題ごとに SV が選ぶ" : "使わない"}</p>
                   <code>{m.version}</code>
                   <button type="button" className="link" onClick={() => setEdit(m)}>
                     <Icon name="edit" size={15} />

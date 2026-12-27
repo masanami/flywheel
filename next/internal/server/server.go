@@ -12,10 +12,12 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/masanami/flywheel/next/internal/domain"
@@ -149,10 +151,45 @@ type chatBody struct {
 
 type stateBody struct {
 	view.State
-	Chats     []chatBody           `json:"conversations"`
-	Workspace workspaceInfo        `json:"workspace"`
-	Slots     []resource.SlotState `json:"slots"`
-	Limits    []resource.Limit     `json:"limits"`
+	Chats     []chatBody       `json:"conversations"`
+	Workspace workspaceInfo    `json:"workspace"`
+	Slots     []slotBody       `json:"slots"`
+	Limits    []resource.Limit `json:"limits"`
+	Unknown   []string         `json:"unknown"` // 読めなかったもの: slots|limits。空いている、制限が無い、とは言えない
+}
+
+// slotBody は枠の使用状況。枠は PC 全体で共有するが、別のワークスペースの名前や仕事は渡さない。
+type slotBody struct {
+	Name    string    `json:"name"`
+	Limit   int       `json:"limit"`
+	Holders []useBody `json:"holders"`
+}
+
+type useBody struct {
+	By    string `json:"by"` // self|other|unknown
+	RunID string `json:"runId,omitempty"`
+	Role  string `json:"role,omitempty"`
+}
+
+// slotUse は、記した値が一致する使用だけを自分のものとする。値を記さない前の版が取った枠は、
+// 名前の同じワークスペースが並ぶことがあるので、自分のものとは言い切らない。
+func slotUse(all []resource.SlotState, owner, name string) []slotBody {
+	out := []slotBody{}
+	for _, s := range all {
+		b := slotBody{Name: s.Name, Limit: s.Limit, Holders: []useBody{}}
+		for _, h := range s.Holders {
+			u := useBody{By: "other"}
+			switch {
+			case h.Owner == owner:
+				u = useBody{By: "self", RunID: h.Run, Role: h.Role}
+			case h.Owner == "" && (h.Holder == "" || strings.HasPrefix(h.Holder, name+" ")):
+				u.By = "unknown"
+			}
+			b.Holders = append(b.Holders, u)
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -161,12 +198,13 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		s.error(w, err)
 		return
 	}
+	unknown := []string{}
 	slots, err := s.Engine.Machine.Slots()
-	if err != nil {
-		s.error(w, err)
-		return
+	if err != nil { // 枠を読めなくても、仕事と判断は見られるようにする
+		s.Log.Error("枠の使用状況を読めません", "err", err)
+		unknown = append(unknown, "slots")
 	}
-	body := stateBody{State: view.Build(*rec), Slots: slots, Limits: []resource.Limit{}, Workspace: workspaceInfo{
+	body := stateBody{State: view.Build(*rec), Slots: slotUse(slots, s.Engine.Owner(), filepath.Base(s.Engine.Dir)), Limits: []resource.Limit{}, Workspace: workspaceInfo{
 		Name: filepath.Base(s.Engine.Repo.Source), Demo: s.Engine.Demo, Repo: s.Engine.Repo.Source, Dir: s.Engine.Dir, Confined: isolate.CanConfine()}}
 	body.Chats = []chatBody{}
 	for _, c := range body.State.Chats {
@@ -182,11 +220,17 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 		body.Chats = append(body.Chats, b)
 	}
-	for name := range s.Engine.Harness {
-		if l, err := s.Engine.Machine.Blocked(name); err == nil && l != nil {
+	for _, name := range slices.Sorted(maps.Keys(s.Engine.Harness)) {
+		l, err := s.Engine.Machine.Blocked(name)
+		if err != nil {
+			s.Log.Error("利用制限を読めません", "harness", name, "err", err)
+			unknown = append(unknown, "limits")
+		} else if l != nil {
+			l.Reason = "" // 別のワークスペースの処理の出力が入ることがある
 			body.Limits = append(body.Limits, *l)
 		}
 	}
+	body.Unknown = slices.Compact(unknown)
 	b, err := json.Marshal(body)
 	if err != nil {
 		s.error(w, err)
@@ -375,6 +419,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		Accept  *domain.Agent  `json:"accept"`
 		Review  *domain.Agent  `json:"review"`
 		Advise  *domain.Agent  `json:"advise"`
+		Verify  *string        `json:"verify"`
 		Slots   map[string]int `json:"slots"`
 
 		Answers map[string]string `json:"answers"`
@@ -388,7 +433,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	case "candidate":
 		out, err = s.Engine.Candidate(r.Context(), a.Retry)
 	case "method":
-		out, err = s.saveMethod(a.ID, a.Develop, a.Accept, a.Review, a.Advise)
+		out, err = s.saveMethod(a.ID, a.Verify, a.Develop, a.Accept, a.Review, a.Advise)
 	case "consult-answer":
 		out, err = s.Engine.ReplyAsk(a.Key, a.ConversationID, a.ID, a.Answers)
 	case "slots":
@@ -406,7 +451,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, out)
 }
 
-func (s *Server) saveMethod(name string, agents ...*domain.Agent) (work.Result, error) {
+func (s *Server) saveMethod(name string, verify *string, agents ...*domain.Agent) (work.Result, error) {
 	dir := filepath.Join(s.Engine.Dir, "methods")
 	m, err := method.Load(dir, name)
 	if m == nil {
@@ -420,6 +465,9 @@ func (s *Server) saveMethod(name string, agents ...*domain.Agent) (work.Result, 
 			return work.Result{}, &work.Error{Status: 400, Msg: "ハーネス " + agents[i].Harness + " はこの環境で使えません"}
 		}
 		*to = *agents[i]
+	}
+	if verify != nil {
+		m.Verify = *verify
 	}
 	if err := method.Save(dir, *m); err != nil {
 		return work.Result{}, &work.Error{Status: 400, Msg: err.Error()}

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/masanami/flywheel/next/internal/attempt"
@@ -341,6 +342,13 @@ func checkResult(v *view, a domain.Attempt, res attempt.Result) (string, *domain
 func (e *Engine) reviewJob(v *view) job {
 	r := v.run
 	round := count(v.evidence, domain.EvidenceReview)
+	for _, x := range v.attempts { // 止めたレビューは証拠を残さない。証拠の数だけで決めると、次の提出版が前の版の作業場所を使う
+		if x.Role == domain.RoleReview && (x.Revision != r.Revision || x.Status == domain.AttemptOK) {
+			round = max(round, x.Round+1)
+		} else if x.Role == domain.RoleReview {
+			round = max(round, x.Round)
+		}
+	}
 	dir := e.path("work", r.ID, fmt.Sprintf("review-%d", round))
 	return job{role: domain.RoleReview, round: round, revision: r.Revision, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
@@ -352,7 +360,7 @@ func (e *Engine) reviewJob(v *view) job {
 				return aiCall{}, err
 			}
 			refs := e.refDirs(r.Refs)
-			return aiCall{prompt: reviewPrompt(v, *m, e.suiteDir(r.Suite.Hash), refs), workDir: dir, readDirs: append(refPaths(refs), e.suiteDir(r.Suite.Hash), dir+"-diff"), access: "read",
+			return aiCall{prompt: reviewPrompt(v, *m, e.suiteDir, refs), workDir: dir, readDirs: append(slices.Concat(refPaths(refs), e.suiteDirs(v)), dir+"-diff"), access: "read",
 				task: map[string]any{"role": domain.RoleReview, "title": v.issue.Title, "body": v.issue.Body, "previous": m.carried, "judge": v.method.Judge}}, nil
 		}}
 }

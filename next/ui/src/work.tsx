@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Icon } from "./art.tsx";
+import { blocking } from "./board.ts";
 import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
 import { Confirm, ScopeForm, methodTitle } from "./forms.tsx";
-import type { Acceptance, Candidate, Ctx, Issue, Method, Request, State } from "./model.ts";
+import type { Acceptance, Candidate, Ctx, Issue, Method, Request, Run, State } from "./model.ts";
 import { Feed, Rev, Status } from "./parts.tsx";
 import { RunView } from "./run.tsx";
 
@@ -16,12 +17,13 @@ function progress(s: State, r: Request): { status: string; text: string } {
   if (r.status === "considering") return { status: r.status, text: "記録だけ。まだ任せていません" };
   if (r.status !== "adopted") return { status: r.status, text: parts || (r.status !== "achieved" ? "" : issues.some((i) => i.accepted) ? "受入テストに合格し、残存リスクを受け入れて完了" : "受入テストに合格し、レビューを終えた") };
   if (waiting) return { status: "open", text: ["あなたの判断を待っています", parts].filter(Boolean).join("・") };
+  if (blocking(s, r).length) return { status: "open", text: ["達成の確認が、提案への回答を待っています", parts].filter(Boolean).join("・") };
   if (r.paused || s.settings.paused) return { status: "paused", text: ["停止中", parts].filter(Boolean).join("・") };
   if (r.plan && !r.planned) return { status: "running", text: "課題に分けています" };
   const run = s.runs.find((x) => x.id === running[0]?.runId);
   if (run) return { status: run.status, text: [run.wait || label(run.stage), parts].filter(Boolean).join("・") };
   const todo = issues.find((i) => i.status === "todo");
-  if (todo) return { status: "todo", text: [todo.wait || "まもなく始まります", parts].filter(Boolean).join("・") };
+  if (todo) return { status: "todo", text: [todo.wait || "着手の条件を確認しています", parts].filter(Boolean).join("・") };
   const left = (r.conditions || []).filter((c) => c.status !== "met").length;
   return { status: "adopted", text: [parts || "課題は完了", left ? `未確認・未達の条件 ${left} 件` : r.assess ? "要求と照合しています" : ""].filter(Boolean).join("・") };
 }
@@ -136,16 +138,27 @@ export function WorkPage(p: Ctx) {
   );
 }
 
+// stepsOf は、いまの提出版の検証の段。追加検証は、選んだ数の結果が揃うまで合格と示さない。
+export function stepsOf(run?: Pick<Run, "evidence" | "active">) {
+  const now = (k: string) => run?.evidence.filter((x) => x.kind === k && x.current) || [];
+  const chosen = now("pick").at(-1)?.probes?.length || 0;
+  return ["before", "after", "pick", "probe", "review", "judge"]
+    .map((k) => {
+      const all = now(k);
+      const bad = all.find((x) => x.verdict === "fail") || all.find((x) => x.verdict === "unknown"); // 合格していないものを先に示す
+      const left = k === "probe" && all.length < chosen;
+      return { k, e: bad || (left ? undefined : all.at(-1)), active: !!run?.active.includes(k), part: left ? `${chosen} 件中 ${all.length} 件が終了` : "" };
+    })
+    .filter((x) => !["judge", "pick", "probe"].includes(x.k) || x.e || x.active || x.part); // 指摘が無ければ判断の段は無く、選ばなければ追加検証の段は無い
+}
+
 function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods: Method[]; single: boolean; show: (i: Issue) => void }) {
   const { s, send, busy } = p;
   const runs = s.runs.filter((r) => r.issueId === i.id).reverse();
   const run = runs[0];
   const live = i.status === "todo" || i.status === "running";
   const by: Record<string, string> = { provisional: "仮の規模", ai: "担当の見積もり", user: "指定の規模" };
-  const steps = ["before", "after", "review", "judge"].map((k) => {
-    const e = run?.evidence.filter((x) => x.kind === k && x.current).pop();
-    return { k, e, active: run?.active.includes(k) };
-  }).filter((x) => x.k !== "judge" || x.e || x.active); // 指摘が無ければ、判断の段は無い
+  const steps = stepsOf(run);
   return (
     <section className="stack" aria-label={i.title}>
       <div className="spread">
@@ -193,7 +206,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
           )}
           {run.wait && i.status === "running" && <p className="sub">{run.wait}</p>}
           <div className="steps">
-            {steps.map(({ k, e, active }) => (
+            {steps.map(({ k, e, active, part }) => (
               <div key={k}>
                 <span className="sub">{label(k)}</span>
                 {k === "before" && e ? (
@@ -201,6 +214,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
                 ) : (
                   <Status value={e ? e.verdict : active ? "running" : "todo"} text={e ? verdict(k, e.verdict) : active ? undefined : "まだ"} />
                 )}
+                {part && <span className="sub">{part}</span>}
                 {e && (
                   <span className="sub">
                     版 <Rev v={e.revision} />
@@ -219,7 +233,9 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
               <strong>未確認のこと</strong>
               <ul>
                 {run.unconfirmed?.map((u) => (
-                  <li key={u}>{u}</li>
+                  <li key={u} className="pre">
+                    {u}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -437,7 +453,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
       {kept.length > 0 && (
         <details className="box">
           <summary>後で直す候補 {kept.length} 件</summary>
-          <p className="sub">レビューで見つかり、今回は直さなかった問題です。採るまで始まりません。判断の根拠は「版・差分・証拠を見る」にも残っています。</p>
+          <p className="sub">レビューか追加検証で分かり、今回は直さなかった指摘です。採るまで始まりません。判断の根拠は「版・差分・証拠を見る」にも残っています。</p>
           <div className="stack">
             {kept.map((x) => (
               <DecisionCard key={x.id} d={x} {...p} compact />

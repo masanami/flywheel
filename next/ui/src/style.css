@@ -1101,3 +1101,34 @@ summary {
 .chat .spread > .sub {
   flex: 1;
 }
+
+/* いまの動き。状態は色だけでなく、必ず文字で示す。 */
+.board { display: grid; gap: 12px; }
+.board .tally { font-weight: 650; }
+.slots { grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0; }
+.slots > div { background: #f7f7f2; border-radius: 10px; padding: 10px 12px; }
+.slots dt { font-size: .85rem; }
+.slots dd { text-align: left; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-size: .85rem; }
+.slots strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slots small { flex-basis: 100%; font-size: .85rem; }
+.moves { list-style: none; margin: 0; padding: 0; }
+.move { display: grid; grid-template-columns: 7.4em 1fr; gap: 12px; align-items: start; padding: 10px 0; }
+.moves > .move + .move { border-top: 1px solid var(--edge); }
+.move > .status { justify-self: start; }
+.move .under { font-weight: 600; font-size: inherit; color: inherit; text-align: left; white-space: normal; justify-content: start; }
+.move p { font-size: .92rem; }
+.move p.sub { font-size: .85rem; }
+.move summary { padding: 6px 0; font-size: .85rem; }
+.move ol { margin: 0; padding-left: 1.5em; font-size: .88rem; }
+.move ol .sub { margin-left: 8px; }
+.board .sub .link, .board .sub .under { margin-left: 6px; }
+.board .sub .under { text-decoration: underline; text-underline-offset: 3px; }
+.board .about { border-top: 1px solid var(--edge); padding-top: 10px; }
+
+@media (max-width: 740px) {
+  .slots { grid-template-columns: repeat(2, 1fr); }
+  .move { grid-template-columns: 1fr; gap: 4px; }
+}
+
+/* 判断のカードへ直接進んだとき、上に留まる見出しの下に隠さない。 */
+[id^="decision-"] { scroll-margin-top: 120px; }

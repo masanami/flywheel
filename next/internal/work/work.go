@@ -490,7 +490,7 @@ func (w *Service) withdraw(t *store.Tx, a Action) (Result, error) {
 
 // Withdraw は課題を取り下げ、動いている実行を終わらせる。プロセスは engine が止める。
 func Withdraw(t *store.Tx, i domain.Issue, reason string) error {
-	i.Status, i.Wait, i.EndedAt = domain.Withdrawn, "", t.Now()
+	i.Status, i.Wait, i.WaitKind, i.EndedAt = domain.Withdrawn, "", "", t.Now()
 	if err := store.Update(t, &i); err != nil {
 		return err
 	}
@@ -639,7 +639,7 @@ func (w *Service) switchMethod(t *store.Tx, a Action) (Result, error) {
 			return Result{}, err
 		}
 	}
-	i.Method, i.Wait = a.Method, ""
+	i.Method, i.Wait, i.WaitKind = a.Method, "", ""
 	if err := store.Update(t, i); err != nil {
 		return Result{}, err
 	}

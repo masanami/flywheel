@@ -67,7 +67,7 @@ func ResidualRisks(f CompletionFacts) (risks []Risk, blocks []string) {
 	if review == nil {
 		return nil, blocks
 	}
-	if last := lastReview(f.Evidence, r); last.ID != review.ID { // 前のコミットに戻した提出では、後の版で分かった害や問題を、この版のレビューは知らない
+	if last := LastReview(f.Evidence, r); last.ID != review.ID { // 前のコミットに戻した提出では、後の版で分かった害や問題を、この版のレビューは知らない
 		blocks = append(blocks, "後の提出版のレビューで分かった問題が、この版で直っているかを確かめられていません")
 	}
 	j := JudgeOf(f.Evidence, r, *review)
@@ -77,8 +77,13 @@ func ResidualRisks(f CompletionFacts) (risks []Risk, blocks []string) {
 	calls, _ := Judge(review.Findings, j.Calls)
 	for i, c := range calls {
 		x := review.Findings[i]
-		if touches := union(x.Touches, c.Touches); len(touches) > 0 {
-			blocks = append(blocks, "「"+x.Title+"」に、受け入れられない問題（"+touchNames(touches)+"）が残っています")
+		x.Confirm(c.Touches)
+		confirmed, supposed := x.Harms()
+		if confirmed != "" {
+			blocks = append(blocks, "「"+x.Title+"」に、受け入れられない問題（"+confirmed+"）が残っています")
+		}
+		if supposed != "" {
+			blocks = append(blocks, "「"+x.Title+"」が、想定した害（"+supposed+"）につながらないことを確かめられていません")
 		}
 		if x.State == Unknown {
 			blocks = append(blocks, "「"+x.Title+"」が直ったかを確かめられていません")
@@ -113,8 +118,8 @@ func unwritten(f Finding) (out []string) {
 	return out
 }
 
-// lastReview は、提出版を問わず、この実行で最後に行ったレビュー。
-func lastReview(all []Evidence, r Run) (last Evidence) {
+// LastReview は、提出版を問わず、この実行で最後に行ったレビュー。
+func LastReview(all []Evidence, r Run) (last Evidence) {
 	for _, e := range all {
 		if e.Kind == EvidenceReview && e.RunID == r.ID {
 			last = e

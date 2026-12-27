@@ -72,13 +72,29 @@ func Settle(f Finding, c Call) (outcome, why string) {
 	if len(c.Touches) > 0 {
 		return ActNow, "SV が認めた問題（" + touchNames(c.Touches) + "）は先送りできないため、今回直します"
 	}
-	if len(f.Touches) > 0 {
+	if len(f.Supposed) > 0 && len(f.Supposed) == len(f.Touches) && f.State != Unknown {
+		return ActAsk, "追加検証が不合格です。通常想定する条件で性質が破れたのなら「" + touchNames(f.Supposed) + "」につながりますが、どちらの条件での不合格かは記録だけでは決まらず、SV はこの版でその害を認めていません"
+	}
+	if len(f.Touches) > len(f.Supposed) {
 		return ActAsk, "レビューは「" + touchNames(f.Touches) + "」と報告し、SV はそう見ていません"
+	}
+	if f.State == Unknown && f.Probe != "" {
+		return ActAsk, "追加検証を実施できず、破れると影響の大きい性質を確かめられていません"
 	}
 	if f.State == Unknown { // 前に後回しにした指摘でも、いまの影響が分からないままでは先送りできない
 		return ActAsk, "前の提出版の問題が直ったかを確かめられていません"
 	}
 	return c.Action, ""
+}
+
+// Harms は、起きると確かめた害と、想定しただけの害の名前。
+func (f Finding) Harms() (confirmed, supposed string) {
+	return touchNames(without(f.Touches, f.Supposed)), touchNames(f.Supposed)
+}
+
+// Confirm は、確かめた害を加える。想定していた害なら、確かめたものとして扱う。
+func (f *Finding) Confirm(touches []string) {
+	f.Touches, f.Supposed = union(f.Touches, touches), without(f.Supposed, touches)
 }
 
 func touchNames(ts []string) string {
@@ -173,7 +189,7 @@ func Carried(evidence []Evidence) []Finding {
 				if i := at(c.ID); i >= 0 && c.Outcome == ActNone {
 					out = slices.Delete(out, i, i+1)
 				} else if i >= 0 {
-					out[i].Touches = union(out[i].Touches, c.Touches) // SV が認めた害も、解消を確かめる対象になる
+					out[i].Confirm(c.Touches) // SV が認めた害も、解消を確かめる対象になる
 				}
 			}
 		}
@@ -211,7 +227,7 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 		case c.State != StateResolved && c.State != StateRemains:
 			c.State = Unknown
 		}
-		f.Touches = union(f.Touches, c.Touches) // 前は分からなかった害も、ここから先送りできなくなる
+		f.Confirm(c.Touches) // 前は分からなかった害も、ここから先送りできなくなる
 		fresh = slices.DeleteFunc(fresh, func(x Finding) bool {
 			if FindingKey(x) != FindingKey(f) {
 				return false
@@ -219,7 +235,7 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 			if c.State == StateResolved {
 				c.State = StateRemains
 			}
-			f.Touches = union(f.Touches, x.Touches)
+			f.Confirm(x.Touches)
 			c.Basis += fmt.Sprintf("\nこの版でも同じ問題が報告されました（%s）。影響: %s 根拠: %s 受入条件との関係: %s", x.Where, x.Impact, x.Basis, x.Acceptance)
 			return true
 		})
@@ -230,6 +246,16 @@ func Recheck(carried []Finding, got map[string]Check, found []Finding) (open []F
 		}
 	}
 	return open, checks, fresh
+}
+
+// without は、a から b にあるものを除く。
+func without(a, b []string) (out []string) {
+	for _, x := range a {
+		if !slices.Contains(b, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func union(a, b []string) []string {
@@ -254,7 +280,10 @@ func Number(evidence []Evidence, fs []Finding) []Finding {
 	}
 	out := []Finding{}
 	for i, f := range fs {
-		f.ID, f.State, f.Now = "F"+strconv.Itoa(last+i+1), "", ""
+		f.ID = "F" + strconv.Itoa(last+i+1)
+		if f.Probe == "" { // 新しい指摘に、前の版からの続きの印は付かない。追加検証の結果だけは、実施できなかったことを残す
+			f.State, f.Now = "", ""
+		}
 		out = append(out, f)
 	}
 	return out

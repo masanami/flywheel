@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { label, measured, money, span, time, verdict } from "./format.ts";
-import { type Finding, type Run, type RunDetail, call } from "./model.ts";
+import { type Finding, type Probe, type Run, type RunDetail, call } from "./model.ts";
 import { Rev, Status } from "./parts.tsx";
 
 // Link は、画面がいまつないでいる先の鍵。
@@ -21,13 +21,14 @@ function Diff({ text }: { text: string }) {
 }
 
 // Report は、レビューが報告した事実。直す時期は、この下の「指摘への判断」にある。
-function Report({ f }: { f: Finding }) {
+export function Report({ f }: { f: Finding }) {
   const rows = [
     ["発生条件", f.condition],
     ["利用者への影響", f.impact],
     ["再現性と根拠", f.basis],
     ["受入条件との関係", f.acceptance],
-    ["起きると確かめた害", f.touches?.map(label).join("、")],
+    ["起きると確かめた害", f.touches?.filter((t) => !f.supposed?.includes(t)).map(label).join("、")],
+    ["想定した害（通常想定する条件で性質が破れた場合。この版で起きるとは、まだ確かめていない）", f.supposed?.map(label).join("、")],
     [`この版での確認（${f.state === "remains" ? "残っている" : "確かめられない"}）`, f.now],
   ];
   return (
@@ -39,6 +40,27 @@ function Report({ f }: { f: Finding }) {
       {f.detail && <span>{f.detail}</span>}
       {rows.map(([k, v]) => v && <span className="pre" key={k}>{`${k}: ${v}`}</span>)}
       <code>{f.where}</code>
+    </div>
+  );
+}
+
+// ProbeView は、追加検証の内容。通常想定する条件と、耐性試験の仮定を分けて示す。
+export function ProbeView({ p }: { p: Probe }) {
+  const rows = [
+    ["選んだ理由", p.why],
+    ["通常想定する条件", p.normal],
+    ["耐性試験の仮定（起きると確かめたものではない）", p.assumed || "なし"],
+    ["合格しても未確認の範囲", p.uncovered],
+    ["性質が破れたときの影響", p.impact],
+    ["時間の上限", p.minutes ? `${p.minutes} 分` : ""],
+  ];
+  return (
+    <div className="candidate">
+      <strong>
+        {label(p.kind)}: {p.aim}
+      </strong>
+      {rows.map(([k, v]) => v && <span className="pre" key={k}>{`${k}: ${v}`}</span>)}
+      {!!p.command?.length && <code>{p.command.join(" ")}</code>}
     </div>
   );
 }
@@ -125,11 +147,14 @@ export function RunView({ run, title }: { run: Run; title: string }) {
                 <span className="sub">
                   版 <Rev v={e.revision} />
                   {e.model ? `・${e.model}` : ""}
-                  {e.revision !== run.revision && e.kind !== "before" ? "・以前の提出版" : ""}
+                  {e.revision !== run.revision && e.kind !== "before" && e.kind !== "pick" ? "・以前の提出版" : ""}
                 </span>
               </summary>
               <p className="pre">{e.summary}</p>
               {e.unconfined && <p className="note">この検査は、書き込み先と通信を OS で制限せずに動かしました。</p>}
+              {e.probes?.map((p) => (
+                <ProbeView key={p.id} p={p} />
+              ))}
               {e.checks?.map((c) => (
                 <div className="candidate" key={c.id}>
                   <strong>

@@ -50,7 +50,7 @@ func AskStart(t *store.Tx, r domain.Request, i domain.Issue) (*domain.Decision, 
 	}
 	return Ask(t, domain.Decision{Kind: domain.AskStart, RequestID: r.ID, IssueID: i.ID, Delegation: r.Delegation.Version,
 		Question:    fmt.Sprintf("「%s」の開発を始めますか？", i.Title),
-		Why:         why + "この課題だけが待っています。ほかの仕事は続きます。",
+		Why:         why,
 		Recommend:   "approve",
 		Reason:      "変更は隔離した作業場所で行い、受入テストと別モデルのレビューに合格した版だけを提出します。元のリポジトリは変わりません。",
 		Alternative: "目的や受入条件がまだ固まっていない、または先に別の仕事を優先したいときは、見送りか相談が向いています。",
@@ -216,10 +216,18 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 		return err
 	}
 	if d.Kind == domain.AskFinding {
-		run.ReworkFloor = before.ReworkFloor // 指摘を 1 件決めただけなので、自動で直す回数は数え直さない
+		run.Floor, run.ReworkFloor = before.Floor, before.ReworkFloor // 指摘を 1 件決めただけなので、どの回数も数え直さない
 		if err := answerFinding(t, d); err != nil {
 			return err
 		}
+	}
+	if d.Kind == domain.AskStuck && (d.Role == domain.RolePick || d.Role == domain.RoleKit || d.Role == domain.RoleProbe) {
+		// もう一度任せたのは、この担当の処理だけ。直す回数や、受入テストの作り直し、ほかの担当の失敗は数え直さない。
+		floor := map[string]int{d.Role: run.Floor[d.Role]}
+		for role, n := range before.Floor {
+			floor[role] = max(floor[role], n)
+		}
+		run.Floor, run.ReworkFloor = floor, before.ReworkFloor
 	}
 	if d.Answer == domain.AnswerAccept {
 		run.ReworkFloor = before.ReworkFloor // 直し続けることは認めていない

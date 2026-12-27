@@ -20,6 +20,7 @@ var rules = []Rule{
 	{"internal/store", []string{"internal/work", "internal/engine", "internal/harness"}, "保存は、使う側を知らない"},
 	{"internal/engine", []string{"internal/server", "internal/demo"}, "実行の管理は、画面と代役を知らない"},
 	{"internal/talk", []string{"internal/store", "internal/work", "internal/engine", "internal/server", "internal/demo"}, "会話を続ける仕組みは、仕事の記録を知らない"},
+	{"cmd/flywheel", []string{"internal/modelcheck"}, "状態モデルは試験だけが使い、製品の判断に加えない"},
 	{"internal/harness", []string{"internal/store", "internal/work", "internal/engine", "internal/demo"}, "接続は、進め方を知らない"},
 }
 

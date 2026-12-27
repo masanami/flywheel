@@ -73,6 +73,7 @@ const labels: Record<string, string> = {
   passed: "検査に合格",
   prepare: "準備",
   work: "開発と受入テスト作成",
+  rework: "修正",
   verify: "受入テスト",
   review: "独立レビュー",
   develop: "開発",
@@ -81,6 +82,13 @@ const labels: Record<string, string> = {
   before: "変更前の受入テスト",
   after: "提出版の受入テスト",
   full: "フル検査",
+  pick: "追加検証の選択",
+  kit: "追加検証の作成",
+  probe: "追加検証",
+  chosen: "追加検証を選択",
+  plain: "追加検証なし",
+  property: "性質テスト",
+  model: "モデル検査",
   plan: "課題への整理",
   assess: "要求との照合",
   propose: "次の課題の提案",
@@ -91,9 +99,16 @@ const labels: Record<string, string> = {
 };
 export const label = (k: string) => labels[k] || k;
 
+// 実行枠の名前。AI の枠は、Flywheel が同時に動かす AI の処理の数で、AI の内部の人数や契約枠の利用率ではない。
+const slots: Record<string, string> = { ai: "AI同時実行枠", chat: "チャット枠", check: "テスト枠", heavy: "フル検査枠" };
+export const slotName = (k: string) => slots[k] || k;
+export const slotUnit = (k: string) => (k === "ai" ? "AI枠" : slotName(k)); // 件数や待ちに添える短い名前
+
 // 指摘への判断は合否ではないので、結果を言葉で示す。
 const judged: Record<string, string> = { pass: "今回直す指摘なし", fail: "今回直す指摘あり", unknown: "決めきれない指摘あり" };
-export const verdict = (kind: string, v: string): string | undefined => (kind === "judge" ? judged[v] : undefined);
+// 追加検証を動かせなかったことを、合格と見分けられる言葉で示す。
+const probed: Record<string, string> = { fail: "不合格（性質の破れか検査自体の失敗かは、出力で確かめる）", unknown: "実施できていない" };
+export const verdict = (kind: string, v: string): string | undefined => (kind === "judge" ? judged[v] : kind === "probe" ? probed[v] : undefined);
 
 const events: Record<string, string> = {
   "request.recorded": "記録しました",
@@ -115,6 +130,7 @@ const events: Record<string, string> = {
   "run.started": "着手しました",
   "run.submitted": "提出しました",
   "run.tests_fixed": "受入テストを固定しました",
+  "run.probes_fixed": "追加検証を固定しました",
   "run.stopped": "処理が止まりました",
   "run.rework": "差し戻しました",
   "finding.kept": "後で直す候補に残しました",

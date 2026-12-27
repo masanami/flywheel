@@ -250,8 +250,12 @@ func TestRealHarnessPath(t *testing.T) {
 	if len(by["accept"]) != 1 || strings.Contains(by["accept"][0].Prompt, "境界を直しました") {
 		t.Errorf("受入テストの担当に実装の説明が渡った: %+v", by["accept"])
 	}
+	// 追加検証を使うかは、整理の担当が開発とは別の会話で 1 度だけ選ぶ。
+	if pick := by["pick"]; len(pick) != 1 || pick[0].CLI != "claude" || pick[0].Resumed || pick[0].Session == dev[0].Session {
+		t.Errorf("追加検証の選択 = %+v", pick)
+	}
 	// 微小な費用をゼロにせず、費用を返さない Codex を未計測として数える。
-	if u := run.Usage; u.Cost == nil || *u.Cost <= 0 || *u.Cost > 0.0001 || u.CostUnknown != 1 || u.Tokens == nil || u.Calls != 4 {
+	if u := run.Usage; u.Cost == nil || *u.Cost <= 0 || *u.Cost > 0.0001 || u.CostUnknown != 1 || u.Tokens == nil || u.Calls != 5 {
 		t.Errorf("使用量 = %+v", u)
 	}
 	// 相談も、実際の経路で読むだけの依頼になる。

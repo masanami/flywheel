@@ -17,6 +17,7 @@ build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パ�
 - 実際の AI には、ログイン済みの Claude Code（`claude`）と Codex（`codex`）を使う。既定の方法は開発が Claude Code、レビューが Codex。別の場所の実行ファイルは `--claude` と `--codex` で指定する。
 - `--demo` は AI の代わりに決まった動きの代役を使う。題材は `limit.py` の境界値だけ。通常の保存先とは混ぜられない。依頼の本文に `[[手戻り]]` `[[待機]]` `[[未確認]]` `[[質問]]` `[[保護]]` `[[今直す]]` `[[後で直す]]` `[[判断不能]]` `[[見解の相違]]` `[[残存リスク]]` と書くと、流れの違いを試せる。相談では `[[確認]]` `[[待機]]` が使える。
 - レビューの指摘を今回直すかは SV が決め、後で直すものは候補として残る（[レビューの指摘の扱い](docs/features/findings.md)）。
+- 通知の順番や状態遷移の危険が大きい課題では、SV が性質テストやモデル検査を加える。今ある保存先では、開発方法に `verify: sv` を足すと次の実行から効く。代役の印 `[[性質テスト]]` `[[性質の破れ]]` `[[実施不能]]` も、足した後に使える（[検証を加える](docs/features/verification.md)）。
 - 直す回数の上限に達しても軽い指摘が残ったときは、残存リスクを受け入れて完了できる（[残存リスクの受け入れ](docs/features/residual-risk.md)）。
 - 相談は会話ごとに続けられる。応答の後 30 分で休止し、次の発言で再開する（[会話の動き](docs/features/chat.md)）。
 - 実行枠は PC の中で共有する。置き場は `--fleet` で変えられる（試験モードの既定は保存先の中）。
@@ -37,9 +38,12 @@ build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パ�
 | `internal/harness` `gitx` `store` | Claude Code・Codex・代役、Git、SQLite との接続 |
 | `internal/method` | 開発方法。`<保存先>/methods/` の YAML と Markdown を読み、内容から版を決める |
 | `internal/view` `server`、`ui` | 集計、API、画面 |
+| `internal/modelcheck` | 状態モデルの探索と、実装との照合。試験だけが使う |
 
 ## 確かめる
 
 - `make arch`: 依存の方向（数秒）
 - `go test ./internal/harness -run '^TestCodexSequences$' -v`: Codex の会話の知らせの順番や重複を変えても守る性質（数秒。[範囲と再現の方法](docs/features/chat.md#知らせの順番を変えて確かめる)）
+- `make model`: 枠・着手・起動・完了の状態遷移を、広い範囲の操作の順序で確かめる（5〜11 分。小さな範囲は `make unit` に含む。[範囲と再現の方法](docs/features/model-check.md)）
+- `CODEX_RECORD=<絶対パス> go test ./internal/harness -run '^TestCodexRecord$'`: 実際の codex-cli を手元の模擬モデルにつなぎ、知らせの並びを記録する（[結果と取り方](docs/features/codex-notifications.md)）
 - `make check`: 整形・静的検査・全部の試験。`internal/e2e` はビルドした実物を一時ディレクトリで起動し、実際の AI は呼ばない

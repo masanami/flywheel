@@ -3,7 +3,9 @@ package engine
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/harness"
 	"github.com/masanami/flywheel/next/internal/isolate"
+	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/store"
 	"github.com/masanami/flywheel/next/internal/talk"
 	"github.com/masanami/flywheel/next/internal/work"
@@ -60,7 +63,8 @@ type job struct {
 	round    int
 	revision string
 	suite    string
-	about    string // 判断の対象にするレビューの証拠
+	about    string // 判断の対象にするレビューの証拠か、追加検証の選択の証拠
+	probe    string // 動かす追加検証
 	slot     string
 	// prepare は作業場所を用意する。何度呼んでも同じ結果になる。
 	prepare func(ctx context.Context, a *domain.Attempt) error
@@ -102,7 +106,7 @@ func (e *Engine) ensure(ctx context.Context, v *view, j job) (*domain.Attempt, e
 		switch last.Status {
 		case domain.AttemptLive:
 			if last.Unsure {
-				return nil, e.waiting(v, "", "処理が動いているか確かめられません。二重に始めず、終わるのを待っています", 0)
+				return nil, e.waiting(v, "", domain.Wait{Role: j.role, Kind: domain.WaitUnsure, Text: "処理が動いているか確かめられません。二重に始めず、終わるのを待っています"})
 			}
 			return nil, nil
 		case domain.AttemptOK:
@@ -118,7 +122,7 @@ func (e *Engine) ensure(ctx context.Context, v *view, j job) (*domain.Attempt, e
 					return nil, e.stuck(v, j.role, roleName(j.role)+"を続けられません", last.Error, nil)
 				}
 				if at := last.RetryAt; at > time.Now().UnixMilli() {
-					return nil, e.waiting(v, "", "一時的な失敗のため、時間を置いてやり直します: "+firstLine(last.Error), at)
+					return nil, e.waiting(v, "", domain.Wait{Role: j.role, Kind: domain.WaitRetry, Text: "一時的な失敗のため、時間を置いてやり直します: " + firstLine(last.Error), RetryAt: at})
 				}
 			}
 		}
@@ -130,6 +134,9 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	if reason, limit := v.mayLaunch(); reason != "" {
 		return e.refuse(v, reason, limit)
 	}
+	wait := func(kind, on, why string, retryAt int64) error {
+		return e.waiting(v, "", domain.Wait{Role: j.role, Kind: kind, On: on, Text: why, RetryAt: retryAt})
+	}
 	agent, ai := v.method.Agent(j.role), j.ai != nil || j.deliver != nil
 	if j.agent != nil {
 		agent = *j.agent
@@ -138,29 +145,29 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		cfg, ok := e.Harness[agent.Harness]
 		h := harness.New(agent.Harness)
 		if !ok || h == nil {
-			return e.waiting(v, "", fmt.Sprintf("ハーネス %s はこの環境で使えません。設定か開発方法を変えると続きます", agent.Harness), 0)
+			return wait(domain.WaitSetup, agent.Harness, fmt.Sprintf("ハーネス %s はこの環境で使えません。設定か開発方法を変えると続きます", agent.Harness), 0)
 		}
 		if err := h.Available(cfg); err != nil {
-			return e.waiting(v, "", err.Error()+"。使えるようになると続きます", 0)
+			return wait(domain.WaitSetup, agent.Harness, err.Error()+"。使えるようになると続きます", 0)
 		}
 		l, err := e.Machine.Blocked(agent.Harness)
 		if err != nil {
 			return err
 		}
 		if l != nil {
-			return e.waiting(v, "", fmt.Sprintf("%s の利用制限が解けるのを待っています", agent.Harness), l.Until.UnixMilli())
+			return wait(domain.WaitLimit, agent.Harness, fmt.Sprintf("%s の利用制限が解けるのを待っています", agent.Harness), l.Until.UnixMilli())
 		}
 	} else if why := e.holdCheck(v.settings); why != "" {
-		return e.waiting(v, "", why, 0)
+		return wait(domain.WaitSetup, "", why, 0)
 	}
 	var held *os.File
 	if j.deliver == nil { // 会話の枠は、発言を渡した先で番人が取る
-		lease, busy, err := e.Machine.Acquire(j.slot, filepath.Base(e.Dir)+" "+v.run.ID+" "+roleName(j.role))
+		lease, busy, err := e.Machine.Hold(j.slot, e.holder(v.run.ID, j.role))
 		if err != nil {
 			return err
 		}
 		if lease == nil {
-			return e.waiting(v, "", busy, 0)
+			return wait(domain.WaitSlot, j.slot, busy, 0)
 		}
 		// 渡した子がロックを持ち続けるので、こちらは閉じるだけでよい。
 		defer func() { _ = lease.Close() }()
@@ -168,18 +175,21 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	}
 
 	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
-		Revision: j.revision, Suite: j.suite, About: j.about, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
+		Revision: j.revision, Suite: j.suite, About: j.about, Probe: j.probe, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
 	if ai {
 		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
 	}
 	var cost float64
-	refused, limited := "", false
+	refused, limited, stale := "", false, false
 	err := e.Store.Write(func(t *store.Tx) error {
 		now := &view{}
 		if err := now.read(t, v.run.ID); err != nil {
 			return err
 		}
-		// 起動の直前に、いまの委譲と照合する。
+		// 起動の直前に、いまの委譲と照合する。依頼を読んだ後に範囲を合わせ直していたら、前の範囲の依頼では始めず、読み直しに任せる。
+		if stale = now.run.Delegation != v.run.Delegation; stale {
+			return nil
+		}
 		if refused, limited = now.mayLaunch(); refused != "" {
 			return nil
 		}
@@ -192,15 +202,15 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 				return nil
 			}
 			a.Try = max(a.Try, x.Try+1)
-			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューとその判断は新しい会話で始める。
-			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && x.SessionID != "" {
+			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューとその判断、追加検証の選択は新しい会話で始める。
+			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && j.role != domain.RolePick && x.SessionID != "" {
 				a.SessionID, a.Resumed = x.SessionID, true
 				if x.ErrorKind == "session" || x.ErrorKind == "auth" || x.ErrorKind == "spawn" || x.ErrorKind == "interrupted" {
 					a.SessionID, a.Resumed = "", false
 				}
 			}
 		}
-		if j.role == domain.RoleAccept && j.round > 0 {
+		if (j.role == domain.RoleAccept || j.role == domain.RoleKit) && j.round > 0 {
 			a.SessionID, a.Resumed = "", false // 作業場所が変わる
 		}
 		if j.session != nil { // 会話の識別子は talk が決める。新しい会話なら、応答と一緒に分かる
@@ -222,7 +232,8 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 			return err
 		}
 		if now.run.Status != domain.Running || now.run.Wait != "" {
-			now.run.Status, now.run.Wait, now.run.RetryAt = domain.Running, "", 0
+			now.run.Status = domain.Running
+			now.run.SetWaits(now.run.WaitsBut(j.role)) // 並行する担当は、まだ待っている
 			return store.Update(t, &now.run)
 		}
 		return nil
@@ -233,7 +244,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	if err != nil {
 		return err
 	}
-	if refused == "すでに始まっています" {
+	if stale || refused == "すでに始まっています" {
 		return nil
 	}
 	if refused != "" {
@@ -364,7 +375,14 @@ func (v *view) mayLaunch() (string, bool) {
 
 func (e *Engine) refuse(v *view, reason string, limit bool) error {
 	if !limit {
-		return e.waiting(v, "", reason, 0)
+		kind := domain.WaitOther
+		switch {
+		case v.settings.Paused || v.req.Paused:
+			kind = domain.WaitPaused
+		case v.ask() != nil:
+			kind = domain.WaitDecision
+		}
+		return e.waiting(v, "", domain.Wait{Kind: kind, Text: reason})
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		if v.ask() != nil {
@@ -476,7 +494,7 @@ func (e *Engine) collect(v *view) (changed bool, err error) {
 	return changed, nil
 }
 
-// finish は終わった処理の結果を 1 度だけ取り込む。検査とレビューと指摘への判断は、同じトランザクションで証拠にする。
+// finish は終わった処理の結果を 1 度だけ取り込む。検査とレビュー、SV の選択と判断は、同じトランザクションで証拠にする。
 func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 	a.Unsure, a.EndedAt = false, res.EndedAt.UnixMilli()
 	var ev *domain.Evidence
@@ -531,9 +549,18 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 			if ev, err = judgeEvidence(v, a); err != nil { // 判断が揃わない答えは使わず、回数の上限まで聞き直す
 				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "SV の判断が揃っていません: "+err.Error()
 			}
+		} else if a.Role == domain.RolePick {
+			if ev, err = pickEvidence(v, a); err != nil {
+				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "追加検証の選択に足りないものがあります: "+err.Error()
+			}
 		}
 	} else {
 		a.Status, ev = checkResult(v, a, res)
+		if a.Role == domain.RoleProbe && ev != nil {
+			if err := e.probeEvidence(v, a, ev); err != nil {
+				return err
+			}
+		}
 		if ev == nil && a.Status == domain.AttemptFailed {
 			a.ErrorKind, a.Error = res.Status, cmp.Or(res.Error, "検査が結果を残さずに終わりました")
 		}
@@ -568,6 +595,24 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 // orphaned は、前の管理側が記録した試行か。
 func (e *Engine) orphaned(a domain.Attempt) bool { return a.StartedAt < e.booted.UnixMilli() }
 
+// holder は、枠の使い手の説明。別のワークスペースの同じ番号の実行と取り違えないよう、保存先から決まる値を添える。
+func (e *Engine) holder(run, role string) resource.Holder {
+	return resource.Holder{Holder: filepath.Base(e.Dir) + " " + run + " " + roleName(role), Owner: e.Owner(), Run: run, Role: role}
+}
+
+// Owner は、枠を使うワークスペースとして記す値。
+func (e *Engine) Owner() string {
+	dir := e.Dir
+	if p, err := filepath.Abs(dir); err == nil {
+		dir = p
+	}
+	if p, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = p
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return hex.EncodeToString(sum[:12])
+}
+
 func (e *Engine) stop(live []domain.Attempt) error {
 	for _, a := range live {
 		if a.StopAt == 0 {
@@ -591,7 +636,8 @@ func (e *Engine) stop(live []domain.Attempt) error {
 
 func roleName(role string) string {
 	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談", domain.RoleJudge: "指摘への対応の判断",
-		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査"}[role]
+		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査",
+		domain.RolePick: "追加検証の選択", domain.RoleKit: "追加検証の作成", domain.RoleProbe: "提出版での追加検証"}[role]
 }
 
 func clip(s string, n int) string {

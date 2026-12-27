@@ -23,6 +23,7 @@ const (
 	stageWork    = "work"    // 開発と受入テストの作成
 	stageVerify  = "verify"  // 固定した版での受入テスト
 	stageReview  = "review"  // 別モデルのレビュー
+	stageProbe   = "probe"   // SV が選んだ追加検証
 	stageJudge   = "judge"   // レビューの指摘を今回直すかの判断
 	stageRework  = "rework"  // 修正
 )
@@ -37,7 +38,7 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 		return e.realign(v)
 	}
 	if v.ask() != nil {
-		return e.waiting(v, "", "あなたの判断を待っています", 0)
+		return e.waiting(v, "", domain.Wait{Kind: domain.WaitDecision, Text: "あなたの判断を待っています"})
 	}
 	if r.Base == "" {
 		return e.prepare(ctx, v)
@@ -51,7 +52,7 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 			stage = stageRework
 		}
 		if r.Stage != stage {
-			return e.state(r.ID, domain.Running, stage, "", 0)
+			return e.state(r.ID, domain.Running, stage)
 		}
 	}
 	if developing {
@@ -67,6 +68,15 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 		} else if a != nil {
 			return e.takeSuite(v, *a)
 		}
+	}
+	if err := e.arrange(ctx, v); err != nil {
+		return err
+	}
+	// ここまでで人に確かめることができたら、この回は終える。進めて別の失敗を取り込むと、それについて尋ねる判断は、先の判断があるために作られない。
+	if now, err := e.load(r.ID); err != nil || now.ask() != nil {
+		return err
+	}
+	if testing {
 		return nil
 	}
 	// 変更前の失敗は、提出を待たずに確かめておく。
@@ -90,7 +100,7 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	after := domain.Find(v.evidence, r, domain.EvidenceAfter)
 	if after == nil {
 		if r.Stage != stageVerify {
-			return e.state(r.ID, domain.Running, stageVerify, "", 0)
+			return e.state(r.ID, domain.Running, stageVerify)
 		}
 		_, err := e.ensure(ctx, v, e.checkJob(v, domain.RoleAfter))
 		return err
@@ -101,10 +111,13 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	case domain.Fail:
 		return e.rework(v, "提出版 "+short(r.Revision)+" が受入テストに合格しませんでした。\n"+after.Detail)
 	}
+	if ok, err := e.probe(ctx, v); err != nil || !ok {
+		return err
+	}
 	review := domain.Find(v.evidence, r, domain.EvidenceReview)
 	if review == nil || (review.Verdict == domain.Unknown && v.retried(*review)) {
 		if r.Stage != stageReview {
-			return e.state(r.ID, domain.Running, stageReview, "", 0)
+			return e.state(r.ID, domain.Running, stageReview)
 		}
 		_, err := e.ensure(ctx, v, e.reviewJob(v))
 		return err
@@ -132,7 +145,7 @@ func lastFiles(r domain.Run) []string {
 func (e *Engine) hold(v *view) (bool, error) {
 	if !v.settings.Paused && !v.req.Paused {
 		if v.run.Status == domain.Paused {
-			return true, e.state(v.run.ID, domain.Running, "", "", 0)
+			return true, e.state(v.run.ID, domain.Running, "")
 		}
 		return false, nil
 	}
@@ -140,9 +153,9 @@ func (e *Engine) hold(v *view) (bool, error) {
 		if err := e.stop(live); err != nil {
 			return true, err
 		}
-		return true, e.state(v.run.ID, domain.Running, "", "停止を頼みました。動いている処理が止まるのを待っています", 0)
+		return true, e.state(v.run.ID, domain.Running, "", domain.Wait{Kind: domain.WaitPaused, Text: "停止を頼みました。動いている処理が止まるのを待っています"})
 	}
-	return true, e.state(v.run.ID, domain.Paused, "", "停止中です。再開すると、続きから進めます", 0)
+	return true, e.state(v.run.ID, domain.Paused, "", domain.Wait{Kind: domain.WaitPaused, Text: "停止中です。再開すると、続きから進めます"})
 }
 
 // realign は、変わった委譲の範囲に進行中の作業を合わせ直す。前の範囲で得た合否は使わない。
@@ -151,7 +164,7 @@ func (e *Engine) realign(v *view) error {
 		if err := e.stop(live); err != nil {
 			return err
 		}
-		return e.state(v.run.ID, domain.Running, "", "任せた範囲が変わったため、動いている処理を止めています", 0)
+		return e.state(v.run.ID, domain.Running, "", domain.Wait{Kind: domain.WaitOther, Text: "任せた範囲が変わったため、動いている処理を止めています"})
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
@@ -169,7 +182,7 @@ func (e *Engine) realign(v *view) error {
 // prepare は開始版と参照の版を固定する。開始版には先行課題の成果を必ず含める。
 func (e *Engine) prepare(ctx context.Context, v *view) error {
 	later := func(err error) error {
-		return e.waiting(v, stagePrepare, "開始版を用意できません。時間を置いてやり直します: "+firstLine(err.Error()), time.Now().Add(15*time.Second).UnixMilli())
+		return e.waiting(v, stagePrepare, domain.Wait{Kind: domain.WaitRetry, Text: "開始版を用意できません。時間を置いてやり直します: " + firstLine(err.Error()), RetryAt: time.Now().Add(15 * time.Second).UnixMilli()})
 	}
 	if v.run.RetryAt > time.Now().UnixMilli() {
 		return nil
@@ -458,10 +471,10 @@ func (e *Engine) complete(v *view) error {
 		if err != nil {
 			return false, err
 		}
-		r.Unconfirmed = clean(append(developer, reviewer...))
+		r.Unconfirmed = clean(slices.Concat(developer, reviewer, v.unproven()))
 		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
 		i := &v.issue
-		i.Status, i.Revision, i.Wait, i.EndedAt = domain.Done, r.Revision, "", t.Now()
+		i.Status, i.Revision, i.Wait, i.WaitKind, i.EndedAt = domain.Done, r.Revision, "", "", t.Now()
 		if review := domain.Find(v.evidence, *r, domain.EvidenceReview); !domain.Judged(v.evidence, *r, *review) {
 			i.Accepted = r.Accepted // 指摘が片付いた通常の完了と区別する
 		}
@@ -490,7 +503,7 @@ func (e *Engine) complete(v *view) error {
 
 // facts は、完了にしてよいかを決める事実。
 func (v *view) facts() domain.CompletionFacts {
-	return domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Developer: domain.DeveloperOf(v.run, v.attempts), Evidence: v.evidence, Open: v.open}
+	return domain.CompletionFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Developer: domain.DeveloperOf(v.run, v.attempts), Evidence: v.evidence, Open: v.open, Verify: v.method.Verify}
 }
 
 // unconfirmed は、提出版について確かめられなかったと、開発担当とレビュー担当がそれぞれ報告したこと。

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
-import { type Drafts, enter, type Form, type Keys, type Picks, start } from "./conversation.ts";
+import { type Drafts, enter, type Form, type Keys, type Picks, pick, start } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
@@ -47,6 +47,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const [modal, show] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [target, setTarget] = useState<Target | null>(null);
+  const [opened, reopen] = useState(0);
   const [drafts, edit] = useState<Drafts>(new Map());
   const [picks, choose] = useState<Picks>(new Map());
   const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), flight: { at: "" } });
@@ -129,9 +130,10 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   if (!s) return <p className="empty">{offline ? "Flywheel に接続できません。再試行しています。" : "読み込んでいます…"}</p>;
 
   const [page = "home", id] = hash.slice(1).split("/");
-  const consult = (t: Target) => {
+  const consult = (t: Target, conversation?: string) => {
     const id = start(drafts, t, kept.current.flight.at);
-    choose((p) => enter(p, s, t, id));
+    choose((p) => (conversation ? pick(p, t, conversation, t) : enter(p, s, t, id)));
+    if (conversation) reopen((n) => n + 1); // 会話の一覧を開いていても、その会話を見せる
     setTarget(t);
   };
   const ctx: Ctx = { s, send, busy, consult };
@@ -204,12 +206,12 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
                   仕事を依頼
                 </button>
               </div>
-              {page === "work" ? <WorkPage {...ctx} /> : page === "inbox" ? <Inbox {...ctx} /> : page === "stats" ? <ImprovePage {...ctx} setup={setup} /> : <HomePage {...ctx} />}
+              {page === "work" ? <WorkPage {...ctx} /> : page === "inbox" ? <Inbox {...ctx} at={id} /> : page === "stats" ? <ImprovePage {...ctx} setup={setup} /> : <HomePage {...ctx} compose={() => compose()} />}
             </>
           )}
         </main>
       </div>
-      {target && <Chat key={target.kind + target.id} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, picks, choose, ...kept.current }} />}
+      {target && <Chat key={`${target.kind}${target.id}/${opened}`} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, picks, choose, ...kept.current }} />}
       {modal === "compose" && <Compose s={s} send={send} busy={busy} close={() => show("")} draft={draft} methods={methods} />}
       {modal === "settings" && <SettingsForm s={s} send={send} busy={busy} close={() => show("")} setup={setup} />}
       {fail && (
