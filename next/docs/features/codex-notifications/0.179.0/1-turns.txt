@@ -1,0 +1,124 @@
+codex-cli 0.179.0（モデル名の指定 gpt-6.2-sol、応答は模擬）
+場面 1-turns: 複数の発言。1 プロセスで 4 回。T1 は文章だけ、T2 は途中の文章と道具の後に最後の文章、T3 は道具を 2 回、T4 は 1 回の返事に文章が 2 つ
+実行: 20 回、違う並び 1 通り
+
+調べたこと（起きた発言と回数）
+- 完了の後に、その発言の使用量が届いた: この条件では観測しなかった
+- 模擬モデルが送った使用量の一部が、その発言の累計に入らなかった: この条件では観測しなかった
+- 前の発言で累計に入らなかった分が、この発言の累計に現れた: この条件では観測しなかった
+- 製品が、その発言で送られた量より多い使用量を伝えた: この条件では観測しなかった
+- 完了した文章が、もう一度届いた（同じ項目）: この条件では観測しなかった
+- 途中の文章が、別の文章の後にもう一度届いた（同じ項目か、同じ本文）: この条件では観測しなかった
+- 同じプロセスで、別の質問が前と同じ要求の番号を使った: この条件では観測しなかった
+- 起動し直した後の質問が、前のプロセスと同じ要求の番号を使った: この条件では観測しなかった
+
+==== 並び 1（合間に待つ 10 回、すぐ送る 10 回。最初の 1 回を写す）
+→ initialize 番号1
+← 返事 番号1
+→ initialized
+→ thread/start 番号2
+← remoteControl/status/changed
+← 返事 番号2
+＝ 会話が開いた
+← thread/started
+→ turn/start 番号3
+← 返事 T1 番号3
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T1 inProgress
+← item/started T1 userMessage i1
+← item/completed T1 userMessage i1
+← item/started T1 agentMessage i2
+← item/agentMessage/delta T1 i2 "T1最後"
+← item/completed T1 agentMessage i2 "T1最後"
+← thread/tokenUsage/updated T1 累計=110
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T1 completed items:agentMessage T1最後
+＝ 応答の終わり T1 使用量=110 "T1最後"
+→ turn/start 番号4
+← 返事 T2 番号4
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T2 inProgress
+← item/started T2 userMessage i3
+← item/completed T2 userMessage i3
+← item/started T2 agentMessage i4
+← item/agentMessage/delta T2 i4 "T2途中"
+← item/completed T2 agentMessage i4 "T2途中"
+← item/started T2 commandExecution i5
+← item/completed T2 commandExecution i5
+← thread/tokenUsage/updated T2 累計=330
+← account/rateLimits/updated
+← item/started T2 agentMessage i6
+← item/agentMessage/delta T2 i6 "T2最後"
+← item/completed T2 agentMessage i6 "T2最後"
+← thread/tokenUsage/updated T2 累計=660
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T2 completed items:agentMessage T2最後
+＝ 応答の終わり T2 使用量=550 "T2最後"
+→ turn/start 番号5
+← 返事 T3 番号5
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T3 inProgress
+← item/started T3 userMessage i7
+← item/completed T3 userMessage i7
+← item/started T3 agentMessage i8
+← item/agentMessage/delta T3 i8 "T3途中"
+← item/completed T3 agentMessage i8 "T3途中"
+← item/started T3 commandExecution i9
+← item/commandExecution/outputDelta T3 i9 "sandbox-exec: "
+← item/commandExecution/outputDelta T3 i9 "sandbox_apply"
+← item/commandExecution/outputDelta T3 i9 ": "
+← item/commandExecution/outputDelta T3 i9 "Operation not permitted\n"
+← item/completed T3 commandExecution i9
+← thread/tokenUsage/updated T3 累計=1100
+← account/rateLimits/updated
+← item/started T3 agentMessage i10
+← item/agentMessage/delta T3 i10 "T3途中の2"
+← item/completed T3 agentMessage i10 "T3途中の2"
+← item/started T3 commandExecution i11
+← item/completed T3 commandExecution i11
+← thread/tokenUsage/updated T3 累計=1650
+← account/rateLimits/updated
+← item/started T3 agentMessage i12
+← item/agentMessage/delta T3 i12 "T3最後"
+← item/completed T3 agentMessage i12 "T3最後"
+← thread/tokenUsage/updated T3 累計=2310
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T3 completed items:agentMessage T3最後
+＝ 応答の終わり T3 使用量=1650 "T3最後"
+→ turn/start 番号6
+← 返事 T4 番号6
+＝ 発言を受け取った
+← thread/status/changed active
+← turn/started T4 inProgress
+← item/started T4 userMessage i13
+← item/completed T4 userMessage i13
+← item/started T4 agentMessage i14
+← item/agentMessage/delta T4 i14 "T4途中"
+← item/completed T4 agentMessage i14 "T4途中"
+← item/started T4 agentMessage i15
+← item/agentMessage/delta T4 i15 "T4最後"
+← item/completed T4 agentMessage i15 "T4最後"
+← thread/tokenUsage/updated T4 累計=3080
+← account/rateLimits/updated
+← thread/readState/changed
+← thread/status/changed idle
+← turn/completed T4 completed items:agentMessage T4最後
+＝ 応答の終わり T4 使用量=770 "T4最後"
+
+模擬モデルが受けた要求に、今回の発言より後のものとして入っていた内容
+要求 1: なし
+要求 2: なし
+要求 3: 文章 "T2途中"、道具の返事 Process exited with code 71
+要求 4: なし
+要求 5: 文章 "T3途中"、道具の返事 Process exited with code 71
+要求 6: 文章 "T3途中"、道具の返事 Process exited with code 71、文章 "T3途中の2"、道具の返事 Process exited with code 71
+要求 7: なし
