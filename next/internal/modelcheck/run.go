@@ -194,7 +194,7 @@ func CatchMutants(t *testing.T, mutants map[string]Mutant) {
 			cmd := exec.Command("go", "test", "-count=1", "-timeout=5m", "-overlay", overlay, "-run", "^"+m.Test+"$", ".")
 			cmd.Env = append(os.Environ(), "MODEL_MUTANTS=", "MODEL_OPS=")
 			out, err := cmd.CombinedOutput()
-			ops := regexp.MustCompile(`再現: MODEL_OPS='([^']+)'`).FindSubmatch(out)
+			ops := regexp.MustCompile(`操作列: (.+)\n`).FindSubmatch(out)
 			if err == nil || ops == nil || !strings.Contains(string(out), "性質: "+m.Breaks+"\n") {
 				t.Fatalf("気づかなかった（%v）:\n%s", err, out)
 			}

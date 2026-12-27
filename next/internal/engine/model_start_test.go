@@ -49,6 +49,11 @@ func (s starting) asked() int {
 	return slices.IndexFunc(append(slices.Clone(s.Asks[:]), startAsk{}), func(a startAsk) bool { return a == startAsk{} })
 }
 
+// outdated は、範囲が変わる前の判断が、未回答のまま残っているか。
+func (s starting) outdated() bool {
+	return slices.ContainsFunc(s.Asks[:], func(a startAsk) bool { return a.Status == domain.Open && a.Ver != s.Ver })
+}
+
 func (s starting) void() starting {
 	for i := range s.Asks {
 		if s.Asks[i].Status == domain.Open {
@@ -63,6 +68,7 @@ type startRules struct {
 	approved func(starting) bool // 着手の承認が済んでいるか
 	may      func(starting) bool // 承認のほかに、着手を止めるものが無いか
 	stale    bool                // 取り消した判断への承認も受ける
+	old      bool                // 範囲が変わる前の判断が未回答で残っていれば、その承認を受ける
 }
 
 var rightStart = startRules{
@@ -83,7 +89,7 @@ func startModel(vers, questions, runs int, rule startRules) modelcheck.Model[sta
 	}
 	return modelcheck.Model[starting]{Max: 200_000,
 		Next: func(s starting) (out []modelcheck.Step[starting]) {
-			class := fmt.Sprint(s.Ver, s.Issue, s.Paused, s.Ask, s.Careful, s.Approved == s.Ver, s.Asks[0].Status, s.Asks[1].Status)
+			class := fmt.Sprint(s.Ver, s.Issue, s.Paused, s.Ask, s.Careful, s.Approved == s.Ver, s.Asks[0].Status, s.Asks[1].Status, s.outdated())
 			add := func(op, reply string, next starting) {
 				if next.asked() <= questions && next.Runs <= runs {
 					out = append(out, modelcheck.Step[starting]{Op: op, Reply: reply, Class: class, Next: next})
@@ -131,6 +137,8 @@ func startModel(vers, questions, runs int, rule startRules) modelcheck.Model[sta
 					switch {
 					case a.Status == answer:
 						reply = "already"
+					case a.Status == domain.Open && a.Ver != s.Ver && !rule.old:
+						reply = "409"
 					case a.Status == domain.Open && answer == "approve":
 						next.Asks[i].Status, next.Approved, next.Consent = answer, s.Ver, a.Ver
 					case a.Status == domain.Open:
@@ -151,6 +159,11 @@ func startModel(vers, questions, runs int, rule startRules) modelcheck.Model[sta
 				add("scope", "ok", next)
 				next.Ask = !s.Ask
 				add("scope-ask", "ok", next)
+				if s.void() != s { // 範囲の変更は古い判断を取り消し、回答も版を照合する。取り消しだけが漏れても、照合だけで断れることを確かめる
+					next = s
+					next.Ver++
+					add("scope-left", "ok", next)
+				}
 			}
 			if s.Issue == domain.Running && s.Runs < runs {
 				next := s.void()
@@ -180,6 +193,9 @@ func startModel(vers, questions, runs int, rule startRules) modelcheck.Model[sta
 				}
 			}
 			for i, a := range from.Asks {
+				if a.Status == domain.Open && a.Ver != from.Ver && to.Asks[i].Status != domain.Open && to.Asks[i].Status != domain.Void {
+					return "範囲が変わる前の判断への回答は受けない"
+				}
 				if a.Status != "" && a.Status != domain.Open && to.Asks[i] != a {
 					return "終わった判断は変わらない"
 				}
@@ -267,6 +283,8 @@ func (x *startSystem) Do(op string) (string, error) {
 			return "", fmt.Errorf("判断 %s がありません: %w", n, err)
 		}
 		a = work.Action{Action: "answer", ID: all[i].ID, Answer: name}
+	case "scope-left":
+		return x.scopeLeft()
 	case "scope", "scope-ask":
 		var r *domain.Request
 		if err := x.Store.Read(func(t *store.Tx) (err error) { r, err = store.Get[domain.Request](t, x.req); return err }); err != nil {
@@ -294,6 +312,33 @@ func (x *startSystem) Do(op string) (string, error) {
 		return reply(r, err)
 	}
 	return reply(x.work.Do(a))
+}
+
+// scopeLeft は、範囲を変えた後、取り消した判断を未回答に戻す。製品では起こらない、取り消しの漏れを作る。
+func (x *startSystem) scopeLeft() (string, error) {
+	before, err := x.decisions()
+	if err != nil {
+		return "", err
+	}
+	got, err := x.Do("scope")
+	if err != nil {
+		return "", err
+	}
+	return got, x.Store.Write(func(t *store.Tx) error {
+		for _, was := range before {
+			d, err := store.Get[domain.Decision](t, was.ID)
+			if err != nil {
+				return err
+			}
+			if was.Status == domain.Open {
+				d.Status, d.VoidReason, d.EndedAt = was.Status, was.VoidReason, was.EndedAt
+				if err := store.Update(t, d); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
 func (x *startSystem) decisions() (out []domain.Decision, err error) {
@@ -359,6 +404,9 @@ func TestStartModel(t *testing.T) {
 		"承認して始まる":         func(s starting) bool { return s.Live == 1 && s.Ask && s.Asks[0].Status == "approve" },
 		"範囲を変えた後の承認で始まる":  func(s starting) bool { return s.Live == 1 && s.Ask && s.Ver == 2 && s.Consent == 2 && s.Runs == 1 },
 		"方法を変えて、別の実行で続ける": func(s starting) bool { return s.Live == 1 && s.Runs == 2 },
+		"古い判断が残っても、いまの範囲の承認で始まる": func(s starting) bool {
+			return s.Live == 1 && s.Runs == 1 && s.Asks[0].Ver == 1 && s.Asks[1] == startAsk{2, "approve"} && s.Consent == 2
+		},
 	}
 	run.Test(t)
 }
@@ -370,7 +418,8 @@ func TestStartModelCatchesWrongRules(t *testing.T) {
 		return modelcheck.Wrong[starting]{Model: startModel(2, 2, 2, r), Breaks: breaks}
 	}
 	startRun(2, 2, 2).Catches(t, map[string]modelcheck.Wrong[starting]{
-		"取り消した判断への承認を受ける": wrong(func(r *startRules) { r.stale = true }, "利用者がいまの範囲で認めるまで始めない"),
+		"範囲が変わる前の判断への承認を受ける": wrong(func(r *startRules) { r.old = true }, "範囲が変わる前の判断への回答は受けない"),
+		"取り消した判断への承認を受ける":    wrong(func(r *startRules) { r.stale = true }, "利用者がいまの範囲で認めるまで始めない"),
 		"前の範囲での承認を使い回す": wrong(func(r *startRules) {
 			r.approved = func(s starting) bool { return !s.Ask && !s.Careful || s.Approved > 0 }
 		}, "利用者がいまの範囲で認めるまで始めない"),

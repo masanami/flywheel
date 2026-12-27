@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,7 @@ const (
 type proof struct {
 	After  string // 受入テスト: pass|fail
 	Review string
-	Call   string // 指摘への判断: <決めた者>:<now|later|unknown>
+	Call   string // 指摘への判断: <決めた者>:<now|later|unknown|harm>。harm は、後で直すと答えながら害を認めた SV の答え
 }
 
 type version struct{ Rev, Ver int }
@@ -120,13 +121,16 @@ var rightFinish = finishRules{
 	proof: func(s finishing) proof { return *s.proof() },
 	settle: func(p proof) string {
 		by, action, _ := strings.Cut(p.Call, ":")
+		if action == "harm" {
+			return "now"
+		}
 		if action == "later" && by == "sv" && p.Review != revLight || action == "unknown" {
 			return "ask"
 		}
 		return action
 	},
 	offer: func(s finishing) bool {
-		return s.proof().Review == revLight && s.Last == version{s.Rev, s.RunVer}
+		return s.proof().Review == revLight && s.proof().Call != "sv:harm" && s.Last == version{s.Rev, s.RunVer}
 	},
 	accepted: func(s finishing) bool { return s.Accepted == version{s.Rev, s.RunVer} },
 	recheck:  true,
@@ -307,8 +311,10 @@ func finishModel(revs, breaks int, rule finishRules) modelcheck.Model[finishing]
 						add("review="+r, "", when+s.Carry, next)
 					}
 				case domain.RoleJudge:
-					for _, action := range []string{"now", "later", "unknown"} {
-						p.Call = "sv:" + action
+					for _, action := range []string{"now", "later", "unknown", "harm"} {
+						if p.Call = "sv:" + action; action == "harm" {
+							done.Carry = revHarm // SV が認めた害も、解消を確かめる対象になる
+						}
 						add("judge="+action, "", when+was.Review, done)
 					}
 				}
@@ -420,7 +426,7 @@ func checkFinish(from finishing, by modelcheck.Step[finishing]) string {
 	to := by.Next
 	p := to.Proofs[to.Rev][to.Ver]
 	proved := to.Suite == "fixed" && to.Before == domain.Fail && p.After == domain.Pass
-	acceptable := proved && p.Review == revLight && to.Last == version{to.Rev, to.Ver}
+	acceptable := proved && p.Review == revLight && p.Call != "sv:harm" && to.Last == version{to.Rev, to.Ver}
 	if from.Issue != domain.Running {
 		if to.Issue != from.Issue || to.Final != from.Final || to.Risk != from.Risk {
 			return propEnd
@@ -449,7 +455,7 @@ func checkFinish(from finishing, by modelcheck.Step[finishing]) string {
 		return propVersion
 	case !proved:
 		return propProof
-	case p.Review != revClean && p.Review != revLight && p.Call != "user:later" && !to.Risk:
+	case (p.Call == "sv:harm" || p.Review != revClean && p.Review != revLight && p.Call != "user:later") && !to.Risk:
 		return propHarm
 	case to.Risk && (!acceptable || to.Accepted != version{to.Rev, to.Ver}):
 		return propRisk
@@ -510,7 +516,11 @@ func (s finishing) facts() domain.CompletionFacts {
 		f.Evidence = append(f.Evidence, review)
 		if by, action, ok := strings.Cut(p.Call, ":"); ok {
 			j := e
-			j.ID, j.Kind, j.About, j.Calls = fmt.Sprint("judge", at), domain.EvidenceJudge, review.ID, []domain.Call{{ID: "F1", Action: action, By: by, Reason: "理由"}}
+			c := domain.Call{ID: "F1", Action: action, By: by, Reason: "理由"}
+			if action == "harm" {
+				c.Action, c.Touches = domain.ActLater, []string{domain.TouchLoss}
+			}
+			j.ID, j.Kind, j.About, j.Calls = fmt.Sprint("judge", at), domain.EvidenceJudge, review.ID, []domain.Call{c}
 			f.Evidence = append(f.Evidence, j)
 		}
 	}
@@ -536,6 +546,48 @@ func (s finishing) facts() domain.CompletionFacts {
 	return f
 }
 
+const openAsk = "未回答の判断がある"
+
+// lacks は、完了にできる事実から、必須の条件を 1 つだけ欠く。進め方が先に止めるので操作だけでは着けない組み合わせでも、規則だけで断れることを確かめる。
+var lacks = map[string]func(*domain.CompletionFacts){
+	"変更前の結果が無い":       without(domain.EvidenceBefore),
+	"受入テストの結果が無い":     without(domain.EvidenceAfter),
+	"受入テストが不合格":       altered(domain.EvidenceAfter, func(e *domain.Evidence) { e.Verdict = domain.Fail }),
+	"受入テストが判定不能":      altered(domain.EvidenceAfter, func(e *domain.Evidence) { e.Verdict = domain.Unknown }),
+	"受入テストが別の版の結果":    altered(domain.EvidenceAfter, func(e *domain.Evidence) { e.Revision = "other" }),
+	"受入テストが別の範囲の結果":   altered(domain.EvidenceAfter, func(e *domain.Evidence) { e.Delegation = 99 }),
+	"別の受入テストの結果":      altered(domain.EvidenceAfter, func(e *domain.Evidence) { e.Suite = "other" }),
+	"レビューが無い":         without(domain.EvidenceReview),
+	"レビューが判定不能":       altered(domain.EvidenceReview, func(e *domain.Evidence) { e.Verdict = domain.Unknown }),
+	"レビューが別の版の結果":     altered(domain.EvidenceReview, func(e *domain.Evidence) { e.Revision = "other" }),
+	"レビューが別の範囲の結果":    altered(domain.EvidenceReview, func(e *domain.Evidence) { e.Delegation = 99 }),
+	"開発担当と同じモデルのレビュー": altered(domain.EvidenceReview, func(e *domain.Evidence) { e.Model = "a" }),
+	"開発担当と同じ会話のレビュー":  altered(domain.EvidenceReview, func(e *domain.Evidence) { e.SessionID = "a" }),
+	"受入テストを固定していない":   func(f *domain.CompletionFacts) { f.Run.Suite = nil },
+	"提出版が無い":          func(f *domain.CompletionFacts) { f.Run.Revision = "" },
+	"実行が前の範囲のまま":      func(f *domain.CompletionFacts) { f.Request.Delegation = &domain.Delegation{Version: 99} },
+	"終わった実行":          func(f *domain.CompletionFacts) { f.Run.Status = domain.Cancelled },
+	openAsk: func(f *domain.CompletionFacts) {
+		f.Open = []domain.Decision{{Status: domain.Open, IssueID: "I", RunID: "E"}}
+	},
+}
+
+func without(kind string) func(*domain.CompletionFacts) {
+	return func(f *domain.CompletionFacts) {
+		f.Evidence = slices.DeleteFunc(f.Evidence, func(e domain.Evidence) bool { return e.Kind == kind })
+	}
+}
+
+func altered(kind string, edit func(*domain.Evidence)) func(*domain.CompletionFacts) {
+	return func(f *domain.CompletionFacts) {
+		for i := range f.Evidence {
+			if f.Evidence[i].Kind == kind {
+				edit(&f.Evidence[i])
+			}
+		}
+	}
+}
+
 // 到達した全部の状態で、完了と受け入れの規則（domain）が、進め方のモデルと同じ答えを出すか比べる。
 func compareRules(t *testing.T, g *modelcheck.Graph[finishing]) {
 	t.Helper()
@@ -549,6 +601,9 @@ func compareRules(t *testing.T, g *modelcheck.Graph[finishing]) {
 			t.Fatalf("完了の規則がモデルと違う: 次の段 %q、足りないもの %q\n%+v\n操作列: %s", step, missing, s, path(s))
 		} else if len(missing) == 0 {
 			completes++
+			if name := overlooked(s, func(f domain.CompletionFacts) bool { return len(domain.Missing(f)) == 0 }); name != "" {
+				t.Fatalf("完了の規則が「%s」を見逃す\n性質: %s\n%+v\n操作列: %s", name, propProof, s, path(s))
+			}
 		}
 		p := s.proof()
 		want := s.Issue == domain.Running && s.RunVer == s.Ver && s.Rev > 0 && s.Suite == "fixed" && s.Before == domain.Fail && p.After == domain.Pass &&
@@ -559,9 +614,31 @@ func compareRules(t *testing.T, g *modelcheck.Graph[finishing]) {
 			t.Fatalf("受け入れの規則がモデルと違う: 選べる %t、選べない理由 %q\n%+v\n操作列: %s", want, blocks, s, path(s))
 		} else if want {
 			offers++
+			if name := overlooked(s, offered); name != "" {
+				t.Fatalf("受け入れの規則が「%s」を見逃す\n性質: %s\n%+v\n操作列: %s", name, propRisk, s, path(s))
+			}
 		}
 	}
 	t.Logf("業務規則との照合: %d 状態（完了にできる %d、受け入れを選べる %d）", len(g.States()), completes, offers)
+}
+
+func offered(f domain.CompletionFacts) bool {
+	_, blocks := domain.ResidualRisks(f)
+	return len(blocks) == 0
+}
+
+// overlooked は、条件を 1 つ欠いても accepts が認めてしまうものの名前。無ければ空。
+func overlooked(s finishing, accepts func(domain.CompletionFacts) bool) string {
+	for _, name := range slices.Sorted(maps.Keys(lacks)) {
+		f := s.facts()
+		if name != openAsk { // 受け入れの判断そのものは、答えたときには閉じている
+			f.Open = nil
+		}
+		if lacks[name](&f); accepts(f) {
+			return name
+		}
+	}
+	return ""
 }
 
 // ---- 実装 ----
@@ -709,11 +786,14 @@ func (x *finishSystem) end(role, result string) error {
 	case role == domain.RoleReview:
 		out = x.review(v, result)
 	case role == domain.RoleJudge:
-		var calls []map[string]any
+		calls, touches, action := []map[string]any{}, []string{}, result
+		if result == "harm" {
+			touches, action = []string{domain.TouchLoss}, domain.ActLater
+		}
 		for _, e := range v.evidence {
 			if e.ID == a.About {
 				for _, f := range e.Findings {
-					calls = append(calls, map[string]any{"id": f.ID, "action": result, "touches": []string{}, "reason": "理由", "remaining": "影響", "size": "S", "same": ""})
+					calls = append(calls, map[string]any{"id": f.ID, "action": action, "touches": touches, "reason": "理由", "remaining": "影響", "size": "S", "same": ""})
 				}
 			}
 		}
@@ -847,7 +927,9 @@ func (x *finishSystem) See(want finishing) (finishing, error) {
 		case domain.EvidenceAfter:
 			p.After = e.Verdict
 		case domain.EvidenceJudge:
-			p.Call = e.Calls[0].By + ":" + e.Calls[0].Action
+			if p.Call = e.Calls[0].By + ":" + e.Calls[0].Action; p.Call == "sv:later" && len(e.Calls[0].Touches) > 0 {
+				p.Call = "sv:harm"
+			}
 		case domain.EvidenceReview:
 			s.Last = at
 			*p = proof{After: p.After, Review: seenReview(v, e)}
@@ -975,7 +1057,8 @@ func TestFinishModel(t *testing.T) {
 		"害が残ると、受け入れを選べない": func(s finishing) bool {
 			return s.Ask == "stuck" && s.proof().Review == revHarm && s.proof().Call == "sv:now"
 		},
-		"完了の直前に停止が入ると、完了にしない": func(s finishing) bool { return s.Paused && s.Ask == "stuck" && s.proof().Review == revClean },
+		"SV が害を認めると、後で直すと答えても開発に戻す": func(s finishing) bool { return s.proof().Call == "sv:harm" && s.Need && s.Ask == "" },
+		"完了の直前に停止が入ると、完了にしない":       func(s finishing) bool { return s.Paused && s.Ask == "stuck" && s.proof().Review == revClean },
 		"前の範囲で合格した版も、いまの範囲で調べ直す": func(s finishing) bool {
 			return s.Check.Role == domain.RoleReview && s.Check.version == version{1, 2} && s.Proofs[1][1].Review == revClean
 		},
@@ -1065,8 +1148,18 @@ func TestFinishModelCatchesWrongRules(t *testing.T) {
 		"害のある指摘を SV だけで先送りする": wrong(func(r *finishRules) {
 			r.settle = func(p proof) string { return rightFinish.settle(proof{Review: revLight, Call: p.Call}) }
 		}, propHarm),
-		"害が残る版でも受け入れを選べる":   wrong(func(r *finishRules) { r.offer = func(finishing) bool { return true } }, propRisk),
-		"後の版のレビューを見ずに受け入れる": wrong(func(r *finishRules) { r.offer = func(s finishing) bool { return s.proof().Review == revLight } }, propRisk),
+		"SV が認めた害を SV だけで先送りする": wrong(func(r *finishRules) {
+			r.settle = func(p proof) string {
+				if p.Call == "sv:harm" {
+					return "later"
+				}
+				return rightFinish.settle(p)
+			}
+		}, propHarm),
+		"害が残る版でも受け入れを選べる": wrong(func(r *finishRules) { r.offer = func(finishing) bool { return true } }, propRisk),
+		"後の版のレビューを見ずに受け入れる": wrong(func(r *finishRules) {
+			r.offer = func(s finishing) bool { return s.proof().Review == revLight && s.proof().Call != "sv:harm" }
+		}, propRisk),
 		"前の版の受け入れを使い回す": wrong(func(r *finishRules) {
 			r.accepted = func(s finishing) bool { return s.Accepted != version{} && s.proof().Call != "" }
 		}, propRisk),
@@ -1086,6 +1179,10 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 	modelcheck.CatchMutants(t, map[string]modelcheck.Mutant{
 		"前の範囲での承認を使い回す": {File: rules, From: "i.Approved != r.Delegation.Version", To: "i.Approved == 0",
 			Test: "TestStartModel", Breaks: "利用者がいまの範囲で認めるまで始めない"},
+		"範囲が変わる前の判断への回答を受ける": {File: rules, From: "	if r.Delegation != nil && d.Delegation != r.Delegation.Version && d.Status != Kept {", To: "	if false {",
+			Test: "TestStartModel", Breaks: "範囲が変わる前の判断への回答は受けない"},
+		"範囲を変えても、前の判断を取り消さない": {File: "../work/work.go", From: "case changed || q.Kind == domain.AskLimit:", To: "case q.Kind == domain.AskLimit:",
+			Test: "TestStartModel", Breaks: ""},
 		"取り消した判断への回答を受ける": {File: rules, From: "	case Void:\n		return false, fmt.Errorf(\"%w（%s）\", ErrClosed, d.VoidReason)\n	}\n", To: "	}\n	r.Delegation = nil\n",
 			Test: "TestStartModel", Breaks: "終わった判断は変わらない"},
 		"起動の直前に照合し直さない": {File: attempts, From: "if refused, limited = now.mayLaunch(); refused != \"\" {", To: "if false {",
@@ -1098,6 +1195,10 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 			Test: "TestFinishModel", Breaks: propProof},
 		"完了の直前に照合し直さない": {File: "develop.go", From: "len(missing) > 0 {", To: "len(missing) > 99 {",
 			Test: "TestFinishModel", Breaks: propHeld},
+		"受入テストの合格を求めない": {File: rules, From: "if e := Find(f.Evidence, r, EvidenceAfter); e == nil || e.Verdict != Pass {", To: "if false {",
+			Test: "TestFinishModel", Breaks: propProof},
+		"SV が認めた害を SV だけで先送りする": {File: "../domain/findings.go", From: "	if len(c.Touches) > 0 {\n		return ActNow", To: "	if false {\n		return ActNow",
+			Test: "TestFinishModel", Breaks: propHarm},
 		"害のある指摘を SV だけで先送りする": {File: "../domain/findings.go", From: "	if len(f.Touches) > 0 {\n		return ActAsk", To: "	if false {\n		return ActAsk",
 			Test: "TestFinishModel", Breaks: propHarm},
 		"害が残る版でも受け入れを選べる": {File: "../domain/risk.go", From: "len(touches) > 0 {", To: "len(touches) > 99 {",
