@@ -208,6 +208,8 @@ type adviceOut struct {
 type nextOut struct {
 	domain.Proposal
 	Same string `json:"same"` // 同じ仕事を残している後続候補
+
+	held *domain.HeldProposal // 確かめ直した、元の保留中の候補
 }
 
 // titleKey は、題名が同じ仕事かを比べる値。勝手に始めないための比較なので、空白と大文字小文字の違いは同じとみなす。
@@ -287,25 +289,30 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 				return false, err
 			}
 		}
-		next, at := out.Next, t.Now()
+		next, hs := out.Next, considered(v)
 		if r.Kind == domain.KindReconsider {
-			hs := considered(v)
 			if len(hs) == 0 {
 				return done("確かめ直す候補がなくなったため、この結果は使いませんでした")
 			}
-			if fresh, err := reconsidered(t, v, &at); err != nil {
+			if newer, err := newerDone(t, v); err != nil {
 				return false, err
-			} else if !fresh {
+			} else if newer {
 				return done("確かめ直す間に別の課題が終わったため、この結果は使わず、いまの記録で確かめ直します")
 			}
-			next = next[:min(len(next), len(hs))] // 確かめ直しでは、新しい案を足さない
+			var ok bool
+			if next, ok = matchHeld(v, hs, next); !ok {
+				return done("確かめ直す間に候補の一部が保留から外れ、どの候補への答えか決められないため、残りを確かめ直します")
+			}
+			if err := release(t, v); err != nil {
+				return false, err
+			}
 		}
-		left, err := suggest(t, v, next, at)
+		left, err := suggest(t, v, next)
 		if err != nil {
 			return false, err
 		}
 		if r.Kind == domain.KindReconsider {
-			if err := noteDropped(t, v); err != nil {
+			if err := noteDropped(t, v, hs, next); err != nil {
 				return false, err
 			}
 		}
@@ -355,7 +362,7 @@ func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
 
 // suggest は次の課題の案を扱う。委譲に含まれるなら加え、含まれないなら提案として答えを待つ。
 // 利用者が頼んでいない提案は、休止中か上限なら保留する。SV が要らないと確かめた案は出さず、その理由を返す。
-func suggest(t *store.Tx, v *view, next []nextOut, at int64) (string, error) {
+func suggest(t *store.Tx, v *view, next []nextOut) (string, error) {
 	issues, err := store.Under[domain.Issue](t, v.req.ID)
 	if err != nil {
 		return "", err
@@ -411,10 +418,22 @@ func suggest(t *store.Tx, v *view, next []nextOut, at int64) (string, error) {
 		if domain.Points(p.Size) == 0 {
 			p.Size = "S"
 		}
-		// 同じ仕事を保留していたら、新しい記録に基づく内容に置き換える。
-		had := len(v.req.Held)
-		v.req.Held = slices.DeleteFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == titleKey(p.Title) })
-		if supervising && domain.MayAdd(v.settings, v.req) {
+		if !asked && (v.req.Status == domain.Declined || slices.Contains(declined, titleKey(p.Title))) { // 見送った要求や提案を、頼まれないまま聞き直さず、始めもしない
+			continue
+		}
+		// 同じ仕事を保留していたら、新しい記録に基づく内容に置き換える。最初に挙げた実行の種類と時刻は引き継ぐ。
+		h, had := domain.HeldProposal{Proposal: p, Kind: v.run.Kind, At: t.Now()}, len(v.req.Held)
+		if n.held != nil {
+			h.Kind, h.At = n.held.Kind, n.held.At
+		}
+		v.req.Held = slices.DeleteFunc(v.req.Held, func(x domain.HeldProposal) bool {
+			if titleKey(x.Title) != titleKey(p.Title) {
+				return false
+			}
+			h.Kind, h.At = x.Kind, x.At
+			return true
+		})
+		if supervising && domain.Addable(h.Kind) && domain.MayAdd(v.settings, v.req) {
 			v.req.Added++
 			if err := store.Update(t, &v.req); err != nil {
 				return "", err
@@ -436,10 +455,7 @@ func suggest(t *store.Tx, v *view, next []nextOut, at int64) (string, error) {
 			}
 			continue
 		}
-		if v.req.Status == domain.Declined || slices.Contains(declined, titleKey(p.Title)) { // 見送った要求や提案を、頼まれないまま聞き直さない
-			continue
-		}
-		if _, err := work.Offer(t, &v.req, v.run, p, at, first); err != nil {
+		if _, err := work.Offer(t, &v.req, v.run, h, first); err != nil {
 			return "", err
 		}
 		first = false

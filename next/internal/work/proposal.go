@@ -73,13 +73,14 @@ func Propose(t *store.Tx, r domain.Request, run domain.Run, p domain.Proposal, o
 
 // Offer は自動提案を 1 件扱う。空きがあれば尋ね、休止中・上限・先に尋ねる候補があるときは r に保留する。r は保存まで行う。
 // 数えることと尋ねることを同じトランザクションで行うので、完了が重なっても上限を超えない。
+// h には、案と、最初に挙げた実行の種類と時刻を入れて渡す。
 // first は、先に尋ねる候補があっても空きを使う（確かめ直した候補のうち 1 件は必ず進め、同じ確認を繰り返さない）。
-func Offer(t *store.Tx, r *domain.Request, run domain.Run, p domain.Proposal, at int64, first bool) (*domain.Decision, error) {
+func Offer(t *store.Tx, r *domain.Request, run domain.Run, h domain.HeldProposal, first bool) (*domain.Decision, error) {
 	room, err := Room(t)
 	if err != nil {
 		return nil, err
 	}
-	h := domain.HeldProposal{Proposal: p, RunID: run.ID, Revision: run.Base, At: at}
+	h.RunID, h.Revision = run.ID, run.Base
 	if room > 0 && !first {
 		waiting, err := aheadOf(t, *r, h, room)
 		if err != nil {
@@ -90,13 +91,13 @@ func Offer(t *store.Tx, r *domain.Request, run domain.Run, p domain.Proposal, at
 		}
 	}
 	if room > 0 {
-		return Propose(t, *r, run, p, domain.OriginSV)
+		return Propose(t, *r, run, h.Proposal, domain.OriginSV)
 	}
 	r.Held = append(r.Held, h)
 	if err := store.Update(t, r); err != nil {
 		return nil, err
 	}
-	return nil, t.Emit(domain.Event{Kind: "proposal.held", Actor: "sv", RequestID: r.ID, RunID: run.ID, Text: p.Title})
+	return nil, t.Emit(domain.Event{Kind: "proposal.held", Actor: "sv", RequestID: r.ID, RunID: run.ID, Text: h.Title})
 }
 
 // aheadOf は、h より先に尋ねる保留中の候補があるか。いま確かめ直せない候補のために、ほかを待たせることはしない。

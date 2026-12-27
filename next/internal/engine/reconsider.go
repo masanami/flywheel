@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,7 +79,11 @@ func (e *Engine) dropReconsider(v *view) (dropped bool, err error) {
 
 // considered は、この実行が確かめ直す、いまも保留中の候補。
 func considered(v *view) []domain.HeldProposal {
-	return slices.DeleteFunc(slices.Clone(v.req.Held), func(h domain.HeldProposal) bool { return !slices.Contains(v.run.Considers, h.Title) })
+	return slices.DeleteFunc(slices.Clone(v.req.Held), func(h domain.HeldProposal) bool { return !v.considers(h.Title) })
+}
+
+func (v *view) considers(title string) bool {
+	return slices.ContainsFunc(v.run.Considers, func(x string) bool { return titleKey(x) == titleKey(title) })
 }
 
 func heldText(hs []domain.HeldProposal) string {
@@ -121,23 +126,43 @@ func newerDone(t *store.Tx, v *view) (bool, error) {
 	return slices.ContainsFunc(issues, func(i domain.Issue) bool { return i.Status == domain.Done && i.EndedAt >= v.run.StartedAt }), err
 }
 
-// reconsidered は、確かめ直した候補を保留から外す。at は、そのうち最も古い候補を挙げた時刻になる。
-// 確かめ直す間に課題が終わっていたら、その結果を見ていないので何も変えずに false を返す。
-func reconsidered(t *store.Tx, v *view, at *int64) (bool, error) {
-	if newer, err := newerDone(t, v); err != nil || newer {
-		return false, err
+// matchHeld は、確かめ直しの答えを、いまも保留中の候補 hs に題名で結び付ける。
+// 確かめ直す間に保留から外れた候補（頼まれて提案した、見送ったなど）への答えは使わない。新しい案も足さない。
+// 題名を変えた答えは、答えの無い候補の代わりとみなす。外れた候補の言い換えかもしれないときは ok を false にする。
+func matchHeld(v *view, hs []domain.HeldProposal, next []nextOut) (out []nextOut, ok bool) {
+	rest := slices.Clone(hs)
+	var renamed []nextOut
+	for _, n := range next {
+		k := titleKey(n.Title)
+		if i := slices.IndexFunc(rest, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }); i >= 0 {
+			h := rest[i]
+			n.held, rest = &h, slices.Delete(rest, i, i+1)
+			out = append(out, n)
+		} else if !v.considers(n.Title) {
+			renamed = append(renamed, n)
+		}
 	}
-	hs := considered(v)
-	for _, h := range hs {
-		*at = min(*at, h.At)
+	if len(renamed) > 0 && len(hs) < len(v.run.Considers) {
+		return nil, false
 	}
-	v.req.Held = slices.DeleteFunc(v.req.Held, func(h domain.HeldProposal) bool { return slices.Contains(v.run.Considers, h.Title) })
-	v.req.HeldUntil = 0
-	return true, store.Update(t, &v.req)
+	for i, n := range renamed[:min(len(renamed), len(rest))] {
+		h := rest[i]
+		h.Kind = "" // どの候補のことか確かではないので、聞かずに加えることはしない
+		n.held = &h
+		out = append(out, n)
+	}
+	return out, true
 }
 
-// noteDropped は、確かめ直した結果、出さないことにした候補を記録に残す。
-func noteDropped(t *store.Tx, v *view) error {
+// release は、確かめ直した候補を保留から外す。
+func release(t *store.Tx, v *view) error {
+	v.req.Held = slices.DeleteFunc(v.req.Held, func(h domain.HeldProposal) bool { return v.considers(h.Title) })
+	v.req.HeldUntil = 0
+	return store.Update(t, &v.req)
+}
+
+// noteDropped は、確かめ直した候補 hs のうち、出さないことにしたものを記録に残す。
+func noteDropped(t *store.Tx, v *view, hs []domain.HeldProposal, next []nextOut) error {
 	issues, err := store.Under[domain.Issue](t, v.req.ID)
 	if err != nil {
 		return err
@@ -146,8 +171,12 @@ func noteDropped(t *store.Tx, v *view) error {
 	if err != nil {
 		return err
 	}
-	for _, title := range v.run.Considers {
+	for _, x := range hs {
+		title := x.Title
 		k := titleKey(title)
+		if i := slices.IndexFunc(next, func(n nextOut) bool { return n.held.Title == title }); i >= 0 {
+			k = titleKey(next[i].Title) // 題名を変えて出したもの
+		}
 		if slices.ContainsFunc(v.req.Held, func(h domain.HeldProposal) bool { return titleKey(h.Title) == k }) ||
 			slices.ContainsFunc(open, func(d domain.Decision) bool { return d.Proposal != nil && titleKey(d.Proposal.Title) == k }) ||
 			slices.ContainsFunc(issues, func(i domain.Issue) bool { return titleKey(i.Title) == k }) {
@@ -160,60 +189,35 @@ func noteDropped(t *store.Tx, v *view) error {
 	return nil
 }
 
+const (
+	maxChecked = 14_000 // ほかの課題で確かめたことの、詳しい記録の合計の長さ
+	maxIdeas   = 4_000  // ほかの要求で挙がっている提案の一覧の長さ
+)
+
 // verified は、ほかの課題と出荷検証が、どの版で何を確かめたか。すでに確かめたことを、もう一度仕事にしないために渡す。
+// 長さは欄ごとに抑え、どれかの記録が長くても、出荷検証と、各課題の対象の版は残す。
 func verified(t *store.Tx, v *view) (string, error) {
-	var b strings.Builder
 	requests, err := store.List[domain.Request](t)
 	if err != nil {
 		return "", err
 	}
-	names := map[string]string{}
-	for _, r := range requests {
-		names[r.ID] = r.Title
-	}
-	issues, err := store.List[domain.Issue](t)
-	if err != nil {
+	var b strings.Builder
+	if err := releaseChecks(t, &b); err != nil {
 		return "", err
 	}
-	issues = slices.DeleteFunc(issues, func(i domain.Issue) bool { return i.Status != domain.Done || i.RequestID == v.req.ID })
-	slices.SortStableFunc(issues, func(a, b domain.Issue) int { return int(b.EndedAt - a.EndedAt) })
-	b.WriteString("\n#### ほかの要求の、終わった課題（新しい順、最大 20 件）\n")
-	for _, i := range issues[:min(len(issues), 20)] {
-		fmt.Fprintf(&b, "- %s「%s」（要求「%s」）: 対象の版 %s、%s\n", i.ID, i.Title, names[i.RequestID], short(i.Revision), mergedName(i))
-		run, err := store.Get[domain.Run](t, i.RunID)
-		if err != nil {
-			return "", err
-		}
-		if run.Suite != nil {
-			fmt.Fprintf(&b, "  - 受入テストで確かめた範囲: %s\n", orNone(clip(strings.Join(run.Suite.Cases, "、"), 1000)))
-		}
-		evidence, err := store.Under[domain.Evidence](t, run.ID)
-		if err != nil {
-			return "", err
-		}
-		for _, kind := range []string{domain.EvidenceAfter, domain.EvidenceReview} {
-			if x := domain.Find(evidence, *run, kind); x != nil {
-				fmt.Fprintf(&b, "  - %s: %s %s\n", map[string]string{domain.EvidenceAfter: "提出版の受入テスト", domain.EvidenceReview: "独立レビュー"}[kind], x.Verdict, firstLine(x.Summary))
-			}
-		}
-		for _, x := range evidence {
-			if x.Kind != domain.EvidenceProbe || x.Revision != run.Revision {
-				continue
-			}
-			for _, p := range x.Probes {
-				fmt.Fprintf(&b, "  - 追加検証 %s「%s」: %s／未確認の範囲 %s\n", domain.ProbeName(p.Kind), p.Aim, x.Verdict, clip(orNone(p.Uncovered), 300))
-			}
-		}
-		for _, u := range run.Unconfirmed {
-			fmt.Fprintf(&b, "  - 未確認: %s\n", clip(u, 400))
-		}
+	if err := otherIssues(t, &b, v.req.ID, requests); err != nil {
+		return "", err
 	}
-	if len(issues) == 0 {
-		b.WriteString("- 記録はありません\n")
+	if err := otherIdeas(t, &b, v.req.ID, requests); err != nil {
+		return "", err
 	}
+	return b.String(), nil
+}
+
+func releaseChecks(t *store.Tx, b *strings.Builder) error {
 	candidates, err := store.List[domain.Candidate](t)
 	if err != nil {
-		return "", err
+		return err
 	}
 	b.WriteString("\n#### 出荷検証（新しい順、最大 5 件）\n")
 	for n, c := range slices.Backward(candidates) {
@@ -225,42 +229,114 @@ func verified(t *store.Tx, v *view) (string, error) {
 			state += "、元の枝に反映済み"
 		}
 		if c.Stale != "" {
-			state += "、いまの対象とは違う（" + c.Stale + "）"
+			state += "、いまの対象とは違う（" + clip(c.Stale, 200) + "）"
+		}
+		fmt.Fprintf(b, "- %s: 対象の版 %s（元の枝 %s に合わせたもの）、%s\n", c.ID, short(c.Revision), short(c.Base), state)
+		run, err := store.Get[domain.Run](t, c.RunID)
+		if err != nil {
+			return err
+		}
+		if run.Summary != "" {
+			fmt.Fprintf(b, "  - 結果: %s\n", firstLine(run.Summary))
 		}
 		var items []string
 		for _, i := range c.Issues {
-			items = append(items, "「"+i.Title+"」"+short(i.Revision))
+			items = append(items, short(i.Revision)+"「"+clip(i.Title, 90)+"」")
 		}
-		fmt.Fprintf(&b, "- %s: 対象の版 %s（元の枝 %s に合わせたもの）、%s\n  - 含む課題: %s\n  - 掛けた検査: 各課題の受入テスト、設定した検査 %s\n", c.ID, short(c.Revision), short(c.Base), state, strings.Join(items, "、"), orNone(c.Check.Command))
-		if run, err := store.Get[domain.Run](t, c.RunID); err != nil {
-			return "", err
-		} else if run.Summary != "" {
-			fmt.Fprintf(&b, "  - 結果: %s\n", firstLine(run.Summary))
-		}
+		fmt.Fprintf(b, "  - 含む課題 %d 件: %s\n  - 掛けた検査: 各課題の受入テスト、設定した検査 %s\n", len(items), clip(strings.Join(items, "、"), 1000), clip(orNone(c.Check.Command), 300))
 	}
 	if len(candidates) == 0 {
 		b.WriteString("- 記録はありません\n")
 	}
-	var waiting strings.Builder
+	return nil
+}
+
+func otherIssues(t *store.Tx, b *strings.Builder, own string, requests []domain.Request) error {
+	names := map[string]string{}
 	for _, r := range requests {
-		if r.ID == v.req.ID {
+		names[r.ID] = r.Title
+	}
+	issues, err := store.List[domain.Issue](t)
+	if err != nil {
+		return err
+	}
+	issues = slices.DeleteFunc(issues, func(i domain.Issue) bool { return i.Status != domain.Done || i.RequestID == own })
+	slices.SortStableFunc(issues, func(a, b domain.Issue) int { return cmp.Compare(b.EndedAt, a.EndedAt) })
+	b.WriteString("\n#### ほかの要求の、終わった課題（新しい順、最大 20 件）\n")
+	left := maxChecked
+	for _, i := range issues[:min(len(issues), 20)] {
+		fmt.Fprintf(b, "- %s「%s」（要求「%s」）: 対象の版 %s、%s\n", i.ID, clip(i.Title, 200), clip(names[i.RequestID], 200), short(i.Revision), mergedName(i))
+		detail, err := checkedIn(t, i)
+		if err != nil {
+			return err
+		}
+		if detail = clip(detail, 3000); len(detail) > left {
+			b.WriteString("  - 確かめた範囲の詳しい記録は、長いため省きました（無いという意味ではありません）\n")
+			continue
+		}
+		left -= len(detail)
+		b.WriteString(strings.TrimRight(detail, "\n") + "\n")
+	}
+	if len(issues) == 0 {
+		b.WriteString("- 記録はありません\n")
+	}
+	return nil
+}
+
+// checkedIn は、終わった課題で確かめたこと。
+func checkedIn(t *store.Tx, i domain.Issue) (string, error) {
+	var b strings.Builder
+	run, err := store.Get[domain.Run](t, i.RunID)
+	if err != nil {
+		return "", err
+	}
+	evidence, err := store.Under[domain.Evidence](t, run.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, kind := range []string{domain.EvidenceAfter, domain.EvidenceReview} {
+		if x := domain.Find(evidence, *run, kind); x != nil {
+			fmt.Fprintf(&b, "  - %s: %s %s\n", map[string]string{domain.EvidenceAfter: "提出版の受入テスト", domain.EvidenceReview: "独立レビュー"}[kind], x.Verdict, firstLine(x.Summary))
+		}
+	}
+	if run.Suite != nil {
+		fmt.Fprintf(&b, "  - 受入テストで確かめた範囲: %s\n", orNone(clip(strings.Join(run.Suite.Cases, "、"), 1000)))
+	}
+	for _, x := range evidence {
+		if x.Kind != domain.EvidenceProbe || x.Revision != run.Revision {
+			continue
+		}
+		for _, p := range x.Probes {
+			fmt.Fprintf(&b, "  - 追加検証 %s「%s」: %s／未確認の範囲 %s\n", domain.ProbeName(p.Kind), clip(p.Aim, 300), x.Verdict, clip(orNone(p.Uncovered), 300))
+		}
+	}
+	for _, u := range run.Unconfirmed {
+		fmt.Fprintf(&b, "  - 未確認: %s\n", clip(u, 400))
+	}
+	return b.String(), nil
+}
+
+func otherIdeas(t *store.Tx, b *strings.Builder, own string, requests []domain.Request) error {
+	var list strings.Builder
+	for _, r := range requests {
+		if r.ID == own {
 			continue
 		}
 		open, err := work.OpenDecisions(t, r.ID)
 		if err != nil {
-			return "", err
+			return err
 		}
 		for _, d := range open {
 			if d.Proposal != nil {
-				fmt.Fprintf(&waiting, "- 「%s」（要求「%s」、未回答）\n", d.Proposal.Title, r.Title)
+				fmt.Fprintf(&list, "- 「%s」（要求「%s」、未回答）\n", clip(d.Proposal.Title, 200), clip(r.Title, 200))
 			}
 		}
 		for _, h := range r.Held {
-			fmt.Fprintf(&waiting, "- 「%s」（要求「%s」、保留中）\n", h.Title, r.Title)
+			fmt.Fprintf(&list, "- 「%s」（要求「%s」、保留中）\n", clip(h.Title, 200), clip(r.Title, 200))
 		}
 	}
-	if waiting.Len() > 0 {
-		b.WriteString("\n#### ほかの要求で、すでに挙がっている提案\n" + waiting.String())
+	if list.Len() > 0 {
+		b.WriteString("\n#### ほかの要求で、すでに挙がっている提案\n" + clip(list.String(), maxIdeas))
 	}
-	return clip(b.String(), 24_000), nil
+	return nil
 }

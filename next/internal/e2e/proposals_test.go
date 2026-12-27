@@ -439,6 +439,54 @@ func TestPauseWhileReconsidering(t *testing.T) {
 	}
 }
 
+// 追加の課題を任せた要求でも、振り返りから挙がった案は、保留を経ても尋ねるまで始めない。
+// 頼まれた提案と確かめ直しが重なっても、候補を失わず、二重にも尋ねない。見送った案は、もう一度挙がっても始めない。
+func TestHeldRetrospectIsAskedNotStarted(t *testing.T) {
+	t.Parallel()
+	a, calls := harness(t, []h{}, []h{})
+	put := hooks(t, a)
+	advice := func(titles ...string) h {
+		next := []h{}
+		for _, x := range titles {
+			next = append(next, h{"title": x, "body": "内容", "acceptance": "", "size": "S", "why": "残る", "standing": "needed"})
+		}
+		return h{"summary": "", "conditions": []h{{"text": "本番", "status": "unknown", "basis": ""}}, "next": next}
+	}
+	put("unconfirmed.json", []string{"残る"})
+	put("advice.json", advice())
+	r := a.do(fix(h{"scope": "request"}))
+	a.until("照合", func(s state) bool { return s.assessed(r.RequestID) })
+	a.do(h{"action": "proposals", "paused": true})
+	put("advice.json", advice("甲", "乙"))
+	a.do(h{"action": "retrospect", "id": r.RequestID})
+	a.until("保留", func(s state) bool { return len(s.Proposals.Held) == 2 })
+	put("hold", "")
+	a.do(h{"action": "proposals", "paused": false})
+	last := func(what string) bool { c := calls("other"); return strings.Contains(c[len(c)-1].Prompt, what) }
+	a.until("確かめ直しの依頼", func(state) bool { return last("確かめ直す候補") })
+	a.do(h{"action": "propose", "id": r.RequestID})
+	a.until("提案の依頼", func(state) bool { return last("次に取り組む課題の案") })
+	// 代役は同じ合図で両方の答えを返すので、確かめ直しの側だけを、答えを受け取る前に止めておくことはできない。
+	// どちらが先に届いても、課題は増えず、2 件とも 1 度ずつ尋ねる。
+	must(t, os.Remove(filepath.Join(filepath.Dir(a.args[1]), "hold")))
+	s := a.until("両方の答え", func(s state) bool {
+		return !slices.ContainsFunc(s.Activities, func(x view.Run) bool { return x.Run.Active() }) && len(s.Proposals.Held) == 0
+	})
+	if len(s.Issues) != 1 || s.request(r.RequestID).Added != 0 || len(openOf(s)) != 2 || len(s.told("proposal.dropped")) != 0 {
+		t.Fatalf("課題 = %+v 提案 = %+v", s.Issues, openOf(s))
+	}
+	for _, d := range openOf(s) {
+		a.do(h{"action": "answer", "id": d.ID, "answer": "reject"})
+	}
+	put("advice.json", advice("甲", "丙"))
+	a.do(h{"action": "retrospect", "id": r.RequestID})
+	a.until("新しい案だけの提案", func(s state) bool { return len(openOf(s)) == 1 && openOf(s)[0].Proposal.Title == "丙" })
+	time.Sleep(time.Second)
+	if s = a.state(); len(s.Issues) != 1 {
+		t.Errorf("聞かずに始めた課題 = %+v", s.Issues)
+	}
+}
+
 // 契約枠は、知らされるまで未取得のままにし、値を作らない。知らされたら、利用率・リセット・計測時点を示す。
 func TestQuotaIsShownOnlyWhenReported(t *testing.T) {
 	t.Parallel()

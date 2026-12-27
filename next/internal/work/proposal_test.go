@@ -68,7 +68,7 @@ func (d *desk) offer(id string, run domain.Run, title, need string, at int64) (a
 		if err != nil {
 			return err
 		}
-		asked, err = Offer(t, r, run, domain.Proposal{Title: title, Size: "S", Standing: domain.StandingNeeded, Need: need}, at, false)
+		asked, err = Offer(t, r, run, domain.HeldProposal{Proposal: domain.Proposal{Title: title, Size: "S", Standing: domain.StandingNeeded, Need: need}, Kind: run.Kind, At: at}, false)
 		return err
 	})
 	return asked
