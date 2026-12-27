@@ -277,6 +277,75 @@ func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c doma
 	})
 }
 
+// askRisk は、修正の上限で残った指摘を示し、直し続けるか、残存リスクを受け入れて完了するかを利用者に尋ねる。
+// 続きと見送りの選択肢は、ほかの行き詰まりと同じにする。読んでから選ぶための内容なので、どれだけ長くても省かない。
+func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) error {
+	if v.ask() != nil {
+		return nil
+	}
+	r := &v.run
+	developer, reviewer, err := v.unconfirmed()
+	if err != nil {
+		return err
+	}
+	review := domain.Find(v.evidence, *r, domain.EvidenceReview)
+	j := domain.JudgeOf(v.evidence, *r, *review)
+	var left, sv, own strings.Builder
+	for _, x := range risks {
+		fmt.Fprintf(&left, "\n%s %s（%s）\n  - 発生条件: %s\n  - 利用者への影響: %s\n", x.ID, x.Title, x.Where, x.Condition, x.Impact)
+		if x.Now != "" {
+			fmt.Fprintf(&left, "  - この版での確認: %s\n", x.Now)
+		}
+		if x.By == "user" {
+			fmt.Fprintf(&own, "\n- %s: %s\n  - SV が決められなかった理由: %s", x.ID, x.Reason, cmp.Or(x.View, "記録にありません"))
+		} else {
+			fmt.Fprintf(&sv, "\n- %s: %s", x.ID, x.Reason)
+		}
+	}
+	// 推奨は SV のものだけを示す。利用者が決めた分を、SV の勧めに見せない。
+	recommend, reason := "approve", "SV は、次の指摘を、完了の前に直すよう勧めています。"+sv.String()
+	if sv.Len() == 0 {
+		recommend, reason = "", "SV の推奨はありません。"
+	}
+	if own.Len() > 0 {
+		reason = strings.TrimSpace(reason + "\n次の指摘は、SV が今回直すかを決められず、前にあなたが今回直すと決めたものです。" + own.String())
+	}
+	for _, x := range []struct {
+		who  string
+		list []string
+	}{{"開発担当", developer}, {"レビュー担当", reviewer}} {
+		if len(x.list) > 0 {
+			left.WriteString("\n未確認のこと（" + x.who + "の報告）:\n  - " + strings.Join(x.list, "\n  - ") + "\n")
+		}
+	}
+	later := 0
+	for _, c := range j.Calls {
+		if c.Outcome == domain.ActLater {
+			later++
+		}
+	}
+	effect := "提出版 " + short(r.Revision) + " を変えずに課題を完了し、続く課題に引き継ぎます。指摘と判断は記録に残ります。"
+	if later > 0 {
+		effect += fmt.Sprintf("後で直す指摘 %d 件は、後続候補に残します。", later)
+	}
+	options := []domain.Option{{ID: "approve", Label: "もう一度任せる", Effect: "これまでの作業を引き継いで、続きから試します。補足を書くと担当に伝わります。"},
+		{ID: domain.AnswerAccept, Label: "残存リスクを受け入れて完了", Effect: effect + "main への反映や公開は行いません。"}}
+	options = append(options, extra...)
+	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: "取り下げます。ここまでの記録は残り、完了にはなりません。"})
+	r.Status, r.Wait, r.RetryAt = domain.Waiting, "あなたの判断を待っています", 0
+	_, err = work.Ask(t, domain.Decision{Kind: domain.AskStuck, RequestID: v.req.ID, IssueID: r.IssueID, RunID: r.ID, Role: domain.RoleDevelop,
+		Delegation: v.req.Delegation.Version, Revision: r.Revision, Evidence: j.ID,
+		Question: fmt.Sprintf("「%s」にレビューの指摘が %d 件残っています。どう進めますか？", v.issue.Title, len(risks)),
+		Why: fmt.Sprintf("自動で直す回数の上限（%d 回）に達しました。提出版 %s は受入テストに合格し、独立レビューも終えています。残っている問題:\n%s",
+			v.method.Rework, short(r.Revision), left.String()),
+		Recommend:   recommend,
+		Reason:      reason,
+		Alternative: "発生条件が実際の使い方では起きないか、影響を受け入れられるなら、残存リスクを受け入れて完了する方が早く進みます。同じ失敗が続くなら、開発方法の切り替えも選べます。",
+		Impact:      "待っているのはこの仕事と、これを先行課題にする仕事だけです。どれを選んでも、main への反映や公開は行いません。",
+		Options:     options})
+	return err
+}
+
 // keepFindings は、後で直すと決めた指摘を後続候補に残す。完了と同じトランザクションで行い、同じ指摘は重ねない。
 func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 	r := v.run

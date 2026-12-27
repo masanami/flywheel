@@ -108,6 +108,7 @@ const events: Record<string, string> = {
   "workspace.resumed": "全体を再開しました",
   "issue.created": "課題を作りました",
   "issue.done": "課題が完了しました",
+  "issue.risk_accepted": "残存リスクを受け入れました",
   "issue.withdrawn": "課題を取り下げました",
   "issue.merged": "元の枝に入りました",
   "issue.dependency_removed": "先行課題を外しました",

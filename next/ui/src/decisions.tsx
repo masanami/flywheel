@@ -16,6 +16,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
   const [adding, add] = useState(false);
   const request = s.requests.find((r) => r.id === d.requestId);
   const kept = d.status === "kept";
+  const risky = d.options.some((o) => o.id === "accept-risk"); // リスクを読んでから選ぶ判断では、続きを枠の中に隠さない
   if (d.status !== "open" && !kept)
     return (
       <div className="box settled">
@@ -25,6 +26,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         </div>
         <p className="sub">
           {time(d.endedAt)}
+          {d.revision ? `・対象の版 ${short(d.revision)}` : ""}
           {d.voidReason ? `・${d.voidReason}` : ""}
           {d.note ? `・補足: ${d.note}` : ""}
         </p>
@@ -43,7 +45,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         <span className="sub">{time(d.createdAt)}</span>
       </div>
       <h2>{d.question}</h2>
-      <p className="pre background">{d.why}</p>
+      <p className={risky ? "pre" : "pre background"}>{d.why}</p>
       {d.proposal && (
         <div className="candidate">
           <p className="pre">{d.proposal.body}</p>
@@ -51,8 +53,8 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         </div>
       )}
       <dl className="basis">
-        <dt>{kept ? "根拠" : "推奨の根拠"}</dt>
-        <dd>{d.reason}</dd>
+        <dt>{kept ? "根拠" : d.recommend ? "推奨の根拠" : "これまでの判断"}</dt>
+        <dd className="pre">{d.reason}</dd>
         <dt>別の案が向く条件</dt>
         <dd>{d.alternative}</dd>
         <dt>影響</dt>

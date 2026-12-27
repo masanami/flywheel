@@ -210,6 +210,10 @@ func (w *Service) answerRun(t *store.Tx, r *domain.Request, d *domain.Decision) 
 			return err
 		}
 	}
+	if d.Answer == domain.AnswerAccept {
+		run.ReworkFloor = before.ReworkFloor // 直し続けることは認めていない
+		return acceptRisk(t, r, d, run)
+	}
 	if d.Kind == domain.AskLimit {
 		if err := liftLimit(t, r); err != nil {
 			return err

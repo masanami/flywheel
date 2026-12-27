@@ -4,7 +4,7 @@
 知らない引数を断り、呼ばれ方を STUB の置き場（実行ファイルの隣の calls.jsonl）に残す。
 会話を続ける形（claude の stream-json / codex app-server）では、発言を sessions/ に保存し、起動・発言・終了を talks.jsonl に残す。
 """
-import json, os, re, sys, threading, time
+import json, os, re, subprocess, sys, threading, time
 
 me = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
@@ -352,7 +352,10 @@ os.chdir(cwd)
 with open(os.path.join(home, "calls.jsonl"), "a") as f:
     f.write(json.dumps({"cli": me, "role": role, "model": model, "resumed": resumed, "session": session, "prompt": prompt, "env": sorted(os.environ)}) + "\n")
 
-if role == "develop":
+if role == "develop" and hook("revert") and sum(json.loads(l)["role"] == "develop" for l in open(os.path.join(home, "calls.jsonl"))) == 3:
+    subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], check=True)  # 3 回目の提出で、最初の提出版に戻す
+    out = {"outcome": "submitted", "summary": "前の版に戻しました", "size": "M", "choices": [], "unconfirmed": []}
+elif role == "develop":
     src = open("limit.py").read()
     first = "[[手戻り]]" in prompt and "前回の提出への証拠" not in prompt
     open("limit.py", "w").write(re.sub(r"n >=? 1[01]", "n >= 11" if first else "n >= 10", src))
@@ -360,7 +363,7 @@ if role == "develop":
         open("fixed.txt", "a").write("直した\n")
     if "[[長い差分]]" in prompt:
         open("big.txt", "w").write("長い行の内容\n" * 9000)
-    out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": []}
+    out = {"outcome": "submitted", "summary": "境界を直しました", "size": "M", "choices": [], "unconfirmed": json.loads(hook("unconfirmed.json") or "[]")}
 elif role == "accept":
     open("tests/t.py", "w").write("import sys,os\nsys.path.insert(0,os.environ['FLYWHEEL_TARGET'])\nfrom limit import allowed\n"
                                   "r=[allowed(9),allowed(10),allowed(11)]\nprint(r)\nsys.exit(0 if r==[False,True,True] else 1)\n")
