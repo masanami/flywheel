@@ -32,6 +32,7 @@ type TalkEvent struct {
 	Kept    bool     // 発言を受け取った。この会話は保存され、同じ識別子で再開できる
 	Ask     *Ask     // 利用者への質問
 	Unasked string   // 取り下げた質問
+	Doubted string   // 取り下げられたかもしれない質問。答えは渡せる
 	Early   bool     // 発言を渡していないのに、会話が動き始めた（質問、許可の求め、応答）。何も答えていない
 	Done    *Outcome // 発言への応答の終わり
 }
@@ -78,7 +79,7 @@ func NewTalk(req Request, w io.Writer, stderr func() string) (Talk, error) {
 	case "claude":
 		return &claudeTalk{req: req, pipe: p, stderr: stderr, cost: req.SessionCostUSD, asks: map[string]json.RawMessage{}}, nil
 	case "codex":
-		return &codexTalk{req: req, pipe: p, calls: map[string]func(json.RawMessage, *codexError) ([]TalkEvent, error){}, asks: map[string]json.RawMessage{}}, nil
+		return &codexTalk{req: req, pipe: p, calls: map[string]func(json.RawMessage, *codexError) ([]TalkEvent, error){}, asks: map[string]json.RawMessage{}, seen: map[string]int{}}, nil
 	case "demo":
 		return &demoTalk{pipe: p, model: req.Model}, nil
 	}
@@ -415,6 +416,11 @@ type codexTokens struct {
 	Output     int64 `json:"outputTokens"`
 }
 
+// under は、累計 n が t より進んでいるか。累計は減らないので、小さいものは前に届いたものの再送か、遅れて届いたもの。
+func (t *codexTokens) under(n codexTokens) bool {
+	return t == nil || t.Input+t.Output < n.Input+n.Output
+}
+
 type codexTalk struct {
 	pipe
 	req     Request
@@ -425,11 +431,13 @@ type codexTalk struct {
 	model   string
 	active  bool
 	turn    string
+	prev    string // 1 つ前のターン
 	text    string
 	total   *codexTokens // 会話の累計。分からない間は nil で、その回は未計測になる
-	base    *codexTokens
+	base    *codexTokens // 前のターンまでの累計
 	failure string
 	asks    map[string]json.RawMessage // 答えを待つ質問 → 要求の番号
+	seen    map[string]int             // 要求の番号が使われた回数
 	held    [][]byte                   // いまのターンが決まる前に届いた、この会話の知らせ
 }
 
@@ -527,7 +535,7 @@ func (t *codexTalk) refused(e *codexError) []TalkEvent {
 }
 
 func (t *codexTalk) Send(prompt string, _ json.RawMessage) error {
-	t.active, t.turn, t.text, t.failure, t.base, t.held = true, "", "", "", t.total, nil
+	t.active, t.prev, t.turn, t.text, t.failure, t.base, t.held = true, cmp.Or(t.turn, t.prev), "", "", "", t.total, nil
 	p := object{"threadId": t.thread, "input": []object{{"type": "text", "text": prompt, "text_elements": []any{}}}}
 	if t.req.Model != "" {
 		p["model"] = t.req.Model
@@ -650,6 +658,9 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 		return []TalkEvent{{Early: true}}, nil
 	}
 	old := p.TurnID != "" && p.TurnID != t.turn
+	if len(l.ID) > 0 {
+		t.seen["codex-"+strings.Trim(string(l.ID), `"`)]++
+	}
 	if len(l.ID) > 0 && old && p.ThreadID == t.thread {
 		return nil, nil // 番号は使い回されることがある。断ると、同じ番号のいまの質問への返事になる
 	}
@@ -681,17 +692,16 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 	mine := t.active && !old
 	switch l.Method {
 	case "thread/tokenUsage/updated":
+		if old && (!t.active && t.turn != "" || t.prev != "" && p.TurnID != t.prev) {
+			return nil, nil // いまの基準を決められるのは、1 つ前のターンか、再開の直後に届く前回までの累計だけ
+		}
 		total := p.TokenUsage.Total
-		if t.total != nil && total.Input+total.Output < t.total.Input+t.total.Output {
-			return nil, nil // 累計は減らない。前に届いたものの再送
+		if old && t.base.under(total) { // いまのターンの累計より後に届いても、基準にする
+			t.base = &total
 		}
-		if old {
-			if t.total != t.base {
-				return nil, nil // いまのターンの累計は、もう届いている
-			}
-			t.base = &total // 再開の直後に届く、前回までの累計
+		if t.total.under(total) {
+			t.total = &total
 		}
-		t.total = &total
 	case "error":
 		if mine && p.Error != nil {
 			t.failure = p.Error.Message // 再接続の途中経過も届くので、これだけでは失敗にしない
@@ -703,6 +713,9 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 	case "serverRequest/resolved":
 		id := "codex-" + strings.Trim(string(p.RequestID), `"`)
 		if _, ok := t.asks[id]; ok {
+			if t.seen[id] > 1 { // ターンは書かれていない。前に同じ番号を使った要求のものかもしれない
+				return []TalkEvent{{Doubted: id}}, nil
+			}
 			delete(t.asks, id)
 			return []TalkEvent{{Unasked: id}}, nil
 		}
@@ -723,6 +736,9 @@ func (t *codexTalk) Line(line []byte) ([]TalkEvent, error) {
 			n, b := t.total, t.base
 			o.Usage = &Usage{InputTokens: (n.Input - n.Cached - n.CacheWrite) - (b.Input - b.Cached - b.CacheWrite),
 				CacheReadTokens: n.Cached - b.Cached, CacheWriteTokens: n.CacheWrite - b.CacheWrite, OutputTokens: n.Output - b.Output}
+		}
+		if t.base != nil && t.total != nil && *t.total == *t.base && p.Turn.Status == "completed" {
+			t.total = nil // このターンの累計が遅れている。届くまで、次の基準は分からない
 		}
 		if p.Turn.Status != "completed" {
 			if p.Turn.Error != nil {

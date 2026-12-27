@@ -271,6 +271,8 @@ def codex_talk():
             said, more = m.hear(p["input"][0]["text"]), ""
             if "[[確認]]" in said:
                 put({"id": 900, "method": "item/tool/requestUserInput", "params": {"threadId": m.session, "turnId": turn["id"], "questions": [dict(ASK, id="k", isSecret=False)]}})
+                if "[[前の取り下げ]]" in said:  # 前の質問の取り下げが、同じ番号で、もう一度届く
+                    put({"method": "serverRequest/resolved", "params": {"threadId": m.session, "requestId": 900}})
                 got = json.loads(replied())["result"]["answers"]
                 more += " / 答え " + (got["k"]["answers"][0] if got else "なし")
             if "[[取り下げ]]" in said:

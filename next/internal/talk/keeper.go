@@ -268,6 +268,7 @@ func (k *keeper) advance() {
 			if err == nil {
 				err = k.c.talk.Answer(t.asked, t.answer)
 			}
+			k.thaw() // 取り下げを疑って止めていたとき
 			if t.ask = nil; err != nil {
 				k.abort("lost", err.Error())
 			}
@@ -446,6 +447,11 @@ func (k *keeper) line(line []byte) error {
 			}
 			_ = os.Remove(filepath.Join(k.t.Dir, askFile))
 			_ = os.Remove(filepath.Join(k.t.Dir, answerFile))
+		case e.Doubted != "" && k.t != nil && k.t.ask != nil && k.t.asked == e.Doubted:
+			// 質問は残す。本当に取り下げられていたら枠の無いまま進むので、答えて枠を取り直すまで止めておく。
+			if err := k.freeze(); err != nil {
+				return err
+			}
 		case e.Done != nil:
 			if !k.c.ready {
 				if e.Done.Error == nil {

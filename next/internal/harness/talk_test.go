@@ -3,6 +3,7 @@ package harness
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -258,13 +259,19 @@ func TestCodexTalkKeepsTurnsApart(t *testing.T) {
 					seen = append(seen, "質問 "+e.Ask.Questions[0].Text)
 				case e.Unasked != "":
 					seen = append(seen, "取り下げ")
+				case e.Doubted != "":
+					seen = append(seen, "取り下げの疑い")
 				case e.Done != nil:
 					seen, o = append(seen, "終わり"), e.Done
 				default:
 					seen = append(seen, "?")
 				}
 			}
-			if got := strings.Join(seen, "、"); got != "受付、質問 T2、取り下げ、終わり" {
+			want := "受付、質問 T2、取り下げ、終わり"
+			if strings.HasPrefix(name, "同じ番号") {
+				want = "受付、質問 T2、取り下げの疑い、終わり"
+			}
+			if got := strings.Join(seen, "、"); got != want {
 				t.Fatalf("知らせ = %s", got)
 			}
 			if o.Error != nil || string(o.Output) != `{"reply":"新しい"}` || o.Usage == nil || o.Usage.InputTokens != 30 {
@@ -278,6 +285,79 @@ func TestCodexTalkKeepsTurnsApart(t *testing.T) {
 			}
 			if o := done(t, feed(t, k, `{"id":5,"result":{"turn":{"id":"T3"}}}`, usage("T3", "170"), said("T3", "次"), ended("T3", "completed"))); o.Usage == nil || o.Usage.InputTokens != 40 {
 				t.Errorf("次の応答の使用量 = %+v", o.Usage)
+			}
+		})
+	}
+}
+
+// 番号を使い回した質問への取り下げは、どの質問のものか分からない。質問を消さず、答えを渡せるようにしておく。
+// 使用量が完了より遅れて届いても、前のターンの分をいまの応答に含めない。
+func TestCodexTalkDoubtsLateNotes(t *testing.T) {
+	const (
+		ask      = `{"id":900,"method":"item/tool/requestUserInput","params":{"threadId":"th","turnId":"%s","questions":[{"id":"k","question":"q"}]}}`
+		resolved = `{"method":"serverRequest/resolved","params":{"threadId":"th","requestId":900}}`
+		ended    = `{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"%s","status":"completed","items":[{"type":"agentMessage","text":"{\"reply\":\"a\"}"}]}}}`
+		usage    = `{"method":"thread/tokenUsage/updated","params":{"threadId":"th","turnId":"%s","tokenUsage":{"total":{"inputTokens":%d,"outputTokens":0}}}}`
+	)
+	calls := 2
+	var k Talk
+	var w *bytes.Buffer
+	open := func(t *testing.T) {
+		k, w = talkWith(t, Request{Harness: "codex", Env: []string{"CODEX_HOME=" + t.TempDir()}, Access: "read", Config: Config{Sandbox: true}})
+		if _, err := k.Open(); err != nil {
+			t.Fatal(err)
+		}
+		feed(t, k, `{"id":1,"result":{}}`, `{"id":2,"result":{"thread":{"id":"th"}}}`)
+		calls = 2
+	}
+	turn := func(t *testing.T, id string, lines ...string) []TalkEvent {
+		if err := k.Send(id, nil); err != nil {
+			t.Fatal(err)
+		}
+		calls++
+		return feed(t, k, append([]string{fmt.Sprintf(`{"id":%d,"result":{"turn":{"id":"%s"}}}`, calls, id)}, lines...)...)
+	}
+	t.Run("取り下げ", func(t *testing.T) {
+		open(t)
+		if es := turn(t, "T1", fmt.Sprintf(ask, "T1"), resolved, fmt.Sprintf(ended, "T1")); len(es) != 4 || es[2].Unasked != "codex-900" {
+			t.Fatalf("初めての番号 = %+v", es)
+		}
+		es := turn(t, "T2", fmt.Sprintf(ask, "T2"), resolved, resolved)
+		if len(es) != 4 || es[1].Ask == nil || es[2].Doubted != "codex-900" || es[2].Unasked != "" {
+			t.Fatalf("使い回した番号 = %+v", es)
+		}
+		w.Reset()
+		if err := k.Answer("codex-900", map[string]string{"k": "乙"}); err != nil || !strings.Contains(w.String(), `"id":900,"result"`) {
+			t.Errorf("答え = %s %v", w, err)
+		}
+	})
+	u := func(id string, n int) string { return fmt.Sprintf(usage, id, n) }
+	end := func(id string) string { return fmt.Sprintf(ended, id) }
+	for name, c := range map[string]struct {
+		first, second []string
+		want          int64 // 0 は未計測
+	}{
+		"いまの累計の後に前の累計":  {[]string{end("T1")}, []string{u("T2", 130), u("T1", 100), end("T2")}, 30},
+		"いまの累計の前に前の累計":  {[]string{end("T1")}, []string{u("T1", 100), u("T2", 130), end("T2")}, 30},
+		"応答の合間に前の累計":    {[]string{end("T1"), u("T1", 100)}, []string{u("T2", 130), end("T2")}, 30},
+		"前の途中の累計だけが先":   {[]string{u("T1", 80), end("T1")}, []string{u("T2", 130), u("T1", 100), u("T1", 80), end("T2")}, 30},
+		"前の累計が届かない":     {[]string{end("T1")}, []string{u("T2", 130), end("T2")}, 0},
+		"もっと前の累計では決めない": {[]string{end("T1"), u("T0", 50)}, []string{u("T2", 130), u("T0", 50), end("T2")}, 0},
+		"もっと前の累計では戻さない": {[]string{u("T1", 100), end("T1")}, []string{u("T0", 50), u("T2", 130), u("T0", 50), end("T2")}, 30},
+		"いまの累計が増えながら届く": {[]string{u("T1", 100), end("T1")}, []string{u("T2", 110), u("T1", 100), u("T2", 130), u("T2", 110), end("T2")}, 30},
+	} {
+		t.Run(name, func(t *testing.T) {
+			open(t)
+			done(t, turn(t, "T1", c.first...))
+			got := int64(0)
+			if o := done(t, turn(t, "T2", c.second...)); o.Usage != nil {
+				got = o.Usage.InputTokens
+			}
+			if got != c.want {
+				t.Errorf("使用量 = %d want %d", got, c.want)
+			}
+			if o := done(t, turn(t, "T3", u("T3", 170), end("T3"))); o.Usage == nil || o.Usage.InputTokens != 40 {
+				t.Errorf("次の使用量 = %+v", o.Usage)
 			}
 		})
 	}

@@ -644,16 +644,43 @@ func TestCodexQuestionFromAnotherTurnKeepsTheSlot(t *testing.T) {
 		}
 	}
 	// 同じ番号の古い質問が先に届いても、利用者の答えだけがいまの質問に届く。
-	dir := b.say("[[前の通知]] [[確認]]")
-	b.until("質問", func() bool { return exists(dir, askFile) })
-	ask, err := Asked(dir)
-	b.ok(err)
-	b.ok(Answer(dir, ask.ID, map[string]string{ask.Questions[0].Key: "乙"}))
-	if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "発言 4 件 / 答え 乙") {
-		b.Errorf("答えの後の応答 = %+v %s", o.Error, o.Output)
+	// 同じ番号の古い取り下げが届いても、いまの質問は消えない。
+	reply := func(dir string) {
+		ask, err := Asked(dir)
+		b.ok(err)
+		if ask == nil {
+			b.Fatal("質問が消えた")
+		}
+		b.ok(Answer(dir, ask.ID, map[string]string{ask.Questions[0].Key: "乙"}))
+	}
+	for n, text := range []string{"[[前の通知]] [[確認]]", "[[確認]] [[前の取り下げ]]"} {
+		dir := b.say(text)
+		b.until("質問", func() bool { return exists(dir, askFile) })
+		time.Sleep(4 * beat)
+		reply(dir)
+		if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), fmt.Sprintf("発言 %d 件 / 答え 乙", n+4)) {
+			b.Errorf("答えの後の応答 = %+v %s", o.Error, o.Output)
+		}
 	}
 	if len(b.log("launch")) != 1 || len(b.log("answered")) != 0 {
 		b.Errorf("起動 = %+v 断り %d", b.log("launch"), len(b.log("answered")))
+	}
+	// 本当に取り下げられていても、枠を取り直すまでは進ませない。
+	dir := b.say("[[取り下げ]]")
+	b.until("質問", func() bool { return exists(dir, askFile) })
+	held, _, err := slots.Acquire("chat", "別の会話")
+	b.ok(err)
+	before := len(b.log("work"))
+	b.ok(os.WriteFile(filepath.Join(b.bin, "withdraw"), nil, 0o600))
+	time.Sleep(15 * beat)
+	reply(dir)
+	b.until("枠待ち", func() bool { return Waiting(dir) != "" })
+	if n := len(b.log("work")) - before; n > 3 {
+		b.Errorf("枠の無いまま進んだ: %d", n)
+	}
+	b.ok(held.Close())
+	if o := b.reply(dir); o.Error != nil || !strings.Contains(string(o.Output), "発言 6 件") || len(b.log("launch")) != 1 {
+		b.Errorf("取り下げの後の応答 = %+v %s", o.Error, o.Output)
 	}
 }
 
