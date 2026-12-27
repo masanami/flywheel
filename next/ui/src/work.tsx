@@ -76,6 +76,7 @@ function Accepted({ a }: { a: Acceptance }) {
           {x.impact && <span className="pre">利用者への影響: {x.impact}</span>}
           {x.now && <span className="pre">この版での確認: {x.now}</span>}
           <span className="sub pre">{x.by === "user" ? "今回直すと決めていた理由" : "SV が直すよう勧めた理由"}: {x.reason}</span>
+          {x.view && <span className="sub pre">SV が決められなかった理由: {x.view}</span>}
           <code>{x.where}</code>
         </div>
       ))}

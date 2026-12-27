@@ -29,7 +29,7 @@ export type Request = {
 export type Acceptance = {
   decision: string;
   revision: string;
-  risks: { id: string; title: string; where: string; condition: string; impact: string; now?: string; reason: string; by: string }[];
+  risks: { id: string; title: string; where: string; condition: string; impact: string; now?: string; reason: string; by: string; view?: string }[];
   by: string;
   note?: string;
   at: number;

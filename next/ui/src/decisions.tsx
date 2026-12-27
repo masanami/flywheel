@@ -52,7 +52,7 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
         </div>
       )}
       <dl className="basis">
-        <dt>{kept ? "根拠" : "推奨の根拠"}</dt>
+        <dt>{kept ? "根拠" : d.recommend ? "推奨の根拠" : "これまでの判断"}</dt>
         <dd className="pre">{d.reason}</dd>
         <dt>別の案が向く条件</dt>
         <dd>{d.alternative}</dd>

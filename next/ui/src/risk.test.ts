@@ -31,6 +31,13 @@ test("残存リスクの受け入れは推奨と分けて示し、押したと�
   expect(sent).toEqual([{ action: "answer", id: "D-1", answer: "accept-risk", note: "" }]);
 });
 
+test("SV の推奨が無い判断では、どの選択肢も推奨と示さない", () => {
+  render(createElement(DecisionCard, { d: { ...d, recommend: "", reason: "SV の推奨はありません。" }, ...ctx([]) }));
+  expect(screen.queryByText("推奨")).toBeNull();
+  expect(screen.queryByText("推奨の根拠")).toBeNull();
+  expect(screen.getByText("SV の推奨はありません。")).toBeTruthy();
+});
+
 test("受け入れた完了は、通常の完了と区別して版・指摘・判断を示す", () => {
   const accepted = { decision: "D-1", revision: "abcdef1234567890", by: "user", note: "社内だけ", at: 1, risks: [{ id: "F1", title: "甲", where: "a.py:1", condition: "空の入力", impact: "止まる", reason: "直す方がよい", by: "sv" }] };
   const { unmount } = render(createElement(RequestPage, { r, methods: [], ...ctx([{ ...issue, accepted }]) }));

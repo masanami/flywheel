@@ -290,17 +290,25 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 	}
 	review := domain.Find(v.evidence, *r, domain.EvidenceReview)
 	j := domain.JudgeOf(v.evidence, *r, *review)
-	var left, reasons strings.Builder
+	var left, sv, own strings.Builder
 	for _, x := range risks {
-		fmt.Fprintf(&left, "\n%s %s（%s）\n  - 発生条件: %s\n  - 利用者への影響: %s\n", x.ID, x.Title, x.Where, clip(orNone(x.Condition), 1500), clip(orNone(x.Impact), 1500))
+		fmt.Fprintf(&left, "\n%s %s（%s）\n  - 発生条件: %s\n  - 利用者への影響: %s\n", x.ID, x.Title, x.Where, clip(x.Condition, 1500), clip(x.Impact, 1500))
 		if x.Now != "" {
 			fmt.Fprintf(&left, "  - この版での確認: %s\n", clip(x.Now, 1500))
 		}
-		who := ""
 		if x.By == "user" {
-			who = "（前のあなたの判断）"
+			fmt.Fprintf(&own, "\n- %s: %s\n  - SV が決められなかった理由: %s", x.ID, clip(x.Reason, 1500), clip(cmp.Or(x.View, "記録にありません"), 1500))
+		} else {
+			fmt.Fprintf(&sv, "\n- %s: %s", x.ID, clip(x.Reason, 1500))
 		}
-		fmt.Fprintf(&reasons, "\n- %s%s: %s", x.ID, who, clip(x.Reason, 1500))
+	}
+	// 推奨は SV のものだけを示す。利用者が決めた分を、SV の勧めに見せない。
+	recommend, reason := "approve", "SV は、次の指摘を、完了の前に直すよう勧めています。"+sv.String()
+	if sv.Len() == 0 {
+		recommend, reason = "", "SV の推奨はありません。"
+	}
+	if own.Len() > 0 {
+		reason = strings.TrimSpace(reason + "\n次の指摘は、SV が今回直すかを決められず、前にあなたが今回直すと決めたものです。" + own.String())
 	}
 	if len(unconfirmed) > 0 {
 		left.WriteString("\n未確認のこと: " + clip(strings.Join(unconfirmed, "、"), 1500) + "\n")
@@ -325,8 +333,8 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 		Question: fmt.Sprintf("「%s」にレビューの指摘が %d 件残っています。どう進めますか？", v.issue.Title, len(risks)),
 		Why: fmt.Sprintf("自動で直す回数の上限（%d 回）に達しました。提出版 %s は受入テストに合格し、独立レビューも終えています。残っている問題:\n%s",
 			v.method.Rework, short(r.Revision), left.String()),
-		Recommend:   "approve",
-		Reason:      "SV は、完了の前に直すよう勧めています。今回直すと判断した理由:" + reasons.String(),
+		Recommend:   recommend,
+		Reason:      reason,
 		Alternative: "発生条件が実際の使い方では起きないか、影響を受け入れられるなら、残存リスクを受け入れて完了する方が早く進みます。同じ失敗が続くなら、開発方法の切り替えも選べます。",
 		Impact:      "待っているのはこの仕事と、これを先行課題にする仕事だけです。どれを選んでも、main への反映や公開は行いません。",
 		Options:     options})

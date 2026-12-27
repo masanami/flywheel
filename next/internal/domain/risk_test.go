@@ -10,7 +10,7 @@ func limited() CompletionFacts {
 	f := complete()
 	f.Run.Submissions = []Submission{{Revision: "r", Files: []string{"a.py"}}}
 	f.Evidence[2].ID, f.Evidence[2].Verdict = "V-3", Found
-	f.Evidence[2].Findings = []Finding{{ID: "F1", Title: "甲"}, {ID: "F2", Title: "乙"}}
+	f.Evidence[2].Findings = []Finding{{ID: "F1", Title: "甲", Condition: "空の入力", Impact: "止まる"}, {ID: "F2", Title: "乙"}}
 	f.Evidence = append(f.Evidence, Evidence{ID: "V-4", RunID: "E", Kind: EvidenceJudge, Revision: "r", RefsKey: "a@1;", Delegation: 2, About: "V-3", Verdict: Fail,
 		Calls: []Call{{ID: "F1", Action: ActNow, Reason: "直す方がよい"}, {ID: "F2", Action: ActLater}}})
 	return f
@@ -58,7 +58,12 @@ func TestResidualRisks(t *testing.T) {
 		"SV だけが認めた混入":  {func(f *CompletionFacts) { f.Evidence[3].Calls[0].Touches = []string{TouchSecret} }, "情報の混入"},
 		"直ったか不明":       {func(f *CompletionFacts) { f.Evidence[2].Findings[0].State = Unknown }, "確かめられていません"},
 		"SV が決められない指摘": {func(f *CompletionFacts) { f.Evidence[3].Calls[1].Action = Unknown }, "決まっていません"},
-		"判断の抜け":        {func(f *CompletionFacts) { f.Evidence[3].Calls = f.Evidence[3].Calls[:1] }, "決まっていません"},
+		"後の版のレビュー": {func(f *CompletionFacts) {
+			f.Evidence = append(f.Evidence, Evidence{ID: "V-5", RunID: "E", Kind: EvidenceReview, Revision: "later", RefsKey: "a@1;", Delegation: 2, Verdict: Found, Findings: []Finding{{ID: "F1", Touches: []string{TouchLoss}}}})
+		}, "後の提出版"},
+		"発生条件の記載なし": {func(f *CompletionFacts) { f.Evidence[2].Findings[0].Condition = " \n" }, "発生条件がレビューに書かれていません"},
+		"影響の記載なし":   {func(f *CompletionFacts) { f.Evidence[2].Findings[0].Impact = "" }, "利用者への影響がレビューに書かれていません"},
+		"判断の抜け":     {func(f *CompletionFacts) { f.Evidence[3].Calls = f.Evidence[3].Calls[:1] }, "決まっていません"},
 		"利用者が後回しにした消失": {func(f *CompletionFacts) {
 			f.Evidence[2].Findings[1].Touches, f.Evidence[3].Calls[1].By = []string{TouchLoss}, "user"
 		}, "データの消失"},
@@ -88,5 +93,18 @@ func TestResidualRisks(t *testing.T) {
 		if len(Missing(f)) == 0 {
 			t.Errorf("%s の受け入れで完了になる", name)
 		}
+	}
+}
+
+// 利用者が決めた指摘には、SV が決められなかった理由も残す。
+func TestRiskKeepsWhoDecided(t *testing.T) {
+	f := limited()
+	f.Evidence[3].Calls[0] = Call{ID: "F1", Action: Unknown, Reason: "記録では分からない", By: "sv"}
+	own := f.Evidence[3]
+	own.ID, own.Calls = "V-5", []Call{{ID: "F1", Action: ActNow, Reason: "利用者が決めた", By: "user"}, {ID: "F2", Action: ActLater, By: "sv"}}
+	f.Evidence = append(f.Evidence, own)
+	risks, blocks := ResidualRisks(f)
+	if len(blocks) != 0 || len(risks) != 1 || risks[0].By != "user" || risks[0].Reason != "利用者が決めた" || risks[0].View != "記録では分からない" {
+		t.Errorf("判断した者 = %+v %q", risks, blocks)
 	}
 }

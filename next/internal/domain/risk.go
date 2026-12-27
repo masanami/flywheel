@@ -20,7 +20,8 @@ type Risk struct {
 	Impact    string `json:"impact"`
 	Now       string `json:"now,omitempty"` // 再提出のレビューで確かめ直したこと
 	Reason    string `json:"reason"`
-	By        string `json:"by"` // 今回直すと判断した者: sv|user
+	By        string `json:"by"`             // 今回直すと判断した者: sv|user
+	View      string `json:"view,omitempty"` // 利用者が判断したとき、SV が決められなかった理由
 }
 
 // Acceptance は、残存リスクを受け入れた判断の記録。
@@ -66,6 +67,9 @@ func ResidualRisks(f CompletionFacts) (risks []Risk, blocks []string) {
 	if review == nil {
 		return nil, blocks
 	}
+	if last := lastReview(f.Evidence, r); last.ID != review.ID { // 前のコミットに戻した提出では、後の版で分かった害や問題を、この版のレビューは知らない
+		blocks = append(blocks, "後の提出版のレビューで分かった問題が、この版で直っているかを確かめられていません")
+	}
 	j := JudgeOf(f.Evidence, r, *review)
 	if j == nil {
 		return nil, append(blocks, "レビューの指摘への SV の判断がありません")
@@ -83,13 +87,55 @@ func ResidualRisks(f CompletionFacts) (risks []Risk, blocks []string) {
 		case ActAsk:
 			blocks = append(blocks, "「"+x.Title+"」を今回直すかの判断が決まっていません")
 		case ActNow:
-			risks = append(risks, Risk{ID: x.ID, Title: x.Title, Where: x.Where, Condition: x.Condition, Impact: x.Impact, Now: x.Now, Reason: c.Reason, By: c.By})
+			if unwritten := unwritten(x); len(unwritten) > 0 {
+				blocks = append(blocks, "指摘 "+x.ID+"「"+x.Title+"」の"+strings.Join(unwritten, "と")+"がレビューに書かれていません")
+			}
+			k := Risk{ID: x.ID, Title: x.Title, Where: x.Where, Condition: x.Condition, Impact: x.Impact, Now: x.Now, Reason: c.Reason, By: c.By}
+			if c.By == "user" {
+				k.View = svReason(f.Evidence, r, review.ID, x.ID)
+			}
+			risks = append(risks, k)
 		}
 	}
 	if len(risks) == 0 {
 		blocks = append(blocks, "受け入れの対象になる指摘がありません")
 	}
 	return risks, blocks
+}
+
+// unwritten は、利用者がリスクを判断するのに要るのに、書かれていない項目。書かれていないことを「無い」とみなさない。
+func unwritten(f Finding) (out []string) {
+	for _, x := range [][2]string{{"題名", f.Title}, {"発生条件", f.Condition}, {"利用者への影響", f.Impact}} {
+		if strings.TrimSpace(x[1]) == "" {
+			out = append(out, x[0])
+		}
+	}
+	return out
+}
+
+// lastReview は、提出版を問わず、この実行で最後に行ったレビュー。
+func lastReview(all []Evidence, r Run) (last Evidence) {
+	for _, e := range all {
+		if e.Kind == EvidenceReview && e.RunID == r.ID {
+			last = e
+		}
+	}
+	return last
+}
+
+// svReason は、利用者が決める前に、SV がそのレビューの指摘について答えた理由。
+func svReason(all []Evidence, r Run, review, id string) string {
+	for _, e := range all {
+		if e.Kind != EvidenceJudge || e.RunID != r.ID || e.About != review {
+			continue
+		}
+		for _, c := range e.Calls {
+			if c.ID == id && c.By == "sv" {
+				return c.Reason
+			}
+		}
+	}
+	return ""
 }
 
 // RiskAccepted は、残っている指摘のすべてを、いまの版・委譲・SV の判断について利用者が受け入れたか。

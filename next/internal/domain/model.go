@@ -360,7 +360,7 @@ type Decision struct {
 	Role        string    `json:"role,omitempty"`
 	Question    string    `json:"question"`
 	Why         string    `json:"why"`         // 今必要な理由
-	Recommend   string    `json:"recommend"`   // 推奨する選択肢
+	Recommend   string    `json:"recommend"`   // 推奨する選択肢。空なら推奨は無い
 	Reason      string    `json:"reason"`      // 推奨の根拠
 	Alternative string    `json:"alternative"` // 別の案が優れる条件
 	Impact      string    `json:"impact"`      // 影響する範囲

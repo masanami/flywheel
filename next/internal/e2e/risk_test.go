@@ -116,6 +116,8 @@ func TestAcceptResidualRisk(t *testing.T) {
 // 必須条件に関わる問題が残れば選べず、選択肢に無い答えは操作窓口でも断る。ほかの選択肢は変わらない。
 func TestResidualRiskNotOffered(t *testing.T) {
 	t.Parallel()
+	blank := finding("甲")
+	blank["condition"], blank["impact"] = "", " "
 	unsure := []h{found(h{}, finding("甲"), finding("乙")), found(checks(check("F1", "remains"), check("F2", "unknown")))}
 	for name, c := range map[string]struct {
 		reviews []h
@@ -126,6 +128,7 @@ func TestResidualRiskNotOffered(t *testing.T) {
 		"受入":      {[]h{found(h{}, finding("甲", "acceptance"))}, [][]h{{call("F1", "now", "acceptance")}}, "受入条件を満たさない"},
 		"SV が認めた": {[]h{found(h{}, finding("甲"))}, [][]h{{call("F1", "now", "secret")}}, "情報の混入"},
 		"決めきれない":  {[]h{found(h{}, finding("甲"), finding("乙"))}, [][]h{{call("F1", "now"), call("F2", "unknown")}}, "決まっていません"},
+		"影響の記載なし": {[]h{found(h{}, blank)}, [][]h{{call("F1", "now")}}, "発生条件と利用者への影響がレビューに書かれていません"},
 		"直ったか不明":  {unsure, [][]h{{call("F1", "now"), call("F2", "later")}, {call("F1", "now"), call("F2", "now")}}, "確かめられていません"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -280,11 +283,43 @@ func TestAcceptAfterOwnDecision(t *testing.T) {
 	a.refused(h{"action": "answer", "id": ask.ID, "answer": domain.AnswerAccept}, 400)
 	a.do(h{"action": "answer", "id": ask.ID, "answer": "approve"})
 	q := a.limit()
-	if !offered(q) || !strings.Contains(q.Reason, "前のあなたの判断") {
+	if !offered(q) || q.Recommend != "" || !strings.HasPrefix(q.Reason, "SV の推奨はありません") || !strings.Contains(q.Reason, "前にあなたが") || !strings.Contains(q.Reason, "決められなかった理由: F1 の理由") {
 		t.Fatalf("判断 = %+v", q)
 	}
 	a.do(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept})
-	if x := a.done(r.IssueID).issue(r.IssueID).Accepted; x == nil || x.Risks[0].By != "user" {
+	if x := a.done(r.IssueID).issue(r.IssueID).Accepted; x == nil || x.Risks[0].By != "user" || x.Risks[0].View != "F1 の理由" {
 		t.Errorf("受け入れ = %+v", x)
+	}
+}
+
+// 前の版で利用者が決めた指摘でも、この版で SV が今回直すと判断したなら、SV の推奨として示す。
+func TestRiskReasonsFollowCurrentJudgement(t *testing.T) {
+	t.Parallel()
+	a, _ := limitedTo(t, "1", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains")))}, [][]h{{call("F1", "unknown")}, {call("F1", "now")}})
+	a.do(fix(nil))
+	ask := a.until("指摘の判断", func(s state) bool { return s.open(domain.AskFinding) != nil }).open(domain.AskFinding)
+	a.do(h{"action": "answer", "id": ask.ID, "answer": "approve"})
+	if q := a.limit(); !offered(q) || q.Recommend != "approve" || !strings.HasPrefix(q.Reason, "SV は、次の指摘を") || strings.Contains(q.Reason, "あなたが") {
+		t.Errorf("判断 = %+v", q)
+	}
+}
+
+// 前のコミットに戻した提出では、後の版で分かった害を確かめ直していないので、古いレビューの内容では受け入れられない。
+func TestRevertedRiskIsNotOffered(t *testing.T) {
+	t.Parallel()
+	a, calls := limitedTo(t, "2", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains", "loss")))}, [][]h{{call("F1", "now")}, {call("F1", "now", "loss")}})
+	must(t, os.WriteFile(filepath.Join(filepath.Dir(a.args[1]), "revert"), []byte("1"), 0o600))
+	r := a.do(fix(nil))
+	q := a.limit()
+	sub := a.state().runs(r.IssueID)[0].Submissions
+	if len(sub) != 3 || sub[0].Revision != sub[2].Revision || sub[0].Revision == sub[1].Revision || len(calls("review")) != 2 {
+		t.Fatalf("前の版に戻っていない: %+v レビュー %d 回", sub, len(calls("review")))
+	}
+	if offered(q) || !strings.Contains(q.Why, "後の提出版のレビューで分かった問題") {
+		t.Errorf("判断 = %+v", q)
+	}
+	a.refused(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept}, 400)
+	if i := a.state().issue(r.IssueID); i.Status != domain.Running || i.Accepted != nil {
+		t.Errorf("課題 = %+v", i)
 	}
 }
