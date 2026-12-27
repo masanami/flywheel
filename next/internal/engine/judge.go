@@ -276,11 +276,12 @@ func judgeEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
 		Model: a.ModelActual, SessionID: a.SessionID, About: a.About, Verdict: verdict, Summary: out.Summary, Calls: calls}, nil
 }
 
-// svView は、規則を当てる前の SV の答え。
+// svView は、規則を当てる前の SV の答え。SV が認めた害は、理由に書かれていなくても、すべて示す。
 func svView(c domain.Call) string {
 	view := map[string]string{domain.ActNow: "今回直す", domain.ActLater: "後で直す", domain.ActNone: "対応しない"}[c.Action]
-	if view = cmp.Or(view, "決められない") + "。"; slices.Contains(c.Touches, domain.TouchAcceptance) {
-		view += "受入条件の違反は認めている。"
+	view = cmp.Or(view, "決められない") + "。"
+	if admitted, _ := (domain.Finding{Touches: c.Touches}).Harms(); admitted != "" {
+		view += "SV が認めた害: " + admitted + "。"
 	}
 	return view + c.Reason
 }

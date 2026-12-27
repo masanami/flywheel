@@ -109,9 +109,11 @@ func TestMixedHarmIsNotLeft(t *testing.T) {
 		rule    string
 		view    string
 	}{
-		"権限が混ざる":      {[]string{"acceptance", "permission"}, call("F1", "later", "acceptance"), "レビューは「権限の逸脱」と報告し", "後で直す。受入条件の違反は認めている。F1 の理由"},
-		"消失を対応しないとする": {[]string{"acceptance", "loss"}, call("F1", "none"), "レビューは「データの消失」と報告し", "対応しない。F1 の理由"},
-		"決められない":      {[]string{"acceptance"}, call("F1", "unknown", "acceptance"), "SV が決められない指摘", "決められない。受入条件の違反は認めている。F1 の理由"},
+		"権限が混ざる":            {[]string{"acceptance", "permission"}, call("F1", "later", "acceptance"), "レビューは「権限の逸脱」と報告し", "後で直す。SV が認めた害: 受入条件を満たさない。F1 の理由"},
+		"消失を対応しないとする":       {[]string{"acceptance", "loss"}, call("F1", "none"), "レビューは「データの消失」と報告し", "対応しない。F1 の理由"},
+		"決められない":            {[]string{"acceptance"}, call("F1", "unknown", "acceptance"), "SV が決められない指摘", "決められない。SV が認めた害: 受入条件を満たさない。F1 の理由"},
+		"SV だけが害を認めて決められない": {[]string{"acceptance"}, call("F1", "unknown", "acceptance", "permission", "secret", "loss"), "SV が決められない指摘", "決められない。SV が認めた害: 受入条件を満たさない、権限の逸脱、情報の混入、データの消失。F1 の理由"},
+		"報告に無い害を認めて決められない":  {[]string{}, call("F1", "unknown", "loss"), "SV が決められない指摘", "決められない。SV が認めた害: データの消失。F1 の理由"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -128,7 +130,7 @@ func TestMixedHarmIsNotLeft(t *testing.T) {
 			}
 			a.do(h{"action": "answer", "id": q.ID, "answer": "later"})
 			s := a.done(r.IssueID)
-			if b := only(t, "残した違反", s.issue(r.IssueID).Breaches); b.By != "user" {
+			if b := s.issue(r.IssueID).Breaches; len(c.touches) == 0 && len(b) != 0 || len(c.touches) > 0 && only(t, "残した違反", b).By != "user" {
 				t.Errorf("残した者 = %+v", b)
 			}
 		})
