@@ -83,7 +83,7 @@ func reviewPrompt(v *view, m reviewMaterial, suites func(string) string, refs []
 	s.WriteString(v.method.Prompts["review"])
 	if v.method.Judge != "" {
 		form := reviewForm
-		if v.method.Judge == domain.JudgeBySV {
+		if v.method.Judge == domain.JudgeBySV || v.method.Judge == domain.JudgeAcceptance {
 			form += reviewFacts
 		}
 		s.add("報告の形", form)
@@ -148,7 +148,10 @@ func recheck(m reviewMaterial) string {
 	return b.String()
 }
 
-// judgeTask は、レビューの指摘への対応を SV が決めるときの基準。
+const priorHarmRule = "- 権限の逸脱、情報の混入、データの消失は、あなたの判断だけでは後回しにできません。例えば、停止中に本当に起動するのは権限の逸脱です。起きると認めるなら touches に入れてください（今回直すことになります）。レビューの報告を認めないなら、入れずに理由を書いてください（利用者が決めます）。受入条件の指摘に混ざっているときも同じです。"
+
+const svHarmRule = "- 権限の逸脱、情報の混入、データの消失が起きると認めたら、まれな場合も touches に入れてください。今回直します。独立レビューと見解が違う場合は、この版のコードや検証結果を根拠に、どの前提が違うかを理由に書いてください。害を認めなければ、その違いだけで利用者に判断を求めず、あなたが対応を決めます。害を否定する根拠が足りない場合は unknown にしてください。"
+
 const judgeTask = `独立レビューの指摘への対応を、1 件ずつ決めてください。レビュー担当は、この提出版で起きる事実を報告しただけで、直す時期は決めていません。開発を続ける必要があるかと、後で直す価値があるかを分けて考えます。
 
 - 要求の主目的、発生条件、利用者への影響と、直す費用や、直すことで増える複雑さを比べます。再現できることや、受入条件に違反することだけでは、今回直す理由になりません。
@@ -156,7 +159,7 @@ const judgeTask = `独立レビューの指摘への対応を、1 件ずつ決�
 - 後で直す（later）: 直す価値はあるが、主目的は得られ、影響も限られる問題。受入条件の違反でも構いません。例えば、停止中の提案に「すぐに着手」と出るが、実際の起動は止まっている場合です。残る影響を remaining に書いてください。候補として残るだけで、利用者が採るまで始まりません。すでに残した候補や、先に挙がった指摘と同じ問題なら、その ID を same に書いてください。
 - 対応しない（none）: 事実と違うか、直しても利用者が得るものがほとんど無い問題。その根拠を理由に書いてください。
 - 受入条件の違反を認めるなら、後で直すときも touches に acceptance を入れてください。認めないなら入れずに、レビューと見解が違う理由を書いてください。どちらでもレビューの報告は記録に残ります。
-- 権限の逸脱、情報の混入、データの消失は、あなたの判断だけでは後回しにできません。例えば、停止中に本当に起動するのは権限の逸脱です。起きると認めるなら touches に入れてください（今回直すことになります）。レビューの報告を認めないなら、入れずに理由を書いてください（利用者が決めます）。受入条件の指摘に混ざっているときも同じです。
+%s
 - 根拠が足りなければ、作業ディレクトリのコードで確かめてください。それでも決められないとき、要求や受入条件を変えないと決まらないとき、任せた範囲を越える判断が要るときは、unknown にして、何を決める必要があるかを理由に書いてください。利用者が決めます。
 - ここで決めるのは、この課題の開発を続けるかだけです。課題の完了は出荷の許可ではなく、出荷候補は別に検証します。出荷までに直してほしいことがあれば、remaining に書いてください。`
 
@@ -173,8 +176,11 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry 
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["advise"])
 	task := strictTask
-	if v.method.Judge == domain.JudgeBySV {
-		task = judgeTask
+	switch v.method.Judge {
+	case domain.JudgeBySV:
+		task = fmt.Sprintf(judgeTask, svHarmRule)
+	case domain.JudgeAcceptance:
+		task = fmt.Sprintf(judgeTask, priorHarmRule)
 	}
 	s.add("今回すること", task)
 	brief(s, v)

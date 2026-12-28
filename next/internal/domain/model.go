@@ -563,7 +563,7 @@ type Method struct {
 	Advise   Agent             `json:"advise" yaml:"advise"`
 	Rework   int               `json:"rework" yaml:"rework"`                     // 人に戻すまでの差し戻しの回数
 	Verify   string            `json:"verify,omitempty" yaml:"verify,omitempty"` // 必須の検証に加える検証の選び方（VerifyBySV）。空なら加えない
-	Judge    string            `json:"judge,omitempty" yaml:"-"`                 // レビューの指摘の扱い（JudgeBySV か JudgeStrict）。空なら、重大判定で差し戻していた頃の版
+	Judge    string            `json:"judge,omitempty" yaml:"-"`                 // レビューの指摘の扱いを固定する版。空なら、重大判定で差し戻していた頃の版
 	Prompts  map[string]string `json:"prompts" yaml:"-"`
 	Recorded int64             `json:"recorded" yaml:"-"`
 }
