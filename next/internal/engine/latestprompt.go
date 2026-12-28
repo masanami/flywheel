@@ -80,6 +80,9 @@ func evaluatePrompt(v *view, d diffText, suites func(string) string, retry strin
 		s.add("追加検証（SV が選んだもの。合格していない結果は、SV が別に扱います）", probeRecord(v, suites))
 	}
 	s.add("開発担当の説明（確かめる対象であり、根拠ではありません）", r.Summary)
+	if carried := v.carried(); len(carried) > 0 {
+		s.add("前回の指摘", "前の評価で見つかり、解消を確かめていないものです。"+recheckRule+"\n"+reports(carried))
+	}
 	s.add("前の答えを使えなかった理由", retry)
 	s.add("参照資料", references(refs))
 	addDiffs(s, []diffText{d})

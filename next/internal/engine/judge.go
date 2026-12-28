@@ -91,14 +91,14 @@ func addDiffs(s *sheet, diffs []diffText) {
 	}
 }
 
-// outputSchema は、担当に求める出力の形。再提出のレビューには、前の指摘ごとに必須の答えを加え、確かめ忘れを形の上で防ぐ。
+// outputSchema は、担当に求める出力の形。再提出のレビューと受入評価には、前の指摘ごとに必須の答えを加え、確かめ忘れを形の上で防ぐ。
 func outputSchema(v *view, role string) json.RawMessage {
 	name := schemaFor(v.run.Kind, role, v.method.Judge)
 	if role == domain.RoleAccept && v.run.Latest() {
 		name = "criteria"
 	}
 	raw := schema(name)
-	if role != domain.RoleReview || v.method.Judge == "" || v.run.Kind == domain.KindReview {
+	if role != domain.RoleEvaluate && (role != domain.RoleReview || v.method.Judge == "" || v.run.Kind == domain.KindReview) {
 		return raw
 	}
 	carried := v.carried()
@@ -125,20 +125,8 @@ func outputSchema(v *view, role string) json.RawMessage {
 
 // foundEvidence は、報告された事実を証拠にする。合否は決めず、問題があれば判断の対象として残す。
 func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence {
-	carried, answers := domain.Carried(v.evidence), maps.Clone(out.Previous)
-	known, failed := domain.ProbeChecks(carried, v.probeResults())
-	if last := domain.LastReview(v.evidence, v.run); last.Revision != ev.Revision { // 同じ版の調べ直しでは、その版で確かめた害を残す
-		carried = domain.Renew(carried, v.probeResults())
-	}
-	if answers == nil {
-		answers = map[string]domain.Check{}
-	}
-	maps.Copy(answers, known) // 追加検証で分かることは、レビュー担当の答えではなく結果で決める
-	open, checks, fresh := domain.Recheck(carried, answers, out.Findings)
-	ev.Summary, ev.Checks = out.Summary, checks
-	ev.Findings = append(open, domain.Number(v.evidence, append(fresh, failed...))...)
-	// レビューの報告に中身があるかは、追加検証の結果から Flywheel が加えた指摘を除いて見る。
-	reported := len(out.Findings) > 0 || slices.ContainsFunc(open, func(f domain.Finding) bool { _, ok := known[f.ID]; return !ok })
+	ev.Summary = out.Summary
+	reported := settle(v, ev, out.Previous, out.Findings)
 	switch {
 	case out.Verdict == domain.Unknown:
 		// 調べきれていない。見つけた分は、次のレビューで確かめ直すまで残す
@@ -150,6 +138,24 @@ func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence
 		ev.Summary += "\n（問題があるという報告ですが、指摘の内容がありません）"
 	}
 	return ev
+}
+
+// settle は、前の版の指摘が直ったかという答え、新しい指摘、この版の追加検証の結果を、証拠の指摘にまとめる。
+// reported は、担当の報告に指摘の中身があったか。追加検証の結果から Flywheel が加えた指摘は数えない。
+func settle(v *view, ev *domain.Evidence, previous map[string]domain.Check, found []domain.Finding) (reported bool) {
+	carried, answers := domain.Carried(v.evidence), maps.Clone(previous)
+	known, failed := domain.ProbeChecks(carried, v.probeResults())
+	if last := domain.LastReview(v.evidence, v.run); last.Revision != ev.Revision { // 同じ版の調べ直しでは、その版で確かめた害を残す
+		carried = domain.Renew(carried, v.probeResults())
+	}
+	if answers == nil {
+		answers = map[string]domain.Check{}
+	}
+	maps.Copy(answers, known) // 追加検証で分かることは、レビュー担当の答えではなく結果で決める
+	open, checks, fresh := domain.Recheck(carried, answers, found)
+	ev.Checks = checks
+	ev.Findings = append(open, domain.Number(v.evidence, append(fresh, failed...))...)
+	return len(found) > 0 || slices.ContainsFunc(open, func(f domain.Finding) bool { _, ok := known[f.ID]; return !ok })
 }
 
 // report は、判断と修正に要る事実を文章にする。

@@ -124,10 +124,10 @@ func unwritten(f Finding) (out []string) {
 	return out
 }
 
-// LastReview は、提出版を問わず、この実行で最後に行ったレビュー。
+// LastReview は、提出版を問わず、この実行で最後に指摘を報告したレビューか受入評価。
 func LastReview(all []Evidence, r Run) (last Evidence) {
 	for _, e := range all {
-		if e.Kind == EvidenceReview && e.RunID == r.ID {
+		if e.Kind == r.Verifier() && e.RunID == r.ID {
 			last = e
 		}
 	}

@@ -51,4 +51,5 @@ build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パ�
 - `go test ./internal/harness -run '^TestCodexSequences$' -v`: Codex の会話の知らせの順番や重複を変えても守る性質（数秒。[範囲と再現の方法](docs/features/chat.md#知らせの順番を変えて確かめる)）
 - `make model`: 枠・着手・起動・完了の状態遷移を、広い範囲の操作の順序で確かめる（5〜11 分。小さな範囲は `make unit` に含む。[範囲と再現の方法](docs/features/model-check.md)）
 - `CODEX_RECORD=<絶対パス> go test ./internal/harness -run '^TestCodexRecord$'`: 実際の codex-cli を手元の模擬モデルにつなぎ、知らせの並びを記録する（[結果と取り方](docs/features/codex-notifications.md)）
-- `make check`: 整形・静的検査・全部の試験。`internal/e2e` はビルドした実物を一時ディレクトリで起動し、実際の AI は呼ばない
+- `make check`: 整形・静的検査・全部の試験。`internal/e2e` はビルドした実物を一時ディレクトリで起動し、実際の AI は呼ばない。新しい保存先の既定の進め方で動かす
+- `make e2e-issue`: 同じ試験を、課題ごとに反映する前からの進め方の保存先で動かす

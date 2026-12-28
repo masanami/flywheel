@@ -50,13 +50,13 @@ func TestLightChangeSkipsProbes(t *testing.T) {
 	if pick.Verdict != domain.Plain || !strings.Contains(pick.Summary, "境界の前後の例で確かめられます") || pick.Revision != run.Base || len(pick.Probes) != 0 {
 		t.Errorf("選択 = %+v", pick)
 	}
-	if len(attempts(d, domain.RoleKit))+len(attempts(d, domain.RoleProbe)) != 0 || len(d.Attempts) != 6 || len(s.Decisions) != 0 || len(run.Unconfirmed) != 0 {
+	if len(attempts(d, domain.RoleKit))+len(attempts(d, domain.RoleProbe)) != 0 || len(d.Attempts) != a.steps(6) || len(s.Decisions) != 0 || len(run.Unconfirmed) != 0 {
 		t.Errorf("余分な処理か判断がある: 試行 %d 件 判断 %+v 未確認 %q", len(d.Attempts), s.Decisions, run.Unconfirmed)
 	}
 	if p, dev := attempts(d, domain.RolePick)[0], attempts(d, domain.RoleDevelop)[0]; p.EndedAt >= dev.EndedAt {
 		t.Errorf("開発の終わりを待って選んだ: %+v", p)
 	}
-	for _, k := range []string{domain.EvidenceBefore, domain.EvidenceAfter, domain.EvidenceReview} { // 必須の検証は変わらない
+	for _, k := range []string{domain.EvidenceBefore, domain.EvidenceAfter, a.verifier()} { // 必須の検証は変わらない
 		only(t, k, of(d, k))
 	}
 	a.until("達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
@@ -81,7 +81,7 @@ func TestPropertyRoute(t *testing.T) {
 
 	run = a.done(bad.IssueID).runs(bad.IssueID)[0]
 	d = a.detail(run.ID)
-	after, probes, rev, j := of(d, domain.EvidenceAfter), of(d, domain.EvidenceProbe), of(d, domain.EvidenceReview), of(d, domain.EvidenceJudge)
+	after, probes, rev, j := of(d, domain.EvidenceAfter), of(d, domain.EvidenceProbe), of(d, a.verifier()), of(d, domain.EvidenceJudge)
 	if run.Rework != 1 || len(after) != 2 || after[0].Verdict != domain.Pass || len(probes) != 2 || len(rev) != 2 || len(j) != 1 {
 		t.Fatalf("実行 = %+v 証拠 = %+v", run, d.Evidence)
 	}
@@ -249,6 +249,7 @@ func TestEarlierVerificationRoutes(t *testing.T) {
 				"policy.json": policy,
 				"edits.json":  [][]h{{{"file": c.file, "from": c.from, "to": c.to}}, {{"file": c.file, "from": c.to, "to": c.from}}}})
 			snapshotNext(t, a.repo)
+			a.current()
 			r := a.do(h{"action": "delegate", "title": c.title, "body": c.body, "acceptance": c.acceptance})
 			s := a.state()
 			for end := time.Now().Add(8 * time.Minute); s.issue(r.IssueID).Status != domain.Done && len(s.Decisions) == 0 && time.Now().Before(end); s = a.state() {
@@ -262,7 +263,7 @@ func TestEarlierVerificationRoutes(t *testing.T) {
 			if pick := only(t, "選択", of(d, domain.EvidencePick)); pick.Summary != name+"が結果を変えるため" || only(t, "選んだ検証", pick.Probes).Kind != c.pick["kind"] {
 				t.Errorf("選択 = %+v", pick)
 			}
-			got, rev := of(d, domain.EvidenceProbe), of(d, domain.EvidenceReview)
+			got, rev := of(d, domain.EvidenceProbe), of(d, a.verifier())
 			if s.issue(r.IssueID).Status != domain.Done || len(got) != 2 || got[0].Verdict != domain.Fail || got[1].Verdict != domain.Pass || got[1].Revision != run.Revision || got[0].Revision == run.Revision {
 				t.Fatalf("実行 = %+v\n結果 = %+v\n判断 = %+v", run, got, s.Decisions)
 			}
@@ -275,7 +276,7 @@ func TestEarlierVerificationRoutes(t *testing.T) {
 			if p := calls("develop")[1].Prompt; !strings.Contains(p, c.shows) {
 				t.Errorf("再現の方法が開発に伝わっていない:\n%.6000s", p)
 			}
-			if len(rev) != 2 || only(t, "再確認", rev[1].Checks).State != domain.StateResolved || !strings.Contains(calls("review")[1].Prompt, "追加検証（必須の受入テストとは別に") {
+			if len(rev) != 2 || only(t, "再確認", rev[1].Checks).State != domain.StateResolved || !strings.Contains(calls(a.verifier())[1].Prompt, map[bool]string{true: "追加検証（SV が選んだもの", false: "追加検証（必須の受入テストとは別に"}[a.latest]) {
 				t.Errorf("レビュー = %+v", rev)
 			}
 		})
@@ -340,22 +341,28 @@ func TestProbeMustProveItRan(t *testing.T) {
 	})
 }
 
-// 独立レビューが問題ありとしながら内容を書かなければ、追加検証の指摘があっても、調べ終えたレビューとして扱わない。
+// 独立レビューが問題ありとしながら内容を書かないか、受入評価が基準を確かめられなければ、追加検証の指摘があっても、調べ終えたものとして扱わない。
 func TestProbeDoesNotCompleteEmptyReview(t *testing.T) {
 	t.Parallel()
 	bad := probe(domain.ProbeProperty, h{"command": []string{"sh", "-c", "echo 反例; exit 1"}, "proof": "合格"})
 	a, calls := scripted(t, [][]h{{call("F1", "later")}}, map[string]any{
 		"picks.json":   []h{{"reason": "組み合わせが多いため", "probes": []h{bad}}},
 		"reviews.json": []h{{"verdict": "fail", "findings": []h{}}}})
+	tries, why := 1, "指摘の内容がありません"
+	if a.latest { // 基準を確かめられない評価は、一度だけ自動でやり直してから尋ねる
+		tries, why = 2, "確認しました"
+		write(t, filepath.Join(filepath.Dir(a.args[1]), "reviews.json"), []h{{"verdict": "unknown"}, {"verdict": "unknown"}})
+	}
 	r := a.do(fix(nil))
-	s := a.until("レビューの行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	s := a.until("検証の行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
 	run := s.runs(r.IssueID)[0]
-	if rev := only(t, "レビュー", of(a.detail(run.ID), domain.EvidenceReview)); rev.Verdict != domain.Unknown || !strings.Contains(rev.Summary, "指摘の内容がありません") || s.issue(r.IssueID).Status == domain.Done || len(calls("judge")) != 0 {
+	rev := of(a.detail(run.ID), a.verifier())
+	if last := rev[len(rev)-1]; len(rev) != tries || last.Verdict != domain.Unknown || !strings.Contains(last.Summary, why) || s.issue(r.IssueID).Status == domain.Done || len(calls("judge")) != 0 {
 		t.Errorf("レビュー = %+v 判断 %d 回", rev, len(calls("judge")))
 	}
 	a.do(h{"action": "answer", "id": s.open(domain.AskStuck).ID, "answer": "approve"}) // 調べ直して、問題が無いと分かれば、追加検証の指摘だけを判断する
 	d := a.detail(a.done(r.IssueID).runs(r.IssueID)[0].ID)
-	if rev := of(d, domain.EvidenceReview); len(rev) != 2 || rev[1].Verdict != domain.Found || only(t, "指摘", rev[1].Findings).Probe == "" || len(calls("judge")) != 1 {
+	if rev = of(d, a.verifier()); len(rev) != tries+1 || rev[tries].Verdict != domain.Found || only(t, "指摘", rev[tries].Findings).Probe == "" || len(calls("judge")) != 1 {
 		t.Errorf("調べ直し = %+v", rev)
 	}
 }
@@ -385,7 +392,7 @@ func TestRemakeKeepsCounterexample(t *testing.T) {
 		t.Errorf("結果 = %q", got)
 	}
 	claude := 0
-	f := only(t, "指摘", only(t, "レビュー", of(d, domain.EvidenceReview)).Findings)
+	f := only(t, "指摘", only(t, "レビュー", of(d, a.verifier())).Findings)
 	if !strings.Contains(f.Title, "甲") || !strings.Contains(f.Basis, "反例 7") || !strings.Contains(calls("judge")[0].Prompt, "反例 7") || !strings.Contains(only(t, "未確認", run.Unconfirmed), "甲") {
 		t.Errorf("指摘 = %+v 未確認 = %q", f, run.Unconfirmed)
 	}
@@ -397,7 +404,7 @@ func TestRemakeKeepsCounterexample(t *testing.T) {
 		if want := map[string]string{"V1": "反例 7", "V2": "確かめた数 2"}[id]; !strings.Contains(string(body), want) {
 			t.Errorf("%s の写し = %s", id, body)
 		}
-		for _, role := range []string{domain.RoleReview, domain.RoleJudge} {
+		for _, role := range []string{a.verifier(), domain.RoleJudge} {
 			if !strings.Contains(calls(role)[0].Prompt, "FLYWHEEL_TESTS はここを指す）: "+dir) {
 				t.Errorf("%s に %s の場所が伝わっていない", role, id)
 			}
@@ -438,7 +445,7 @@ func TestNewCounterexampleIsJudgedAnew(t *testing.T) {
 	}
 	a.do(h{"action": "answer", "id": q.ID, "answer": "later"})
 	d := a.detail(a.done(r.IssueID).runs(r.IssueID)[0].ID)
-	rev := of(d, domain.EvidenceReview)
+	rev := of(d, a.verifier())
 	if len(rev) != 2 || only(t, "指摘", rev[1].Findings).ID != "F1" || !slices.Equal(rev[1].Findings[0].Supposed, []string{"loss"}) {
 		t.Errorf("レビュー = %+v", rev)
 	}

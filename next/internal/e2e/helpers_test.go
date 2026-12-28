@@ -65,6 +65,7 @@ type app struct {
 	root        string
 	dir, repo   string
 	args        []string
+	latest      bool // Latest に統合する進め方か
 	url, key    string
 	cmd         *exec.Cmd
 	out, stderr *bytes.Buffer
@@ -79,8 +80,15 @@ func newRepo(t *testing.T, dir string) {
 	git(t, dir, "commit", "-qm", "init")
 }
 
-// start は、課題ごとに合格を待ってから反映する、前からの進め方の保存先で始める。
+// start は、新しく作った保存先の既定の進め方で始める。両方の進め方で成り立つことを確かめる試験に使う。
+// FLYWHEEL_E2E_FLOW=issue なら、同じ試験を前からの進め方で動かす。
 func start(t *testing.T, args ...string) *app {
+	t.Helper()
+	return launch(t, os.Getenv("FLYWHEEL_E2E_FLOW") != "issue", args...)
+}
+
+// startByIssue は、課題ごとの独立レビューで完了し、出荷候補を利用者が作る、前からの進め方で始める。その進め方だけにある機能の試験に使う。
+func startByIssue(t *testing.T, args ...string) *app {
 	t.Helper()
 	return launch(t, false, args...)
 }
@@ -93,7 +101,7 @@ func startLatest(t *testing.T, args ...string) *app {
 
 func launch(t *testing.T, latest bool, args ...string) *app {
 	t.Helper()
-	a := &app{t: t, root: t.TempDir()}
+	a := &app{t: t, root: t.TempDir(), latest: latest}
 	a.dir, a.repo = filepath.Join(a.root, "ws"), filepath.Join(a.root, "app")
 	newRepo(t, a.repo)
 	if len(args) == 0 {
@@ -118,15 +126,21 @@ func launch(t *testing.T, latest bool, args ...string) *app {
 			t.Logf("stderr:\n%s", a.stderr)
 		}
 	})
+	a.open()
+	return a
+}
+
+// open は、新しい保存先を a.latest の進め方で用意して起動する。
+func (a *app) open() {
+	a.t.Helper()
 	a.prepare(func(s *domain.Settings) {
-		if light := "test -f limit.py"; latest || os.Getenv("FLYWHEEL_E2E_FLOW") == "latest" {
+		if light := "test -f limit.py"; a.latest {
 			s.LightCheck = &light
 		} else {
 			s.Integration = "" // Latest に統合する進め方が無かった頃の保存先
 		}
 	})
 	a.serve()
-	return a
 }
 
 // prepare は、起動する前に保存先を作り、設定を整える。
@@ -232,6 +246,32 @@ func (a *app) call(method, path string, body any, header map[string]string) (int
 }
 
 type h = map[string]any
+
+// verifier は、提出版の合否と指摘を持つ証拠と、それを作る担当の名前。Latest では受入評価、前からの進め方では独立レビュー。
+func (a *app) verifier() string {
+	if a.latest {
+		return domain.EvidenceEvaluate
+	}
+	return domain.EvidenceReview
+}
+
+// current は、元の枝の先頭を含む、いちばん新しい版のコミット。Latest では、枝の変更が取り込まれるのを待つ。
+func (a *app) current() string {
+	a.t.Helper()
+	head := git(a.t, a.repo, "rev-parse", "main")
+	if !a.latest {
+		return head
+	}
+	return a.until("枝の変更の取り込み", func(s state) bool { return s.Latest.Head != nil && s.Latest.Head.Source == head }).Latest.Head.Revision
+}
+
+// steps は、1 回で合格した実行の試行の数。n は前からの進め方での数で、Latest では統合の前の軽量検査が加わる。
+func (a *app) steps(n int) int {
+	if a.latest {
+		return n + 1
+	}
+	return n
+}
 
 type result struct {
 	OK, Already                        bool

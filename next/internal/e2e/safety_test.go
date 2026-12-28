@@ -140,9 +140,9 @@ func TestWorkspaceIdentity(t *testing.T) {
 func TestSlotsAreSharedAcrossWorkspaces(t *testing.T) {
 	t.Parallel()
 	a := start(t)
-	b := &app{t: t, root: a.root, dir: filepath.Join(a.root, "ws2"), repo: filepath.Join(a.root, "app2"), args: a.args}
+	b := &app{t: t, root: a.root, dir: filepath.Join(a.root, "ws2"), repo: filepath.Join(a.root, "app2"), args: a.args, latest: a.latest}
 	newRepo(t, b.repo)
-	b.serve()
+	b.open()
 	t.Cleanup(b.kill)
 	a.do(h{"action": "slots", "slots": h{"ai": 2}})
 	a.refused(h{"action": "slots", "slots": h{"ai": 0}}, 400)
@@ -219,6 +219,15 @@ func TestRealHarnessPath(t *testing.T) {
 	if run.Mock || run.Rework != 1 || s.issue(r.IssueID).Size != "M" {
 		t.Errorf("実行 = %+v", run)
 	}
+	usage := run.Usage
+	if a.latest { // 別モデルの独立レビューは課題の完了を待たせず、別の実行として後から動く
+		s = a.until("独立レビュー", func(s state) bool { return s.Latest.Review.Version == s.Latest.Head.N })
+		for _, x := range s.Activities {
+			if x.Kind == domain.KindReview {
+				usage.CostUnknown += x.Usage.CostUnknown
+			}
+		}
+	}
 	b, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
 	must(t, err)
 	var calls []stubCall
@@ -244,18 +253,21 @@ func TestRealHarnessPath(t *testing.T) {
 	if len(dev) != 2 || !dev[1].Resumed || dev[0].Session != dev[1].Session || !strings.Contains(dev[1].Prompt, "前回の提出への証拠") || dev[0].CLI != "claude" {
 		t.Errorf("開発 = %+v", dev)
 	}
-	if len(rev) != 1 || rev[0].CLI != "codex" || rev[0].Model == dev[0].Model || !strings.Contains(rev[0].Prompt, run.Revision) || !strings.Contains(rev[0].Prompt, "n >= 10") {
+	if last := rev[len(rev)-1]; !a.latest && len(rev) != 1 || last.CLI != "codex" || last.Model == dev[0].Model || !strings.Contains(last.Prompt, run.Revision) || !strings.Contains(last.Prompt, "n >= 10") {
 		t.Errorf("レビュー = %+v", rev)
 	}
 	if len(by["accept"]) != 1 || strings.Contains(by["accept"][0].Prompt, "境界を直しました") {
 		t.Errorf("受入テストの担当に実装の説明が渡った: %+v", by["accept"])
+	}
+	if ev := by[a.verifier()]; a.latest && (len(ev) != 1 || ev[0].Resumed || ev[0].Session == dev[0].Session || !strings.Contains(ev[0].Prompt, run.Revision)) {
+		t.Errorf("受入評価 = %+v", ev)
 	}
 	// 追加検証を使うかは、整理の担当が開発とは別の会話で 1 度だけ選ぶ。
 	if pick := by["pick"]; len(pick) != 1 || pick[0].CLI != "claude" || pick[0].Resumed || pick[0].Session == dev[0].Session {
 		t.Errorf("追加検証の選択 = %+v", pick)
 	}
 	// 微小な費用をゼロにせず、費用を返さない Codex を未計測として数える。
-	if u := run.Usage; u.Cost == nil || *u.Cost <= 0 || *u.Cost > 0.0001 || u.CostUnknown != 1 || u.Tokens == nil || u.Calls != 5 {
+	if u := usage; u.Cost == nil || *u.Cost <= 0 || *u.Cost > 0.0001 || u.CostUnknown != len(rev) || u.Tokens == nil || u.Calls != 5 {
 		t.Errorf("使用量 = %+v", u)
 	}
 	// 相談も、実際の経路で読むだけの依頼になる。

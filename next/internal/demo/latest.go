@@ -228,13 +228,13 @@ func evaluate(t task) m {
 		}
 		return m{"summary": fmt.Sprintf("基準 %d 件を、出荷する版で確かめました。", len(list)), "marks": list}
 	}
-	found := []m{}
-	if t.Role == "evaluate" && len(t.edits()) == 0 {
-		if fs, ok := report(t, m{}, false)["findings"].([]m); ok {
-			found = fs
-		}
+	out := m{"findings": []m{}}
+	if len(t.edits()) == 0 {
+		out = report(t, out, false)
 	}
-	return m{"summary": fmt.Sprintf("基準 %d 件を、統合した版で確かめました。", len(list)), "marks": list, "findings": found, "suite_problem": ""}
+	delete(out, "verdict")
+	out["summary"], out["marks"], out["suite_problem"] = fmt.Sprintf("基準 %d 件を、統合した版で確かめました。", len(list)), list, ""
+	return out
 }
 
 // survey は、範囲をまとめて見る独立レビュー。

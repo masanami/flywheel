@@ -16,7 +16,7 @@ import (
 // limitedTo は、自動で直す回数を n にした標準の方法で動かす。
 func limitedTo(t *testing.T, n string, reviews []h, judges [][]h) (*app, func(string) []stubCall) {
 	t.Helper()
-	a, calls := harness(t, reviews, judges)
+	a, calls := harnessOn(t, startByIssue, reviews, judges)
 	conf := filepath.Join(a.dir, "methods", "standard", "method.yaml")
 	b, err := os.ReadFile(conf)
 	must(t, err)
@@ -152,7 +152,7 @@ func TestResidualRiskNotOffered(t *testing.T) {
 		})
 	}
 	// 受入テストに合格しない版には、レビューの指摘が無くても選べない。
-	a := start(t)
+	a := startByIssue(t)
 	conf := filepath.Join(a.dir, "methods", "demo", "method.yaml")
 	b, err := os.ReadFile(conf)
 	must(t, err)
@@ -263,7 +263,7 @@ func TestAcceptedRiskIsNotStartedByAssess(t *testing.T) {
 // 画面で流れを試すための代役でも、上限で受け入れを選べる。
 func TestDemoResidualRisk(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	r := a.do(fix(h{"body": "[[残存リスク]]"}))
 	q := a.limit()
 	if !offered(q) {

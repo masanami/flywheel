@@ -334,15 +334,16 @@ func (e *Engine) evaluateJob(v *view) job {
 			refs := e.refDirs(r.Refs)
 			dirs := append(slices.Concat(refPaths(refs), e.suiteDirs(v)), diff)
 			return aiCall{prompt: evaluatePrompt(v, d, e.suiteDir, lastError(v, domain.RoleEvaluate, round), refs), workDir: dir, readDirs: dirs, access: "write",
-				task: map[string]any{"role": domain.RoleEvaluate, "title": v.issue.Title, "body": v.issue.Body, "criteria": r.Criteria, "rework": r.Rework, "repaired": r.Floor[domain.RoleEvaluate] > 0}}, nil
+				task: map[string]any{"role": domain.RoleEvaluate, "title": v.issue.Title, "body": v.issue.Body, "criteria": r.Criteria, "previous": v.carried(), "rework": r.Rework, "repaired": r.Floor[domain.RoleEvaluate] > 0}}, nil
 		}}
 }
 
 type evaluateOut struct {
-	Summary  string           `json:"summary"`
-	Marks    []domain.Mark    `json:"marks"`
-	Findings []domain.Finding `json:"findings"`
-	SuiteBad string           `json:"suite_problem"`
+	Summary  string                  `json:"summary"`
+	Marks    []domain.Mark           `json:"marks"`
+	Findings []domain.Finding        `json:"findings"`
+	Previous map[string]domain.Check `json:"previous"` // Finding.ID ごと
+	SuiteBad string                  `json:"suite_problem"`
 }
 
 // evaluateEvidence は、基準ごとの評価を証拠にする。基準の漏れ、根拠の無い合格、基準の追加は受け取らない。
@@ -368,8 +369,7 @@ func evaluateEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
 			fresh = append(fresh, domain.Finding{Title: "任意の受入基準を満たしていない: " + m.Text, Where: "受入基準 " + m.ID, Condition: m.Text, Impact: m.Basis, Basis: m.Basis, Acceptance: "任意の基準 " + m.ID})
 		}
 	}
-	_, failed := domain.ProbeChecks(nil, v.probeResults())
-	ev.Findings = domain.Number(v.evidence, append(fresh, failed...))
+	settle(v, ev, out.Previous, fresh)
 	if ev.Verdict == domain.Pass && len(ev.Findings) > 0 {
 		ev.Verdict = domain.Found
 	}

@@ -59,8 +59,8 @@ func TestDelegateToDone(t *testing.T) {
 	if e := verdict["after"]; e.Verdict != "pass" || e.Revision != i.Revision {
 		t.Errorf("提出版の受入 = %+v", e)
 	}
-	if e := verdict["review"]; e.Verdict != "pass" || e.Revision != i.Revision || e.Model != "mock-reviewer" {
-		t.Errorf("レビュー = %+v", e)
+	if e, model := verdict[a.verifier()], map[bool]string{true: "mock-tester", false: "mock-reviewer"}[a.latest]; e.Verdict != "pass" || e.Revision != i.Revision || e.Model != model {
+		t.Errorf("受入評価かレビュー = %+v", e)
 	}
 	// 受入テストの作成は、開発の終わりを待たずに始まっている。
 	var dev, acc domain.Attempt
@@ -190,7 +190,7 @@ func TestRework(t *testing.T) {
 		if e.Kind == "after" {
 			after = append(after, e)
 		}
-		if e.Kind == "review" {
+		if e.Kind == a.verifier() {
 			reviews++
 		}
 	}
@@ -276,7 +276,7 @@ func TestScopeChangeAndProtectedPaths(t *testing.T) {
 		t.Errorf("判断 = %+v", d)
 	}
 	for _, e := range run.Evidence {
-		if e.Kind == "after" || e.Kind == "review" {
+		if e.Kind == "after" || e.Kind == a.verifier() {
 			t.Errorf("認める前に検証した: %+v", e)
 		}
 	}
@@ -402,7 +402,7 @@ func TestCarefulMode(t *testing.T) {
 
 func TestCandidate(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	a.refused(h{"action": "candidate"}, 409)
 	one, two := a.do(fix(nil)), a.do(fix(h{"title": "同じ直しを独立に"}))
 	a.done(one.IssueID)
@@ -472,9 +472,18 @@ func TestReferencesArePinned(t *testing.T) {
 			t.Errorf("証拠の参照が違う: %+v", e)
 		}
 	}
-	a.do(h{"action": "candidate"})
-	s = a.until("候補", func(s state) bool { return s.Candidates[0].Status == "passed" })
+	if !a.latest { // Latest では自動で選んで検証する
+		a.do(h{"action": "candidate"})
+	}
+	a.until("候補", func(s state) bool { return len(s.Candidates) == 1 && s.Candidates[0].Status == "passed" })
 	must(t, os.WriteFile(filepath.Join(ref, "rule.md"), []byte("v3"), 0o644))
+	if a.latest { // 前の資料での合格は使わず、いまの資料で検証し直す
+		s = a.until("検証し直した候補", func(s state) bool { return len(s.Candidates) == 2 && s.Candidates[1].Status == "passed" })
+		if old, now := s.Candidates[0], s.Candidates[1]; old.Revision != now.Revision || old.Refs[0].Version == now.Refs[0].Version {
+			t.Errorf("候補の参照 = %+v %+v", old.Refs, now.Refs)
+		}
+		return
+	}
 	a.until("参照が変わった候補", func(s state) bool { return strings.Contains(s.Candidates[0].Stale, "参照") })
 }
 
@@ -544,7 +553,7 @@ func TestRetestBlockedSubmission(t *testing.T) {
 			before = e.Revision == end.Base && e.Suite == end.Suite.Hash && e.Verdict == domain.Fail
 		case domain.EvidenceAfter:
 			after = e.Revision == end.Revision && e.Suite == end.Suite.Hash && e.Verdict == domain.Pass
-		case domain.EvidenceReview:
+		case a.verifier():
 			review = e.Revision == end.Revision && e.Verdict == domain.Pass
 		}
 	}

@@ -37,6 +37,14 @@ func (a *app) judged(id string) domain.Candidate {
 	return a.until("候補の検査", func(s state) bool { return s.candidate(id).Status != "checking" }).candidate(id)
 }
 
+// newest は、最後に作った出荷候補。まだ無ければ空。
+func (s state) newest() (c domain.Candidate) {
+	if n := len(s.Candidates); n > 0 {
+		c = s.Candidates[n-1]
+	}
+	return
+}
+
 // edit は、管理側を止めて記録を直接変え、起動し直す。
 func (a *app) edit(fn func(*store.Tx) error) {
 	a.t.Helper()
@@ -98,7 +106,13 @@ func TestOverlayCannotReplaceSubmission(t *testing.T) {
 			t.Errorf("断った理由 = %+v", e)
 		}
 	}
-	if want := "before:unknown before:fail after:fail after:pass review:pass"; strings.Join(got, " ") != want {
+	want := "before:unknown before:fail after:fail after:pass review:pass"
+	if a.latest { // 変更前の確認は統合を待たせないので、種類ごとに順番を見る。置き換えは、統合した版でも断る
+		got = slices.DeleteFunc(got, func(x string) bool { return strings.HasPrefix(x, "light:") })
+		slices.SortStableFunc(got, func(x, y string) int { return strings.Compare(x[:strings.Index(x, ":")], y[:strings.Index(y, ":")]) })
+		want = "after:unknown after:fail after:pass before:unknown before:fail evaluate:pass"
+	}
+	if strings.Join(got, " ") != want {
 		t.Errorf("証拠 = %q", got)
 	}
 	// 元の枝に同じ名前のファイルができた候補では、重ねられないので合格にしない。
@@ -106,7 +120,13 @@ func TestOverlayCannotReplaceSubmission(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(a.repo, "checks", "t.py"), nil, 0o644))
 	git(t, a.repo, "add", ".")
 	git(t, a.repo, "commit", "-qm", "同じ名前")
-	if c := a.judged(a.do(h{"action": "candidate"}).ID); c.Status != "failed" {
+	var c domain.Candidate
+	if head := git(t, a.repo, "rev-parse", "main"); a.latest { // 枝の変更を取り込んだ版が、自動で検証される
+		c = a.until("取り込んだ版の検査", func(s state) bool { return s.newest().Base == head && s.newest().Status != "checking" }).newest()
+	} else {
+		c = a.judged(a.do(h{"action": "candidate"}).ID)
+	}
+	if c.Status != "failed" {
 		t.Errorf("候補 = %+v", c)
 	}
 }
@@ -114,7 +134,7 @@ func TestOverlayCannotReplaceSubmission(t *testing.T) {
 // 候補は、作った時点の設定で検査する。合格も不合格も、別の設定の候補には使わない。
 func TestCandidateRunsItsOwnCheck(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	a.done(a.do(fix(nil)).IssueID)
 	command := func(c string) { a.set(func(s *domain.Settings) { s.FullCheck = c }) }
 
@@ -150,7 +170,7 @@ func TestCandidateRunsItsOwnCheck(t *testing.T) {
 // 検査の設定を残していなかった頃の候補は、合格済みでも検査中でも、今の設定の合格として使わない。
 func TestCandidateWithoutRecordedCheck(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	a.done(a.do(fix(nil)).IssueID)
 	a.set(func(s *domain.Settings) { s.FullCheck = "exit 0" })
 	passed := a.do(h{"action": "candidate"}).ID
@@ -244,7 +264,7 @@ func (a *app) finishUnseen(r result, round int) domain.Attempt {
 
 // 前の委譲の開発が、取り込む前に終わっていても、その結果と許可は使わず、新しい委譲で依頼し直して完了まで進む。
 func TestUnseenResultOfOldDelegation(t *testing.T) {
-	for name, begin := range map[string]func(*testing.T, ...string) *app{"課題ごと": start, "Latest": startLatest} { // Latest では、前の許可で入った変更も、新しい範囲で確かめ直す
+	for name, begin := range map[string]func(*testing.T, ...string) *app{"課題ごと": startByIssue, "Latest": startLatest} { // Latest では、前の許可で入った変更も、新しい範囲で確かめ直す
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			unseenResultOfOldDelegation(t, begin(t))

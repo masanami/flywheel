@@ -120,7 +120,7 @@ func TestOrderKeepsTheAgreedContent(t *testing.T) {
 	}
 	// 完了すると、根拠と一緒に元の会話へ返る。課題は通常の検証を通る。
 	s, m := a.reported(r.ID)
-	if m.ConversationID != s.message(r.ID).ConversationID || m.Report.Status != domain.Done || len(m.Report.Basis) < 3 || m.Report.Revision == "" || !strings.Contains(m.Text, "元のリポジトリには反映していません") {
+	if m.ConversationID != s.message(r.ID).ConversationID || m.Report.Status != domain.Done || len(m.Report.Basis) < 3 || m.Report.Revision == "" || !strings.Contains(m.Text, map[bool]string{true: "Latest の版", false: "元のリポジトリには反映していません"}[a.latest]) {
 		t.Errorf("結果 = %+v %+v", m, m.Report)
 	}
 	// 課題に分ける依頼でも、合意した受入条件が要求と達成の目安に残る。
@@ -433,7 +433,7 @@ func TestRepositoryDocumentsFollowTheDelegation(t *testing.T) {
 	for _, e := range run.Evidence {
 		kinds = append(kinds, e.Kind+":"+e.Verdict)
 	}
-	if !slices.Contains(kinds, "before:fail") || !slices.Contains(kinds, "after:pass") || !slices.Contains(kinds, "review:pass") || m.Report.Status != domain.Done || len(m.Report.Unconfirmed) == 0 || a.knowledge() != "" {
+	if !slices.Contains(kinds, "before:fail") || !slices.Contains(kinds, "after:pass") || !slices.Contains(kinds, a.verifier()+":pass") || m.Report.Status != domain.Done || len(m.Report.Unconfirmed) == 0 || a.knowledge() != "" {
 		t.Errorf("検証 = %v %+v", kinds, m.Report)
 	}
 	if head := git(t, a.repo, "show", "HEAD:limit.py"); !strings.Contains(head, "n > 10") {

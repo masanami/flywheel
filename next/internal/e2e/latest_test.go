@@ -407,7 +407,7 @@ func TestLatestIncomingRewritten(t *testing.T) {
 // 前からの保存先は、利用者が切り替えるまで今までのまま。切り替えると、まとめて公開された成果は重ねず、未反映の成果だけを引き継ぐ。
 func TestSwitchToLatestCarriesOldResults(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	x := a.do(fix(nil))
 	a.done(x.IssueID)
 	y := a.do(h{"action": "delegate", "title": "別の課題", "body": "10 以上を許可し、9 は拒否する。", "dependsOn": []string{x.IssueID}})
@@ -429,6 +429,11 @@ func TestSwitchToLatestCarriesOldResults(t *testing.T) {
 		t.Error("切り替えだけで反映を許可した")
 	}
 	z := a.line("続きの課題", "notes/a.txt", "一行目")
+	a.until("軽量検査の設定待ち", func(s state) bool {
+		x := s.runs(z.IssueID)
+		return len(x) == 1 && strings.Contains(x[0].Wait, "軽量検査が設定されていません")
+	})
+	a.set(func(s *domain.Settings) { light := "test -f limit.py"; s.LightCheck = &light })
 	s = a.done(z.IssueID)
 	if a.content(s.Latest.Head.Revision, "limit.py") != "def allowed(n): return n >= 10" {
 		t.Error("公開済みの成果が欠けた")
@@ -609,7 +614,7 @@ func TestLatestBenchStaysApart(t *testing.T) {
 // 以前の進め方のままでも、ほかの変更とまとめて公開された成果は重ねて統合せず、公開後の依存課題と出荷候補を進める。
 func TestSquashedResultIsNotCombinedAgain(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	x := a.do(fix(nil))
 	z := a.do(fix(h{"title": "未公開の成果", "body": "[[保護]]"})) // LOCKED.md も加える
 	a.done(x.IssueID)
@@ -645,7 +650,7 @@ func TestSquashedResultIsNotCombinedAgain(t *testing.T) {
 // 反映済みか決められない成果は、利用者が決めるまでどちらとも扱わない。提出版と過去の証拠は変わらない。
 func TestUnsureResultWaitsForTheUser(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	x := a.do(fix(nil))
 	s := a.done(x.IssueID)
 	old := s.issue(x.IssueID).Revision
@@ -653,6 +658,7 @@ func TestUnsureResultWaitsForTheUser(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(a.repo, "limit.py"), []byte("def allowed(n):\n    return n >= 10 and n < 1000\n"), 0o644))
 	a.source("commit", "-qam", "書き直して公開")
 	a.do(h{"action": "start-latest"})
+	a.set(func(s *domain.Settings) { light := "true"; s.LightCheck = &light })
 	s = a.until("反映済みかの確認", func(s state) bool { return len(s.Latest.Unsure) == 1 })
 	if i := s.issue(x.IssueID); i.Merged || i.Version != 0 || i.Stand.Basis == "" {
 		t.Errorf("決める前に扱った: %+v", i)

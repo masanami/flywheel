@@ -121,7 +121,14 @@ func TestBench(t *testing.T) {
 		t.Fatal("方法の版が変わっていない")
 	}
 
-	before := usual(a.until("候補が古くなる", func(s state) bool { return s.candidate(c.ID).Stale != "" }))
+	head := git(t, a.repo, "rev-parse", "main")
+	before := usual(a.until("枝の変更の後始末", func(s state) bool {
+		if !a.latest {
+			return s.candidate(c.ID).Stale != ""
+		}
+		l := s.Latest // 成果と競合する変更は取り込まずに待つ。業務知識が変わったので検証し直し、独立レビューも終わり、ほかに動くものが無い
+		return l.Incoming != nil && l.Incoming.Revision == head && l.Incoming.State == domain.IncomingConflict && s.newest().ID != c.ID && s.newest().Status == "passed" && l.Review.Version == l.Head.N && !slices.ContainsFunc(s.Activities, func(r view.Run) bool { return r.Run.Active() })
+	}))
 	a.do(h{"action": "bench-start", "id": made.ID})
 	b = a.ended(made.ID)
 	if b.Status != domain.BenchDone || len(b.of(domain.TrialPassed)) != 2 || len(b.of(domain.TrialFailed)) != 2 {

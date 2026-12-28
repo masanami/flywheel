@@ -403,7 +403,15 @@ elif role == "evaluate":
     out = {"summary": "確認しました", "marks": [{"id": i, "verdict": "pass" if ok else "fail", "how": "suite", "basis": "limit.py を動かしました", "unconfirmed": ""} for i in re.findall(r"(?m)^- ([\w/-]*C\d+)", listed)]}
     if "suite_problem" in props:
         plan, n = json.loads(hook("reviews.json") or "[]"), sum(json.loads(l)["role"] == "evaluate" for l in open(os.path.join(home, "calls.jsonl")))
-        out.update(findings=plan[n - 1]["findings"] if n <= len(plan) else [], suite_problem="")
+        # レビューの台本を、評価の報告としても使う。調べきれないという報告は、基準を確かめられないという評価にする。
+        said = dict(plan[n - 1]) if n <= len(plan) else {}
+        if said.pop("verdict", "") == "unknown":
+            out["marks"] = [dict(x, verdict="unknown") for x in out["marks"]]
+        unconfirmed = said.pop("unconfirmed", [])
+        if unconfirmed:
+            out["marks"][0]["unconfirmed"] = "、".join(unconfirmed)
+        out.update(findings=[], suite_problem="")
+        out.update(said)
     else:
         out["marks"] = [dict(x, replacedBy="") for x in out["marks"]]
 elif role == "weigh":
@@ -413,8 +421,9 @@ elif role == "sort":
 elif role == "review":
     ok = "n >= 10" in open("limit.py").read()
     out = {"verdict": "pass" if ok else "fail", "summary": "確認しました", "findings": [], "unconfirmed": []}
-    # 隣の reviews.json に並べた報告を、呼ばれるたびに順に返す。
-    plan, n = json.loads(hook("reviews.json") or "[]"), sum(json.loads(l)["role"] == "review" for l in open(os.path.join(home, "calls.jsonl")))
+    # 隣の reviews.json に並べた報告を、呼ばれるたびに順に返す。Latest をまとめて調べるレビューは、課題の提出版への報告ではないので使わない。
+    survey = "Latest に入った変更をまとめて調べる" in prompt
+    plan, n = json.loads(not survey and hook("reviews.json") or "[]"), sum(json.loads(l)["role"] == "review" for l in open(os.path.join(home, "calls.jsonl")))
     out.update(plan[n - 1] if n <= len(plan) else {})
 elif role == "pick" and hook("policy.json"):  # 依頼の危険を読んで選ぶ。Flywheel が添える基準の文章ではなく、課題と受入条件だけを見る
     asked = "".join(x for x in re.split(r"(?m)^(?=## )", prompt) if x.startswith(("## 今回の課題", "## 受入条件")))
