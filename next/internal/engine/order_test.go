@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +180,167 @@ func TestKnowledgeIsNeverReplaced(t *testing.T) {
 	check(t, err)
 	if all, err := os.ReadDir(e.path("knowledge", "decisions")); err != nil || len(all) != 2 || string(old) != "引き継いだ文書" {
 		t.Errorf("残った文書 = %v %v %s", all, err, old)
+	}
+}
+
+// documentReady は、業務知識への記録を頼み、SV の答えが出たところまで進めた engine。
+func documentReady(t *testing.T, exclusions string) (*Engine, *work.Service, *view, domain.Attempt) {
+	t.Helper()
+	dir := newModelDir(t)
+	check(t, os.MkdirAll(dir, 0o700))
+	e := newModelEngine(t, dir, true)
+	check(t, e.Store.Write(func(t *store.Tx) error {
+		return t.SetSettings(domain.Settings{Revision: 1, Mode: "auto", Method: "demo", Branch: "main"})
+	}))
+	w := newService(e.Store)
+	base, err := w.Do(work.Action{Action: "delegate", Title: "仕事", Exclusions: &exclusions})
+	check(t, err)
+	r, err := w.Do(work.Action{Action: "order", Kind: "request", TargetID: base.RequestID, Confirmed: true, Order: &domain.Draft{Kind: domain.OrderDocument, Title: "決定", Body: "10 を許可", Reason: "案内と合わせる", Place: domain.PlaceKnowledge}})
+	check(t, err)
+	v, err := e.load(r.RunID)
+	check(t, err)
+	return e, w, v, domain.Attempt{Output: json.RawMessage(`{"summary":"","personal":[],"basis":[],"unconfirmed":[]}`)}
+}
+
+func (e *Engine) lastReport(t *testing.T) (m domain.Message) {
+	t.Helper()
+	check(t, e.Store.Read(func(t *store.Tx) error {
+		all, err := store.List[domain.Message](t)
+		for _, x := range all {
+			if x.Report != nil {
+				m = x
+			}
+		}
+		return err
+	}))
+	return m
+}
+
+func (e *Engine) noKnowledge(t *testing.T) {
+	t.Helper()
+	if files, err := os.ReadDir(e.path("knowledge", "decisions")); err == nil && len(files) > 0 {
+		t.Errorf("書かれた業務知識 = %v", files)
+	}
+}
+
+// SV が答えた後、結果を取り込む直前に止められたら書かない。再開すれば書く。
+func TestStopBeforeApplyWritesNothing(t *testing.T) {
+	for name, one := range map[string]bool{"全体": false, "この仕事": true} {
+		t.Run(name, func(t *testing.T) {
+			e, w, v, a := documentReady(t, "")
+			id := ""
+			if one {
+				id = v.req.ID
+			}
+			_, err := w.Do(work.Action{Action: "pause", ID: id})
+			check(t, err)
+			check(t, e.apply(v, a))
+			e.noKnowledge(t)
+			if now, err := e.load(v.run.ID); err != nil || !now.run.Active() || e.lastReport(t).Report != nil {
+				t.Errorf("停止中の実行 = %v %+v", err, now.run)
+			}
+			_, err = w.Do(work.Action{Action: "resume", ID: id})
+			check(t, err)
+			check(t, e.apply(v, a))
+			if m := e.lastReport(t); m.Report == nil || m.Report.Status != domain.Done {
+				t.Errorf("再開した後 = %+v", m)
+			}
+		})
+	}
+}
+
+// 確かめた除外事項のままなら書く。依頼の後に変わっていたら、書かずに確かめ直してもらう。
+func TestChangedExclusionsStopTheKnowledge(t *testing.T) {
+	for next, done := range map[string]bool{"料金には触れない": true, "": true, "境界の決定は残さない": false} {
+		e, w, v, a := documentReady(t, "料金には触れない")
+		_, err := w.Do(work.Action{Action: "scope", ID: v.req.ID, Exclusions: &next})
+		check(t, err)
+		check(t, e.apply(v, a))
+		if m := e.lastReport(t); (m.Report.Status == domain.Done) != done || !done && !strings.Contains(m.Text, "除外事項") {
+			t.Errorf("%q: %+v %+v", next, m, m.Report)
+		}
+		if !done {
+			e.noKnowledge(t)
+		}
+	}
+}
+
+// 置き場がワークスペースの外を指していれば、書かずに終える。中を指すリンクには書く。
+func TestKnowledgeStaysInTheWorkspace(t *testing.T) {
+	for name, c := range map[string]struct {
+		link    string
+		outside bool
+	}{"knowledge が外": {"knowledge", true}, "decisions が外": {"knowledge/decisions", true}, "knowledge が中の別の場所": {"knowledge", false}} {
+		t.Run(name, func(t *testing.T) {
+			e, _, v, a := documentReady(t, "")
+			to := e.path("notes")
+			if c.outside {
+				to = t.TempDir()
+			}
+			check(t, os.MkdirAll(to, 0o700))
+			check(t, os.MkdirAll(filepath.Dir(e.path(c.link)), 0o700))
+			check(t, os.Symlink(to, e.path(c.link)))
+			check(t, e.apply(v, a))
+			var files []string
+			check(t, filepath.WalkDir(to, func(p string, d fs.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					files = append(files, p)
+				}
+				return err
+			}))
+			m := e.lastReport(t)
+			if c.outside && (len(files) != 0 || m.Report.Status != domain.Failed || !strings.Contains(m.Text, "ワークスペースの外")) || !c.outside && (len(files) != 1 || m.Report.Status != domain.Done) {
+				t.Errorf("%v %+v %+v", files, m, m.Report)
+			}
+		})
+	}
+	// 記録の名前が外へのリンクでも、たどって書かない。
+	e, _, v, a := documentReady(t, "")
+	secret := filepath.Join(t.TempDir(), "outside.md")
+	check(t, os.WriteFile(secret, []byte("外の文書"), 0o600))
+	check(t, os.MkdirAll(e.path("knowledge", "decisions"), 0o700))
+	check(t, os.Symlink(secret, e.path("knowledge", "decisions", time.UnixMilli(v.run.StartedAt).Format("2006-01-02")+"-"+v.run.ID+".md")))
+	check(t, e.apply(v, a))
+	if b, err := os.ReadFile(secret); err != nil || string(b) != "外の文書" || !strings.HasSuffix(e.lastReport(t).Report.File, "-2.md") {
+		t.Errorf("外の文書 = %q %v %+v", b, err, e.lastReport(t).Report)
+	}
+}
+
+// 記録が長くなっても、いちばん新しい依頼の結果は必ず相談の AI に渡る。省いたことも示す。
+func TestLongTalksKeepTheNewestResults(t *testing.T) {
+	dir := newModelDir(t)
+	check(t, os.MkdirAll(dir, 0o700))
+	e := newModelEngine(t, dir, true)
+	var q domain.Message
+	say := func(n int, size int) string {
+		var out string
+		check(t, e.Store.Write(func(t *store.Tx) (err error) {
+			m := domain.Message{Role: "user", ConversationID: "M-1", Order: &domain.Order{Draft: domain.Draft{Kind: domain.OrderResearch, Title: fmt.Sprintf("調査%d番", n)}, RunID: "E-1"}}
+			if err := store.Insert(t, &m); err != nil {
+				return err
+			}
+			q = m
+			if err := work.Tell(t, m, fmt.Sprintf("結果%d番", n), domain.Report{Status: domain.Done, Basis: []string{fmt.Sprintf("根拠%d番 ", n) + strings.Repeat("長", size)}, Unconfirmed: []string{fmt.Sprintf("未確認%d番", n)}}); err != nil {
+				return err
+			}
+			out, err = orders(t, q)
+			return err
+		}))
+		return out
+	}
+	if out := say(1, 100); strings.Contains(out, "載せていません") || !strings.Contains(out, "調査1番") {
+		t.Errorf("短い記録 = %s", out)
+	}
+	var out string
+	for n := 2; n <= 90; n++ {
+		out = say(n, 160)
+		for _, want := range []string{"調査", "結果", "根拠", "未確認"} {
+			if !strings.Contains(out, fmt.Sprintf("%s%d番", want, n)) {
+				t.Fatalf("%d 件目の%sが渡らない", n, want)
+			}
+		}
+	}
+	if strings.Contains(out, "結果1番") || !strings.Contains(out, "載せていません") || len(out) > 31_000 || strings.Index(out, "結果89番") > strings.Index(out, "結果90番") {
+		t.Errorf("省いた記録（%d バイト）= %s", len(out), clip(out, 500))
 	}
 }

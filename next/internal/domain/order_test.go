@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestReadDraftKeepsTheWords(t *testing.T) {
@@ -154,5 +155,26 @@ func TestNamesAreHiddenDespiteTheirSpelling(t *testing.T) {
 	}
 	if got := d.Unhidable([]string{"山本太郎", "山本", "ＳＡＴＯ"}); len(got) != 0 {
 		t.Errorf("除けない文字 = %q", got)
+	}
+}
+
+// 題名を短くする切れ目が氏名にかかっても、題名に氏名の一部を残さない。
+func TestShortenedTitleKeepsNoName(t *testing.T) {
+	for lead := 40; lead <= 60; lead++ {
+		for name, found := range map[string][]string{"山本太郎さん": nil, "山本太郎": {"山本太郎"}, "taro@example.com": nil} {
+			line := strings.Repeat("あ", lead) + name + strings.Repeat("い", 60)
+			d := ReadDraft(OrderDocument, line+"\n理由: 案内と合わせる")
+			got, n := d.RedactDraft(found)
+			if n == 0 || strings.ContainsAny(got.KnowledgeText("2026-01-02", "E-1"), "山本太郎") || strings.Contains(got.Title, "taro") || !strings.HasSuffix(got.Title, "…") || utf8.RuneCountInString(got.Title) > maxTitle {
+				t.Errorf("%d %s: %q", lead, name, got.Title)
+			}
+			if again, _ := got.RedactDraft(found); again.Title != got.Title {
+				t.Errorf("除き直すと題名が変わる: %q → %q", got.Title, again.Title)
+			}
+		}
+	}
+	keep := ReadDraft(OrderDocument, strings.Repeat("あ", 120)+"\n理由: 案内と合わせる")
+	if got, n := keep.RedactDraft(nil); n != 0 || got.Title != keep.Title {
+		t.Errorf("除くものの無い題名 = %q", got.Title)
 	}
 }

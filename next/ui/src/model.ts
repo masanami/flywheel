@@ -218,7 +218,7 @@ export type Draft = {
 export type Order = Draft & { from?: string; requestId?: string; issueId?: string; runId?: string; decisionId?: string };
 export type Report = { order: string; status: string; basis?: string[]; unconfirmed?: string[]; file?: string; revision?: string };
 // 登録せずに返った、登録の前に確かめること。
-export type Confirm = { doubts: string[]; order: Draft; lacks?: boolean; drafts?: string[] };
+export type Confirm = { doubts: string[]; order: Draft; lacks?: boolean; drafts?: string[]; exclusions?: string };
 export type Settings = {
   revision: number;
   mode: string;

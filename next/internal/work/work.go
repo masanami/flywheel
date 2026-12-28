@@ -81,6 +81,7 @@ type Action struct {
 	Order     *domain.Draft `json:"order,omitempty"`     // 会話からの依頼の内容
 	Draft     string        `json:"draft,omitempty"`     // 依頼にする下書きの発言
 	Confirmed bool          `json:"confirmed,omitempty"` // 登録の前の確認を読んだ
+	Checked   *string       `json:"checked,omitempty"`   // 確認で示された除外事項。いまと違えば、もう一度確かめる
 
 	replay bool // 確認を返した依頼の再送。同じ確認だけを返し、登録しない
 }
@@ -490,6 +491,17 @@ func Decline(t *store.Tx, r *domain.Request) error {
 		}
 		if err := Void(t, q, "要求を見送りました"); err != nil {
 			return err
+		}
+	}
+	runs, err := store.Under[domain.Run](t, r.ID)
+	if err != nil {
+		return err
+	}
+	for _, x := range runs { // 会話から頼んだ調査と記録は、課題の実行とは別に動いている
+		if x.Active() && (x.Kind == domain.KindResearch || x.Kind == domain.KindDocument) {
+			if err := stopInquiry(t, x, "仕事「"+r.Title+"」を見送ったため、"); err != nil {
+				return err
+			}
 		}
 	}
 	return t.Emit(domain.Event{Kind: "request.declined", Actor: "user", RequestID: r.ID, Text: r.Title})

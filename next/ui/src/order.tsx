@@ -67,6 +67,9 @@ const List = ({ title, items }: { title: string; items?: string[] }) =>
     </div>
   ) : null;
 
+// 確かめた印。確かめている間に除外事項が変わったら、もう一度確認になるように、見た除外事項も送る。
+export const sure = (c: Confirm) => ({ confirmed: true, checked: c.exclusions || "" });
+
 export type Act = { go: () => void; edit: () => void; busy: boolean };
 
 // Doubts は、登録の前の確認の見出しと、確かめること。出たことに気づけるように、そこまで動かして焦点を移す。
@@ -85,7 +88,9 @@ export function Doubts({ items }: { items: string[] }) {
       <p>まだ依頼していません。次の点を確かめてください。</p>
       <ul>
         {items.map((x) => (
-          <li key={x}>{x}</li>
+          <li key={x} className="pre">
+            {x}
+          </li>
         ))}
       </ul>
     </>

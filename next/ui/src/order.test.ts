@@ -12,7 +12,7 @@ const usage = { tokens: null, tokensUnknown: 0, cost: null, costUnknown: 0, call
 const run = (x: Partial<Run>) => ({ id: "E-1", kind: "research", requestId: "", issueId: "", messageId: "M-3", status: "running", stage: "advise", wait: "", active: [], evidence: [], usage, startedAt: 1, ...x }) as Run;
 let s: State;
 let replies: (Partial<Result> | Error)[];
-type Sent = { key: string; action: string; text?: string; draft?: string; confirmed?: boolean; conversationId?: string; new?: boolean; order?: Record<string, string>; scope?: string };
+type Sent = { key: string; action: string; text?: string; draft?: string; confirmed?: boolean; checked?: string; conversationId?: string; new?: boolean; order?: Record<string, string>; scope?: string };
 let sent: Sent[];
 
 beforeEach(async () => {
@@ -242,6 +242,22 @@ test("依頼の様子と結果が会話に出る。調査は止められ、終�
   await press("同じ内容でもう一度依頼する");
   expect(sent[2]).toEqual(sent[1]);
   expect(sent[1]).toMatchObject({ action: "order", conversationId: "M-1", order: { kind: "research", title: "境界を調べる", body: "場所" } });
+});
+
+test("終えられなかった記録を頼み直すとき、除外事項の確認を飛ばさない。確かめた除外事項も送る", async () => {
+  const order = { kind: "document", title: "決定", body: "10 件を許可する", reason: "案内と合わせる", place: "knowledge" };
+  s.messages = [...s.messages, say("M-3", { status: "ordered", order: { ...order, runId: "E-1" } }), say("M-4", { role: "ai", text: "書いていません", report: { order: "M-3", status: "failed" } })];
+  s.activities = [run({ kind: "document", status: "done", endedAt: 2 })];
+  await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+  const exclusions = "料金には触れない";
+  replies = [{ ok: false, confirm: { doubts: [`除外事項: ${exclusions}`], order, exclusions } }];
+  await press("同じ内容でもう一度依頼する");
+  expect(sent[0]?.confirmed).toBeUndefined();
+  expect(within(screen.getByRole("alertdialog", { name: "依頼する前の確認" })).getByText(`除外事項: ${exclusions}`)).toBeTruthy();
+  await press("確かめたので、この内容で依頼する");
+  expect(sent[1]).toMatchObject({ action: "order", conversationId: "M-1", order, confirmed: true, checked: exclusions });
+  expect(sent[1]?.key).not.toBe(sent[0]?.key);
+  expect(screen.queryByRole("alertdialog", { name: "依頼する前の確認" })).toBeNull();
 });
 
 test("ホームの動きでは、会話から頼んだ調査を題名で示し、その会話へ戻れる", () => {

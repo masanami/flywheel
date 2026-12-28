@@ -3,7 +3,7 @@ import { Icon } from "./art.tsx";
 import { address, answers, condition, conversationOf, type Drafts, type Editing, type Form, follow, fresh, gather, heir, inherit, type Keys, keyFor, type Picks, pick, resend, sent, settled, start, topic, topicKey, topicOf, unanswered, unborn, unsent, type Ways, wayOf, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Confirm, Conversation, Ctx, Draft, Message, Target } from "./model.ts";
-import { Asking, DraftCard, effect, OrderCard, orderKinds, places, ReportCard } from "./order.tsx";
+import { Asking, DraftCard, effect, OrderCard, orderKinds, places, ReportCard, sure } from "./order.tsx";
 import { Status } from "./parts.tsx";
 
 type Panel = Omit<Ctx, "consult">;
@@ -80,10 +80,10 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
     edit((d) => sent(d, id, text, r.conversationId));
   }
   // 入力欄の文章を、仕事の依頼として送る。曖昧なら登録されずに確認が返る。
-  // 確かめた後は、選択欄ではなく、確認に示した内容そのもの（shown）を送る。
-  async function order(shown?: Draft) {
+  // 確かめた後は、選択欄ではなく、確認 c に示した内容そのものを送る。
+  async function order(c?: Confirm) {
     const id = at;
-    const what = resend(keys, id, { action: "order", ...address(id, on), text, order: shown || { kind: way.kind, ...(way.kind === "document" ? { place: way.place } : {}) }, ...(shown ? { confirmed: true } : {}) });
+    const what = resend(keys, id, { action: "order", ...address(id, on), text, order: c?.order || { kind: way.kind, ...(way.kind === "document" ? { place: way.place } : {}) }, ...(c ? sure(c) : {}) });
     const r = await say(id, keyFor(keys, id, JSON.stringify(what)), what);
     if (!r) return;
     keys.delete(id);
@@ -93,19 +93,24 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
     edit((d) => sent(d, id, text, r.conversationId));
   }
   // 下書きを、書き写さずに依頼する。同じ下書きからは 1 件だけ登録される。
-  async function accept(m: Message, confirmed: boolean) {
+  async function accept(m: Message, c?: Confirm) {
     const slot = `draft:${m.id}`;
-    const what = { action: "order", draft: m.id, ...(confirmed ? { confirmed } : {}) };
+    const what = { action: "order", draft: m.id, ...(c ? sure(c) : {}) };
     const r = await say(at, keyFor(keys, slot, JSON.stringify(what)), what);
     if (!r) return;
     keys.delete(slot);
     inquire(r.confirm && { at, from: m.id, text: "", c: r.confirm });
   }
-  // 終えられなかった調査か記録を、同じ内容でもう一度依頼する。
-  async function repeat(m: Message, d: Draft) {
+  // 終えられなかった調査か記録を、同じ内容でもう一度依頼する。確かめることがあれば、確認 c を読んでから登録する。
+  async function repeat(m: Message, d: Draft, c?: Confirm) {
     const { title, body, acceptance, reason, place, kind } = d;
-    const what = { action: "order", ...address(at, on), order: { title, body, acceptance, reason, place, kind }, confirmed: true };
-    await say(at, `repeat-${m.id}`, what); // 1 つの結果からのやり直しは、何度押しても 1 件だけ
+    const what = { action: "order", ...address(at, on), order: { title, body, acceptance, reason, place, kind }, ...(c ? sure(c) : {}) };
+    // 1 つの結果からのやり直しは、何度押しても 1 件だけ
+    const slot = `repeat-${m.id}`;
+    const r = await say(at, c ? keyFor(keys, slot, JSON.stringify(what)) : slot, what);
+    if (!r) return;
+    if (c && r.confirm) keys.delete(slot);
+    inquire(r.confirm && { at, from: m.id, text: "", c: r.confirm });
   }
   const rewrite = (m: Message, d = m.draft) => d && compose({ draft: d, at, on, from: m.id });
   // 新しい会話でのやり直しは、その文章を入れた新しい会話から送る。受け付けられなければ、そこに残る。
@@ -186,8 +191,8 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
                 <span className="sub">{m.role === "user" ? "あなた" : s.workspace.demo ? "試験用の代役" : "Flywheel"}</span>
                 <p className="pre">{m.text}</p>
                 {(m.reason || m.status === "failed") && <span className="sub">{m.reason || "応答を得られませんでした。"}</span>}
-                {m.draft && <DraftCard d={m.draft} ordered={!!m.ordered} open={m === newest} usable={!next && doubt?.from !== m.id} busy={busy} go={() => accept(m, false)} edit={() => rewrite(m)} />}
-                {doubt?.from === m.id && <Asking c={doubt.c} busy={busy} go={() => accept(m, true)} edit={() => { rewrite(m, doubt.c.order); inquire(undefined); }} drop={() => inquire(undefined)} />}
+                {m.draft && <DraftCard d={m.draft} ordered={!!m.ordered} open={m === newest} usable={!next && doubt?.from !== m.id} busy={busy} go={() => accept(m)} edit={() => rewrite(m)} />}
+                {doubt?.from === m.id && <Asking c={doubt.c} busy={busy} go={() => (m.report ? repeat(m, doubt.c.order, doubt.c) : accept(m, doubt.c))} edit={() => { m.report ? compose({ draft: doubt.c.order, at, on }) : rewrite(m, doubt.c.order); inquire(undefined); }} drop={() => inquire(undefined)} />}
                 {m.order && <OrderCard s={s} m={m} busy={busy} stop={(id) => send({ action: "stop-order", id })} />}
                 {m.report && <ReportCard m={m} busy={busy} again={again(m)} edit={() => { const o = messages.find((x) => x.id === m.report?.order)?.order; if (o) compose({ draft: o, at, on }); }} />}
               </div>
@@ -222,12 +227,12 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
                   <Asking
                     c={doubt.c}
                     busy={busy}
-                    go={() => order(doubt.c.order)}
+                    go={() => order(doubt.c)}
                     edit={() => { compose({ draft: doubt.c.order, at, on, text }); inquire(undefined); }}
                     drop={() => inquire(undefined)}
                     consult={() => { inquire(undefined); turn({ order: false }); }}
                     drafts={messages.filter((m) => doubt.c.drafts?.includes(m.id) && !m.ordered)}
-                    pick={(m) => accept(m, false)}
+                    pick={(m) => accept(m)}
                   />
                 )}
                 {moved && way.order && (

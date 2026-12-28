@@ -197,3 +197,95 @@ func TestDocumentLeavesNoSecretInTheRecords(t *testing.T) {
 		clean("直接送った後")
 	}
 }
+
+// 追加の課題まで任せて達成した仕事でも、会話から頼んだ文書の採用では再開しない。
+func TestAdoptedDocumentLeavesAchievedWorkClosed(t *testing.T) {
+	d := newDesk(t)
+	base := d.do(Action{Action: "delegate", Title: "終えた仕事", Scope: domain.ScopeRequest})
+	d.write(func(t *store.Tx) error {
+		i, err := store.Get[domain.Issue](t, base.IssueID)
+		if err != nil {
+			return err
+		}
+		i.Status = domain.Done
+		return store.Update(t, i)
+	})
+	d.do(Action{Action: "achieve", ID: base.RequestID})
+	asked := d.do(Action{Action: "order", Kind: "request", TargetID: base.RequestID, Order: repoDoc("文書")})
+	if why := at[domain.Decision](d, asked.DecisionID).Why; !strings.Contains(why, "再開しません") {
+		t.Errorf("判断の説明 = %s", why)
+	}
+	got := d.do(Action{Action: "answer", ID: asked.DecisionID, Answer: "approve"})
+	r, q := at[domain.Request](d, base.RequestID), at[domain.Request](d, got.RequestID)
+	if r.Status != domain.Achieved || q.ID == r.ID || q.Delegation.Scope != domain.ScopeIssue || domain.MayAdd(domain.Settings{Mode: "auto"}, q) || domain.MayAdd(domain.Settings{Mode: "auto"}, r) {
+		t.Errorf("元の仕事 %+v 文書の仕事 %+v", r, q)
+	}
+}
+
+// 仕事を見送ると、その仕事の会話から頼んで終わっていない調査と記録も止め、会話に返す。ほかの仕事と、見送った後に頼み直した調査は続く。
+func TestDeclineStopsItsInquiries(t *testing.T) {
+	d := newDesk(t)
+	base, other := d.do(Action{Action: "delegate", Title: "見送る仕事"}), d.do(Action{Action: "delegate", Title: "続ける仕事"})
+	research := &domain.Draft{Kind: domain.OrderResearch, Title: "境界を調べる", Body: "場所"}
+	note := &domain.Draft{Kind: domain.OrderDocument, Title: "決定", Body: "10 件は許可する", Reason: "案内と合わせる", Place: domain.PlaceKnowledge}
+	a := d.do(Action{Action: "order", Kind: "request", TargetID: base.RequestID, Order: research})
+	b := d.do(Action{Action: "order", Kind: "issue", TargetID: base.IssueID, Order: note})
+	c := d.do(Action{Action: "order", Kind: "request", TargetID: other.RequestID, Confirmed: true, Order: research})
+	d.do(Action{Action: "decline", ID: base.RequestID})
+	after := d.do(Action{Action: "order", Kind: "request", TargetID: base.RequestID, Confirmed: true, Order: research})
+	for _, x := range []struct {
+		r    Result
+		want string
+	}{{a, domain.Cancelled}, {b, domain.Cancelled}, {c, domain.Running}, {after, domain.Running}} {
+		var told []domain.Message
+		d.write(func(t *store.Tx) error {
+			all, err := store.List[domain.Message](t)
+			for _, m := range all {
+				if m.Report != nil && m.Report.Order == x.r.ID {
+					told = append(told, m)
+				}
+			}
+			return err
+		})
+		if run := at[domain.Run](d, x.r.RunID); run.Status != x.want {
+			t.Errorf("%s = %+v", x.r.RunID, run)
+		}
+		if stopped := x.want == domain.Cancelled; stopped != (len(told) == 1) || stopped && (told[0].Report.Status != domain.Cancelled || !strings.Contains(told[0].Text, "見送った")) {
+			t.Errorf("%s の知らせ = %+v", x.r.RunID, told)
+		}
+	}
+}
+
+// 除外事項のある仕事の会話から業務知識に残すときは、その内容を示して確かめる。ほかの仕事や全体の会話では尋ねない。
+func TestKnowledgeAsksAboutExclusions(t *testing.T) {
+	d := newDesk(t)
+	never, other := "料金には触れない", "文書は変えない"
+	base := d.do(Action{Action: "delegate", Title: "除外のある仕事", Exclusions: &never})
+	free := d.do(Action{Action: "delegate", Title: "除外の無い仕事"})
+	order := func(title, kind, target string) Action {
+		return Action{Action: "order", Kind: kind, TargetID: target, Order: &domain.Draft{Kind: domain.OrderDocument, Title: title, Body: "10 件は許可する", Reason: "案内と合わせる", Place: domain.PlaceKnowledge}}
+	}
+	for i, a := range []Action{order("課題", "issue", base.IssueID), order("仕事", "request", base.RequestID)} {
+		c := d.do(a).Confirm
+		if c == nil || c.Exclusions != never || !strings.Contains(strings.Join(c.Doubts, ""), never) {
+			t.Fatalf("%d: 確認 = %+v", i, c)
+		}
+		a.Confirmed, a.Checked = true, &c.Exclusions
+		if r := d.do(a); r.RunID == "" || at[domain.Message](d, r.ID).Order.Checked != never {
+			t.Errorf("%d: 確かめた後 = %+v", i, r)
+		}
+	}
+	for _, a := range []Action{order("別の仕事", "request", free.RequestID), order("全体", "", "")} {
+		if r := d.do(a); r.Confirm != nil {
+			t.Errorf("関係の無い依頼 = %+v", r.Confirm)
+		}
+	}
+	// 確かめている間に除外事項が変わったら、見ていない内容を確かめたことにしない。
+	a := order("変わった後", "request", base.RequestID)
+	seen := d.do(a).Confirm.Exclusions
+	d.do(Action{Action: "scope", ID: base.RequestID, Exclusions: &other})
+	a.Confirmed, a.Checked = true, &seen
+	if c := d.do(a).Confirm; c == nil || c.Exclusions != other {
+		t.Errorf("変わった除外事項 = %+v", c)
+	}
+}

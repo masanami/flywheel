@@ -472,6 +472,20 @@ func TestRepositoryDocumentsFollowTheDelegation(t *testing.T) {
 	a.do(h{"action": "delegate", "id": big.RequestID})
 	a.do(h{"action": "answer", "id": left.DecisionID, "answer": "reject"})
 	a.until("計画", func(s state) bool { return s.request(big.RequestID).Planned })
+	// 追加の課題まで任せて達成した仕事の文書を採用しても、元の仕事は再開せず、文書の課題だけで終わる。
+	closed := a.do(fix(h{"title": "達成する仕事", "scope": "request"}))
+	a.done(closed.IssueID)
+	if a.state().request(closed.RequestID).Status != domain.Achieved {
+		a.do(h{"action": "achieve", "id": closed.RequestID})
+	}
+	r = a.order(h{"kind": "request", "targetId": closed.RequestID, "order": doc("達成した仕事の文書")})
+	n := len(a.state().Issues)
+	a.do(h{"action": "answer", "id": r.DecisionID, "answer": "approve"})
+	a.reported(r.ID)
+	time.Sleep(2 * time.Second)
+	if s = a.state(); s.request(closed.RequestID).Status != domain.Achieved || len(s.Issues) != n+1 {
+		t.Errorf("達成した仕事が再開した: %+v 課題 %d → %d", s.request(closed.RequestID), n, len(s.Issues))
+	}
 	// 着手のたびに確かめる設定は、会話からの依頼にも効く。
 	set := a.state().Settings
 	set.Mode = "careful"
@@ -575,5 +589,40 @@ func TestOrderCanOpenAConversation(t *testing.T) {
 	}
 	if next, _ := a.talk(h{"conversationId": "past::", "text": "続ける"}); next.ConversationID != old.ConversationID {
 		t.Errorf("引き継いだ会話 = %+v", next)
+	}
+}
+
+// 止めている間に頼んだ調査と記録は、仕事を見送ると、再開しても始まらない。除外事項は、残す前に確かめる。
+func TestDeclinedWorkWritesNoKnowledge(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	a.do(h{"action": "pause"})
+	base := a.do(fix(h{"exclusions": "料金には触れない"}))
+	note := func(title string) h {
+		return h{"kind": "request", "targetId": base.RequestID, "order": h{"kind": "document", "title": title, "body": "10 件ちょうどは許可する", "reason": "案内と合わせるため", "place": "knowledge"}}
+	}
+	body := note("見送る決定")
+	if r := a.order(body); r.Confirm == nil || !strings.Contains(strings.Join(r.Confirm.Doubts, ""), "料金には触れない") {
+		t.Fatalf("除外事項の確認 = %+v", r)
+	}
+	body["confirmed"] = true
+	doc := a.order(body)
+	research := a.order(h{"kind": "request", "targetId": base.RequestID, "order": h{"kind": "research", "title": "境界を調べる", "body": "場所"}})
+	a.do(h{"action": "decline", "id": base.RequestID})
+	a.do(h{"action": "resume"})
+	for _, id := range []string{doc.ID, research.ID} {
+		if _, m := a.reported(id); m.Report.Status != domain.Cancelled || !strings.Contains(m.Text, "見送った") {
+			t.Errorf("見送りの知らせ = %+v %+v", m, m.Report)
+		}
+	}
+	time.Sleep(time.Second)
+	if kept := a.knowledge(); kept != "" {
+		t.Errorf("見送った後の業務知識 = %s", kept)
+	}
+	// 見送った後に改めて頼めば、受け付ける。
+	body = note("改めて頼む決定")
+	body["confirmed"] = true
+	if _, m := a.reported(a.order(body).ID); m.Report.Status != domain.Done || !strings.Contains(a.knowledge(), "改めて頼む決定") {
+		t.Errorf("改めて頼んだ記録 = %+v", m)
 	}
 }

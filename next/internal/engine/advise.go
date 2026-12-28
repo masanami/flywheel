@@ -268,6 +268,9 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			}
 			return done(out.Reply)
 		case domain.KindResearch, domain.KindDocument:
+			if v.settings.Paused || v.req.Paused { // 停止の後には、結果を取り込まず、業務知識にも書かない。再開したら続ける
+				return false, nil
+			}
 			summary, err := e.concludeOrder(t, v, a)
 			if err != nil {
 				return false, err

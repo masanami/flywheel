@@ -172,9 +172,17 @@ func develop(t task) (m, error) {
 	if agreed, reason, ok := t.agreement(); ok {
 		out["summary"] = "合意した内容と理由を " + decisions + " に書きました。ほかのファイルは変えていません。"
 		out["unconfirmed"] = []string{"読み手に伝わるかは、実際の利用者には確かめていません。"}
-		old, _ := os.ReadFile(decisions)
 		text := fmt.Sprintf("## %s\n\n%s\n\n理由: %s\n", t.Title, agreed, reason)
-		return out, errors.Join(os.MkdirAll(filepath.Dir(decisions), 0o755), os.WriteFile(decisions, append(old, text...), 0o644))
+		return out, inside(func(dir *os.Root) error {
+			if err := dir.MkdirAll(filepath.Dir(decisions), 0o755); err != nil {
+				return err
+			}
+			old, err := dir.ReadFile(decisions)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return dir.WriteFile(decisions, append(old, text...), 0o644)
+		})
 	}
 	src, ok := read(target)
 	if !ok {
@@ -247,6 +255,19 @@ func develop(t task) (m, error) {
 
 const decisions = "docs/decisions.md"
 
+// inside は、文書化の読み書きを作業場所の中だけで行う。文書や置き場が外へのリンクなら、何も書かずに失敗する。
+func inside(fn func(*os.Root) error) error {
+	dir, err := os.OpenRoot(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	if err := fn(dir); err != nil {
+		return fmt.Errorf("代役は、作業場所の外を指す文書や開けない文書には書きません: %w", err)
+	}
+	return nil
+}
+
 // agreement は、リポジトリの文書に残す合意と理由。文書化の課題でなければ ok は false。
 func (t task) agreement() (agreed, reason string, ok bool) {
 	rest, ok := strings.CutPrefix(t.Body, "合意した内容:\n")
@@ -268,7 +289,9 @@ func accept(t task) (m, error) {
 			"missing = [x for x in json.load(open(os.path.join(os.environ[\"FLYWHEEL_TESTS\"], \"want.json\"), encoding=\"utf-8\")) if x not in text]\nprint(\"足りない内容:\", missing)\nsys.exit(1 if missing else 0)\n"
 		return m{"outcome": "ready", "expect": "change", "command": []string{"sh", "-c", `exec python3 "$FLYWHEEL_TESTS/check_doc.py"`},
 				"cases": []string{"合意した内容が文書にある", "理由が文書にある"}, "summary": "文書に、合意と理由があるかを確かめます。"},
-			errors.Join(os.WriteFile(filepath.Join("tests", "want.json"), b, 0o644), os.WriteFile(filepath.Join("tests", "check_doc.py"), []byte(script), 0o644))
+			inside(func(dir *os.Root) error {
+				return errors.Join(dir.WriteFile(filepath.Join("tests", "want.json"), b, 0o644), dir.WriteFile(filepath.Join("tests", "check_doc.py"), []byte(script), 0o644))
+			})
 	}
 	if _, ok := read(filepath.Join("repo", target)); !ok {
 		return m{"outcome": "blocked", "command": []string{}, "cases": []string{}, "expect": "change", "summary": unsupported, "blocked": unsupported}, nil
@@ -310,7 +333,8 @@ func review(t task) (m, error) {
 	src, ok := read(target)
 	bad := !ok || !strings.Contains(src, "n >= 10")
 	if agreed, reason, doc := t.agreement(); doc {
-		b, _ := os.ReadFile(decisions)
+		var b []byte
+		_ = inside(func(dir *os.Root) (err error) { b, err = dir.ReadFile(decisions); return err })
 		bad = !strings.Contains(string(b), agreed) || !strings.Contains(string(b), reason)
 		out["summary"] = "文書に、合意した内容と理由だけが加わっています。"
 	}

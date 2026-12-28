@@ -52,6 +52,10 @@ func (e *Engine) concludeOrder(t *store.Tx, v *view, a domain.Attempt) (string, 
 	r := &v.run
 	rep := domain.Report{Status: domain.Done, Basis: out.Basis, Unconfirmed: out.Unconfirmed, Revision: r.Base}
 	text := out.Summary
+	fail := func(why string) (string, error) {
+		rep.Status, r.Reason, r.Unconfirmed = domain.Failed, why, rep.Unconfirmed
+		return why, work.Tell(t, v.message, why, rep)
+	}
 	if r.Kind == domain.KindDocument {
 		out.Summary, _ = domain.Hide(out.Summary, out.Personal)
 		for _, list := range [][]string{rep.Basis, rep.Unconfirmed} {
@@ -61,8 +65,10 @@ func (e *Engine) concludeOrder(t *store.Tx, v *view, a domain.Attempt) (string, 
 		}
 		d, n := v.message.Order.RedactDraft(out.Personal)
 		left, unfound := v.message.Order.Unhidable(out.Personal), v.message.Order.Unfound(out.Personal)
+		if x := v.req.Delegation; x != nil && x.Excludes() && x.Exclusions != v.message.Order.Checked {
+			return fail("依頼の後に、仕事「" + v.req.Title + "」の除外事項が変わりました。業務知識には何も書いていません。いまの除外事項を確かめて、もう一度依頼してください。")
+		}
 		if d.Hollow() || len(left)+len(unfound) > 0 {
-			rep.Status = domain.Failed
 			text = "個人情報を除くと、残す合意か理由がありません。業務知識には何も書いていません。書き直して、もう一度依頼してください。"
 			if len(unfound) > 0 {
 				text = "SV が個人情報として挙げた「" + strings.Join(unfound, "」「") + "」が、依頼の文章に同じ形で見つからず、除けたか確かめられません。業務知識には何も書いていません。個人を特定できる文字を消して書き直し、もう一度依頼してください。"
@@ -70,12 +76,12 @@ func (e *Engine) concludeOrder(t *store.Tx, v *view, a domain.Attempt) (string, 
 			if len(left) > 0 {
 				text = "個人情報らしい「" + strings.Join(left, "」「") + "」を、ほかの語を壊さずに除けません。業務知識には何も書いていません。その文字を使わずに書き直して、もう一度依頼してください。"
 			}
-			r.Reason = text
-			r.Unconfirmed = rep.Unconfirmed
-			return text, work.Tell(t, v.message, text, rep)
+			return fail(text)
 		}
 		file, err := e.writeKnowledge(d, *r)
-		if err != nil {
+		if errors.Is(err, errOutside) {
+			return fail("業務知識の置き場が、リンクによってワークスペースの外を指しているか、たどれません。外には書けないため、何も書いていません。knowledge と knowledge/decisions をワークスペースの中に置いてから、もう一度依頼してください。")
+		} else if err != nil {
 			return "", err
 		}
 		rep.File = file
@@ -101,55 +107,93 @@ func (e *Engine) concludeOrder(t *store.Tx, v *view, a domain.Attempt) (string, 
 	return text, work.Tell(t, v.message, text, rep)
 }
 
+// errOutside は、業務知識の置き場がワークスペースの外につながっていること。
+var errOutside = errors.New("業務知識の置き場がワークスペースの外につながっています")
+
+// decisionsDir は、記録を置く場所を開く。リンクをたどった先がワークスペースの外なら開かない。
+// 開いた後は os.Root が、置き場の外への読み書きを拒む。
+func (e *Engine) decisionsDir() (*os.Root, error) {
+	base, err := filepath.EvalSymlinks(e.Dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	at := ""
+	for _, name := range []string{"knowledge", "decisions"} {
+		at = filepath.Join(at, name)
+		if _, err := root.Lstat(at); errors.Is(err, os.ErrNotExist) {
+			if err := root.Mkdir(at, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+				return nil, err
+			}
+		} else if err != nil {
+			return nil, err
+		}
+		real, err := filepath.EvalSymlinks(filepath.Join(base, at))
+		if errors.Is(err, os.ErrNotExist) { // 行き先の無いリンク
+			return nil, errOutside
+		} else if err != nil {
+			return nil, err
+		}
+		if at, err = filepath.Rel(base, real); err != nil || !filepath.IsLocal(at) {
+			return nil, errOutside
+		}
+	}
+	return root.OpenRoot(at)
+}
+
 // writeKnowledge は、記録を 1 件 1 ファイルで残す。名前と内容は実行から決まるので、取り込みをやり直しても増えない。
 // 引き継いだ業務知識などに、同じ名前で内容の違う文書があれば、それを残して別の名前にする。
 func (e *Engine) writeKnowledge(d domain.Draft, r domain.Run) (string, error) {
 	day := time.UnixMilli(r.StartedAt).Format("2006-01-02")
-	dir := e.path("knowledge", "decisions")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	f, err := os.CreateTemp(dir, ".new-*")
+	dir, err := e.decisionsDir()
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
+	defer func() { _ = dir.Close() }()
 	text := d.KnowledgeText(day, "Flywheel の実行 "+r.ID)
-	_, err = f.WriteString(text)
-	if err = errors.Join(err, f.Close()); err != nil {
+	draft := fmt.Sprintf(".new-%s-%d", r.ID, time.Now().UnixNano())
+	defer func() { _ = dir.Remove(draft) }()
+	if err := writeNew(dir, draft, text); err != nil {
 		return "", err
 	}
 	for i := 1; i <= 1000; i++ {
-		name := filepath.Join("decisions", day+"-"+r.ID+".md")
+		name := day + "-" + r.ID + ".md"
 		if i > 1 {
-			name = filepath.Join("decisions", fmt.Sprintf("%s-%s-%d.md", day, r.ID, i))
+			name = fmt.Sprintf("%s-%s-%d.md", day, r.ID, i)
 		}
-		path := e.path("knowledge", name)
-		if b, err := os.ReadFile(path); err == nil && string(b) == text {
-			return name, nil
+		shown := filepath.Join("decisions", name)
+		if b, err := dir.ReadFile(name); err == nil && string(b) == text {
+			return shown, nil
 		}
-		err := os.Link(f.Name(), path) // Rename と違い、すでにある文書を置き換えない
+		err := dir.Link(draft, name) // Rename と違い、すでにある文書を置き換えない
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			err = writeNew(dir, name, text) // ハードリンクを使えない置き場では、無いときだけ作る
+			if err != nil && !errors.Is(err, os.ErrExist) {
+				return "", err
+			}
+		}
 		if err == nil {
-			return name, nil
+			return shown, nil
 		}
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		// ハードリンクを使えない置き場では、無いときだけ作る。
-		to, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		} else if err != nil {
-			return "", err
-		}
-		_, err = to.WriteString(text)
-		if err = errors.Join(err, to.Close()); err != nil {
-			_ = os.Remove(path)
-			return "", err
-		}
-		return name, nil
 	}
 	return "", fmt.Errorf("業務知識 %s-%s に使える名前がありません", day, r.ID)
+}
+
+// writeNew は、無いときだけファイルを作る。書き切れなければ残さない。
+func writeNew(dir *os.Root, name, text string) error {
+	f, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = dir.Remove(name)
+	}
+	return err
 }
 
 // reportOrder は、会話から出した依頼の課題や要求が終わったイベントを受けて、結果を元の会話に返す。
@@ -361,11 +405,12 @@ func orders(t *store.Tx, q domain.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
+	var parts []string
 	for _, m := range all {
 		if m.Thread() != q.Thread() {
 			continue
 		}
+		var b strings.Builder
 		if o := m.Order; o != nil {
 			fmt.Fprintf(&b, "- 依頼 %s: %s。登録先: %s\n", m.ID, orderName(*o), strings.Join(slices.DeleteFunc([]string{o.RequestID, o.IssueID, o.DecisionID, o.RunID}, func(s string) bool { return s == "" }), "、"))
 		}
@@ -378,6 +423,31 @@ func orders(t *store.Tx, q domain.Message) (string, error) {
 				fmt.Fprintf(&b, "    - 未確認: %s\n", clip(x, 500))
 			}
 		}
+		if b.Len() > 0 {
+			parts = append(parts, b.String())
+		}
 	}
-	return clip(b.String(), 30_000), nil
+	return newest(parts, 30_000), nil
+}
+
+// newest は、古い順に並んだ記録を limit バイトまで、新しいものから選んで古い順のまま返す。省いた分があれば、そのことを示す。
+func newest(parts []string, limit int) string {
+	from, size := len(parts), 0
+	for from > 0 && (from == len(parts) || size+len(parts[from-1]) <= limit) {
+		from--
+		parts[from] = clipLine(parts[from], limit)
+		size += len(parts[from])
+	}
+	out := strings.Join(parts[from:], "")
+	if from > 0 {
+		out = fmt.Sprintf("（古い依頼と結果の記録 %d 件は、長いのでここには載せていません。利用者の会話の画面には残っています。次は新しい %d 件です）\n", from, len(parts)-from) + out
+	}
+	return out
+}
+
+func clipLine(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return clip(s, n) + "\n"
 }

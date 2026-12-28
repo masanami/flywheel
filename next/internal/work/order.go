@@ -22,6 +22,8 @@ type Confirm struct {
 	Order  domain.Draft `json:"order"`            // このまま登録するときの内容
 	Lacks  bool         `json:"lacks,omitempty"`  // 足りない項目がある。書き足すまで登録できない
 	Drafts []string     `json:"drafts,omitempty"` // 指しているかもしれない、この会話の下書きの発言
+
+	Exclusions string `json:"exclusions,omitempty"` // 業務知識に残す前に確かめる、この仕事の除外事項
 }
 
 // order は、下書き（draft）か、入力欄の文章（text）か、編集した内容（order）を、仕事として登録する。
@@ -101,6 +103,17 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 	if same != "" {
 		doubts = append(doubts, same)
 	}
+	exclusions := ""
+	if d.Kind == domain.OrderDocument && d.Place == domain.PlaceKnowledge {
+		r, err := talkedRequest(t, a)
+		if err != nil {
+			return Result{}, err
+		}
+		if r != nil && r.Delegation != nil && r.Delegation.Excludes() { // 文章なので当たるかを決められない。利用者が確かめる
+			exclusions = r.Delegation.Exclusions
+			doubts = append(doubts, "仕事「"+r.Title+"」には除外事項があります。残す内容が当たらないことを確かめてください。\n除外事項: "+exclusions)
+		}
+	}
 	missing := d.Lacks()
 	if len(missing) == 0 && d.Kind == domain.OrderDocument && d.Hollow() {
 		missing = []string{"個人情報を除いた後にも残る、合意と理由"}
@@ -110,8 +123,12 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 	if lacks && a.Confirmed {
 		return Result{}, invalid("文書に残すには、%sが必要です", strings.Join(missing, "、"))
 	}
-	if a.replay || len(doubts) > 0 && !a.Confirmed {
-		c := &Confirm{Doubts: doubts, Order: d, Lacks: lacks}
+	changed := exclusions != "" && a.Checked != nil && *a.Checked != exclusions // 確かめている間に、除外事項が変わった
+	if a.replay || len(doubts) > 0 && (!a.Confirmed || changed) {
+		if len(doubts) == 0 { // 前に確かめることがあった依頼の再送
+			doubts = append(doubts, "前に確認を求めた依頼です。内容を確かめてください。")
+		}
+		c := &Confirm{Doubts: doubts, Order: d, Lacks: lacks, Exclusions: exclusions}
 		if free {
 			if c.Drafts, err = candidates(t, a); err != nil {
 				return Result{}, err
@@ -120,7 +137,7 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 		return Result{Confirm: c}, nil
 	}
 	d.Unclear, d.Unasked = nil, false
-	return w.place(t, a, d, text)
+	return w.place(t, a, d, text, exclusions)
 }
 
 // recordOf は、再送を見分けるために残す操作の記録。文書化の依頼は、個人情報を含むことがあり、後から SV が見つけることもある。
@@ -153,11 +170,11 @@ func recordOf(t *store.Tx, a Action) (record string, private bool, err error) {
 }
 
 // place は、確かめ終えた依頼を、会話の発言と仕事として 1 つのトランザクションで残す。
-func (w *Service) place(t *store.Tx, a Action, d domain.Draft, text string) (Result, error) {
+func (w *Service) place(t *store.Tx, a Action, d domain.Draft, text, exclusions string) (Result, error) {
 	if text == "" {
 		text = d.Title
 	}
-	m := &domain.Message{Role: "user", Text: text, Status: domain.StatusOrdered, At: t.Now(), Order: &domain.Order{Draft: d, From: a.Draft}}
+	m := &domain.Message{Role: "user", Text: text, Status: domain.StatusOrdered, At: t.Now(), Order: &domain.Order{Draft: d, From: a.Draft, Checked: exclusions}}
 	requestID, issueID, err := say(t, a, m)
 	if err != nil {
 		return Result{}, err
@@ -262,7 +279,11 @@ func (w *Service) document(t *store.Tx, a Action, d domain.Draft, o *domain.Orde
 		return err
 	}
 	why := "あなたが会話から頼んだ、文書の更新です。"
-	if r.Status != domain.Adopted {
+	switch r.Status {
+	case domain.Adopted:
+	case domain.Achieved:
+		why += "採用で始めるのは、この文書の課題だけです。達成した仕事「" + r.Title + "」は再開しません。"
+	default:
 		why += "採用で始めるのは、この文書の課題だけです。仕事「" + r.Title + "」のほかの部分は、任せるまで始めません。"
 	}
 	q, err := Propose(t, *r, domain.Run{}, domain.Proposal{Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Size: "S",
@@ -273,20 +294,59 @@ func (w *Service) document(t *store.Tx, a Action, d domain.Draft, o *domain.Orde
 	return err
 }
 
+// topicOf は、依頼を出した会話の話題。
+func topicOf(t *store.Tx, a Action) (kind, target string, err error) {
+	if topic, ok := strings.CutPrefix(a.ConversationID, "past:"); ok {
+		kind, target, _ = strings.Cut(topic, ":")
+		return kind, target, nil
+	}
+	if a.ConversationID != "" {
+		first, err := store.Get[domain.Message](t, a.ConversationID)
+		if err != nil {
+			return "", "", err
+		}
+		return first.Kind, first.TargetID, nil
+	}
+	return a.Kind, a.TargetID, nil
+}
+
+// talkedRequest は、会話の話題になっている仕事。課題や判断の会話なら、それを含む仕事。仕事の会話でなければ nil。
+func talkedRequest(t *store.Tx, a Action) (*domain.Request, error) {
+	kind, target, err := topicOf(t, a)
+	if err != nil {
+		return nil, err
+	}
+	switch kind {
+	case "request":
+	case "issue":
+		i, err := store.Get[domain.Issue](t, target)
+		if err != nil {
+			return nil, err
+		}
+		target = i.RequestID
+	case "decision":
+		d, err := store.Get[domain.Decision](t, target)
+		if err != nil {
+			return nil, err
+		}
+		target = d.RequestID
+	default:
+		return nil, nil
+	}
+	if target == "" {
+		return nil, nil
+	}
+	return store.Get[domain.Request](t, target)
+}
+
 // conversation は、依頼が続く会話の発言。新しい会話なら無い。
 func conversation(t *store.Tx, a Action) ([]domain.Message, error) {
 	if a.New {
 		return nil, nil
 	}
-	kind, target := a.Kind, a.TargetID
-	if topic, ok := strings.CutPrefix(a.ConversationID, "past:"); ok {
-		kind, target, _ = strings.Cut(topic, ":")
-	} else if a.ConversationID != "" {
-		first, err := store.Get[domain.Message](t, a.ConversationID)
-		if err != nil {
-			return nil, err
-		}
-		kind, target = first.Kind, first.TargetID
+	kind, target, err := topicOf(t, a)
+	if err != nil {
+		return nil, err
 	}
 	all, err := store.Under[domain.Message](t, kind+":"+target)
 	if a.ConversationID != "" && !strings.HasPrefix(a.ConversationID, "past:") {
@@ -389,18 +449,27 @@ func (w *Service) stopOrder(t *store.Tx, a Action) (Result, error) {
 	if !run.Active() {
 		return Result{RunID: run.ID, Already: true}, nil
 	}
-	if err := endRun(t, run.ID, domain.Cancelled, "あなたが止めました"); err != nil {
-		return Result{}, err
+	return Result{RunID: run.ID}, stopInquiry(t, *run, "")
+}
+
+// stopInquiry は、会話から頼んだ調査か記録を終わらせ、止めたことを会話に返す。because は止めた理由の前置き。
+func stopInquiry(t *store.Tx, run domain.Run, because string) error {
+	reason := "あなたが止めました"
+	if because != "" {
+		reason = because + "止めました"
+	}
+	if err := endRun(t, run.ID, domain.Cancelled, reason); err != nil {
+		return err
 	}
 	m, err := store.Get[domain.Message](t, run.MessageID)
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 	what := map[string]string{domain.KindResearch: "調査", domain.KindDocument: "業務知識への記録"}[run.Kind]
-	if err := Tell(t, *m, what+"「"+m.Order.Title+"」を止めました。結果はありません。", domain.Report{Status: domain.Cancelled}); err != nil {
-		return Result{}, err
+	if err := Tell(t, *m, because+what+"「"+m.Order.Title+"」を止めました。結果はありません。", domain.Report{Status: domain.Cancelled}); err != nil {
+		return err
 	}
-	return Result{RunID: run.ID}, t.Emit(domain.Event{Kind: "run.stopped", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: about(m.Order.Draft)})
+	return t.Emit(domain.Event{Kind: "run.stopped", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: about(m.Order.Draft)})
 }
 
 // Tell は、依頼 m の結果を元の会話に返す。

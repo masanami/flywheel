@@ -45,6 +45,7 @@ type Order struct {
 	IssueID    string `json:"issueId,omitempty"`
 	RunID      string `json:"runId,omitempty"`      // 調査と、業務知識への記録
 	DecisionID string `json:"decisionId,omitempty"` // 委譲の外なので、採るかを待っている判断
+	Checked    string `json:"checked,omitempty"`    // 業務知識に残す前に利用者が確かめた、仕事の除外事項
 }
 
 // Report は、会話から出した依頼の結果。
@@ -159,7 +160,14 @@ func shorten(s string) string {
 	if i := slices.Index(r[:maxTitle], '。'); i > 0 {
 		return string(r[:i])
 	}
-	return string(r[:60]) + "…"
+	s = string(r[:60])
+	for i := range masked { // 省略の印の途中では切らない
+		if i > 0 && strings.HasSuffix(s, masked[:i]) {
+			s = strings.TrimSuffix(s, masked[:i])
+			break
+		}
+	}
+	return s + "…"
 }
 
 // ---- 登録の前に確かめること ----
@@ -403,11 +411,20 @@ func pick(found []string, ok func(string) bool) []string {
 // RedactDraft は、文書に残す項目から個人情報を除く。
 func (d Draft) RedactDraft(found []string) (Draft, int) {
 	total := 0
+	// 本文の初めを短くした題名は、切れ目にかかった氏名を見分けられない。本文から除いた後で、題名を作り直す。
+	head, cut := strings.CutSuffix(d.Title, "…")
+	cut = cut && head != "" && strings.HasPrefix(d.Body, head)
 	for _, p := range []*string{&d.Title, &d.Body, &d.Reason, &d.Acceptance} {
 		var a, b int
 		*p, a = Redact(*p)
 		*p, b = Hide(*p, found)
 		total += a + b
+	}
+	if cut && total > 0 {
+		d.Title, _, _ = strings.Cut(strings.TrimSpace(d.Body), "\n")
+		if d.Title = strings.TrimSpace(d.Title); utf8.RuneCountInString(d.Title) > maxTitle {
+			d.Title = shorten(d.Title)
+		}
 	}
 	d.Unclear = slices.Clone(d.Unclear)
 	for i := range d.Unclear {

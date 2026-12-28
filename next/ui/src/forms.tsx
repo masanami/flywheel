@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type Editing, workOf } from "./conversation.ts";
 import type { Confirm as Asked, Ctx, DelegationT, Draft, Method, Request, Result, State } from "./model.ts";
-import { bodyLabel, Doubts, effect, orderKinds, places } from "./order.tsx";
+import { bodyLabel, Doubts, effect, orderKinds, places, sure } from "./order.tsx";
 import { Dialog } from "./parts.tsx";
 
 type Scope = { scope: string; exclusions: string; protected: string; tokenLimit: string; ask: boolean; method: string };
@@ -90,7 +90,7 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
     const how = { plan: kind === "develop" && plan, dependsOn: kind !== "develop" || plan ? "" : depends, ...scopeBody(v) };
     if (action === "delegate" && editing) {
       const order = { kind, title, body, acceptance: kind === "document" && !repo ? "" : acceptance, ...(kind === "document" ? { reason, place } : {}) };
-      const r = await register({ action: "order", order, ...(scoped ? how : {}), ...(asked ? { confirmed: true } : {}) }, editing);
+      const r = await register({ action: "order", order, ...(scoped ? how : {}), ...(asked ? sure(asked) : {}) }, editing);
       if (r?.confirm) {
         setDraft({ ...d, ...r.confirm.order }); // 個人情報を除いたなら、除いた後の内容を確かめてもらう
         ask(r.confirm);
