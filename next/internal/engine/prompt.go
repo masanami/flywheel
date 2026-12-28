@@ -61,14 +61,29 @@ func developPrompt(v *view, dir string, notice []string, refs []place) (full, fo
 	s.add("最新の版への統合", latestNotes(v, notice))
 	s.add("参照資料", references(refs))
 	s.add("前回の提出への証拠", v.run.Feedback)
+	if v.run.Latest() && !v.trial() {
+		s.add("変更の説明", noteRules)
+	}
 
 	f := &sheet{}
 	f.WriteString("前の続きです。作業先はそのまま残っています。前と同じ形で結果を返してください。")
 	f.add("前回の提出への証拠", v.run.Feedback)
 	f.add("判断への回答と補足", strings.Join(v.run.Guidance, "\n\n"))
 	f.add("いまの任せる範囲", boundary(v))
+	if v.run.Latest() && !v.trial() {
+		f.add("変更の説明", noteRules)
+	}
 	return s.String(), f.String()
 }
+
+// noteRules は、反映のコミットに載せる説明の書き方。保存先の方法の写しによらず、いつも渡す。
+const noteRules = `提出するときは note に、後から Git の履歴だけを読む人へ向けた説明を書いてください。合わせて 100〜300 文字を目安に、簡潔にします。
+
+- purpose: 何のために、なぜ変えたか。
+- change: 何をどう変えたか。直した後の再提出でも、今回直した点だけでなく、この課題の変更全体を書く。
+- decision: 後の変更で知らないと困る判断があるときだけ、その理由と一緒に書く。無ければ空にする。
+
+履歴は外部に公開されることがあります。依頼の本文、会話、この指示を書き写さず、秘密、個人情報、この PC の絶対パスを書かないでください。検証の結果、版、課題の番号は Flywheel が記録から加えるので、書かないでください。`
 
 func acceptPrompt(v *view, refs []place) (full, follow string) {
 	s := &sheet{}

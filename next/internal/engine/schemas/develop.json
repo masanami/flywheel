@@ -110,6 +110,29 @@
   },
   "blocked": {
    "type": "string"
+  },
+  "note": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "変更の説明。submitted のときに書く。反映のコミットに載る",
+   "properties": {
+    "purpose": {
+     "type": "string",
+     "description": "変更の目的と理由"
+    },
+    "change": {
+     "type": "string",
+     "description": "この課題で何を変えたか"
+    },
+    "decision": {
+     "type": "string",
+     "description": "重要な判断と理由。無ければ空"
+    }
+   },
+   "required": [
+    "purpose",
+    "change"
+   ]
   }
  },
  "required": [

@@ -305,6 +305,7 @@ func develop(t task) (m, error) {
 		return out, nil
 	}
 	out["summary"] = "境界の比較を直し、10 以上を許可するようにしました。9 以下は拒否のままです。"
+	out["note"] = m{"purpose": "ちょうど 10 のときに拒否され、決まりと食い違っていたため。", "change": "limit.py の比較を、10 以上を許可する条件に直した。9 以下を拒否する動きは変えていない。"}
 	out["choices"] = []m{{"what": "関数の名前と引数は変えず、比較だけを直した", "why": "呼び出し側に影響を出さないため", "alternative": "上限を設定で変えたい場合は、値を引数にする方が向いています。"}}
 	return out, os.WriteFile(target, []byte(fixed), 0o644)
 }

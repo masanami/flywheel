@@ -252,6 +252,7 @@ type Submission struct {
 	Summary    string   `json:"summary"`
 	Delegation int      `json:"delegation"`
 	At         int64    `json:"at"`
+	Note       *Note    `json:"note,omitempty"` // 変更の経緯の説明。担当が書かなかった提出と、以前の提出には無い
 }
 
 type Choice struct {

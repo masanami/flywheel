@@ -135,7 +135,7 @@ export type Latest = {
   review: { version: number; at: number; running: boolean; versions: number; files: number; lines: number };
   flaws: Flaw[];
   release: { checked: number; next: number; holds: { version: number; issueId?: string; flawId?: string; kind: string; text: string }[]; landed: number; wait: string; stale?: string };
-  landings: { id: string; version: number; repo: string; branch: string; commit: string; status: string; reason?: string; at: number; endedAt?: number }[];
+  landings: { id: string; version: number; repo: string; branch: string; commit: string; message: string; status: string; reason?: string; at: number; endedAt?: number }[];
 };
 // 次の課題の候補。standing より後は、挙げる前に SV が確かめたこと。この確認が無かった頃の提案には無い。
 export type Proposal = {

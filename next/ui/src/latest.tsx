@@ -308,6 +308,12 @@ export function LatestPanel(p: Ctx) {
                 {time(x.endedAt || x.at)}・コミット <Rev v={x.commit} />・{x.repo}
               </span>
               {x.reason && <span className="pre">{x.reason}</span>}
+              {x.message && (
+                <details>
+                  <summary>コミットの説明</summary>
+                  <p className="pre">{x.message}</p>
+                </details>
+              )}
             </div>
           ))}
         </details>

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -420,7 +421,10 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 		return false, e.setTip(ctx, head, best.Version, fmt.Sprintf("枝 %s の内容は、検証した版 %d と同じです", to.Branch, best.Version))
 	}
 	at := time.Now()
-	message := landMessage(best)
+	message, err := e.landMessage(best)
+	if err != nil {
+		return false, err
+	}
 	commit, err := e.Git.Snapshot(ctx, mirror, best.Revision, head, message, at)
 	if err != nil {
 		return false, err
@@ -442,23 +446,128 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 	return true, err
 }
 
-// landMessage は、枝に加えるコミットの説明。どの版かと、含む課題が分かるようにする。
-func landMessage(c domain.Candidate) string {
-	var b strings.Builder
-	switch n := len(c.Issues); n {
-	case 0:
-		fmt.Fprintf(&b, "Flywheel の版 %d を反映", c.Version)
-	case 1:
-		b.WriteString(firstLine(c.Issues[0].Title))
-	default:
-		fmt.Fprintf(&b, "%sほか %d 件", firstLine(c.Issues[n-1].Title), n-1)
+// landMessage は、枝に加えるコミットの説明を、検証した候補に固定した課題と実行の記録から組み立てる。AI は呼ばない。
+// 固定した実行と提出版で引くので、後で課題をやり直したり、Latest が先に進んだりしても、別の提出の説明は混ざらない。
+func (e *Engine) landMessage(c domain.Candidate) (message string, err error) {
+	local := []string{e.Dir, e.Repo.Source}
+	for _, dir := range slices.Clone(local) { // 担当が見るのは、リンクをたどった場所のことがある
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			local = append(local, real)
+		}
 	}
-	b.WriteString("\n\n")
-	for _, i := range c.Issues {
-		fmt.Fprintf(&b, "- %s（%s）\n", firstLine(i.Title), i.ID)
+	err = e.Store.Read(func(t *store.Tx) error {
+		landed, err := store.List[domain.Landing](t)
+		if err != nil {
+			return err
+		}
+		done := 0
+		for _, l := range landed {
+			if l.Status == domain.LandDone {
+				done = max(done, l.Version)
+			}
+		}
+		var issues []domain.LandedIssue
+		for _, item := range c.Issues {
+			i, err := store.Get[domain.Issue](t, item.ID)
+			if err != nil {
+				return err
+			}
+			// 候補を固定した後に、前の版か利用者の手で枝に入った課題は、このコミットの変更ではない。
+			if item.Version <= done || i.Merged && i.RunID == item.RunID {
+				continue
+			}
+			x, err := landedIssue(t, item, *i)
+			if err != nil {
+				return err
+			}
+			issues = append(issues, x)
+		}
+		checked, err := releaseChecked(t, c)
+		if err != nil {
+			return err
+		}
+		message = domain.LandMessage(c, issues, checked, local)
+		return nil
+	})
+	return message, err
+}
+
+func landedIssue(t *store.Tx, item domain.CandidateItem, i domain.Issue) (domain.LandedIssue, error) {
+	x := domain.LandedIssue{ID: item.ID, Title: item.Title, RequestID: i.RequestID, Told: []string{i.Body, i.Acceptance}}
+	if i.RequestID != "" {
+		r, err := store.Get[domain.Request](t, i.RequestID)
+		if err != nil {
+			return x, err
+		}
+		x.Request, x.Asked = r.Title, []string{r.Body, r.Acceptance}
 	}
-	fmt.Fprintf(&b, "\nFlywheel-Version: %d\nFlywheel-Revision: %s\nFlywheel-Release: %s\n", c.Version, c.Revision, c.ID)
-	return b.String()
+	if item.RunID == "" { // 実行を残していなかった頃の候補
+		return x, nil
+	}
+	run, err := store.Get[domain.Run](t, item.RunID)
+	if err != nil {
+		return x, err
+	}
+	x.Note, x.Told = domain.AcceptedNote(*run, item.Revision), append(x.Told, run.Guidance...)
+	evidence, err := store.Under[domain.Evidence](t, run.ID)
+	if err != nil {
+		return x, err
+	}
+	for _, ev := range slices.Backward(evidence) {
+		if ev.Revision != item.Revision || ev.Verdict != domain.Pass {
+			continue
+		}
+		if ev.Kind == domain.EvidenceEvaluate {
+			must := len(slices.DeleteFunc(slices.Clone(ev.Marks), func(m domain.Mark) bool { return !m.Must }))
+			x.Checked = fmt.Sprintf("Latest の版 %d で、独立した担当が必須の受入基準 %d 件の合格を確認", item.Version, must)
+			break
+		}
+		if ev.Kind == domain.EvidenceAfter {
+			x.Checked = "提出版が、固定した受入テストに合格"
+			break
+		}
+	}
+	return x, nil
+}
+
+// releaseChecked は、出荷の検証で確かめたことを、証拠から書く。コマンドや出力は、場所や秘密を含みうるので載せない。
+func releaseChecked(t *store.Tx, c domain.Candidate) (string, error) {
+	if c.RunID == "" {
+		return "", nil
+	}
+	evidence, err := store.Under[domain.Evidence](t, c.RunID)
+	if err != nil {
+		return "", err
+	}
+	last := map[string]domain.Evidence{}
+	for _, ev := range evidence {
+		if ev.Revision == c.Revision {
+			last[ev.Kind] = ev
+		}
+	}
+	full, ok := last[domain.EvidenceFull]
+	if !ok {
+		return "", nil
+	}
+	suites := len(slices.DeleteFunc(slices.Clone(c.Issues), func(i domain.CandidateItem) bool { return i.Suite == "" }))
+	var parts []string
+	if c.Check.Command != "" {
+		parts = append(parts, "設定した回帰テストに合格")
+	}
+	failed, _ := failedSuites(c, full)
+	if n := suites - len(failed); n > 0 {
+		parts = append(parts, fmt.Sprintf("固定した受入テスト %d 件に合格", n))
+	}
+	if n := len(failed); n > 0 {
+		parts = append(parts, fmt.Sprintf("後の課題が要求を置き換えた受入テスト %d 件は、独立した担当が基準を確認", n))
+	}
+	if ev, ok := last[domain.EvidenceInspect]; ok && ev.Verdict == domain.Pass {
+		parts = append(parts, fmt.Sprintf("独立した担当が基準 %d 件を再確認", len(ev.Marks)))
+	}
+	if len(parts) == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("固定した版 %d で、%s", c.Version, strings.Join(parts, "、")), nil
 }
 
 // carry は、用意した反映を進める。枝の先頭が用意したコミットなら完了、反映の前のままなら条件を照合し直して進め、

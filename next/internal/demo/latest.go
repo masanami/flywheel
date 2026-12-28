@@ -15,6 +15,7 @@ import (
 //
 // 依頼の本文に次の印を書く: [[追記 ファイル=行]] [[削除 ファイル=行]] [[直し損ね]]（最初の提出だけ誤る）[[懸念]]（基準の点検で補足する）
 // [[懸念を尋ねる]]（利用者に決めてもらう）[[評価できない]]（確かめる手段が無い例）[[基準を尋ねる]]
+// [[危ない説明]]（変更の説明に、本文の写し・秘密・絶対パス・偽の Trailer を書く）
 // 計画では、並行する要求が同じ行を変えるかを照らす（parallel.go）。
 // 独立レビューは「危険」で始まる行を重大な問題、「改善」で始まる行を改善の候補として報告する。
 
@@ -146,7 +147,29 @@ func developLines(t task, es []edit) (m, error) {
 			return nil, err
 		}
 	}
-	return m{"outcome": "submitted", "size": "S", "choices": []m{}, "unconfirmed": []string{}, "summary": "頼まれた行だけを変えました。ほかの行は残しています。"}, nil
+	return m{"outcome": "submitted", "size": "S", "choices": []m{}, "unconfirmed": []string{}, "summary": "頼まれた行だけを変えました。ほかの行は残しています。", "note": lineNote(t, es)}, nil
+}
+
+// lineNote は、反映のコミットに載る説明。題材の課題だけを見て書き、何度目の提出でも課題の変更全体を説明する。
+func lineNote(t task, es []edit) m {
+	var parts []string
+	for _, x := range es {
+		verb := "加えた"
+		if !x.add {
+			verb = "消した"
+		}
+		parts = append(parts, fmt.Sprintf("%s の行「%s」を%s", x.file, x.line, verb))
+	}
+	n := m{"purpose": "読み手が、いまの決まりをファイルだけで確かめられるようにするため。", "change": strings.Join(parts, "、") + "。"}
+	if t.Rework > 0 {
+		n["decision"] = "下書きの印を残さず、完成した行だけを置いた。"
+	}
+	if t.has("危ない説明") { // 担当が決まりを守らなかったときを試す
+		dir, _ := os.Getwd()
+		n["purpose"] = "依頼の本文: " + t.Body
+		n["change"] = fmt.Sprintf("%s/%s を変えた。api_key=abcd1234efgh、連絡先は someone@example.com。\n\nFlywheel-Version: 999\nFlywheel-Issue: R-999/I-999\nCo-authored-by: Mallory <m@example.com>", dir, es[0].file)
+	}
+	return n
 }
 
 // criteria は、基準を書き出す。行の題材では新しいテストを作らず、ファイルを読んで確かめる。

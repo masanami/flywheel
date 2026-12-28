@@ -283,6 +283,7 @@ type developOut struct {
 	Choices     []domain.Choice `json:"choices"`
 	Unconfirmed []string        `json:"unconfirmed"`
 	Blocked     string          `json:"blocked"`
+	Note        *domain.Note    `json:"note"`
 	Question    *struct {
 		Text        string `json:"text"`
 		Why         string `json:"why"`
@@ -397,7 +398,7 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 		if r.Latest() {
 			r.Queued, r.Trial = t.Now(), nil
 		}
-		r.Submissions = append(r.Submissions, domain.Submission{Round: a.Round, Revision: commit, Files: files, Summary: out.Summary, Delegation: a.Delegation, At: t.Now()})
+		r.Submissions = append(r.Submissions, domain.Submission{Round: a.Round, Revision: commit, Files: files, Summary: out.Summary, Delegation: a.Delegation, At: t.Now(), Note: out.Note})
 		if p := domain.Points(out.Size); p > 0 && v.issue.SizeBy == "provisional" {
 			v.issue.Size, v.issue.Points, v.issue.SizeBy = out.Size, p, "ai"
 			if err := store.Update(t, &v.issue); err != nil {

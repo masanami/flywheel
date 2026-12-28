@@ -129,12 +129,28 @@ func (h *harbor) version(upstream string) {
 		v := domain.Version{N: h.n, Revision: rev, Kind: domain.VersionUpstream}
 		c := domain.Candidate{Version: h.n, Revision: rev, Status: "passed", Check: domain.CandidateCheck{Command: "true"}, Refs: refs, Key: fmt.Sprintf("%d %s", h.n, domain.RefsKey(refs))}
 		if upstream == "" {
-			i := domain.Issue{Title: fmt.Sprintf("課題 %d", h.n), Status: domain.Done, Version: h.n}
+			req := domain.Request{Title: fmt.Sprintf("要求 %d", h.n), Body: fmt.Sprintf("本文の秘密 %d", h.n)}
+			if err := store.Insert(t, &req); err != nil {
+				return err
+			}
+			// 1 度目の提出は合格せず、直した 2 度目の提出を統合した版が合格した。
+			source := fmt.Sprintf("source-%d", h.n)
+			run := domain.Run{Kind: domain.KindDevelop, RequestID: req.ID, Status: domain.Done, Revision: rev,
+				Submissions: []domain.Submission{{Round: 0, Revision: source + "-old", Note: &domain.Note{Purpose: "古い説明", Change: "古い説明"}},
+					{Round: 1, Revision: source, Note: &domain.Note{Purpose: "理由", Change: fmt.Sprintf("変更 %d の中身", h.n)}}},
+				Integrated: &domain.Integrated{Version: h.n, Revision: rev, Source: source, Round: 2}}
+			if err := store.Insert(t, &run); err != nil {
+				return err
+			}
+			i := domain.Issue{RequestID: req.ID, RunID: run.ID, Title: fmt.Sprintf("課題 %d", h.n), Status: domain.Done, Version: h.n, Revision: rev}
 			if err := store.Insert(t, &i); err != nil {
 				return err
 			}
+			run.IssueID = i.ID
+			if err := store.Update(t, &run); err != nil {
+				return err
+			}
 			v.Kind, v.IssueID = domain.VersionIssue, i.ID
-			c.Issues = []domain.CandidateItem{{ID: i.ID, Title: i.Title, Version: h.n}}
 		} else {
 			tip, err := readMeta[domain.Tip](t, metaTip)
 			if err != nil {
@@ -144,7 +160,13 @@ func (h *harbor) version(upstream string) {
 				return err
 			}
 		}
-		return errors.Join(store.Insert(t, &v), store.Insert(t, &c))
+		all, err := store.List[domain.Issue](t)
+		for _, i := range all { // choose と同じ。固定したときに、まだ枝に無い課題
+			if !i.Merged {
+				c.Issues = append(c.Issues, domain.CandidateItem{ID: i.ID, Title: i.Title, Revision: i.Revision, Version: i.Version, RunID: i.RunID})
+			}
+		}
+		return errors.Join(err, store.Insert(t, &v), store.Insert(t, &c))
 	})
 }
 
@@ -225,6 +247,28 @@ func (h *harbor) moved(before string) {
 	}
 	if len(h.landed) > 0 && n <= slices.Max(h.landed) {
 		fail("版 %d を、%v の後で反映した", n, h.landed)
+	}
+	last := 1
+	if len(h.landed) > 0 {
+		last = slices.Max(h.landed)
+	}
+	// 説明に載るのは、このコミットで初めて枝に入る課題だけ。前の版や後の版の課題は混ざらない。
+	var want []string
+	body := h.git(h.src, "log", "-1", "--format=%B", "main")
+	for _, i := range f.Issues {
+		in := i.Version > last && i.Version <= n
+		if in {
+			want = append(want, i.RequestID+"/"+i.ID)
+		}
+		if strings.Contains(body, fmt.Sprintf("変更: 変更 %d の中身\n", i.Version)) != in {
+			fail("%s（版 %d）の説明の有無が違う: 前は版 %d\n%s", i.ID, i.Version, last, body)
+		}
+	}
+	if got := strings.Fields(h.git(h.src, "log", "-1", "--format=%(trailers:key=Flywheel-Issue,valueonly)", "main")); !slices.Equal(got, want) {
+		fail("課題の対応 = %v、正しくは %v", got, want)
+	}
+	if strings.Contains(body, "古い説明") || strings.Contains(body, "本文の秘密") {
+		fail("合格しなかった提出の説明か、要求の本文が載った\n%s", body)
 	}
 	h.landed = append(h.landed, n)
 	if holds := f.Holds(n); len(holds) > 0 {
@@ -412,5 +456,85 @@ func TestLandingRechecksReferences(t *testing.T) {
 	h.moved(before)
 	if len(h.landed) != 1 {
 		t.Error("いまの資料で合格した版を反映していない")
+	}
+}
+
+// 実物の choose で固定した候補から、説明の無い記録、やり直した課題、用意した後の再開を通しても、検証した提出の説明だけを同じ内容で載せる。
+func TestLandingMessageFollowsTheFrozenCandidate(t *testing.T) {
+	h := newHarbor(t)
+	h.set(func(s *domain.Settings) { s.Reflect = &domain.Reflect{Repo: h.src, Branch: "main"} })
+	h.commit(h.lab, "v2.txt")
+	h.version("")
+	h.commit(h.lab, "v3.txt")
+	h.version("")
+	var plain domain.Issue
+	h.write(func(t *store.Tx) error { // 説明を残していなかった頃の記録
+		all, err := store.List[domain.Issue](t)
+		plain = all[len(all)-1]
+		run, e := store.Get[domain.Run](t, plain.RunID)
+		run.Submissions[1].Note = nil
+		cs, e2 := store.List[domain.Candidate](t)
+		for _, c := range cs { // 手で作った候補は使わない
+			c.Status = "failed"
+			e2 = errors.Join(e2, store.Update(t, &c))
+		}
+		return errors.Join(err, e, e2, store.Update(t, run))
+	})
+	r, err := h.e.choose(t.Context(), true, true)
+	check(t, err)
+	h.write(func(t *store.Tx) error {
+		c, err := store.Get[domain.Candidate](t, r.ID)
+		if err != nil {
+			return err
+		}
+		c.Status = "passed"
+		run, err := store.Get[domain.Run](t, c.RunID)
+		run.Status = domain.Done
+		ev := domain.Evidence{RunID: run.ID, Kind: domain.EvidenceFull, Revision: c.Revision, Verdict: domain.Pass, Exits: []int{0}, Detail: "出力の秘密"}
+		// 候補を固定した後に、先頭の課題をやり直し始めた。
+		i, e := store.Get[domain.Issue](t, c.Issues[0].ID)
+		again := domain.Run{Kind: domain.KindDevelop, IssueID: i.ID, RequestID: i.RequestID, Status: domain.Running, Submissions: []domain.Submission{{Revision: i.Revision, Note: &domain.Note{Change: "後の実行の説明"}}}}
+		e = errors.Join(e, store.Insert(t, &again))
+		i.RunID, i.Title = again.ID, "変えた題名"
+		return errors.Join(err, e, store.Update(t, c), store.Update(t, run), store.Insert(t, &ev), store.Update(t, i))
+	})
+	_, err = h.e.land(t.Context())
+	check(t, err)
+	ready := h.pending()
+	if ready == nil {
+		t.Fatal("反映を用意していない")
+	}
+	h.write(func(t *store.Tx) error { // 用意した後に記録が変わっても、用意したコミットを使う
+		run, err := store.Get[domain.Run](t, plain.RunID)
+		run.Submissions[1].Note = &domain.Note{Change: "後から書いた説明"}
+		return errors.Join(err, store.Update(t, run))
+	})
+	_, err = h.e.land(t.Context())
+	check(t, err)
+	if got := h.git(h.src, "rev-parse", "main"); got != ready.Commit {
+		t.Fatalf("用意したコミットと違う: %s", got)
+	}
+	body := h.git(h.src, "log", "-1", "--format=%B", "main")
+	want := fmt.Sprintf(`課題 3ほか 1 件
+
+課題 I-1: 課題 2（要求 R-1「要求 2」）
+目的: 理由
+変更: 変更 2 の中身
+
+課題 I-2: 課題 3（要求 R-2「要求 3」）
+説明: 載せられる記録がありません
+
+出荷の検証: 固定した版 3 で、設定した回帰テストに合格
+
+Flywheel-Version: 3
+Flywheel-Revision: %s
+Flywheel-Release: %s
+Flywheel-Issue: R-1/I-1
+Flywheel-Issue: R-2/I-2`, ready.Revision, ready.CandidateID)
+	if body != want {
+		t.Errorf("説明 =\n%s\n\n正しくは\n%s", body, want)
+	}
+	if h.git(h.src, "rev-list", "--count", "main") != "2" {
+		t.Error("途中の提出が履歴に入った")
 	}
 }
