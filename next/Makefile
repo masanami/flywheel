@@ -31,7 +31,7 @@ e2e: internal/server/dist/index.html
 
 # 状態遷移のモデルを広い範囲でたどり、実装に誤りを入れて気づくかも確かめる（5〜11 分）。通常の検査には含まない。
 model:
-	MODEL_FULL=1 go test -count=1 -timeout 20m ./internal/modelcheck ./internal/resource ./internal/engine -run 'Model|Explore|Cover|Replay|Stranded' -v
+	MODEL_FULL=1 go test -count=1 -timeout 20m ./internal/modelcheck ./internal/resource ./internal/engine -run 'Model|Explore|Cover|Replay|Stranded|Landing' -v
 	MODEL_MUTANTS=1 go test -count=1 -timeout 20m ./internal/resource ./internal/engine -run 'CatchesWrongImplementation|CatchWrongImplementation' -v
 
 test: unit e2e

@@ -72,7 +72,7 @@
 
 ## 確かめ方
 
-`internal/domain/latest_test.go` は、統合・合格・修正・取り下げ・復元を無作為な順で重ね、選んだ版の中身が本当に適格かを別の数え方と比べる。`internal/gitx/latest_test.go` は、履歴を変えた公開、競合、作業中の変更、途中の停止を実際の Git で確かめる。`internal/e2e/latest_test.go` は、ビルドした実物と模擬 AI で全体を通す。`make model` のモデルは前からの完了の規則を対象にし、統合と反映は含まない。
+`internal/domain/latest_test.go` は、統合・合格・修正・取り下げ・復元を無作為な順で重ね、選んだ版の中身が本当に適格かを別の数え方と比べる。`internal/engine/land_test.go` は、許可の変更、停止、利用者のコミットと書きかけ、重大な問題、記録の前の停止を無作為な順で起こし、許した間に適格な版だけが一度ずつ枝に届くことを、本物の反映で確かめる（`MODEL_FULL=1` で種を増やす）。`internal/gitx/latest_test.go` は、履歴を変えた公開、競合、作業中の変更、途中の停止を実際の Git で確かめる。`internal/e2e/latest_test.go` は、ビルドした実物と模擬 AI で全体を通す。`make model` のモデルは前からの完了の規則を対象にし、統合と反映は含まない。
 
 ## 限界
 
