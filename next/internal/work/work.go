@@ -73,6 +73,20 @@ type Action struct {
 	New            bool   `json:"new,omitempty"`            // 新しい会話で始める
 
 	Settings *domain.Settings `json:"settings"`
+
+	Paused *bool `json:"paused,omitempty"` // 自動提案を休止するか
+	Limit  *int  `json:"limit,omitempty"`  // 未回答の自動提案の上限
+	IDs    IDs   `json:"ids,omitempty"`    // 通知する判断
+
+	Order     *domain.Draft `json:"order,omitempty"`     // 会話からの依頼の内容
+	Draft     string        `json:"draft,omitempty"`     // 依頼にする下書きの発言
+	Confirmed bool          `json:"confirmed,omitempty"` // 登録の前の確認を読んだ
+	Checked   *string       `json:"checked,omitempty"`   // 確認で示された除外事項。無いか、いまと違えば、もう一度確かめる
+
+	Exposed    bool `json:"exposed,omitempty"`    // ベンチマークを、見せない場所の読み取りを制限できないまま動かしてよい
+	FreeMethod bool `json:"freeMethod,omitempty"` // 任せる範囲の変更で、開発方法の指定をやめる
+
+	replay bool // 確認を返した依頼の再送。同じ確認だけを返し、登録しない
 }
 
 // Result は操作の結果。
@@ -85,6 +99,11 @@ type Result struct {
 
 	ConversationID string `json:"conversationId,omitempty"`
 	Already        bool   `json:"already,omitempty"` // すでに同じ状態で、何も変えていない
+
+	Claimed []string `json:"claimed,omitempty"` // この操作で通知を受け持った判断
+
+	RunID   string   `json:"runId,omitempty"`   // 会話から頼んだ調査か記録の実行
+	Confirm *Confirm `json:"confirm,omitempty"` // 登録せずに返した、登録の前に確かめること。OK は false
 }
 
 type Service struct {
@@ -102,28 +121,36 @@ func (w *Service) Do(a Action) (Result, error) {
 		"pause": w.pause, "resume": w.resume, "decline": w.decline, "withdraw": w.withdraw,
 		"undepend": w.undepend, "priority": w.priority, "achieve": w.achieve, "switch-method": w.switchMethod,
 		"seen": w.seen, "consult": w.consult, "propose": w.advise, "retrospect": w.advise, "settings": w.settings,
+		"bench-start": w.benchStart, "bench-stop": w.benchStop, "proposals": w.proposals, "notify": w.notify, "order": w.order, "stop-order": w.stopOrder,
 	}[a.Action]
 	if fn == nil {
 		return Result{}, invalid("知らない操作です: %q", a.Action)
 	}
-	raw, err := json.Marshal(a)
-	if err != nil {
-		return Result{}, err
-	}
 	var out Result
-	err = w.Store.Write(func(t *store.Tx) error {
+	err := w.Store.Write(func(t *store.Tx) error {
+		record, private, err := recordOf(t, a)
+		if err != nil {
+			return err
+		}
 		if a.Key != "" {
 			req, res, err := t.Command(a.Key)
 			if err != nil {
 				return err
 			}
 			if res != "" {
-				if req != string(raw) {
+				if req != record {
 					return conflict("同じ鍵で別の操作を受けました")
 				}
 				out = Result{}
 				if err := json.Unmarshal([]byte(res), &out); err != nil {
 					return err
+				}
+				if private && out.Confirm != nil { // 確かめる内容は残していないので、届いた依頼から作り直す。登録はしない
+					a.replay = true
+					if out, err = w.order(t, a); err != nil {
+						return err
+					}
+					out.OK = out.Confirm == nil
 				}
 				out.Already = true
 				return nil
@@ -132,15 +159,19 @@ func (w *Service) Do(a Action) (Result, error) {
 		if out, err = fn(t, a); err != nil {
 			return err
 		}
-		out.OK = true
+		out.OK = out.Confirm == nil
 		if a.Key == "" {
 			return nil
 		}
-		b, err := json.Marshal(out)
+		kept := out
+		if private && kept.Confirm != nil {
+			kept.Confirm = &Confirm{}
+		}
+		b, err := json.Marshal(kept)
 		if err != nil {
 			return err
 		}
-		return t.SetCommand(a.Key, string(raw), string(b))
+		return t.SetCommand(a.Key, record, string(b))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		err = &Error{404, err.Error()}
@@ -158,7 +189,7 @@ func newRequest(t *store.Tx, a Action) (*domain.Request, error) {
 	if len(title) > 1000 || len(a.Body) > 200_000 || len(a.Acceptance) > 200_000 {
 		return nil, invalid("題名か本文が長すぎます")
 	}
-	r := &domain.Request{Title: title, Body: strings.TrimSpace(a.Body), Status: domain.Considering, Plan: a.Plan,
+	r := &domain.Request{Title: title, Body: strings.TrimSpace(a.Body), Acceptance: strings.TrimSpace(a.Acceptance), Status: domain.Considering, Plan: a.Plan,
 		Conditions: []domain.Condition{}, CreatedAt: t.Now()}
 	if a.Priority != nil {
 		r.Priority = clampPriority(*a.Priority)
@@ -222,6 +253,7 @@ func (w *Service) delegate(t *store.Tx, a Action) (Result, error) {
 	if a.Plan {
 		r.Plan = true
 	}
+	r.Acceptance = cmp.Or(strings.TrimSpace(a.Acceptance), r.Acceptance) // 記録しただけのときに書いた条件も使う
 	if r.Plan && a.Scope == "" {
 		d.Scope = domain.ScopeRequest
 	}
@@ -238,7 +270,7 @@ func (w *Service) delegate(t *store.Tx, a Action) (Result, error) {
 	if a.Priority != nil {
 		r.Priority = clampPriority(*a.Priority)
 	}
-	if err := store.Update(t, r); err != nil {
+	if err := errors.Join(store.Update(t, r), carryProposals(t, *r)); err != nil {
 		return Result{}, err
 	}
 	if err := t.Emit(domain.Event{Kind: "request.delegated", Actor: "user", RequestID: r.ID, Text: r.Title}); err != nil {
@@ -257,7 +289,7 @@ func (w *Service) delegate(t *store.Tx, a Action) (Result, error) {
 			return Result{}, invalid("先行課題 %s がありません", id)
 		}
 	}
-	i, err := AddIssue(t, r, domain.Issue{Title: r.Title, Body: r.Body, Acceptance: strings.TrimSpace(a.Acceptance), Size: a.Size, DependsOn: a.DependsOn, Origin: "user"})
+	i, err := AddIssue(t, r, domain.Issue{Title: r.Title, Body: r.Body, Acceptance: r.Acceptance, Size: a.Size, DependsOn: a.DependsOn, Origin: "user"})
 	if err != nil {
 		return Result{}, err
 	}
@@ -338,7 +370,7 @@ func AddIssue(t *store.Tx, r *domain.Request, i domain.Issue) (*domain.Issue, er
 
 func actor(origin string) string { return cmp.Or(origin, "flywheel") }
 
-// scope は任せた範囲を変える。進行中の作業は、engine が新しい範囲に合わせ直す。
+// scope は任せた範囲を変える。進行中の作業は、engine が新しい範囲に合わせ直す。開発方法の指定は、これから着手する課題に効く。
 func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 	r, err := store.Get[domain.Request](t, a.ID)
 	if err != nil {
@@ -352,9 +384,18 @@ func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 	if err := w.applyScope(&d, a); err != nil {
 		return Result{}, err
 	}
+	switch {
+	case a.FreeMethod:
+		d.Method = ""
+	case a.Method != "" && a.Method != d.Method:
+		if err := w.HasMethod(a.Method); err != nil {
+			return Result{}, invalid("%s", err)
+		}
+		d.Method = a.Method
+	}
 	out := Result{ID: r.ID, RequestID: r.ID}
-	changed := domain.ScopeChanged(*r.Delegation, d)
-	if !changed && d.TokenLimit == r.Delegation.TokenLimit {
+	changed := domain.ScopeChanged(*r.Delegation, d) // 方法と上限の変更だけなら、進行中の処理と、得た合否はそのまま使う
+	if !changed && d.TokenLimit == r.Delegation.TokenLimit && d.Method == r.Delegation.Method {
 		out.Already = true
 		return out, nil
 	}
@@ -364,7 +405,7 @@ func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 		d.At = t.Now()
 	}
 	r.Delegation = &d
-	if err := store.Update(t, r); err != nil {
+	if err := errors.Join(store.Update(t, r), carryProposals(t, *r)); err != nil {
 		return Result{}, err
 	}
 	open, err := OpenDecisions(t, r.ID)
@@ -373,9 +414,7 @@ func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 	}
 	for _, q := range open {
 		switch {
-		case changed && q.Kind == domain.AskProposal:
-			q.Delegation = d.Version // 提案は範囲の変更で意味が変わらない
-			err = store.Update(t, &q)
+		case q.Kind == domain.AskProposal: // 新しい範囲に合わせてある
 		case changed || q.Kind == domain.AskLimit:
 			err = Void(t, q, "委譲の内容が変わりました")
 		}
@@ -450,7 +489,7 @@ func (w *Service) decline(t *store.Tx, a Action) (Result, error) {
 
 // Decline は要求を見送りにする。
 func Decline(t *store.Tx, r *domain.Request) error {
-	r.Status, r.Assess, r.EndedAt = domain.Declined, false, t.Now()
+	r.Status, r.Assess, r.EndedAt, r.Held = domain.Declined, false, t.Now(), nil
 	if err := store.Update(t, r); err != nil {
 		return err
 	}
@@ -464,6 +503,17 @@ func Decline(t *store.Tx, r *domain.Request) error {
 		}
 		if err := Void(t, q, "要求を見送りました"); err != nil {
 			return err
+		}
+	}
+	runs, err := store.Under[domain.Run](t, r.ID)
+	if err != nil {
+		return err
+	}
+	for _, x := range runs { // 会話から頼んだ調査と記録は、課題の実行とは別に動いている
+		if x.Active() && (x.Kind == domain.KindResearch || x.Kind == domain.KindDocument) {
+			if err := stopInquiry(t, x, "仕事「"+r.Title+"」を見送ったため、"); err != nil {
+				return err
+			}
 		}
 	}
 	return t.Emit(domain.Event{Kind: "request.declined", Actor: "user", RequestID: r.ID, Text: r.Title})
@@ -606,7 +656,7 @@ func (w *Service) achieve(t *store.Tx, a Action) (Result, error) {
 
 // Achieve は要求を達成にする。
 func Achieve(t *store.Tx, r *domain.Request, by string) error {
-	r.Status, r.Assess, r.EndedAt = domain.Achieved, false, t.Now()
+	r.Status, r.Assess, r.EndedAt, r.Held = domain.Achieved, false, t.Now(), nil // 達成した要求の候補は、もう要らない
 	if err := store.Update(t, r); err != nil {
 		return err
 	}
@@ -633,8 +683,14 @@ func (w *Service) switchMethod(t *store.Tx, a Action) (Result, error) {
 		return Result{}, err
 	}
 	if i.Status == domain.Running {
-		// 着手は済んでいるので、開始の判断は聞き直さない。
-		i.Status, i.Approved = domain.Todo, r.Delegation.Version
+		attempts, err := store.Under[domain.Attempt](t, i.RunID)
+		if err != nil {
+			return Result{}, err
+		}
+		i.Status, i.Auto = domain.Todo, domain.AddedUnasked(*r, *i)
+		if domain.Begun(attempts) || !domain.AskAdded(*r, *i) { // 着手は済んでいるので、開始の判断は聞き直さない
+			i.Approved = r.Delegation.Version
+		}
 		if err := voidFor(t, *i, "開発方法を変えました"); err != nil {
 			return Result{}, err
 		}
@@ -674,20 +730,34 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 		return Result{}, invalid("相談の内容を入力してください（長すぎるときは分けてください）")
 	}
 	m := &domain.Message{Role: "user", Text: text, Status: "pending", At: t.Now()}
+	run := &domain.Run{Kind: domain.KindConsult, Status: domain.Running, Stage: domain.RoleAdvise, StartedAt: t.Now()}
+	var err error
+	if run.RequestID, run.IssueID, err = say(t, a, m); err != nil {
+		return Result{}, err
+	}
+	run.MessageID = m.ID
+	if err := store.Insert(t, run); err != nil {
+		return Result{}, err
+	}
+	return Result{ID: m.ID, ConversationID: m.ConversationID}, t.Emit(domain.Event{Kind: "consult.asked", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: text})
+}
+
+// say は、発言 m を続ける会話か新しい会話に加え、その話題の要求と課題を返す。相談と依頼で同じ会話になるように、どちらもここで決める。
+func say(t *store.Tx, a Action, m *domain.Message) (requestID, issueID string, err error) {
 	if a.ConversationID != "" {
 		if a.New {
-			return Result{}, invalid("新しい会話には、続ける会話を指定できません")
+			return "", "", invalid("新しい会話には、続ける会話を指定できません")
 		}
 	}
 	if topic, ok := strings.CutPrefix(a.ConversationID, "past:"); ok {
 		// 会話を分ける前の相談の続き。引き継いだ会話があればそれを続け、無ければ引き継いで始める。
 		kind, target, _ := strings.Cut(topic, ":")
 		if (a.Kind != "" || a.TargetID != "") && (a.Kind != kind || a.TargetID != target) {
-			return Result{}, conflict("この会話は別の話題のものです")
+			return "", "", conflict("この会話は別の話題のものです")
 		}
 		past, err := store.Under[domain.Message](t, topic)
 		if err != nil {
-			return Result{}, err
+			return "", "", err
 		}
 		old := false
 		for _, x := range past {
@@ -698,52 +768,50 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 			}
 		}
 		if !old && m.ConversationID == "" {
-			return Result{}, &Error{404, a.ConversationID + " がありません"}
+			return "", "", &Error{404, a.ConversationID + " がありません"}
 		}
 		a.Kind, a.TargetID, m.Carry = kind, target, m.ConversationID == ""
 	} else if a.ConversationID != "" {
 		// 会話の話題は最初の発言で決まる。別の話題へは、指定が食い違ってもつながない。
 		first, err := store.Get[domain.Message](t, a.ConversationID)
 		if err != nil {
-			return Result{}, err
+			return "", "", err
 		}
 		if first.ConversationID != first.ID {
-			return Result{}, invalid("%s は会話ではありません", a.ConversationID)
+			return "", "", invalid("%s は会話ではありません", a.ConversationID)
 		}
 		if (a.Kind != "" || a.TargetID != "") && (a.Kind != first.Kind || a.TargetID != first.TargetID) {
-			return Result{}, conflict("この会話は別の話題のものです")
+			return "", "", conflict("この会話は別の話題のものです")
 		}
 		a.Kind, a.TargetID, m.ConversationID = first.Kind, first.TargetID, first.ID
 	}
-	run := &domain.Run{Kind: domain.KindConsult, Status: domain.Running, Stage: domain.RoleAdvise, StartedAt: t.Now()}
-	var err error
 	switch a.Kind {
 	case "", "improve":
 		a.TargetID = ""
 	case "request":
 		_, err = store.Get[domain.Request](t, a.TargetID)
-		run.RequestID = a.TargetID
+		requestID = a.TargetID
 	case "issue":
 		var i *domain.Issue
 		if i, err = store.Get[domain.Issue](t, a.TargetID); err == nil {
-			run.RequestID, run.IssueID = i.RequestID, i.ID
+			requestID, issueID = i.RequestID, i.ID
 		}
 	case "decision":
 		var d *domain.Decision
 		if d, err = store.Get[domain.Decision](t, a.TargetID); err == nil {
-			run.RequestID, run.IssueID = d.RequestID, d.IssueID
+			requestID, issueID = d.RequestID, d.IssueID
 		}
 	default:
-		return Result{}, invalid("相談の対象 %q は使えません", a.Kind)
+		return "", "", invalid("相談の対象 %q は使えません", a.Kind)
 	}
 	if err != nil {
-		return Result{}, err
+		return "", "", err
 	}
 	m.Kind, m.TargetID = a.Kind, a.TargetID
 	if m.ConversationID == "" && !m.Carry && !a.New {
 		past, err := store.Under[domain.Message](t, a.Kind+":"+a.TargetID)
 		if err != nil {
-			return Result{}, err
+			return "", "", err
 		}
 		for _, x := range past {
 			m.ConversationID = cmp.Or(x.ConversationID, m.ConversationID)
@@ -751,19 +819,15 @@ func (w *Service) consult(t *store.Tx, a Action) (Result, error) {
 		m.Carry = m.ConversationID == "" && len(past) > 0
 	}
 	if err := store.Insert(t, m); err != nil {
-		return Result{}, err
+		return "", "", err
 	}
 	if m.ConversationID == "" {
 		m.ConversationID = m.ID // 新しい会話の ID は、最初の発言の ID
 		if err := store.Update(t, m); err != nil {
-			return Result{}, err
+			return "", "", err
 		}
 	}
-	run.MessageID = m.ID
-	if err := store.Insert(t, run); err != nil {
-		return Result{}, err
-	}
-	return Result{ID: m.ID, ConversationID: m.ConversationID}, t.Emit(domain.Event{Kind: "consult.asked", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: text})
+	return requestID, issueID, nil
 }
 
 // advise は、次の課題の提案（propose）か振り返り（retrospect）を頼む。結果は提案と文書で、仕事は始めない。
@@ -805,6 +869,14 @@ func (w *Service) settings(t *store.Tx, a Action) (Result, error) {
 	}
 	s.Mode, s.Method, s.Branch, s.FullCheck = n.Mode, n.Method, strings.TrimSpace(n.Branch), strings.TrimSpace(n.FullCheck)
 	s.CheckNetwork, s.AllowUnconfined, s.Refs = n.CheckNetwork, n.AllowUnconfined, n.Refs
+	if n.AutoProposals != nil { // この項目を知らない前の画面から保存しても、休止と上限は変えない
+		if err := setAuto(t, &s, n.AutoProposals.Paused, n.AutoProposals.Limit); err != nil {
+			return Result{}, err
+		}
+	}
+	if n.ChooseMethod != nil { // 同じく、知らない画面からの保存では変えない
+		s.ChooseMethod = n.ChooseMethod
+	}
 	names := map[string]bool{"knowledge": true}
 	for _, r := range s.Refs {
 		if names[r.Name] {

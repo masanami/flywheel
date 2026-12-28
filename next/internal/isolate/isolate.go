@@ -124,8 +124,53 @@ func SecretPaths(private string) []string {
 		}
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		for _, n := range []string{".ssh", ".aws", ".config/gh", ".netrc", ".git-credentials", ".codex/auth.json", ".claude/.credentials.json"} {
+		for _, n := range []string{".ssh", ".aws", ".config/gh", ".netrc", ".git-credentials"} {
 			out = append(out, filepath.Join(home, n))
+		}
+	}
+	for _, d := range claudeDirs() {
+		out = append(out, filepath.Join(d, ".credentials.json"))
+	}
+	for _, d := range codexDirs() {
+		out = append(out, filepath.Join(d, "auth.json"))
+	}
+	return out
+}
+
+func claudeDirs() []string { return configDirs("CLAUDE_CONFIG_DIR", ".claude") }
+func codexDirs() []string  { return configDirs("CODEX_HOME", ".codex") }
+
+// configDirs は、ハーネスが設定・ログイン・会話の記録を置く場所。env で変えていても、変える前のものが残る既定の場所を必ず含める。
+func configDirs(env, name string) []string {
+	var out []string
+	if home, err := os.UserHomeDir(); err == nil {
+		out = append(out, filepath.Join(home, name))
+	}
+	if v := os.Getenv(env); v != "" {
+		if p, err := filepath.Abs(v); err == nil && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// PastTalks は、この PC に残る Claude Code と Codex の前の会話の記録。元の課題やほかの試行の成果が残るので、ベンチマークの試行に見せない。
+func PastTalks() []string {
+	var out []string
+	for _, d := range claudeDirs() {
+		for _, n := range []string{"projects", "file-history", "history.jsonl", "plans", "paste-cache"} {
+			out = append(out, filepath.Join(d, n))
+		}
+	}
+	for _, d := range codexDirs() {
+		for _, n := range []string{"sessions", "archived_sessions", "history.jsonl"} {
+			out = append(out, filepath.Join(d, n))
+		}
+		entries, _ := os.ReadDir(d) // 場所の名前に [1] などがあっても、パターンとして読まない
+		for _, e := range entries {
+			if strings.Contains(e.Name(), ".sqlite") {
+				out = append(out, filepath.Join(d, e.Name()))
+			}
 		}
 	}
 	return out

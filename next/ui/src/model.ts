@@ -14,6 +14,7 @@ export type Request = {
   id: string;
   title: string;
   body: string;
+  acceptance?: string; // 利用者と合意した受入条件
   status: string;
   priority: number;
   plan: boolean;
@@ -88,6 +89,7 @@ export type Run = {
   method: string;
   methodVersion: string;
   methodReason: string;
+  pick?: { method: string; version: string; reason: string; fallback?: boolean; basis: PickBasis[] | null; at: number }; // SV が選んだ記録
   base: string;
   revision: string;
   refs: { name: string; version: string }[] | null;
@@ -107,6 +109,35 @@ export type Run = {
   evidence: EvidenceShort[];
   mock: boolean;
 };
+// 次の課題の候補。standing より後は、挙げる前に SV が確かめたこと。この確認が無かった頃の提案には無い。
+export type Proposal = {
+  title: string;
+  body: string;
+  acceptance: string;
+  size: string;
+  why: string;
+  standing?: string;
+  checked?: string;
+  unconfirmed?: string;
+  reason?: string;
+  skip?: string;
+  need?: string;
+};
+// 自動提案の様子。held は、休止か上限のためにまだ尋ねていない候補。
+export type Proposals = {
+  paused: boolean;
+  limit: number;
+  open: number;
+  held: { requestId: string; title: string; why: string; need: string; revision: string; at: number; wait: string }[];
+};
+// ハーネスが知らせた契約枠。used が null なら未取得で、0% ではない。
+export type Quota = {
+  harness: string;
+  status: string; // none|fresh|stale
+  source?: string;
+  how: string;
+  windows: { name: string; minutes?: number; used: number | null; resetsAt: string | null; at: string; stale?: string }[];
+};
 export type Decision = {
   id: string;
   kind: string;
@@ -120,7 +151,9 @@ export type Decision = {
   alternative: string;
   impact: string;
   options: { id: string; label: string; effect: string }[];
-  proposal?: { title: string; body: string; acceptance: string; size: string; why: string };
+  proposal?: Proposal;
+  origin?: string; // sv 自動提案、user 頼まれた提案。提案でない判断と後で直す候補には無い
+  notifiedAt?: number; // ブラウザの通知を、いずれかの画面が受け持った時刻
   paths?: string[];
   revision: string;
   findingKey?: string; // レビューか追加検証の指摘から残した後続候補
@@ -132,6 +165,8 @@ export type Decision = {
   createdAt: number;
   endedAt?: number;
 };
+// 改善の相談で AI が示した変更案。before は、案を示したときの内容。
+export type Change = { path: string; remove?: boolean; body: string; reason: string; before?: string; fresh?: boolean; status: string; decidedAt?: number };
 export type EventT = { seq: number; kind: string; actor: string; requestId?: string; issueId?: string; text: string; at: number };
 export type Message = {
   id: string;
@@ -140,6 +175,10 @@ export type Message = {
   role: string;
   text: string;
   draft?: Draft;
+  ordered?: string; // 下書きから出した依頼の発言
+  order?: Order; // 利用者が会話から出した依頼
+  report?: Report; // 依頼の結果
+  change?: Change;
   status: string;
   cause?: string;
   reason?: string;
@@ -169,7 +208,21 @@ export type Conversation = {
   waitOn?: string;
   ask: Ask | null;
 };
-export type Draft = { title: string; body: string };
+// 依頼の内容。AI の下書きと、利用者が送る依頼の両方に使う。kind が無ければ開発。
+export type Draft = {
+  title: string;
+  body: string;
+  kind?: string; // develop|research|document
+  acceptance?: string;
+  reason?: string; // 文書化の、合意の理由
+  place?: string; // 文書化で、残す場所。repo|knowledge
+  unclear?: string[]; // AI の下書きで、まだ決まっていないこと
+  unasked?: boolean; // 利用者が頼んでいないのに、AI が挙げた
+};
+export type Order = Draft & { from?: string; requestId?: string; issueId?: string; runId?: string; decisionId?: string };
+export type Report = { order: string; status: string; basis?: string[]; unconfirmed?: string[]; file?: string; revision?: string };
+// 登録せずに返った、登録の前に確かめること。
+export type Confirm = { doubts: string[]; order: Draft; lacks?: boolean; drafts?: string[]; exclusions?: string };
 export type Settings = {
   revision: number;
   mode: string;
@@ -182,6 +235,8 @@ export type Settings = {
   refs: { name: string; path: string }[] | null;
   seen: number;
   seenAt?: number;
+  autoProposals?: { paused: boolean; limit: number };
+  chooseMethod?: boolean; // 指定の無い課題の開発方法を、SV が選ぶ
 };
 export type Candidate = {
   id: string;
@@ -215,6 +270,87 @@ export type MethodStats = {
   lead: number | null;
   waited: number | null;
   usage: UsageT;
+};
+// SV が開発方法を選んだ根拠。版ごとの実績とベンチマークの件数。tokens が null なら未計測。
+export type PickBasis = { version: string; method: string; title: string; ended: number; done: number; firstPass: number; trials: number; passed: number; benches: number; rework: number; person: number; tokens: number | null; measured: number };
+export type Version = { version: string; name: string; title: string; develop: string; review: string; mock: boolean };
+// 題材の候補。why があれば、題材にできない理由。
+export type Subject = { issueId: string; title: string; request: string; status: string; why: string; base: string; refs: { name: string; version: string }[]; tests: number; probes: number; guidance: string[]; allowed: string[]; endedAt: number; acceptance: string };
+export type Spread = { n: number; mid: number; min: number; max: number };
+export type Trial = {
+  id: string;
+  n: number;
+  version: string;
+  nth: number;
+  outcome: string; // live|passed|failed|void|stopped|left
+  stage: string;
+  halt: string;
+  reason: string;
+  wait: string;
+  rework: number;
+  person: boolean;
+  findings: number | null;
+  harms: number;
+  span: number | null;
+  usage: UsageT;
+  active: string[];
+  exposed?: boolean; // 見せない場所の読み取りを制限できないまま動かした処理がある
+  startedAt: number;
+  endedAt: number;
+};
+export type TrialStats = {
+  version: string;
+  name: string;
+  title: string;
+  develop: Agent;
+  review: Agent;
+  planned: number;
+  left: number;
+  live: number;
+  passed: number;
+  failed: number;
+  void: number;
+  stopped: number;
+  firstPass: number;
+  rework: number;
+  person: number;
+  graded: number;
+  findings: number;
+  harms: number;
+  span: Spread | null; // 測れた試行が無ければ null
+  tokens: Spread | null;
+  cost: Spread | null;
+  usage: UsageT;
+};
+export type Bench = {
+  id: string;
+  title: string;
+  status: string; // ready|running|stopped|done
+  subject: {
+    requestId: string;
+    issueId: string;
+    title: string;
+    acceptance: string;
+    base: string;
+    refs: { name: string; version: string }[] | null;
+    suite: { hash: string; cases: string[] | null };
+    pick?: { probes?: Probe[] };
+    guidance?: string[];
+  };
+  each: number;
+  grader: Agent;
+  tokenLimit: number;
+  notes: string[];
+  open?: { harness: string; why: string }[]; // 見せない場所の読み取りを制限できないハーネス
+  accepted?: string[]; // そのうち、利用者が受け入れたもの
+  reason?: string;
+  wait?: string;
+  createdAt: number;
+  total: number;
+  runs: Trial[];
+  stats: TrialStats[];
+  usage: UsageT; // 共通の評価も含む
+  mock: boolean;
 };
 export type Home = {
   gained: number;
@@ -252,7 +388,12 @@ export type State = {
   workspace: { name: string; demo: boolean; repo: string; dir: string; confined: boolean };
   slots: { name: string; limit: number; holders: { by?: string; runId?: string; role?: string }[] | null }[]; // by は self|other|unknown
   limits: { harness: string; until: string; until_estimated?: boolean }[];
-  unknown?: string[]; // 読めなかったもの: slots|limits
+  unknown?: string[]; // 読めなかったもの: slots|limits|quotas
+  proposals?: Proposals;
+  quotas?: Quota[];
+  benches?: Bench[]; // ベンチマーク。新しい順
+  subjects?: Subject[];
+  versions?: Version[];
 };
 export type Agent = { harness: string; model: string; effort: string; minutes: number };
 export type Method = {
@@ -330,7 +471,7 @@ export type RunDetail = {
   tests: { name: string; body: string }[];
   fetch: string;
 };
-export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean };
+export type Result = { ok: boolean; id?: string; requestId?: string; issueId?: string; conversationId?: string; already?: boolean; claimed?: string[]; runId?: string; decisionId?: string; confirm?: Confirm };
 export type Send = (body: Record<string, unknown>) => Promise<Result | undefined>;
 export type Target = { kind: string; id: string };
 export type Consult = (t: Target, conversation?: string) => void; // conversation があれば、話題の最後の会話ではなく、その会話を開く

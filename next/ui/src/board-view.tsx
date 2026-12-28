@@ -176,6 +176,15 @@ export function BoardView({ s, consult, compose }: { s: State; consult: Consult;
           </a>
         </p>
       )}
+      {!!s.proposals && (s.proposals.paused || s.proposals.held.length > 0) && (
+        <p className="sub">
+          {s.proposals.paused && "自動提案は休止中です。"}
+          {s.proposals.held.length > 0 && `まだ尋ねていない提案の候補を ${s.proposals.held.length} 件保留しています。`}
+          <a className="under" href="#inbox">
+            自動提案を見る
+          </a>
+        </p>
+      )}
       {(b.unentrusted > 0 || b.idle > 0) && (
         <p className="sub">
           {b.unentrusted > 0 && `記録だけで、まだ任せていない要求が ${b.unentrusted} 件あります。`}

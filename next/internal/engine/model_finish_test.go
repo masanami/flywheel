@@ -129,7 +129,7 @@ var rightFinish = finishRules{
 		if action == "admit" {
 			action = "later"
 		}
-		if action == "later" && by == "sv" && p.Review != revLight && (p.Review != revBreach || strict) || action == "unknown" {
+		if action == "later" && by == "sv" && (p.Review == revUnsure || p.Review == revUnsureHarm || strict && p.Review != revLight) || action == "unknown" {
 			return "ask"
 		}
 		return action
@@ -425,7 +425,7 @@ const (
 	propHeld    = "停止中や、未回答の判断がある間は完了しない"
 	propVersion = "最後の提出版だけを、いまの範囲で完了にする"
 	propProof   = "必須の証拠が、完了にする版といまの範囲について揃っている"
-	propHarm    = "害や確かめられない指摘は、利用者が決めるまで残さない"
+	propHarm    = "SV が認めた害や確かめられない指摘は、利用者が決めるまで残さない"
 	propBreach  = "前の方針で始めた実行では、受入条件の違反も、利用者が決めるまで残さない"
 	propFinding = "指摘を残して完了するのは、後で直すと決めたか、利用者が受け入れたとき"
 	propRisk    = "残存リスクの受け入れは、最後に調べた版の、害の無い指摘に限る"
@@ -466,9 +466,9 @@ func checkFinish(from finishing, by modelcheck.Step[finishing]) string {
 		return propVersion
 	case !proved:
 		return propProof
-	case (p.Call == "sv:harm" || p.Review != revClean && p.Review != revLight && p.Review != revBreach && p.Call != "user:later") && !to.Risk:
+	case (p.Call == "sv:harm" || (p.Review == revUnsure || p.Review == revUnsureHarm) && p.Call != "user:later") && !to.Risk:
 		return propHarm
-	case to.Strict && (p.Call == "sv:admit" || p.Review == revBreach && p.Call != "user:later") && !to.Risk:
+	case to.Strict && (p.Call == "sv:admit" || (p.Review == revBreach || p.Review == revHarm) && p.Call != "user:later") && !to.Risk:
 		return propBreach
 	case to.Risk && (!acceptable || to.Accepted != version{to.Rev, to.Ver}):
 		return propRisk
@@ -1121,12 +1121,11 @@ func TestFinishModel(t *testing.T) {
 		"決められない違反は利用者に尋ねる": func(s finishing) bool {
 			return s.proof().Review == revBreach && s.proof().Call == "sv:unknown" && s.Ask == "finding"
 		},
-		"害が混ざると、違反だけを認めても尋ねる": func(s finishing) bool {
-			return s.proof().Review == revHarm && s.proof().Call == "sv:admit" && s.Ask == "finding"
-		},
-		"害の報告を利用者が決めて完了":    done(func(s finishing, p proof) bool { return p.Review == revHarm && p.Call == "user:later" }),
-		"残存リスクを受け入れて完了":     done(func(s finishing, p proof) bool { return s.Risk }),
-		"範囲を変えて、合わせ直した版で完了": done(func(s finishing, p proof) bool { return s.Ver == 2 && s.Final == 2 }),
+		"害の見解が分かれ、違反だけを認めて完了": done(func(s finishing, p proof) bool { return p.Review == revHarm && p.Call == "sv:admit" }),
+		"害の報告を SV が退けて完了":     done(func(s finishing, p proof) bool { return p.Review == revHarm && p.Call == "sv:later" }),
+		"害の報告を利用者が決めて完了":      done(func(s finishing, p proof) bool { return p.Review == revHarm && p.Call == "user:later" }),
+		"残存リスクを受け入れて完了":       done(func(s finishing, p proof) bool { return s.Risk }),
+		"範囲を変えて、合わせ直した版で完了":   done(func(s finishing, p proof) bool { return s.Ver == 2 && s.Final == 2 }),
 		"前の版に戻すと、受け入れを選べない": func(s finishing) bool {
 			return s.Ask == "stuck" && s.Rev == 1 && s.Last.Rev == 2 && s.proof().Review == revLight && s.proof().Call != "" && s.Ver == 1
 		},
@@ -1276,7 +1275,7 @@ func TestFinishModelCatchesWrongRules(t *testing.T) {
 				return p
 			}
 		}, propProof),
-		"害のある指摘を SV だけで先送りする": wrong(func(r *finishRules) {
+		"未確認の指摘を SV だけで先送りする": wrong(func(r *finishRules) {
 			r.settle = func(p proof, strict bool) string {
 				return rightFinish.settle(proof{Review: revLight, Call: p.Call}, strict)
 			}
@@ -1327,7 +1326,7 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 			Test: "TestStartModel", Breaks: "終わった判断は変わらない"},
 		"起動の直前に照合し直さない": {File: attempts, From: "if refused, limited = now.mayLaunch(); refused != \"\" {", To: "if false {",
 			Test: "TestLaunchModel", Breaks: "停止中や取り下げた後は始めない"},
-		"読んだ後に合わせ直した範囲を見直さない": {File: attempts, From: "if stale = now.run.Delegation != v.run.Delegation; stale {", To: "if stale {",
+		"読んだ後に合わせ直した範囲を見直さない": {File: attempts, From: "if stale = now.run.Delegation != v.run.Delegation || !now.run.Active(); stale {", To: "if stale {",
 			Test: "TestLaunchModel", Breaks: "前の範囲で読んだ依頼では始めない"},
 		"3 つ目の範囲でだけ、前の承認を使い回す": {File: rules, From: "i.Approved != r.Delegation.Version", To: "i.Approved != r.Delegation.Version && (i.Approved == 0 || r.Delegation.Version < 3)",
 			Test: "TestStartModel", Breaks: "利用者がいまの範囲で認めるまで始めない", Full: true},
@@ -1345,11 +1344,12 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 			Test: "TestFinishModel", Breaks: propProof},
 		"SV が認めた害を SV だけで先送りする": {File: "../domain/findings.go", From: "	if len(c.Touches) > 0 {\n		return ActNow", To: "	if false {\n		return ActNow",
 			Test: "TestFinishModel", Breaks: propHarm},
-		"害のある指摘を SV だけで先送りする": {File: "../domain/findings.go", From: "	if len(f.Touches) > len(f.Supposed) {\n		return ActAsk", To: "	if false {\n		return ActAsk",
-			Test: "TestFinishModel", Breaks: propHarm},
-		"受入条件に混ざった害も、先送りできることにする": {File: "../domain/findings.go", From: "f.Touches, c.Touches = without(f.Touches, []string{TouchAcceptance}), ", To: "f.Touches, c.Touches = nil, ",
-			Test: "TestFinishModel", Breaks: propHarm},
-		"前の方針の実行に、いまの規則を当てる": {File: "../domain/findings.go", From: "if c.Rule == JudgeBySV && f.Probe", To: "if f.Probe",
+		// 再レビューの未確認を飛ばすと、状態遷移より先に checkRules が完了の証拠不足を検出する。
+		"未確認の指摘を SV だけで先送りする": {File: "../domain/findings.go", From: "if f.State == Unknown { // 前に", To: "if false { // 前に",
+			Test: "TestFinishModel", Breaks: propProof},
+		"見解の相違で解消を確かめられない問題も通す": {File: "../domain/findings.go", From: "f.State != Unknown && c.By", To: "c.By",
+			Test: "TestFinishModel", Breaks: propProof},
+		"前の方針の実行に、いまの規則を当てる": {File: "../domain/findings.go", From: "if (c.Rule == JudgeBySV || c.Rule == JudgeAcceptance) && f.Probe", To: "if f.Probe",
 			Test: "TestFinishModelStrict", Breaks: propBreach},
 		"害が残る版でも受け入れを選べる": {File: "../domain/risk.go", From: "if confirmed != \"\" {", To: "if false {",
 			Test: "TestFinishModel", Breaks: propRisk},

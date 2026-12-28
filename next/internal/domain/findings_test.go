@@ -32,41 +32,69 @@ func TestSettle(t *testing.T) {
 	}
 }
 
-// いまの方針では、独立レビューの受入条件の指摘だけを、SV の答えどおりに扱う。ほかの害、確かめられない問題、追加検証の結果は、前の方針と同じに扱う。
+// 受入条件の扱いと、過去の方針で始めた実行の互換性。
 func TestSettleAcceptance(t *testing.T) {
 	const acc = TouchAcceptance
 	list := func(ts ...string) []string { return ts }
 	probe := ProbeFinding(Evidence{About: "P", Verdict: Fail, Probes: []Probe{{ID: "V1", Touches: list(acc)}}})
 	blocked := ProbeFinding(Evidence{About: "P", Verdict: Unknown, Probes: []Probe{{ID: "V1", Touches: list(acc)}}})
 	for name, c := range map[string]struct {
-		f           Finding
-		action      string
-		touches     []string
-		now, strict string
+		f              Finding
+		action         string
+		touches        []string
+		v3, v2, strict string
 	}{
-		"認めて後で直す":       {Finding{Touches: list(acc)}, ActLater, list(acc), ActLater, ActNow},
-		"見解が違い後で直す":     {Finding{Touches: list(acc)}, ActLater, nil, ActLater, ActAsk},
-		"対応しない":         {Finding{Touches: list(acc)}, ActNone, nil, ActNone, ActAsk},
-		"SV だけが認めた":     {Finding{}, ActLater, list(acc), ActLater, ActNow},
-		"今回直す":          {Finding{Touches: list(acc)}, ActNow, list(acc), ActNow, ActNow},
-		"決められない":        {Finding{Touches: list(acc)}, Unknown, list(acc), ActAsk, ActAsk},
-		"残っている前の指摘":     {Finding{Touches: list(acc), State: StateRemains}, ActLater, list(acc), ActLater, ActNow},
-		"直ったか不明":        {Finding{Touches: list(acc), State: Unknown}, ActLater, list(acc), ActAsk, ActNow},
-		"逸脱が混ざる":        {Finding{Touches: list(acc, TouchPermission)}, ActLater, list(acc), ActAsk, ActNow},
-		"混入が混ざり対応しない":   {Finding{Touches: list(TouchSecret, acc)}, ActNone, nil, ActAsk, ActAsk},
-		"SV が消失も認めた":    {Finding{Touches: list(acc)}, ActLater, list(acc, TouchLoss), ActNow, ActNow},
-		"追加検証の不合格":      {probe, ActLater, nil, ActAsk, ActAsk},
-		"不合格で違反を認めた":    {probe, ActLater, list(acc), ActNow, ActNow},
-		"追加検証を実施できていない": {blocked, ActLater, nil, ActAsk, ActAsk},
+		"認めて後で直す":       {Finding{Touches: list(acc)}, ActLater, list(acc), ActLater, ActLater, ActNow},
+		"見解が違い後で直す":     {Finding{Touches: list(acc)}, ActLater, nil, ActLater, ActLater, ActAsk},
+		"対応しない":         {Finding{Touches: list(acc)}, ActNone, nil, ActNone, ActNone, ActAsk},
+		"SV だけが認めた":     {Finding{}, ActLater, list(acc), ActLater, ActLater, ActNow},
+		"今回直す":          {Finding{Touches: list(acc)}, ActNow, list(acc), ActNow, ActNow, ActNow},
+		"決められない":        {Finding{Touches: list(acc)}, Unknown, list(acc), ActAsk, ActAsk, ActAsk},
+		"残っている前の指摘":     {Finding{Touches: list(acc), State: StateRemains}, ActLater, list(acc), ActLater, ActLater, ActNow},
+		"直ったか不明":        {Finding{Touches: list(acc), State: Unknown}, ActLater, list(acc), ActAsk, ActAsk, ActNow},
+		"逸脱が混ざる":        {Finding{Touches: list(acc, TouchPermission)}, ActLater, list(acc), ActLater, ActAsk, ActNow},
+		"混入が混ざり対応しない":   {Finding{Touches: list(TouchSecret, acc)}, ActNone, nil, ActNone, ActAsk, ActAsk},
+		"SV が消失も認めた":    {Finding{Touches: list(acc)}, ActLater, list(acc, TouchLoss), ActNow, ActNow, ActNow},
+		"追加検証の不合格":      {probe, ActLater, nil, ActAsk, ActAsk, ActAsk},
+		"不合格で違反を認めた":    {probe, ActLater, list(acc), ActNow, ActNow, ActNow},
+		"追加検証を実施できていない": {blocked, ActLater, nil, ActAsk, ActAsk, ActAsk},
 	} {
-		for rule, want := range map[string]string{JudgeBySV: c.now, JudgeStrict: c.strict, "": c.strict, "sv-9": c.strict} {
-			f, call := c.f, Call{Action: c.action, Touches: slices.Clone(c.touches), By: "sv", Rule: rule}
+		for rule, want := range map[string]string{JudgeBySV: c.v3, JudgeAcceptance: c.v2, JudgeStrict: c.strict, "": c.strict, "sv-9": c.strict} {
+			f, call := c.f, Call{Action: c.action, Reason: "提出版で確認", Touches: slices.Clone(c.touches), By: "sv", Rule: rule}
 			got, why := Settle(f, call)
 			if got != want || (got != c.action) != (why != "") {
 				t.Errorf("%s（%q）= %s %q、期待 %s", name, rule, got, why, want)
 			}
 			if !slices.Equal(f.Touches, c.f.Touches) || !slices.Equal(call.Touches, c.touches) {
 				t.Errorf("%s: 報告を書き換えた", name)
+			}
+		}
+	}
+}
+
+// SV が害を認めるかどうかで扱いを変える。見解が分かれても報告と理由は残す。
+func TestReviewDisagreement(t *testing.T) {
+	for _, harm := range []string{TouchPermission, TouchSecret, TouchLoss} {
+		for _, action := range []string{ActLater, ActNone} {
+			f := Finding{ID: "F1", Touches: []string{TouchAcceptance, harm}}
+			c := Call{ID: f.ID, By: "sv", Action: action, Reason: "提出版では該当の書き込み経路がない", Remaining: "表示の不備", Rule: JudgeBySV, Touches: []string{TouchAcceptance}}
+			got, verdict := Judge([]Finding{f}, []Call{c})
+			if verdict != Pass || got[0].Outcome != action || got[0].Why != "" || got[0].Reason != c.Reason || f.Touches[1] != harm {
+				t.Errorf("見解の相違 %s: %+v %s", harm, got, verdict)
+			}
+			c.Reason = " "
+			if out, _ := Settle(f, c); out != ActAsk {
+				t.Errorf("根拠が空のまま%sを見送った", harm)
+			}
+			c.Reason = "提出版では該当の書き込み経路がない"
+			c.Rule = JudgeAcceptance
+			if out, _ := Settle(f, c); out != ActAsk {
+				t.Errorf("旧版で%sの回答待ちを飛ばした", harm)
+			}
+			c.Rule = JudgeBySV
+			c.Touches = []string{harm}
+			if out, _ := Settle(f, c); out != ActNow {
+				t.Errorf("SV が認めた%sを残した", harm)
 			}
 		}
 	}
@@ -249,7 +277,7 @@ func TestReportDoesNotSettleUnknown(t *testing.T) {
 	}
 }
 
-// 前は軽く見えた指摘でも、再レビューで分かった害は、SV の先送りだけでは残らない。「直った」という答えと食い違っても同じ。
+// 判断規則の版がない旧記録では、再レビューで分かった害は SV の先送りだけでは残らない。「直った」という答えと食い違っても同じ。
 func TestHarmFoundOnRecheck(t *testing.T) {
 	was := []Finding{{ID: "F1", Title: "甲"}}
 	for _, state := range []string{StateRemains, StateResolved, Unknown} {

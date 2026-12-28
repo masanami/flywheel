@@ -28,7 +28,7 @@ func (Demo) Spec(req Request) (attempt.Spec, error) {
 	if err := os.WriteFile(task, req.Task, 0o600); err != nil {
 		return attempt.Spec{}, err
 	}
-	return attempt.Spec{AttemptID: req.AttemptID, Env: demoEnv(req.Env), StdinFile: task, TimeoutS: req.TimeoutS,
+	return attempt.Spec{AttemptID: req.AttemptID, Env: append(demoEnv(req.Env), "FLYWHEEL_DEMO_MODEL="+req.Model), StdinFile: task, TimeoutS: req.TimeoutS,
 		Commands: []attempt.Command{{Label: "demo", Argv: []string{exe, "__demo-ai"}, Dir: req.WorkDir}}}, nil
 }
 

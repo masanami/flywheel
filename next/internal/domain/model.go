@@ -35,6 +35,7 @@ type Request struct {
 	ID         string       `json:"id"`
 	Title      string       `json:"title"`
 	Body       string       `json:"body"`
+	Acceptance string       `json:"acceptance,omitempty"` // 利用者と合意した受入条件。課題に分けるときも、計画と照合に渡す
 	Status     string       `json:"status"`
 	Priority   int          `json:"priority"` // 1 高い、0 通常、-1 低い
 	Plan       bool         `json:"plan"`     // 大きな要求。SV が課題に分けてから始める
@@ -48,6 +49,9 @@ type Request struct {
 	Added      int          `json:"added"`      // 委譲の範囲内で SV が追加した課題の数
 	CreatedAt  int64        `json:"createdAt"`
 	EndedAt    int64        `json:"endedAt,omitempty"`
+
+	Held      []HeldProposal `json:"held,omitempty"`      // 休止か上限のために尋ねていない自動提案
+	HeldUntil int64          `json:"heldUntil,omitempty"` // 確かめ直しに失敗した後、次に試す時刻
 }
 
 // Condition は要求の達成の目安の 1 つ。Status は met（確認済み）・unmet（未達）・unknown（未確認）。
@@ -91,6 +95,7 @@ type Issue struct {
 	DependsOn  []string `json:"dependsOn"`
 	Origin     string   `json:"origin"`          // user|sv
 	Method     string   `json:"method"`          // この課題だけの開発方法の指定
+	Auto       bool     `json:"auto,omitempty"`  // SV が、任された範囲の追加として、聞かずに加えた
 	Approved   int      `json:"approved"`        // 着手を承認したときの委譲の版
 	RunID      string   `json:"runId,omitempty"` // 最新の実行
 	Base       string   `json:"base"`
@@ -104,6 +109,7 @@ type Issue struct {
 
 	Accepted *Acceptance `json:"accepted,omitempty"` // 残存リスクを受け入れて完了した記録。通常の完了では空
 	Breaches []Breach    `json:"breaches,omitempty"` // 受入条件の違反の報告を残して完了した記録。出荷の許可ではない
+	Pick     *MethodPick `json:"pick,omitempty"`     // SV が選んだ開発方法。設定が有効で、明示の指定が無いときだけ
 }
 
 // 実行の種類。develop 以外は課題を持たないことがある。
@@ -112,9 +118,14 @@ const (
 	KindPlan       = "plan"
 	KindAssess     = "assess"
 	KindPropose    = "propose"
+	KindReconsider = "reconsider" // 保留した自動提案を、現在の版と記録で確かめ直す
 	KindRetrospect = "retrospect"
 	KindConsult    = "consult"
 	KindRelease    = "release"
+	KindResearch   = "research" // 会話から頼まれた調査
+	KindDocument   = "document" // 会話から頼まれた、業務知識への記録
+	KindTrial      = "trial"    // ベンチマークの試行。課題も要求も持たない
+	KindChoose     = "choose"   // 課題の開発方法を、実績と比較結果から SV が選ぶ
 )
 
 // Run は、どの方法で何を試し、何が起きたかの記録。
@@ -132,6 +143,7 @@ type Run struct {
 	MethodReason  string `json:"methodReason"`
 	Base          string `json:"base"`
 	Revision      string `json:"revision"`
+	Head          string `json:"head,omitempty"` // 提案や照合で、元の枝がどの版だったか
 	Refs          []Ref  `json:"refs"`
 	Delegation    int    `json:"delegation"` // どの版の委譲で動いているか
 
@@ -152,6 +164,12 @@ type Run struct {
 	Allowed     []string       `json:"allowed,omitempty"`  // 変更を認めた保護対象。AllowedIn の委譲でだけ効く
 	AllowedIn   int            `json:"allowedIn,omitempty"`
 	Accepted    *Acceptance    `json:"accepted,omitempty"` // 利用者が受け入れた残存リスク。同じ版・委譲・判断にだけ効く
+
+	Considers []string `json:"considers,omitempty"` // 確かめ直す候補の題名
+
+	BenchID string      `json:"benchId,omitempty"` // 試行のベンチマーク
+	Halt    string      `json:"halt,omitempty"`    // 試行が完了せずに終わった理由の種類
+	Pick    *MethodPick `json:"pick,omitempty"`    // SV が選んだ開発方法と、その根拠
 
 	Summary     string   `json:"summary"`
 	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと
@@ -223,11 +241,12 @@ const (
 	RoleBefore  = "before" // 開始版での受入テスト（修正前の失敗を確かめる）
 	RoleAfter   = "after"  // 提出版での受入テスト
 	RoleFull    = "full"
+	RoleGrade   = "grade" // 試行の提出版を、どの方法にも同じ担当と基準で評価する
 )
 
 // IsAI は、その役割を AI のハーネスが担うか。
 func IsAI(role string) bool {
-	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge || role == RolePick || role == RoleKit
+	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge || role == RolePick || role == RoleKit || role == RoleGrade
 }
 
 // 試行の状態。
@@ -258,14 +277,15 @@ type Attempt struct {
 	Probe       string          `json:"probe,omitempty"` // 動かした追加検証（Probe.ID）
 	Delegation  int             `json:"delegation"`
 	Unconfined  bool            `json:"unconfined,omitempty"`
-	Usage       *Usage          `json:"usage"` // 取れなければ nil（未計測）
+	Exposed     bool            `json:"exposed,omitempty"` // 見せない場所の読み取りを制限できないまま動かした
+	Usage       *Usage          `json:"usage"`             // 取れなければ nil（未計測）
 	CostUSD     *float64        `json:"costUsd"`
 	ErrorKind   string          `json:"errorKind,omitempty"`
 	Error       string          `json:"error,omitempty"`
 	RetryAt     int64           `json:"retryAt,omitempty"`
 	Output      json.RawMessage `json:"output,omitempty"`
 	Text        string          `json:"text,omitempty"`
-	StopAt      int64           `json:"stopAt,omitempty"` // 停止を頼んだ時刻
+	StopAt      int64           `json:"stopAt,omitempty"` // 停止を頼んだ時刻。準備の間に止められて起動しなかったときは、起動をやめた時刻
 	Replies     []Reply         `json:"replies,omitempty"`
 	StartedAt   int64           `json:"startedAt"`
 	EndedAt     int64           `json:"endedAt,omitempty"`
@@ -296,6 +316,7 @@ const (
 	EvidenceJudge  = "judge" // レビューの指摘への対応の判断
 	EvidencePick   = "pick"  // 追加検証を使うかの SV の選択。対象は開始版
 	EvidenceProbe  = "probe" // 提出版での追加検証の結果
+	EvidenceGrade  = "grade" // 試行の提出版への、共通の評価
 
 	Pass    = "pass"
 	Fail    = "fail"
@@ -389,6 +410,8 @@ type Decision struct {
 	Finding     string    `json:"finding,omitempty"`    // 対象の指摘（Finding.ID）
 	FindingKey  string    `json:"findingKey,omitempty"` // 同じ指摘を後続候補に重ねないための値
 	Adopted     string    `json:"adopted,omitempty"`    // 採用して作った課題
+	Origin      string    `json:"origin,omitempty"`     // 提案の出どころ（ProposalOrigin）
+	NotifiedAt  int64     `json:"notifiedAt,omitempty"` // ブラウザ通知で知らせた時刻。通知は承認にならない
 	Status      string    `json:"status"`
 	Answer      string    `json:"answer"`
 	Note        string    `json:"note"`
@@ -409,6 +432,14 @@ type Proposal struct {
 	Acceptance string `json:"acceptance"`
 	Size       string `json:"size"`
 	Why        string `json:"why"`
+
+	// SV が提案の前に確かめたこと。以前の提案には無い。
+	Reason      string `json:"reason,omitempty"`      // 採用の理由（現行版での価値と、独立した仕事にする費用）
+	Skip        string `json:"skip,omitempty"`        // 見送りの影響
+	Checked     string `json:"checked,omitempty"`     // 確認済みの範囲と対象の版
+	Unconfirmed string `json:"unconfirmed,omitempty"` // 根拠が足りず、確かめられていないこと
+	Standing    string `json:"standing,omitempty"`
+	Need        string `json:"need,omitempty"` // 必要性: high|normal|low
 }
 
 // Candidate は出荷候補。版・参照・検査の設定の組を固定し、その組について 1 度だけフル検査する。
@@ -449,7 +480,7 @@ type Message struct {
 	Role     string `json:"role"` // user|ai
 	Text     string `json:"text"`
 	Draft    *Draft `json:"draft,omitempty"` // 依頼の下書き。利用者が送るまで何も始まらない
-	Status   string `json:"status"`          // pending|answered|failed（利用者の発言だけ）
+	Status   string `json:"status"`          // pending|answered|failed（利用者の発言だけ）。依頼なら ordered
 	Cause    string `json:"cause,omitempty"` // 応答を得られなかった理由の種類
 	Reason   string `json:"reason,omitempty"`
 	At       int64  `json:"at"`
@@ -458,7 +489,15 @@ type Message struct {
 	ConversationID string `json:"conversationId,omitempty"`
 	Carry          bool   `json:"carry,omitempty"`  // 会話の最初の発言で、分ける前の相談を引き継ぐ
 	Answer         bool   `json:"answer,omitempty"` // 応答の途中の質問への答え。新しい発言ではない
+
+	Order   *Order  `json:"order,omitempty"`   // 利用者が会話から出した依頼。ハーネスの会話には渡さない
+	Report  *Report `json:"report,omitempty"`  // その結果
+	Change  *Change `json:"change,omitempty"`  // 開発方法・指示文・業務知識の変更案。利用者が採用するまで変わらない
+	Ordered string  `json:"ordered,omitempty"` // この発言の下書きから出した依頼の発言。1 つの下書きからは 1 度だけ依頼できる
 }
+
+// StatusOrdered は、相談ではなく依頼として受けた発言。応答は待たない。
+const StatusOrdered = "ordered"
 
 // 応答を得られなかった理由の種類。
 const (
@@ -475,11 +514,6 @@ func (m Message) Thread() string {
 		return m.ID
 	}
 	return m.ConversationID
-}
-
-type Draft struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
 }
 
 type Event struct {
@@ -507,6 +541,9 @@ type Settings struct {
 	Refs            []RefSource `json:"refs"`
 	Seen            int64       `json:"seen"` // 確認済みにしたイベントの番号
 	SeenAt          int64       `json:"seenAt,omitempty"`
+
+	AutoProposals *AutoProposals `json:"autoProposals,omitempty"` // 無ければ初期値。読むときは Auto を使う
+	ChooseMethod  *bool          `json:"chooseMethod,omitempty"`  // 開発方法を SV が選ぶ。無ければ選ばない。読むときは Chooses を使う
 }
 
 type RefSource struct {
@@ -526,7 +563,7 @@ type Method struct {
 	Advise   Agent             `json:"advise" yaml:"advise"`
 	Rework   int               `json:"rework" yaml:"rework"`                     // 人に戻すまでの差し戻しの回数
 	Verify   string            `json:"verify,omitempty" yaml:"verify,omitempty"` // 必須の検証に加える検証の選び方（VerifyBySV）。空なら加えない
-	Judge    string            `json:"judge,omitempty" yaml:"-"`                 // レビューの指摘の扱い（JudgeBySV か JudgeStrict）。空なら、重大判定で差し戻していた頃の版
+	Judge    string            `json:"judge,omitempty" yaml:"-"`                 // レビューの指摘の扱いを固定する版。空なら、重大判定で差し戻していた頃の版
 	Prompts  map[string]string `json:"prompts" yaml:"-"`
 	Recorded int64             `json:"recorded" yaml:"-"`
 }

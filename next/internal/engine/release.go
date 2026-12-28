@@ -212,7 +212,7 @@ func (e *Engine) fullJob(v *view, c domain.Candidate, suites map[string]domain.S
 			if c.Check.Network && !now.CheckNetwork {
 				return attempt.Spec{}, refusal("この候補は外部への通信を許した検査として作られましたが、いまの設定では許されていません。候補を作り直してください。")
 			}
-			s := attempt.Spec{Env: e.checkEnv(), TimeoutS: 60 * 60}
+			s := attempt.Spec{Env: e.checkEnv(v.run.ID), TimeoutS: 60 * 60}
 			for n, i := range c.Issues {
 				s.Commands = append(s.Commands, e.checkCommand(c.Check.Network, v.run.ID, a.ID, n, i.Suite, suites[i.ID].Command, c.Refs, "受入テスト: "+i.Title))
 			}

@@ -214,7 +214,8 @@ func (w *Workspace) setup(m *marker, branch string) error {
 		if w.Demo {
 			name = "demo"
 		}
-		return t.SetSettings(domain.Settings{Revision: 1, Mode: "auto", Method: name, Branch: branch, Refs: []domain.RefSource{}})
+		return t.SetSettings(domain.Settings{Revision: 1, Mode: "auto", Method: name, Branch: branch, Refs: []domain.RefSource{},
+			AutoProposals: &domain.AutoProposals{Limit: domain.DefaultProposalLimit}})
 	})
 	if err != nil || m.Ready {
 		return err

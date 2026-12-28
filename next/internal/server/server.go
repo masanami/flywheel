@@ -155,7 +155,8 @@ type stateBody struct {
 	Workspace workspaceInfo    `json:"workspace"`
 	Slots     []slotBody       `json:"slots"`
 	Limits    []resource.Limit `json:"limits"`
-	Unknown   []string         `json:"unknown"` // 読めなかったもの: slots|limits。空いている、制限が無い、とは言えない
+	Quotas    []resource.Quota `json:"quotas"`  // 契約枠。取得できないハーネスも、その理由とともに示す
+	Unknown   []string         `json:"unknown"` // 読めなかったもの: slots|limits|quotas。空いている、制限が無い、取得していない、とは言えない
 }
 
 // slotBody は枠の使用状況。枠は PC 全体で共有するが、別のワークスペースの名前や仕事は渡さない。
@@ -193,7 +194,7 @@ func slotUse(all []resource.SlotState, owner, name string) []slotBody {
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
-	rec, err := records(s.Engine.Store)
+	rec, err := s.Engine.Records()
 	if err != nil {
 		s.error(w, err)
 		return
@@ -204,7 +205,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		s.Log.Error("枠の使用状況を読めません", "err", err)
 		unknown = append(unknown, "slots")
 	}
-	body := stateBody{State: view.Build(*rec), Slots: slotUse(slots, s.Engine.Owner(), filepath.Base(s.Engine.Dir)), Limits: []resource.Limit{}, Workspace: workspaceInfo{
+	body := stateBody{State: view.Build(*rec), Slots: slotUse(slots, s.Engine.Owner(), filepath.Base(s.Engine.Dir)), Limits: []resource.Limit{}, Quotas: []resource.Quota{}, Workspace: workspaceInfo{
 		Name: filepath.Base(s.Engine.Repo.Source), Demo: s.Engine.Demo, Repo: s.Engine.Repo.Source, Dir: s.Engine.Dir, Confined: isolate.CanConfine()}}
 	body.Chats = []chatBody{}
 	for _, c := range body.State.Chats {
@@ -229,7 +230,15 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			l.Reason = "" // 別のワークスペースの処理の出力が入ることがある
 			body.Limits = append(body.Limits, *l)
 		}
+		q, err := s.Engine.Machine.Quota(name)
+		if err != nil { // 記録が読めなくても、画面の全体は出す
+			s.Log.Error("契約枠の記録を読めません", "harness", name, "err", err)
+			unknown = append(unknown, "quotas")
+		}
+		q.How = harness.QuotaSource(name)
+		body.Quotas = append(body.Quotas, q)
 	}
+	slices.Sort(unknown)
 	body.Unknown = slices.Compact(unknown)
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -245,33 +254,6 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(b)
-}
-
-// records は、一貫した時点の全部の記録を読む。
-func records(st *store.Store) (*view.Records, error) {
-	r := &view.Records{}
-	return r, st.Read(func(t *store.Tx) error {
-		var err error
-		get := func(fn func() error) {
-			if err == nil {
-				err = fn()
-			}
-		}
-		get(func() (e error) { r.Settings, e = t.Settings(); return })
-		get(func() (e error) { r.Requests, e = store.List[domain.Request](t); return })
-		get(func() (e error) { r.Issues, e = store.List[domain.Issue](t); return })
-		get(func() (e error) { r.Runs, e = store.List[domain.Run](t); return })
-		get(func() (e error) { r.Attempts, e = store.List[domain.Attempt](t); return })
-		get(func() (e error) { r.Evidence, e = store.List[domain.Evidence](t); return })
-		get(func() (e error) { r.Decisions, e = store.List[domain.Decision](t); return })
-		get(func() (e error) { r.Candidates, e = store.List[domain.Candidate](t); return })
-		get(func() (e error) { r.Messages, e = store.List[domain.Message](t); return })
-		get(func() (e error) { r.Methods, e = store.List[domain.Method](t); return })
-		get(func() (e error) { r.Events, e = t.Recent(200); return })
-		get(func() (e error) { r.Since, e = t.Events(r.Settings.Seen, 0); return })
-		get(func() (e error) { r.LastSeq, e = t.LastSeq(); return })
-		return err
-	})
 }
 
 type runBody struct {
@@ -319,7 +301,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 			s.error(w, err)
 			return
 		}
-		if n := len(x.Submissions); n > 0 {
+		if len(x.Submissions) > 0 && x.Kind != domain.KindTrial { // 試行の成果は、元のリポジトリへ持ち出すものではない
 			b.Fetch = s.Engine.FetchCommand(x)
 		}
 	}
@@ -423,10 +405,17 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		Slots   map[string]int `json:"slots"`
 
 		Answers map[string]string `json:"answers"`
+
+		Bench  engine.BenchOrder `json:"bench"`
+		Method *string           `json:"method"` // 空の指定と、指定が無いことを分ける
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		fail(w, 400, "内容を読めません: "+err.Error())
 		return
+	}
+	if a.Method != nil {
+		a.Action.Method = *a.Method
+		a.FreeMethod = a.Action.Action == "scope" && *a.Method == ""
 	}
 	var out work.Result
 	switch a.Action.Action {
@@ -436,6 +425,10 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		out, err = s.saveMethod(a.ID, a.Verify, a.Develop, a.Accept, a.Review, a.Advise)
 	case "consult-answer":
 		out, err = s.Engine.ReplyAsk(a.Key, a.ConversationID, a.ID, a.Answers)
+	case "bench":
+		out, err = s.Engine.CreateBench(r.Context(), a.Key, a.Bench)
+	case "change-adopt", "change-decline":
+		out, err = s.Engine.DecideChange(a.Key, a.ID, a.Action.Action == "change-adopt")
 	case "slots":
 		if err = s.Engine.Machine.SetLimits(a.Slots); err != nil {
 			err = &work.Error{Status: 400, Msg: err.Error()}

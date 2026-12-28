@@ -2,9 +2,9 @@ import { Icon, Ridge } from "./art.tsx";
 import { BoardView } from "./board-view.tsx";
 import { limitNote } from "./board.ts";
 import { DecisionCard, openDecisions } from "./decisions.tsx";
-import { count, measured, time } from "./format.ts";
-import type { Ctx, State } from "./model.ts";
-import { Feed } from "./parts.tsx";
+import { count, measured, time, used, windowName } from "./format.ts";
+import type { Ctx, Quota, State } from "./model.ts";
+import { Feed, Status } from "./parts.tsx";
 import { WorkList } from "./work.tsx";
 
 export function Measure({ name, m }: { name: string; m: { text: string; note: string } }) {
@@ -18,6 +18,42 @@ export function Measure({ name, m }: { name: string; m: { text: string; note: st
     </>
   );
 }
+
+const harnessNames: Record<string, string> = { claude: "Claude Code", codex: "Codex", demo: "試験用の代役" };
+
+// 契約枠は、ハーネスが知らせた値だけを計測時点とともに示す。トークンの消費からは推定しない。
+export function Quotas({ s }: { s: State }) {
+  return (
+    <div className="quotas" role="group" aria-label="契約枠の利用率">
+      <h4>契約枠の利用率</h4>
+      {s.unknown?.includes("quotas") && <p className="note">契約枠の記録を読めません。</p>}
+      {(s.quotas || []).map((q) => (
+        <div key={q.harness}>
+          <div className="spread">
+            <strong>{harnessNames[q.harness] || q.harness}</strong>
+            {!q.windows.length && <Status value="unknown" text="未取得" />}
+          </div>
+          {!!q.windows.length && (
+            <dl>
+              {q.windows.map((w) => (
+                <Measure key={w.name} name={windowName(w.name, w.minutes)} m={reading(w)} />
+              ))}
+            </dl>
+          )}
+          <details>
+            <summary>取得元</summary>
+            <p className="sub">{q.how}</p>
+          </details>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const reading = (w: Quota["windows"][number]) => ({
+  text: w.stale ? `前回の値 ${used(w.used)}` : used(w.used),
+  note: `${w.stale ? `古い値: ${w.stale}。` : "取得済み。"}計測 ${time(Date.parse(w.at))}・リセット ${w.resetsAt ? time(Date.parse(w.resetsAt)) : "時刻は未取得"}`,
+});
 
 function Remaining({ s }: { s: State }) {
   const h = s.home;
@@ -147,13 +183,9 @@ export function HomePage({ compose, ...p }: Ctx & { compose: () => void }) {
           <dl>
             <Measure name="消費トークン" m={measured(h.usage, "tokens")} />
             <Measure name="従量費用" m={measured(h.usage, "cost")} />
-            <dt>契約枠の利用率</dt>
-            <dd>
-              取得できません
-              <small>CLI から読み取れない値です</small>
-            </dd>
           </dl>
           <p className="sub">{h.first ? "これまでに" : "前回の確認から"}終わった処理の集計</p>
+          <Quotas s={s} />
           {s.limits.map((l) => (
             <p className="note" key={l.harness}>
               {l.harness} は利用制限中です。{limitNote(l)}

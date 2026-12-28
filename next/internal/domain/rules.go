@@ -57,7 +57,7 @@ func CanStart(f StartFacts) StartVerdict {
 			return StartVerdict{Wait: fmt.Sprintf("先行課題「%s」の完了を待っています", d.Title)}
 		}
 	}
-	if p := pausedBy(f.Settings, f.Request); p != "" {
+	if p := PausedBy(f.Settings, f.Request); p != "" {
 		return StartVerdict{Wait: p}
 	}
 	return StartVerdict{OK: true}
@@ -68,10 +68,25 @@ func NeedsApproval(s Settings, r Request, i Issue) bool {
 	if r.Delegation == nil {
 		return true
 	}
-	return (r.Delegation.Ask || s.Mode == "careful") && i.Approved != r.Delegation.Version
+	return (r.Delegation.Ask || s.Mode == "careful" || AskAdded(r, i)) && i.Approved != r.Delegation.Version
 }
 
-func pausedBy(s Settings, r Request) string {
+// AddedUnasked は、SV が聞かずに加えた課題か。計画で分けた課題と、利用者が採用した提案は当たらない。
+// 印を残していなかった頃の課題は、計画の無い要求なら、承認の無い SV の課題がそれに当たる。
+func AddedUnasked(r Request, i Issue) bool {
+	return i.Auto || (i.Origin == "sv" && !r.Plan && i.Approved == 0)
+}
+
+// AskAdded は、聞かずに加えた課題を、除外事項があるために着手前に尋ねるか。加えた後で除外事項を書いたときに当たる。
+func AskAdded(r Request, i Issue) bool {
+	return r.Delegation != nil && r.Delegation.Excludes() && AddedUnasked(r, i)
+}
+
+// Excludes は、除外事項が書いてあるか。文章なので、個々の仕事が当たるかは規則では決められない。
+func (d Delegation) Excludes() bool { return strings.TrimSpace(d.Exclusions) != "" }
+
+// PausedBy は、全体かこの仕事が止められている理由。止められていなければ空。
+func PausedBy(s Settings, r Request) string {
 	switch {
 	case s.Paused:
 		return "自律実行を停止中です"
@@ -104,7 +119,7 @@ func MayLaunch(f LaunchFacts) (reason string, limit bool) {
 	case f.Run.Delegation != d.Version:
 		return "委譲の内容が変わったため、範囲を合わせ直しています", false
 	}
-	if p := pausedBy(f.Settings, f.Request); p != "" {
+	if p := PausedBy(f.Settings, f.Request); p != "" {
 		return p, false
 	}
 	if slices.ContainsFunc(f.Open, func(x Decision) bool { return x.Status == Open && x.RunID == f.Run.ID }) {
@@ -118,7 +133,7 @@ func MayAdvise(s Settings, r Request, attempts []Attempt) (reason string, limit 
 	if r.Delegation == nil || r.Status == Declined {
 		return "委譲がありません", false
 	}
-	if p := pausedBy(s, r); p != "" {
+	if p := PausedBy(s, r); p != "" {
 		return p, false
 	}
 	return overLimit(r.Delegation.TokenLimit, attempts)
@@ -230,7 +245,7 @@ type CompletionFacts struct {
 // 未実施・判定不能・対象違いは合格に数えない。
 func Missing(f CompletionFacts) []string {
 	out := missingProof(f)
-	if p := pausedBy(f.Settings, f.Request); p != "" {
+	if p := PausedBy(f.Settings, f.Request); p != "" {
 		out = append(out, p)
 	}
 	if e := Find(f.Evidence, f.Run, EvidenceReview); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
@@ -386,9 +401,17 @@ func AllMet(cs []Condition) bool {
 }
 
 // MayAdd は、SV が見つけた次の課題を、人に聞かずに加えてよいか。
+// 除外事項は文章で、案が当たるかを規則では決められないので、書いてあれば、関係の無さそうな案でも尋ねる。
 func MayAdd(s Settings, r Request) bool {
 	return r.Delegation != nil && r.Status == Adopted && r.Delegation.Scope == ScopeRequest &&
-		!r.Delegation.Ask && s.Mode != "careful" && r.Added < MaxAdded
+		!r.Delegation.Excludes() && !r.Delegation.Ask && s.Mode != "careful" && r.Added < MaxAdded
+}
+
+// AdoptApart は、提案 d を採ったときに、要求 r に加えず、その課題だけの要求に分けるか。
+// 進めていない仕事に加えると、文書を 1 つ直すだけの承認で、仕事の計画や、達成した後の照合からの追加の課題まで始まってしまう。
+func AdoptApart(r Request, d Decision) bool {
+	fromTalk := d.RunID == "" // 会話から頼まれた文書。SV の提案は、それを求めた仕事の一部になる
+	return r.Status != Adopted && (fromTalk || r.Plan && !r.Planned)
 }
 
 // ---- 判断 ----
@@ -472,6 +495,9 @@ func CheckMethod(m Method) error {
 		if a.Harness == "" || a.Model == "" {
 			return fmt.Errorf("開発方法 %s の%sに、ハーネスとモデルを指定してください", m.Name, a.name)
 		}
+		if a.Minutes < 0 { // 負の時間では、時間切れが働かない
+			return fmt.Errorf("開発方法 %s の%sの minutes は 0 以上で指定してください（0 なら既定の 60 分）", m.Name, a.name)
+		}
 	}
 	if SameModel(m.Develop.Model, m.Review.Model) {
 		return fmt.Errorf("開発方法 %s は、開発とレビューに別のモデルが必要です", m.Name)
@@ -487,3 +513,8 @@ func CheckMethod(m Method) error {
 
 // NeverRan は、AI を呼ぶ前に終わった試行か。使用量は発生していない。
 func (a Attempt) NeverRan() bool { return a.ErrorKind == "interrupted" || a.ErrorKind == "spawn" }
+
+// Begun は、実行の中で何かを動かしたか。枠を待つだけの実行は、まだ始まっていない。
+func Begun(as []Attempt) bool {
+	return slices.ContainsFunc(as, func(a Attempt) bool { return !a.NeverRan() })
+}

@@ -43,15 +43,17 @@ type fakeModel struct {
 	*httptest.Server
 	mu    sync.Mutex
 	queue []reply
-	asked int            // 受けた要求の数
-	spent int64          // 使用量を送った分の合計
-	heard []string       // 要求ごとの、今回の発言より後に入っていた内容。つなぎ直しで何を送り直すかが分かる
-	other map[string]int // モデルへの依頼ではない要求。中継せずに断る
-	held  chan struct{}  // hang に入った
+	key   string            // 最後の要求の認証
+	asked int               // 受けた要求の数
+	spent int64             // 使用量を送った分の合計
+	heard []string          // 要求ごとの、今回の発言より後に入っていた内容。つなぎ直しで何を送り直すかが分かる
+	other map[string]int    // モデルへの依頼ではない要求。中継せずに断る
+	told  map[string]string // 道具の呼び出しごとの、モデルへ返された結果
+	held  chan struct{}     // hang に入った
 }
 
 func newFakeModel() *fakeModel {
-	m := &fakeModel{other: map[string]int{}, held: make(chan struct{}, 100)}
+	m := &fakeModel{other: map[string]int{}, told: map[string]string{}, held: make(chan struct{}, 100)}
 	m.Server = httptest.NewServer(m)
 	return m
 }
@@ -61,6 +63,7 @@ func (m *fakeModel) next(r *http.Request) (n int, out reply, ok bool) {
 		Input []struct {
 			Type    string          `json:"type"`
 			Role    string          `json:"role"`
+			CallID  string          `json:"call_id"`
 			Output  json.RawMessage `json:"output"`
 			Content []struct {
 				Text string `json:"text"`
@@ -80,6 +83,7 @@ func (m *fakeModel) next(r *http.Request) (n int, out reply, ok bool) {
 		return 0, out, false
 	}
 	m.asked++
+	m.key = r.Header.Get("Authorization")
 	var since []string
 	for _, i := range body.Input {
 		switch {
@@ -88,6 +92,7 @@ func (m *fakeModel) next(r *http.Request) (n int, out reply, ok bool) {
 		case i.Role == "assistant" && len(i.Content) > 0:
 			since = append(since, fmt.Sprintf("文章 %q", i.Content[0].Text))
 		case i.Type == "function_call_output":
+			m.told[i.CallID] = string(i.Output)
 			since = append(since, "道具の返事 "+cmp.Or(reExit.FindString(string(i.Output)), clip(string(i.Output), 160)))
 		}
 	}

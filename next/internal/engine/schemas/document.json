@@ -1,0 +1,37 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {
+   "type": "string",
+   "description": "記録や既存の業務知識と照らして分かったこと。無ければ、食い違いは見当たらないと書く"
+  },
+  "personal": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "題名と合意と理由の中の、個人を特定できる文字。原文のまま、除く部分だけを書く。役割の名前は含めない"
+  },
+  "basis": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "照らし合わせた記録や文書"
+  },
+  "unconfirmed": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "既存の業務知識や記録と食い違うこと、合意の中で確かめられていないこと"
+  }
+ },
+ "required": [
+  "summary",
+  "personal",
+  "basis",
+  "unconfirmed"
+ ]
+}

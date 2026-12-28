@@ -6,6 +6,7 @@ import { Dialog } from "./parts.tsx";
 export function SettingsForm({ s, send, busy, close, setup }: Omit<Ctx, "consult"> & { close: () => void; setup: Setup | null }) {
   const [v, set] = useState({ ...s.settings, refs: s.settings.refs || [] });
   const [slots, setSlots] = useState(() => Object.fromEntries(s.slots.map((x) => [x.name, x.limit])));
+  const auto = v.autoProposals || { paused: false, limit: 5 };
   const changed = s.slots.some((x) => slots[x.name] !== x.limit);
   async function save() {
     if (changed && !(await send({ action: "slots", slots }))) return;
@@ -25,6 +26,27 @@ export function SettingsForm({ s, send, busy, close, setup }: Omit<Ctx, "consult
             控えめ（着手のたびに確かめる）
           </label>
         </fieldset>
+        {v.autoProposals && (
+          <fieldset>
+            <legend>自動提案（SV が自分から挙げる、任せた範囲の外の課題）</legend>
+            <label className="check">
+              <input type="checkbox" checked={auto.paused} onChange={(e) => set({ ...v, autoProposals: { ...auto, paused: e.target.checked } })} />
+              自動提案を休止する
+            </label>
+            <label>
+              未回答の自動提案の上限（ワークスペース全体）
+              <input type="number" required min="1" max="50" value={auto.limit || ""} onChange={(e) => set({ ...v, autoProposals: { ...auto, limit: Number(e.target.value) } })} />
+            </label>
+            <p className="sub">上限を下げても、いまある未回答は消えません。必要な判断、あなたが頼んだ提案、後で直す候補は対象外です。</p>
+          </fieldset>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={!!v.chooseMethod} onChange={(e) => set({ ...v, chooseMethod: e.target.checked })} />
+          <span>
+            開発方法を、実績とベンチマークの結果から SV が選ぶ
+            <span className="sub"> 依頼か課題で指定した方法を優先します。比べられる記録が足りないときは、既定の開発方法を使います。</span>
+          </span>
+        </label>
         <div className="pair">
           <label>
             既定の開発方法

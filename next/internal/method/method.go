@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
 	"gopkg.in/yaml.v3"
@@ -32,7 +33,7 @@ var (
 func Install(dir string, demo bool) error {
 	names := []string{"standard", "crosscheck"}
 	if demo {
-		names = []string{"demo"}
+		names = []string{"demo", "demo-quick"} // ベンチマークを試せるように 2 つ置く
 	}
 	for _, n := range names {
 		to := filepath.Join(dir, n)
@@ -40,6 +41,9 @@ func Install(dir string, demo bool) error {
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return err
+		}
+		if _, err := os.Stat(filepath.Join(dir, retired, n)); err == nil {
+			continue // 利用者が整理したものを、起動のたびに戻さない
 		}
 		if err := os.MkdirAll(to, 0o700); err != nil {
 			return err
@@ -114,6 +118,74 @@ func Load(dir, name string) (*domain.Method, error) {
 	add("judge", []byte(m.Judge)) // 指摘の扱いも版に含める。実行中の版は、始めたときの扱いのまま進む
 	m.Version = name + "-" + hex.EncodeToString(h.Sum(nil))[:12]
 	return m, domain.CheckMethod(*m)
+}
+
+// retired は、整理した方法の移し先。消さずに残すので、手で戻せる。
+const retired = ".retired"
+
+// Retire は、方法を選べない場所へ移す。前に同じ名前で整理したものは、時刻を付けて残す。
+func Retire(dir, name string) error {
+	if !validName.MatchString(name) {
+		return fmt.Errorf("開発方法の名前 %q は使えません", name)
+	}
+	root, err := os.OpenRoot(dir) // 移す途中でリンクに替わっても、dir の外は変えない
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Mkdir(retired, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	for _, p := range []string{retired, name} {
+		if st, err := root.Lstat(p); err != nil {
+			return err
+		} else if !st.IsDir() {
+			return fmt.Errorf("%s がリンクかファイルになっているため、移しません", filepath.Join(filepath.Base(dir), p))
+		}
+	}
+	to := filepath.Join(retired, name)
+	if _, err := root.Lstat(to); err == nil {
+		if err := root.Rename(to, fmt.Sprintf("%s-%d", to, time.Now().UnixNano())); err != nil {
+			return err
+		}
+	}
+	return root.Rename(name, to)
+}
+
+// Replace は、方法の 1 つのファイルの内容を置き換える。置き換えた後の全体が使える形かを、写しで確かめてから書く。
+func Replace(dir, name, file string, body []byte) error {
+	if !validName.MatchString(name) || file != configFile && !slices.Contains(roles, strings.TrimSuffix(file, ".md")) {
+		return fmt.Errorf("%s/%s は開発方法のファイルではありません", name, file)
+	}
+	at := filepath.Join(dir, name)
+	if st, err := os.Lstat(at); err != nil {
+		return err
+	} else if !st.IsDir() {
+		return fmt.Errorf("開発方法 %s の置き場がリンクになっているため、書き換えません", name)
+	}
+	try, err := os.MkdirTemp(dir, ".try-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(try) }()
+	if err := os.Mkdir(filepath.Join(try, name), 0o700); err != nil {
+		return err
+	}
+	for _, f := range []string{configFile, "develop.md", "accept.md", "review.md", "advise.md"} {
+		b := body
+		if f != file {
+			if b, err = os.ReadFile(filepath.Join(at, f)); err != nil {
+				return err
+			}
+		}
+		if err := os.WriteFile(filepath.Join(try, name, f), b, 0o600); err != nil {
+			return err
+		}
+	}
+	if _, err := Load(try, name); err != nil {
+		return err
+	}
+	return os.Rename(filepath.Join(try, name, file), filepath.Join(at, file))
 }
 
 // Save は、担当の設定を書き換える。指示文は変えない。次に始める実行から効く。

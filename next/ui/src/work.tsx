@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./art.tsx";
+import { Basis } from "./bench.tsx";
 import { blocking } from "./board.ts";
 import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
@@ -280,6 +281,18 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
               ))}
             </details>
           )}
+          {run.methodReason && (
+            <p className="sub pre">
+              開発方法: {methods.find((m) => m.name === run.method)?.title || run.method}（{run.methodReason}）
+            </p>
+          )}
+          {!!run.pick?.basis?.length && (
+            <details>
+              <summary>開発方法を選んだ根拠</summary>
+              <p className="sub">選んだときの、版ごとの件数です。ベンチマークは、判定できた試行だけを数えています。</p>
+              <Basis list={run.pick.basis} />
+            </details>
+          )}
           <RunView run={run} title="版・差分・証拠を見る" />
           {live && (
             <div className="row">
@@ -354,6 +367,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
       </div>
       <h1>{r.title}</h1>
       {r.body && <p className="pre">{r.body}</p>}
+      {r.acceptance && (r.plan || !issues.length) && <p className="pre">{`合意した受入条件:\n${r.acceptance}`}</p>}
       {open.map((x) => (
         <DecisionCard key={x.id} d={x} {...p} compact />
       ))}
@@ -369,7 +383,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
           <dl className="receipt">
             <div>
               <dt>範囲</dt>
-              <dd>{d.scope === "request" ? "達成に必要な追加の課題も含む" : "この依頼の課題だけ"}</dd>
+              <dd>{d.scope !== "request" ? "この依頼の課題だけ" : d.exclusions ? "達成に必要な追加の課題も含む（除外事項があるため、追加は始める前に尋ねる）" : "達成に必要な追加の課題も含む"}</dd>
             </div>
             <div>
               <dt>除外事項</dt>

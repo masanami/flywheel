@@ -40,7 +40,10 @@ type Engine struct {
 	ChatIdle time.Duration
 	// Harness は、名前ごとの起動の設定。無い名前は使えない。
 	Harness map[string]harness.Config
-	Log     *slog.Logger
+
+	hideMu     sync.Mutex
+	hideFailed map[string]hideFailure // 見せない場所を塞げなかった、最後の確認
+	Log        *slog.Logger
 
 	mu        sync.Mutex
 	busy      map[string]bool
@@ -78,13 +81,19 @@ func (e *Engine) Run(ctx context.Context) {
 
 // tick は状態を 1 度見渡す。時間のかかる処理は対象ごとに別に進め、独立した仕事を待たせない。
 func (e *Engine) tick(ctx context.Context) error {
-	if err := e.Store.Consume("supervisor", noteAssess); err != nil {
+	if err := e.Store.Consume("supervisor", func(t *store.Tx, ev domain.Event) error {
+		return errors.Join(noteAssess(t, ev), reportOrder(t, ev))
+	}); err != nil {
 		return err
 	}
 	var requests []domain.Request
 	var issues []domain.Issue
 	var runs []domain.Run
+	var benches []domain.Bench
 	err := e.Store.Read(func(t *store.Tx) (err error) {
+		if benches, err = store.List[domain.Bench](t); err != nil {
+			return err
+		}
 		if requests, err = store.List[domain.Request](t); err != nil {
 			return err
 		}
@@ -119,6 +128,14 @@ func (e *Engine) tick(ctx context.Context) error {
 		if r.Status == domain.Adopted && ((r.Plan && !r.Planned) || r.Assess) {
 			e.spawn(ctx, "sv:"+r.ID, func() error { return e.supervise(r.ID) })
 		}
+	}
+	for _, b := range benches {
+		if b.Status == domain.BenchRunning {
+			e.spawn(ctx, "bench:"+b.ID, func() error { return e.advance(b.ID) })
+		}
+	}
+	if slices.ContainsFunc(requests, func(r domain.Request) bool { return len(r.Held) > 0 }) {
+		e.spawn(ctx, "reconsider", e.reconsider)
 	}
 	if time.Since(e.refreshed) > 10*time.Second {
 		e.refreshed = time.Now()
@@ -157,7 +174,7 @@ func (e *Engine) step(ctx context.Context, id string) error {
 		return err // 取り込んだ結果は、読み直してから次の判断に使う
 	}
 	switch v.run.Kind {
-	case domain.KindDevelop:
+	case domain.KindDevelop, domain.KindTrial:
 		return e.develop(ctx, v)
 	case domain.KindRelease:
 		return e.release(ctx, v)
@@ -182,7 +199,7 @@ func (e *Engine) sweep(id string) error {
 		}
 		return e.stop(live)
 	}
-	if err := removeTree(e.path("work", id)); err != nil {
+	if err := removeTree(e.work(id)); err != nil {
 		return err
 	}
 	e.swept.Store(id, true)
@@ -200,8 +217,10 @@ type view struct {
 	evidence []domain.Evidence
 	open     []domain.Decision
 	spent    []domain.Attempt // 要求全体の試行（上限の照合に使う）
-	message  domain.Message   // 相談の発言
+	message  domain.Message   // 相談か、会話から出した依頼の発言
 	first    domain.Message   // その会話の最初の発言
+	bench    domain.Bench     // 試行のベンチマーク
+	revoked  bool             // 試行の題材が要る通信の許可が、いまは無い
 }
 
 func (e *Engine) load(id string) (*view, error) {
@@ -217,6 +236,11 @@ func (v *view) read(t *store.Tx, id string) error {
 	*v = view{run: *run}
 	if v.settings, err = t.Settings(); err != nil {
 		return err
+	}
+	if v.trial() {
+		if err := v.readTrial(t); err != nil {
+			return err
+		}
 	}
 	if v.run.RequestID != "" {
 		r, err := store.Get[domain.Request](t, v.run.RequestID)
@@ -248,7 +272,7 @@ func (v *view) read(t *store.Tx, id string) error {
 		}
 		v.issue = *i
 	}
-	if v.run.Kind == domain.KindConsult {
+	if v.run.MessageID != "" {
 		m, err := store.Get[domain.Message](t, v.run.MessageID)
 		if err != nil {
 			return err
@@ -259,7 +283,7 @@ func (v *view) read(t *store.Tx, id string) error {
 		}
 		v.first = *m
 	}
-	if v.run.MethodVersion != "" {
+	if v.run.MethodVersion != "" && !v.trial() {
 		m, err := store.Get[domain.Method](t, v.run.MethodVersion)
 		if err != nil {
 			return err
@@ -341,7 +365,7 @@ func (e *Engine) waiting(v *view, stage string, w domain.Wait) error {
 
 // start は、始められる課題の実行権を取る。取れるのは 1 者だけ。
 func (e *Engine) start(issueID string) error {
-	verdict, name, reason, err := e.judgeStart(issueID)
+	verdict, name, reason, auto, err := e.judgeStart(issueID)
 	if err != nil {
 		return err
 	}
@@ -368,20 +392,33 @@ func (e *Engine) start(issueID string) error {
 			return store.Update(t, &f.Issue)
 		})
 	}
+	var pick *domain.MethodPick
+	if auto {
+		if pick, err = e.pickMethod(issueID); err != nil || pick == nil {
+			return err // 選んでいる間は待つ
+		}
+		name, reason = pick.Method, pickReason(*pick)
+	}
 	m, err := method.Load(e.path("methods"), name)
 	if err != nil {
 		return e.issueWait(issueID, err.Error())
+	}
+	if pick != nil && !pick.Fallback && pick.Version != m.Version {
+		return nil // 選んだ後に変わった。次の確認で選び直す
 	}
 	err = e.Store.Write(func(t *store.Tx) error {
 		f, err := startFacts(t, issueID)
 		if err != nil || !domain.CanStart(*f).OK {
 			return err // 調べている間に停止や取り下げがあった
 		}
+		if now, _, free := methodFor(*f); free != auto || !auto && now != name {
+			return nil // 調べている間に指定が変わった
+		}
 		if err := errors.Join(voidStart(t, f), recordMethod(t, *m)); err != nil {
 			return err
 		}
 		run := &domain.Run{Kind: domain.KindDevelop, RequestID: f.Request.ID, IssueID: issueID, Status: domain.Running, Stage: "prepare",
-			Method: m.Name, MethodVersion: m.Version, MethodReason: reason, Delegation: f.Request.Delegation.Version,
+			Method: m.Name, MethodVersion: m.Version, MethodReason: reason, Pick: pick, Delegation: f.Request.Delegation.Version,
 			Refs: []domain.Ref{}, Submissions: []domain.Submission{}, Choices: []domain.Choice{}, Unconfirmed: []string{}, StartedAt: t.Now()}
 		if err := store.Insert(t, run); errors.Is(err, store.ErrExists) {
 			return nil
@@ -429,20 +466,14 @@ func (e *Engine) issueWait(id, why string) error {
 	})
 }
 
-func (e *Engine) judgeStart(id string) (v domain.StartVerdict, methodName, reason string, err error) {
+func (e *Engine) judgeStart(id string) (v domain.StartVerdict, methodName, reason string, auto bool, err error) {
 	err = e.Store.Read(func(t *store.Tx) error {
 		f, err := startFacts(t, id)
 		if err != nil {
 			return err
 		}
 		v = domain.CanStart(*f)
-		methodName, reason = f.Settings.Method, "ワークスペースの既定"
-		if d := f.Request.Delegation; d != nil && d.Method != "" {
-			methodName, reason = d.Method, "依頼での指定"
-		}
-		if f.Issue.Method != "" {
-			methodName, reason = f.Issue.Method, "この課題での切り替え"
-		}
+		methodName, reason, auto = methodFor(*f)
 		return nil
 	})
 	return

@@ -10,16 +10,83 @@
    "type": "object",
    "additionalProperties": false,
    "properties": {
+    "kind": {
+     "type": "string",
+     "enum": [
+      "develop",
+      "research",
+      "document"
+     ],
+     "description": "develop 開発や修正、research 読むだけの調査、document 決定事項の文書化。無ければ develop"
+    },
     "title": {
-     "type": "string"
+     "type": "string",
+     "description": "何を実現するか"
     },
     "body": {
-     "type": "string"
+     "type": "string",
+     "description": "この文章だけで分かる背景と条件。担当に会話は渡らない。document では、利用者が明示した合意の内容だけ"
+    },
+    "acceptance": {
+     "type": "string",
+     "description": "会話で合意した受入条件。何が観測できれば完了か。無ければ空"
+    },
+    "reason": {
+     "type": "string",
+     "description": "document だけ。利用者が明示した、合意の理由。述べられていなければ空"
+    },
+    "place": {
+     "type": "string",
+     "enum": [
+      "repo",
+      "knowledge"
+     ],
+     "description": "document だけ。repo リポジトリの文書、knowledge ワークスペースの業務知識。利用者が決めていなければ書かない"
+    },
+    "unclear": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "対象や意図のうち、まだ決まっておらず、登録の前に利用者が決めること。無ければ空"
+    },
+    "unasked": {
+     "type": "boolean",
+     "description": "利用者が頼んでいないのに、あなたから挙げる仕事なら true"
     }
    },
    "required": [
     "title",
     "body"
+   ]
+  },
+  "change": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "改善の相談だけ。開発方法・指示文・業務知識の 1 つのファイルの変更案。利用者が採用するまで反映されない。無ければ書かない",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "methods/<名前>/method.yaml・develop.md・accept.md・review.md・advise.md か knowledge/<場所>.md。方法を整理するときは methods/<名前>"
+    },
+    "remove": {
+     "type": "boolean",
+     "description": "使わなくなったものの整理なら true"
+    },
+    "body": {
+     "type": "string",
+     "description": "変更後の全文。整理なら空"
+    },
+    "reason": {
+     "type": "string",
+     "description": "変える理由と、根拠にした記録や比較結果とその件数"
+    }
+   },
+   "required": [
+    "path",
+    "remove",
+    "body",
+    "reason"
    ]
   }
  },

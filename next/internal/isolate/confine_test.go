@@ -22,15 +22,20 @@ func TestConfine(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	home := filepath.Join(root, "home")
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, "claude"))
+	t.Setenv("CODEX_HOME", filepath.Join(root, "codex"))
 	ws := filepath.Join(root, "demo", "ワーク \"1\"")
 	private := filepath.Join(ws, ".fw")
 	work, cache, bare := filepath.Join(private, "work", "F-1"), filepath.Join(private, "cache"), filepath.Join(private, "repos", "app.git")
-	for _, d := range []string{work, cache, bare, filepath.Join(private, "attempts"), filepath.Join(home, ".ssh"), filepath.Join(home, ".config", "gh")} {
+	for _, d := range []string{work, cache, bare, filepath.Join(private, "attempts"), filepath.Join(home, ".ssh"), filepath.Join(home, ".config", "gh"),
+		filepath.Join(root, "claude", "projects"), filepath.Join(home, ".claude", "projects"), filepath.Join(home, ".codex"), filepath.Join(root, "codex")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{private + "/token", private + "/flywheel.db", private + "/attempts/log", home + "/.ssh/id", home + "/.config/gh/hosts.yml", ws + "/goals.md"} {
+	for _, f := range []string{private + "/token", private + "/flywheel.db", private + "/attempts/log", home + "/.ssh/id", home + "/.config/gh/hosts.yml", ws + "/goals.md",
+		root + "/claude/projects/talk", home + "/.claude/projects/talk", home + "/.codex/history_1.sqlite",
+		root + "/claude/.credentials.json", home + "/.claude/.credentials.json", root + "/codex/auth.json", home + "/.codex/auth.json"} {
 		if err := os.WriteFile(f, []byte("secret"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +43,7 @@ func TestConfine(t *testing.T) {
 	env := Env(nil, cache, true)
 	run := func(script string) (string, error) {
 		argv := Confine([]string{"/bin/sh", "-c", script, "sh", root, ws, private, bare}, Limits{
-			Protected: []string{ws}, Writable: []string{work, cache}, Hidden: SecretPaths(private)})
+			Protected: []string{ws}, Writable: []string{work, cache}, Hidden: append(SecretPaths(private), PastTalks()...)})
 		c := exec.Command(argv[0], argv[1:]...)
 		c.Dir, c.Env = work, env
 		b, err := c.CombinedOutput()
@@ -63,23 +68,30 @@ func TestConfine(t *testing.T) {
 		}
 	}
 	for name, script := range map[string]string{
-		"ワークスペースへの書き込み":  `echo ng > "$2/goals.md"`,
-		"フローの追加":         `mkdir -p "$2/flows/x"`,
-		"DB の読み取り":       `cat "$3/flywheel.db"`,
-		"試行の記録の読み取り":     `cat "$3/attempts/log"`,
-		"試行の記録の一覧":       `ls "$3/attempts"`,
-		"DB への書き込み":      `echo ng >> "$3/flywheel.db"`,
-		"鍵の読み取り":         `cat "$3/token"`,
-		"鍵のハードリンク":       `ln "$3/token" x && cat x`,
-		"DB のハードリンク":     `ln "$3/flywheel.db" y && echo ng >> y`,
-		"目標のハードリンク":      `ln "$2/goals.md" g && echo ng >> g`,
-		"鍵の複製":           `cp "$3/token" z`,
-		"鍵の移動":           `mv "$3/token" t`,
-		"上のディレクトリの名前の変更": `mv "$1/demo" "$1/moved"`,
-		"ssh の鍵の読み取り":    `cat "$HOME/.ssh/id"`,
-		"ssh の鍵の一覧":      `ls "$HOME/.ssh"`,
-		"gh の設定の読み取り":    `cat "$HOME/.config/gh/hosts.yml"`,
-		"控えへの push":      `git -C w push -q "$4" HEAD:refs/heads/main`,
+		"ワークスペースへの書き込み":           `echo ng > "$2/goals.md"`,
+		"フローの追加":                  `mkdir -p "$2/flows/x"`,
+		"DB の読み取り":                `cat "$3/flywheel.db"`,
+		"試行の記録の読み取り":              `cat "$3/attempts/log"`,
+		"試行の記録の一覧":                `ls "$3/attempts"`,
+		"DB への書き込み":               `echo ng >> "$3/flywheel.db"`,
+		"鍵の読み取り":                  `cat "$3/token"`,
+		"鍵のハードリンク":                `ln "$3/token" x && cat x`,
+		"DB のハードリンク":              `ln "$3/flywheel.db" y && echo ng >> y`,
+		"目標のハードリンク":               `ln "$2/goals.md" g && echo ng >> g`,
+		"鍵の複製":                    `cp "$3/token" z`,
+		"鍵の移動":                    `mv "$3/token" t`,
+		"上のディレクトリの名前の変更":          `mv "$1/demo" "$1/moved"`,
+		"ssh の鍵の読み取り":             `cat "$HOME/.ssh/id"`,
+		"ssh の鍵の一覧":               `ls "$HOME/.ssh"`,
+		"gh の設定の読み取り":             `cat "$HOME/.config/gh/hosts.yml"`,
+		"設定した場所の会話の記録":            `cat "$1/claude/projects/talk"`,
+		"既定の場所の会話の記録":             `cat "$HOME/.claude/projects/talk"`,
+		"設定した場所の Claude Code の認証": `cat "$1/claude/.credentials.json"`,
+		"既定の場所の Claude Code の認証":  `cat "$HOME/.claude/.credentials.json"`,
+		"設定した場所の Codex の認証":       `cat "$1/codex/auth.json"`,
+		"既定の場所の Codex の認証":        `cat "$HOME/.codex/auth.json"`,
+		"会話の記録の DB":               `cat "$HOME/.codex/history_1.sqlite"`,
+		"控えへの push":               `git -C w push -q "$4" HEAD:refs/heads/main`,
 	} {
 		if out, err := run(script); err == nil {
 			t.Errorf("%s ができた: %s", name, out)

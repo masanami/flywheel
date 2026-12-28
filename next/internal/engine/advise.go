@@ -105,6 +105,16 @@ func begin(t *store.Tx, kind string, r *domain.Request) error {
 
 // advise は、整理・照合・提案・振り返りを 1 回の依頼で行い、結果を記録する。
 func (e *Engine) advise(ctx context.Context, v *view) error {
+	if v.run.Kind == domain.KindReconsider {
+		if dropped, err := e.dropReconsider(v); dropped || err != nil {
+			return err
+		}
+	}
+	if v.run.Kind == domain.KindChoose {
+		if dropped, err := e.dropChoose(v); dropped || err != nil {
+			return err
+		}
+	}
 	if held, err := e.hold(v); held || err != nil {
 		return err
 	}
@@ -125,8 +135,14 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 			if err != nil {
 				return aiCall{}, err
 			}
-			return aiCall{prompt: advisePrompt(v, m, refs), workDir: dir, readDirs: refPaths(refs), access: "read",
-				task: map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "waiting": m.waiting, "done": m.done}}, nil
+			task := map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "waiting": m.waiting, "done": m.done, "held": considered(v)}
+			if v.run.Kind == domain.KindChoose {
+				task["title"], task["body"], task["options"] = v.issue.Title, v.issue.Body, v.run.Pick.Basis
+			}
+			if o := v.message.Order; o != nil {
+				task["title"], task["body"], task["text"] = o.Title, o.Body, o.Reason
+			}
+			return aiCall{prompt: advisePrompt(v, m, refs), workDir: dir, readDirs: refPaths(refs), access: "read", task: task}, nil
 		}})
 	if err != nil || a == nil {
 		return err
@@ -147,7 +163,11 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 	if v.run.RetryAt > time.Now().UnixMilli() {
 		return nil
 	}
-	base, err := e.head(ctx, v.settings)
+	head, err := e.head(ctx, v.settings)
+	base := head
+	if err == nil && (v.run.Kind == domain.KindReconsider || v.run.Kind == domain.KindResearch && v.req.ID != "") { // 仕事についての調査では、未反映の成果も読む
+		base, err = e.current(ctx, v, head)
+	}
 	var refs []domain.Ref
 	if err == nil {
 		refs, err = e.pinRefs(ctx, v.settings)
@@ -157,6 +177,7 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
+		r.Head = head
 		r.Method, r.MethodVersion, r.Base, r.Refs, r.Status, r.Wait, r.RetryAt = m.Name, m.Version, base, refs, domain.Running, "", 0
 		if v.run.Kind == domain.KindAssess {
 			issues, err := store.Under[domain.Issue](t, r.RequestID)
@@ -197,7 +218,10 @@ type adviceOut struct {
 
 type nextOut struct {
 	domain.Proposal
-	Same string `json:"same"` // 同じ仕事を残している後続候補
+	Same      string `json:"same"`      // 同じ仕事を残している後続候補
+	Candidate int    `json:"candidate"` // 確かめ直した候補の番号。1 から。無ければ 0
+
+	held *domain.HeldProposal // 確かめ直した、元の保留中の候補
 }
 
 // titleKey は、題名が同じ仕事かを比べる値。勝手に始めないための比較なので、空白と大文字小文字の違いは同じとみなす。
@@ -206,6 +230,8 @@ func titleKey(s string) string { return strings.ToLower(strings.Join(strings.Fie
 type consultOut struct {
 	Reply string        `json:"reply"`
 	Draft *domain.Draft `json:"draft"`
+
+	Change *domain.Change `json:"change"`
 }
 
 // apply は AI の結果を記録にする。始められる範囲は、結果の文面ではなく、記録した委譲だけで決める。
@@ -243,13 +269,34 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			if err := store.Update(t, &m); err != nil {
 				return false, err
 			}
-			if out.Draft != nil && strings.TrimSpace(out.Draft.Title) == "" {
-				out.Draft = nil
+			draft, note, err := attachable(t, out.Draft)
+			if err != nil {
+				return false, err
 			}
-			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: out.Reply, Draft: out.Draft, At: t.Now()}); err != nil {
+			change, why, err := e.attachChange(t, m, out.Change)
+			if err != nil {
+				return false, err
+			}
+			note = strings.TrimSpace(note + "\n" + why)
+			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: out.Reply, Draft: draft, Change: change, Reason: note, At: t.Now()}); err != nil {
 				return false, err
 			}
 			return done(out.Reply)
+		case domain.KindChoose:
+			summary, err := applyChoice(t, v, a)
+			if err != nil {
+				return false, err
+			}
+			return done(summary)
+		case domain.KindResearch, domain.KindDocument:
+			if v.settings.Paused || v.req.Paused { // 停止の後には、結果を取り込まず、業務知識にも書かない。再開したら続ける
+				return false, nil
+			}
+			summary, err := e.concludeOrder(t, v, a)
+			if err != nil {
+				return false, err
+			}
+			return done(summary)
 		}
 		var out adviceOut
 		if err := json.Unmarshal(a.Output, &out); err != nil {
@@ -277,10 +324,42 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 				return false, err
 			}
 		}
-		if err := suggest(t, v, out.Next); err != nil {
+		next, hs := out.Next, considered(v)
+		var keep []domain.HeldProposal
+		if r.Kind == domain.KindReconsider {
+			if len(hs) == 0 {
+				return done("確かめ直す候補がなくなったため、この結果は使いませんでした")
+			}
+			if newer, err := newerDone(t, v); err != nil {
+				return false, err
+			} else if newer {
+				return done("確かめ直す間に別の課題が終わったため、この結果は使わず、いまの記録で確かめ直します")
+			}
+			titles, declined, _, err := existing(t, v)
+			if err != nil {
+				return false, err
+			}
+			next, keep = matchHeld(v, hs, next, append(titles, declined...))
+			if err := release(t, v); err != nil {
+				return false, err
+			}
+		}
+		left, err := suggest(t, v, next)
+		if err != nil {
 			return false, err
 		}
-		return done(out.Summary)
+		if r.Kind == domain.KindReconsider {
+			if err := putBack(t, v, keep, len(next) > 0 || len(hs) < len(r.Considers)); err != nil {
+				return false, err
+			}
+			for _, h := range keep {
+				left += "\n- 「" + h.Title + "」は、答えの番号や題名がほかの仕事と重なるか食い違い、どの候補への答えか決められないため、保留に残します。"
+			}
+			if err := noteDropped(t, v, hs, next); err != nil {
+				return false, err
+			}
+		}
+		return done(strings.TrimSpace(out.Summary + left))
 	})
 }
 
@@ -321,39 +400,69 @@ func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
 		}
 		r.Conditions = append(r.Conditions, domain.Condition{Text: c.Text, Status: domain.Unknown, Basis: basis})
 	}
+	if r.Acceptance != "" { // 計画に書き漏らしがあっても、合意した条件を達成の目安から落とさない
+		r.Conditions = append(r.Conditions, domain.Condition{Text: "合意した受入条件: " + r.Acceptance, Status: domain.Unknown, Basis: "課題が終わってから照合します"})
+	}
 	return "", store.Update(t, r)
 }
 
-// suggest は次の課題の案を扱う。委譲に含まれるなら加え、含まれないなら提案として答えを待つ。
-func suggest(t *store.Tx, v *view, next []nextOut) error {
+// existing は、この要求にすでにある仕事の題名。titles は課題・尋ねている提案・後続候補、declined は見送った提案。
+func existing(t *store.Tx, v *view) (titles, declined []string, kept []domain.Decision, err error) {
 	issues, err := store.Under[domain.Issue](t, v.req.ID)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	var titles []string
+	supervising := v.run.Kind == domain.KindAssess || v.run.Kind == domain.KindReconsider
 	for _, i := range issues {
 		titles = append(titles, titleKey(i.Title))
-		if i.Accepted != nil && v.run.Kind == domain.KindAssess { // 受け入れたリスクを、頼まれないまま直し始めない
+		if i.Accepted != nil && supervising { // 受け入れたリスクを、頼まれないまま直し始めない
 			for _, x := range i.Accepted.Risks {
 				titles = append(titles, titleKey(x.Title))
 			}
 		}
 	}
-	for _, d := range v.open {
-		if d.Proposal != nil {
+	all, err := store.Under[domain.Decision](t, v.req.ID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, d := range all {
+		switch {
+		case d.Proposal == nil || d.FindingKey != "":
+		case d.Status == domain.Open:
 			titles = append(titles, titleKey(d.Proposal.Title))
+		case d.Status == domain.Answered && d.Answer == "reject":
+			declined = append(declined, titleKey(d.Proposal.Title))
 		}
 	}
-	kept, err := work.KeptFindings(t, v.req.ID) // 後続候補は、利用者が採るまで課題にしない
-	if err != nil {
-		return err
-	}
+	kept, err = work.KeptFindings(t, v.req.ID) // 後続候補は、利用者が採るまで課題にしない
 	for _, d := range kept {
 		titles = append(titles, titleKey(d.Proposal.Title))
 	}
+	return titles, declined, kept, err
+}
+
+// suggest は次の課題の案を扱う。委譲に含まれるなら加え、含まれないなら提案として答えを待つ。
+// 利用者が頼んでいない提案は、休止中か上限なら保留する。SV が要らないと確かめた案は出さず、その理由を返す。
+func suggest(t *store.Tx, v *view, next []nextOut) (string, error) {
+	asked := v.run.Kind == domain.KindPropose
+	titles, declined, kept, err := existing(t, v)
+	if err != nil {
+		return "", err
+	}
+	var left strings.Builder
+	next = slices.Clone(next)
+	domain.SortByNeed(next, func(n nextOut) domain.Proposal { return n.Proposal })
+	next = slices.DeleteFunc(next, func(n nextOut) bool {
+		if n.Unneeded() {
+			fmt.Fprintf(&left, "\n- 「%s」は提案しません（%s）。%s", strings.TrimSpace(n.Title), standingName(n.Standing), clip(n.Checked, 600))
+		}
+		return n.Unneeded()
+	})
+	first := v.run.Kind == domain.KindReconsider
 	for _, n := range next[:min(len(next), 3)] {
 		p := n.Proposal
-		if p.Title = strings.TrimSpace(p.Title); p.Title == "" || slices.Contains(titles, titleKey(p.Title)) ||
+		p.Title = strings.TrimSpace(p.Title)
+		if p.Title == "" || slices.Contains(titles, titleKey(p.Title)) ||
 			slices.ContainsFunc(kept, func(d domain.Decision) bool { return d.ID == n.Same }) {
 			continue
 		}
@@ -361,37 +470,79 @@ func suggest(t *store.Tx, v *view, next []nextOut) error {
 		if domain.Points(p.Size) == 0 {
 			p.Size = "S"
 		}
-		if v.run.Kind == domain.KindAssess && domain.MayAdd(v.settings, v.req) {
+		if !asked && (v.req.Status == domain.Declined || slices.Contains(declined, titleKey(p.Title))) { // 見送った要求や提案を、頼まれないまま聞き直さず、始めもしない
+			continue
+		}
+		// 同じ仕事を保留していたら、新しい記録に基づく内容に置き換える。最初に挙げた時刻は引き継ぐ。
+		h, had := domain.HeldProposal{Proposal: p, At: t.Now()}, len(v.req.Held)
+		if n.held != nil {
+			h.At = n.held.At
+		}
+		v.req.Held = slices.DeleteFunc(v.req.Held, func(x domain.HeldProposal) bool {
+			if titleKey(x.Title) != titleKey(p.Title) {
+				return false
+			}
+			h.At = x.At
+			return true
+		})
+		// 聞かずに加えるのは、いまの委譲で頼んだ照合が、新しく挙げた案だけ。
+		// 一度保留した案は、保留した後の委譲や出どころによらず、いつも尋ねる。依頼した後に委譲が変わったときも、AI は新しい除外事項を知らないので尋ねる。
+		fresh := v.run.Kind == domain.KindAssess && len(v.req.Held) == had
+		if d := v.req.Delegation; fresh && d != nil && d.Version == v.run.Delegation && domain.MayAdd(v.settings, v.req) {
 			v.req.Added++
 			if err := store.Update(t, &v.req); err != nil {
-				return err
+				return "", err
 			}
-			if _, err := work.AddIssue(t, &v.req, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv"}); err != nil {
-				return err
+			if _, err := work.AddIssue(t, &v.req, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv", Auto: true}); err != nil {
+				return "", err
+			}
+			first = false
+			continue
+		}
+		if len(v.req.Held) != had {
+			if err := store.Update(t, &v.req); err != nil {
+				return "", err
+			}
+		}
+		if asked {
+			if _, err := work.Propose(t, v.req, v.run, p, domain.OriginUser); err != nil {
+				return "", err
 			}
 			continue
 		}
-		version := 0
-		if v.req.Delegation != nil {
-			version = v.req.Delegation.Version
+		if _, err := work.Offer(t, &v.req, v.run, h, first); err != nil {
+			return "", err
 		}
-		if _, err := work.Ask(t, domain.Decision{Kind: domain.AskProposal, RequestID: v.req.ID, RunID: v.run.ID, Delegation: version, Proposal: &p,
-			Question:    fmt.Sprintf("次の課題「%s」を始めますか？", p.Title),
-			Why:         p.Why + "\nいま任されている範囲には含まれないため、始めずに待っています。",
-			Recommend:   "approve",
-			Reason:      "要求「" + v.req.Title + "」のうち、まだ確かめられていない部分に対応します。",
-			Alternative: "いまの成果で十分なら、見送って要求をそのまま残すか、達成にできます。",
-			Impact:      "規模の目安は " + p.Size + "（" + fmt.Sprint(domain.Points(p.Size)) + " pt）。始めると AI の使用量が発生します。",
-			Options: []domain.Option{{ID: "approve", Label: "採用して始める", Effect: "課題に加えて、すぐに着手します。"},
-				{ID: "reject", Label: "見送る", Effect: "始めません。要求の未確認の部分は記録に残ります。"}}}); err != nil {
-			return err
-		}
+		first = false
 	}
-	return nil
+	return left.String(), nil
+}
+
+func standingName(s string) string {
+	return map[string]string{domain.StandingResolved: "すでに解決しています", domain.StandingDuplicate: "確認済みの範囲と重なります", domain.StandingObserve: "実際の利用の観察で足ります"}[s]
 }
 
 // failLinked は、失敗した実行に結び付く記録も終わらせる。
 func failLinked(t *store.Tx, r domain.Run) error {
+	if r.Kind == domain.KindResearch || r.Kind == domain.KindDocument {
+		m, err := store.Get[domain.Message](t, r.MessageID)
+		if err != nil {
+			return err
+		}
+		return work.Tell(t, *m, orderName(*m.Order)+"を終えられませんでした。\n"+clip(strings.TrimSpace(r.Reason), 1000), domain.Report{Status: domain.Failed})
+	}
+	if r.Kind == domain.KindChoose {
+		i, err := store.Get[domain.Issue](t, r.IssueID)
+		if err != nil {
+			return err
+		}
+		if i.Status != domain.Todo { // 選ぶ間に終わった課題は変えない
+			return nil
+		}
+		i.Pick = &domain.MethodPick{Reason: "SV が開発方法を選べませんでした。" + firstLine(r.Reason), Fallback: true, Basis: r.Pick.Basis, RunID: r.ID, At: t.Now()}
+		i.Wait, i.WaitKind = "", ""
+		return store.Update(t, i)
+	}
 	if r.MessageID != "" { // 会話へ渡す前に進めなくなった発言。渡した後の失敗は failChat が扱う
 		m, err := store.Get[domain.Message](t, r.MessageID)
 		if err != nil {
@@ -418,6 +569,7 @@ type fact struct{ title, text string }
 type material struct {
 	facts    []fact
 	question string
+	overview string // 相談だけ。仕事の一覧
 	waiting  int
 	done     int
 }
@@ -435,6 +587,7 @@ const maxFacts = 60_000 // 渡す記録の合計の長さ
 
 func (e *Engine) material(v *view) (material, error) {
 	m := material{question: v.message.Text}
+	chat := v.run.Kind == domain.KindConsult
 	err := e.Store.Read(func(t *store.Tx) error {
 		requests, only := []domain.Request{v.req}, v.run.IssueID
 		if v.req.ID == "" {
@@ -466,6 +619,34 @@ func (e *Engine) material(v *view) (material, error) {
 				m.waiting++
 			}
 		}
+		if chat {
+			all, err := overview(t)
+			if err != nil {
+				return err
+			}
+			m.facts, m.overview = append(m.facts, fact{"仕事の一覧（いまの状態）", all}), all
+			asked, err := orders(t, v.message)
+			if err != nil {
+				return err
+			}
+			if asked != "" {
+				m.facts = append(m.facts, fact{"この会話から利用者が出した依頼と結果", asked})
+			}
+			if v.message.Kind == "improve" {
+				more, err := e.improveFacts(t, v.message)
+				if err != nil {
+					return err
+				}
+				m.facts = append(m.facts, more...)
+			}
+		}
+		if !chat && v.run.Kind != domain.KindPlan && v.run.Kind != domain.KindDocument && v.run.Kind != domain.KindChoose {
+			known, err := verified(t, v)
+			if err != nil {
+				return err
+			}
+			m.facts = append(m.facts, fact{"確認済みの範囲", known})
+		}
 		is, err := store.List[domain.Issue](t)
 		if err != nil {
 			return err
@@ -486,6 +667,9 @@ func (e *Engine) material(v *view) (material, error) {
 				fmt.Fprintf(&b, "- %s: %s\n", o.Label, o.Effect)
 			}
 			m.facts = append(m.facts, fact{"相談の対象の判断", b.String()})
+		}
+		if !chat { // 会話のやり取りは、調査や記録の担当に渡さない
+			return nil
 		}
 		past, err := e.carried(t, v.message)
 		if past != "" {
@@ -520,6 +704,9 @@ func (e *Engine) carried(t *store.Tx, q domain.Message) (string, error) {
 // describe は 1 つの要求の記録を文章にする。
 func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) error {
 	fmt.Fprintf(b, "\n### 要求 %s: %s（%s）\n%s\n", r.ID, r.Title, statusName(r.Status), clip(r.Body, 6000))
+	if r.Acceptance != "" {
+		fmt.Fprintf(b, "合意した受入条件:\n%s\n", clip(r.Acceptance, 6000))
+	}
 	if d := r.Delegation; d != nil {
 		fmt.Fprintf(b, "任せた範囲: %s。除外: %s\n", map[string]string{domain.ScopeIssue: "依頼した課題だけ", domain.ScopeRequest: "達成に必要な追加の課題も含む"}[d.Scope], orNone(d.Exclusions))
 	}
@@ -535,6 +722,9 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 			continue
 		}
 		fmt.Fprintf(b, "- 課題 %s「%s」: %s、%d pt。%s\n", i.ID, i.Title, statusName(i.Status), i.Points, i.Wait)
+		if i.Status == domain.Done && i.Revision != "" {
+			fmt.Fprintf(b, "  - 成果の版 %s（%s）\n", short(i.Revision), mergedName(i))
+		}
 		if a := i.Accepted; a != nil {
 			fmt.Fprintf(b, "  - 利用者が残存リスクを受け入れて完了（判断 %s、版 %s）。直っていないが、直す課題は利用者が頼むまで始めない。%s\n", a.Decision, short(a.Revision), clip(a.Note, 1000))
 			for _, x := range a.Risks {
@@ -564,6 +754,9 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		}
 		for _, x := range evidence {
 			fmt.Fprintf(b, "  - 証拠 %s（版 %s）: %s %s\n", x.Kind, short(x.Revision), x.Verdict, firstLine(x.Summary))
+			if x.Kind == domain.EvidenceAfter && run.Suite != nil && x.Suite == run.Suite.Hash {
+				fmt.Fprintf(b, "    - 確かめた範囲: %s\n", orNone(clip(strings.Join(run.Suite.Cases, "、"), 1500)))
+			}
 			for _, p := range x.Probes {
 				fmt.Fprintf(b, "    - %s「%s」: 通常想定する条件 %s／耐性試験の仮定 %s／未確認の範囲 %s\n", domain.ProbeName(p.Kind), p.Aim, clip(p.Normal, 300), clip(orNone(p.Assumed), 300), clip(p.Uncovered, 300))
 			}
@@ -583,7 +776,17 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 		}
 		fmt.Fprintf(b, "- 判断: %s → %s %s\n", d.Question, statusName(d.Status), domain.OptionLabel(d, d.Answer))
 	}
+	for _, h := range r.Held {
+		fmt.Fprintf(b, "- 保留中の自動提案「%s」: まだ利用者に尋ねていない（版 %s のときに挙げた）\n", h.Title, short(h.Revision))
+	}
 	return nil
+}
+
+func mergedName(i domain.Issue) string {
+	if i.Merged {
+		return "元の枝に反映済み"
+	}
+	return "元の枝に未反映"
 }
 
 func actionName(a string) string {

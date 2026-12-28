@@ -30,6 +30,15 @@ export function measured(u: UsageT, what: "tokens" | "cost"): { text: string; no
   return { text: v !== null && missing ? `${text}＋` : text, note: exact + (missing ? `${u.calls} 回中 ${missing} 回は未計測` : `${u.calls} 回の合計`) };
 }
 
+const windowNames: Record<string, string> = { five_hour: "5 時間の枠", seven_day: "7 日の枠", seven_day_opus: "7 日の枠（Opus）", seven_day_sonnet: "7 日の枠（Sonnet）" };
+export function windowName(name: string, minutes?: number): string {
+  if (windowNames[name]) return windowNames[name];
+  if (!minutes) return name;
+  return minutes % 1440 === 0 ? `${minutes / 1440} 日の枠` : minutes % 60 === 0 ? `${minutes / 60} 時間の枠` : `${minutes} 分の枠`;
+}
+// 契約枠の利用率。知らされていない値を 0% と示さない。
+export const used = (v: number | null) => (v === null ? "利用率は未取得" : v > 0 && v < 1 ? "1%未満" : `${Math.round(v)}%`);
+
 export const rate = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : "—");
 export const short = (v: string) => v.slice(0, 8);
 
@@ -92,8 +101,15 @@ const labels: Record<string, string> = {
   plan: "課題への整理",
   assess: "要求との照合",
   propose: "次の課題の提案",
+  reconsider: "提案の確かめ直し",
   retrospect: "振り返り",
+  choose: "開発方法の選択",
+  grade: "共通の評価",
+  trial: "ベンチマークの試行",
   consult: "相談",
+  research: "調査",
+  document: "業務知識への記録",
+  ordered: "依頼",
   release: "出荷候補の検査",
   S: "小",
 };
@@ -137,9 +153,26 @@ const events: Record<string, string> = {
   "decision.asked": "判断を求めています",
   "decision.answered": "回答しました",
   "consult.asked": "相談しました",
+  "research.asked": "調査を依頼しました",
+  "research.done": "調査が終わりました",
+  "document.asked": "業務知識への記録を依頼しました",
+  "document.done": "業務知識に残しました",
+  "proposal.held": "提案を保留しました",
+  "proposal.dropped": "確かめ直して、提案をやめました",
+  "proposals.paused": "自動提案を休止しました",
+  "proposals.resumed": "自動提案を再開しました",
+  "proposals.limit_changed": "自動提案の上限を変えました",
   "candidate.created": "出荷候補を作りました",
   "candidate.passed": "出荷候補が合格しました",
   "candidate.failed": "出荷候補が不合格でした",
   "method.changed": "開発方法を変えました",
+  "choose.started": "開発方法を選んでいます",
+  "bench.created": "ベンチマークを作りました",
+  "bench.started": "ベンチマークを始めました",
+  "bench.exposed": "読み取りを制限できないまま進めることを受け入れました",
+  "bench.stopped": "ベンチマークを止めました",
+  "bench.done": "ベンチマークが終わりました",
+  "change.adopted": "変更案を採用しました",
+  "change.declined": "変更案を見送りました",
 };
 export const eventLabel = (k: string) => events[k] || "";

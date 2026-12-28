@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,12 +42,19 @@ func (Codex) Spec(req Request) (attempt.Spec, error) {
 	if !req.Config.Sandbox {
 		sandbox = "danger-full-access"
 	}
-	argv := []string{exe, "exec", "--json", "-o", filepath.Join(req.Dir, lastFile),
-		"-C", req.WorkDir, "-s", sandbox, "--skip-git-repo-check", "--ignore-user-config",
+	limits, fenced := []string{"-s", sandbox}, len(req.Hidden) > 0 && !req.Exposed
+	if fenced {
+		if !req.Config.Sandbox {
+			return attempt.Spec{}, errors.New("サンドボックスが無効なため、読ませない場所を塞げません")
+		}
+		limits = append(codexProfile(req.Access, withRealPaths(req.WriteDirs), hiddenPaths(req)), "-c", "default_permissions="+tomlString(codexProfileName))
+	}
+	argv := slices.Concat([]string{exe, "exec", "--json", "-o", filepath.Join(req.Dir, lastFile), "-C", req.WorkDir}, limits, []string{
+		"--skip-git-repo-check", "--ignore-user-config",
 		"-c", `approval_policy="never"`, "-c", `web_search="disabled"`,
 		// 作業先より上のディレクトリの AGENTS.md（ワークスペースの運用の指示）を読み込ませない。
 		"-c", "project_root_markers=[]",
-		"-c", "features.apps=false"}
+		"-c", "features.apps=false"})
 	if req.Access == "none" {
 		argv = append(argv, "-c", "features.shell_tool=false")
 	}
@@ -67,7 +75,7 @@ func (Codex) Spec(req Request) (attempt.Spec, error) {
 	if req.Effort != "" {
 		argv = append(argv, "-c", "model_reasoning_effort="+strconv.Quote(req.Effort))
 	}
-	if req.Access == "write" {
+	if req.Access == "write" && !fenced {
 		// 参照の場所はもともと読めるので渡さない（--add-dir は書き込みを許す）。
 		for _, d := range req.WriteDirs {
 			argv = append(argv, "--add-dir", d)
@@ -331,7 +339,7 @@ func (Codex) Limits(cfg Config) (enforced, notEnforced []string) {
 	enforced = []string{"出力の形（JSON Schema）", "確認の求めはすべて拒否", "上位のディレクトリの AGENTS.md を読み込ませない", "利用者の config.toml を使わない（会話を除く）",
 		"会話では、利用者の config.toml にある MCP サーバ・フック・プラグイン・通知を止める"}
 	notEnforced = []string{
-		"読み取りの制限（この PC のファイルは、管理用のトークンも含めて読める）",
+		"読み取りの制限（この PC のファイルは、管理用のトークンも含めて読める。ベンチマークの試行だけは、権限プロファイルが効くことを確かめてから、見せない場所を塞ぐ）",
 		"実際に使われたモデルの確認（出力に載らないので、指定した名前を記録する）",
 		"費用の取得（出力に載らないので、不明として扱う）",
 		"利用者の共通の AGENTS.md（~/.codex/AGENTS.md）は読み込まれる",

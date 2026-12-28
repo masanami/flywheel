@@ -1,0 +1,29 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {
+   "type": "string",
+   "description": "Markdown。問いへの答え"
+  },
+  "basis": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "答えの根拠。ファイルと行、記録の ID、確かめた版を添える"
+  },
+  "unconfirmed": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "調べても分からなかったこと、確かめていない前提"
+  }
+ },
+ "required": [
+  "summary",
+  "basis",
+  "unconfirmed"
+ ]
+}

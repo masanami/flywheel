@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Icon } from "./art.tsx";
 import { Chat } from "./chat.tsx";
-import { type Drafts, enter, type Form, type Keys, type Picks, pick, start } from "./conversation.ts";
+import { address, type Drafts, type Editing, enter, follow, type Form, type Keys, keyFor, type Picks, pick, sent, start, type Ways } from "./conversation.ts";
 import { Inbox, openDecisions } from "./decisions.tsx";
 import { Compose } from "./forms.tsx";
 import { HomePage } from "./home.tsx";
 import { ImprovePage } from "./improve.tsx";
-import { type Ctx, Denied, type Draft, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
+import { type Ctx, Denied, type Result, type Send, type Setup, type State, type Target, call, takeKey } from "./model.ts";
+import { claims, notice } from "./notify.ts";
 import { Link } from "./run.tsx";
 import { SettingsForm } from "./settings.tsx";
 import { RequestPage, WorkPage } from "./work.tsx";
@@ -36,6 +37,13 @@ function Root() {
   );
 }
 
+// 通知から判断を開く。同じ判断をすでに指していても、そのカードまで進める。
+function goto(id: string) {
+  const to = `#inbox/${id}`;
+  if (location.hash === to) document.getElementById(`decision-${id}`)?.scrollIntoView();
+  else location.hash = to;
+}
+
 function App({ link, relink }: { link: string; relink: (key: string) => void }) {
   const [s, setState] = useState<State>();
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -45,20 +53,22 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const [busy, setBusy] = useState(false);
   const [hash, route] = useState(location.hash);
   const [modal, show] = useState("");
-  const [draft, setDraft] = useState<Draft>();
+  const [editing, setEditing] = useState<Editing>();
   const [target, setTarget] = useState<Target | null>(null);
   const [opened, reopen] = useState(0);
   const [drafts, edit] = useState<Drafts>(new Map());
   const [picks, choose] = useState<Picks>(new Map());
+  const [ways, turn] = useState<Ways>(new Map());
   const kept = useRef({ keys: new Map() as Keys, forms: new Map<string, Form>(), flight: { at: "" } });
   const tag = useRef("");
   const lock = useRef(false);
+  const latest = useRef<State>(undefined);
 
   const refresh = useCallback(async () => {
     try {
       const r = await call<State>(link, "/api/state", undefined, tag.current);
       tag.current = r.tag;
-      if (r.value) setState(r.value);
+      if (r.value) setState((latest.current = r.value));
       setOffline(false);
       setDenied(false);
     } catch (e) {
@@ -76,8 +86,15 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   useEffect(() => {
     let timer = 0;
     let on = true;
+    let read = 0;
+    const announce = claims();
     const poll = async () => {
-      if (!document.hidden) await refresh();
+      // 見えていないタブは、判断待ちを通知するときだけ、間を空けて読む。
+      if (!document.hidden || (notice() === "on" && Date.now() - read >= 10_000)) {
+        read = Date.now();
+        await refresh();
+      }
+      if (on && latest.current) await announce(latest.current, async (body) => (await call<Result>(link, "/api/action", body)).value, goto);
       if (on) timer = window.setTimeout(poll, 1500);
     };
     poll();
@@ -87,6 +104,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
       if (key !== link) return relink(key);
       route(location.hash);
       setFail("");
+      if (location.hash.startsWith("#stats")) loadSetup(); // ベンチマークで選ぶ版を、いまの設定に合わせる
       window.scrollTo(0, 0);
     };
     const onShow = () => !document.hidden && refresh();
@@ -109,7 +127,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
       // 応答が届かずに送り直しても、同じ操作は 1 度だけ効く。
       const r = await call<Result>(link, "/api/action", { key: crypto.randomUUID(), ...body });
       await refresh();
-      if (body.action === "method") await loadSetup();
+      if (body.action === "method" || body.action === "change-adopt") await loadSetup();
       return r.value || undefined;
     } catch (e) {
       setFail((e as Error).message || "Flywheel に接続できません");
@@ -142,9 +160,33 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
   const methods = setup?.methods || [];
   const paused = s.settings.paused;
   const asked = s.conversations.filter((c) => c.ask).length;
-  const compose = (d?: Draft) => {
-    setDraft(d);
+  const compose = (e?: Editing) => {
+    setEditing(e);
     show("compose");
+  };
+  // 「仕事を依頼」の画面から送る。応答が届かずに送り直しても、画面を開き直しても、同じ内容なら 1 度だけ登録される。
+  // 会話から開いたときは、その会話に依頼を残して、会話を続ける。
+  const register = async (body: Record<string, unknown>, e?: Editing) => {
+    const { keys, flight } = kept.current;
+    const slot = `compose:${e?.from || e?.at || ""}`;
+    const what = e && body.action === "order" ? { ...body, ...(e.from ? { draft: e.from } : address(e.at, e.on)) } : body;
+    const chat = what !== body && e ? e : undefined;
+    if (chat && flight.at) return;
+    if (chat) flight.at = chat.at;
+    const r = await send({ key: keyFor(keys, slot, JSON.stringify(what)), ...what });
+    if (chat) flight.at = "";
+    if (!r) return;
+    keys.delete(slot);
+    const to = r.conversationId;
+    if (chat && to) {
+      choose((p) => follow(p, chat.at, to));
+      const text = chat.text;
+      if (text !== undefined) {
+        edit((d) => sent(d, chat.at, text, to));
+        turn((w) => new Map([...w].filter(([k]) => k !== chat.at)));
+      }
+    }
+    return r;
   };
   return (
     <>
@@ -211,8 +253,8 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
           )}
         </main>
       </div>
-      {target && <Chat key={`${target.kind}${target.id}/${opened}`} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} draft={compose} memo={{ drafts, edit, picks, choose, ...kept.current }} />}
-      {modal === "compose" && <Compose s={s} send={send} busy={busy} close={() => show("")} draft={draft} methods={methods} />}
+      {target && <Chat key={`${target.kind}${target.id}/${opened}`} s={s} send={send} busy={busy} target={target} close={() => setTarget(null)} compose={compose} memo={{ drafts, edit, picks, choose, ways, turn, ...kept.current }} />}
+      {modal === "compose" && <Compose s={s} register={register} busy={busy} close={() => show("")} editing={editing} methods={methods} />}
       {modal === "settings" && <SettingsForm s={s} send={send} busy={busy} close={() => show("")} setup={setup} />}
       {fail && (
         // 開いているダイアログより手前に出すため、popover として最前面に置く。

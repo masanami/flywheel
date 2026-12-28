@@ -224,14 +224,15 @@ func (e *Engine) judgeJob(v *view, review domain.Evidence) job {
 			round = max(round, x.Round)
 		}
 	}
-	dir := e.path("work", r.ID, fmt.Sprintf("judge-%d", round))
+	dir := e.work(r.ID, fmt.Sprintf("judge-%d", round))
 	return job{role: domain.RoleJudge, round: round, revision: r.Revision, about: review.ID, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			return e.Git.Checkout(ctx, mirror, r.Revision, dir, "", true)
 		},
 		ai: func(*domain.Attempt) (aiCall, error) {
 			var kept []domain.Decision
-			if err := e.Store.Read(func(t *store.Tx) (err error) {
+			if v.trial() { // 固定した題材のほかに、後続候補は無い
+			} else if err := e.Store.Read(func(t *store.Tx) (err error) {
 				kept, err = work.KeptFindings(t, v.req.ID)
 				return err
 			}); err != nil {
@@ -288,6 +289,13 @@ func svView(c domain.Call) string {
 
 // askFinding は、SV だけでは決められない指摘を 1 件ずつ利用者に確かめる。
 func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c domain.Call) error {
+	if v.trial() {
+		return e.halt(v, domain.HaltFinding, "指摘「"+f.Title+"」への対応を、SV だけでは決められません", c.Why+"\n"+report(f))
+	}
+	reason := "SV が判断できないか、検証で確かめられなかった点が残っています。どれを選ぶかの推奨はありません。"
+	if c.Rule != domain.JudgeBySV {
+		reason = "どれを選ぶかの推奨はありません。" + domain.Held(c.Rule) + "に関わる問題と、直ったかなどを確かめられない問題は、Flywheel の規則により、SV の見解だけでは先送りせず、利用者が決めます。"
+	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		if v.ask() != nil || v.run.Delegation != v.req.Delegation.Version || v.run.Revision != j.Revision {
 			return false, nil
@@ -298,7 +306,7 @@ func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c doma
 			Question:    fmt.Sprintf("%s「%s」を、今回直しますか？", map[bool]string{true: "レビューの指摘", false: "追加検証の指摘"}[f.Probe == ""], f.Title),
 			Why:         "課題を完了にする前に決める必要があります。\n\nFlywheel の規則: " + c.Why + "。\nSV の見解: " + clip(svView(c), 2000) + "\n\n報告された事実:\n" + clip(report(f), 6000),
 			Recommend:   "", // 規則で止めたことを、SV の勧めに見せない
-			Reason:      "どれを選ぶかの推奨はありません。" + domain.Held(c.Rule) + "に関わる問題と、直ったかなどを確かめられない問題は、Flywheel の規則により、SV の見解だけでは先送りせず、利用者が決めます。",
+			Reason:      reason,
 			Alternative: "条件が起きうるか、影響が大きいか分からないなら、今回直す方が向いています。条件が実際には起きない、または影響を受け入れられると分かっているなら、後で直す方が早く完了します。",
 			Impact:      cmp.Or(c.Remaining, f.Impact),
 			Options: []domain.Option{{ID: "approve", Label: "今回直す", Effect: "指摘と根拠を開発担当に返します。直した版は、あらためて検証します。"},

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./art.tsx";
+import { BenchSection } from "./bench.tsx";
 import { count, measured, rate, span } from "./format.ts";
 import type { Agent, Ctx, Method, MethodStats, Setup } from "./model.ts";
 import { Dialog } from "./parts.tsx";
@@ -99,7 +100,10 @@ export function ImprovePage({ s, send, busy, consult, setup }: Ctx & { setup: Se
   return (
     <>
       <div className="spread">
-        <p className="sub">開発方法の版ごとの実績です。依頼の難しさが違うと、数字だけでは比べられません。</p>
+        <div>
+          <h2>実際の仕事の実績</h2>
+          <p className="sub">開発方法の版ごとの実績です。依頼の難しさが違うと、数字だけでは比べられません。</p>
+        </div>
         <button type="button" onClick={() => consult({ kind: "improve", id: "" })}>
           <Icon name="chat" size={16} />
           改善を相談
@@ -116,6 +120,7 @@ export function ImprovePage({ s, send, busy, consult, setup }: Ctx & { setup: Se
               <p>最初の課題に着手すると、時間・使用量・差し戻しがここに集まります。</p>
             </div>
           )}
+          <BenchSection s={s} send={send} busy={busy} setup={setup} />
           <h2>振り返り</h2>
           {!learned.length && <p className="box sub">完了した仕事の画面から、判断と結果をまとめた振り返りを作れます。</p>}
           {learned.map((r) => (

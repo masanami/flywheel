@@ -24,7 +24,7 @@ import (
 
 func (e *Engine) acceptJob(v *view) job {
 	r := v.run
-	dir := e.path("work", r.ID, fmt.Sprintf("accept-%d", r.SuiteRound))
+	dir := e.work(r.ID, fmt.Sprintf("accept-%d", r.SuiteRound))
 	repo, tests := filepath.Join(dir, "repo"), filepath.Join(dir, "tests")
 	return job{role: domain.RoleAccept, round: r.SuiteRound, revision: r.Base, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
@@ -101,7 +101,7 @@ func (e *Engine) takeSuite(v *view, a domain.Attempt) error {
 			return true, askStuck(t, v, domain.RoleAccept, "受入テストの担当が、このままでは確かめ方を作れないと報告しました", why, nil)
 		})
 	}
-	from := e.path("work", v.run.ID, fmt.Sprintf("accept-%d", a.Round), "tests")
+	from := e.work(v.run.ID, fmt.Sprintf("accept-%d", a.Round), "tests")
 	hash, files, err := hashTree(from, strings.Join(out.Command, "\x00"))
 	if err != nil {
 		return err
@@ -196,7 +196,7 @@ func (e *Engine) checkJob(v *view, role string) job {
 		},
 		commands: func(s domain.Settings, a *domain.Attempt) (attempt.Spec, error) {
 			c := e.checkCommand(s.CheckNetwork, r.ID, a.ID, 0, r.Suite.Hash, r.Suite.Command, r.Refs, "受入テスト")
-			return attempt.Spec{Commands: []attempt.Command{c}, Env: e.checkEnv(), TimeoutS: 20 * 60}, nil
+			return attempt.Spec{Commands: []attempt.Command{c}, Env: e.checkEnv(r.ID), TimeoutS: 20 * 60}, nil
 		}}
 }
 
@@ -211,7 +211,7 @@ func count(evidence []domain.Evidence, kind string) int {
 }
 
 func (e *Engine) checkDir(runID, attemptID string, n int) string {
-	return e.path("work", runID, fmt.Sprintf("check-%s-%d", attemptID, n))
+	return e.work(runID, fmt.Sprintf("check-%s-%d", attemptID, n))
 }
 
 // checkout は、検査ごとに使い捨ての写しを作り、overlay を重ねる。
@@ -287,8 +287,8 @@ func layOverlay(from, to string) error {
 	})
 }
 
-func (e *Engine) checkEnv() []string {
-	return isolate.Env(map[string]string{"PYTHONDONTWRITEBYTECODE": "1"}, e.path("cache", "check"), isolate.CanConfine())
+func (e *Engine) checkEnv(runID string) []string {
+	return isolate.Env(map[string]string{"PYTHONDONTWRITEBYTECODE": "1"}, e.cache(runID, "check"), isolate.CanConfine())
 }
 
 // checkCommand は、対象の写しとキャッシュだけに書ける形でコマンドを包む。
@@ -296,8 +296,17 @@ func (e *Engine) checkCommand(network bool, runID, attemptID string, n int, suit
 	dir := e.checkDir(runID, attemptID, n)
 	argv = append([]string{"/usr/bin/env", "FLYWHEEL_TARGET=" + dir, "FLYWHEEL_TESTS=" + e.suiteDir(suite), "FLYWHEEL_REFS=" + strings.Join(refPaths(e.refDirs(refs)), string(os.PathListSeparator))}, argv...)
 	return attempt.Command{Label: label, Dir: dir, Argv: isolate.Confine(argv, isolate.Limits{
-		Protected: []string{e.Dir, e.Repo.Source}, Writable: []string{dir, e.path("cache", "check")},
-		Hidden: isolate.SecretPaths(e.Dir), Network: network})}
+		Protected: []string{e.Dir, e.Repo.Source}, Writable: []string{dir, e.cache(runID, "check")},
+		Hidden: e.checkHidden(runID, suite, refs), Network: network})}
+}
+
+// checkHidden は、検査に読ませない場所。試行の検査では試行の AI が書いたコードが動くので、AI の担当と同じ場所を塞ぐ。
+func (e *Engine) checkHidden(runID, suite string, refs []domain.Ref) []string {
+	hidden := isolate.SecretPaths(e.Dir)
+	if domain.IsTrial(runID) {
+		hidden = slices.Concat(hidden, isolate.PastTalks(), e.unseen(runID, refs, []string{e.suiteDir(suite)}))
+	}
+	return hidden
 }
 
 // checkResult は検査の終わり方を証拠にする。終了コードは 0 が合格、1 が不合格、それ以外は判定不能。
@@ -349,7 +358,7 @@ func (e *Engine) reviewJob(v *view) job {
 			round = max(round, x.Round)
 		}
 	}
-	dir := e.path("work", r.ID, fmt.Sprintf("review-%d", round))
+	dir := e.work(r.ID, fmt.Sprintf("review-%d", round))
 	return job{role: domain.RoleReview, round: round, revision: r.Revision, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			return e.Git.Checkout(ctx, mirror, r.Revision, dir, "", true)

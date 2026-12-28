@@ -81,10 +81,40 @@ func TestCanStart(t *testing.T) {
 		"古い承認": {func(f *StartFacts) {
 			f.Request.Delegation.Ask, f.Request.Delegation.Version, f.Issue.Approved = true, 2, 1
 		}, true},
+		"聞かずに加えた後の除外": {func(f *StartFacts) {
+			f.Request.Delegation.Exclusions, f.Request.Plan, f.Issue.Origin, f.Issue.Auto = "x", true, "sv", true
+		}, true},
+		"承認の後の新しい除外": {func(f *StartFacts) {
+			f.Request.Delegation.Exclusions, f.Request.Delegation.Version, f.Issue.Auto, f.Issue.Approved = "x", 3, true, 2
+		}, true},
+		"印の無い頃に加えた課題": {func(f *StartFacts) { f.Request.Delegation.Exclusions, f.Issue.Origin = "x", "sv" }, true},
 	} {
 		f := base()
 		c.edit(&f)
 		if v := CanStart(f); v.OK || v.NeedsApproval != c.ask || v.Wait == "" {
+			t.Errorf("%s = %+v", name, v)
+		}
+	}
+}
+
+// 除外事項があっても、頼まれた課題、計画で分けた課題、採用された提案、いまの範囲で承認した課題は、そのまま始める。除外事項が無ければ、聞かずに加えた課題も始める。
+func TestExclusionsAskOnlyAdded(t *testing.T) {
+	for name, c := range map[string]struct {
+		words string
+		plan  bool
+		issue Issue
+	}{
+		"頼まれた課題":     {"x", false, Issue{Origin: "user"}},
+		"計画で分けた課題":   {"x", true, Issue{Origin: "sv"}},
+		"採用された提案":    {"x", false, Issue{Origin: "sv", Approved: 1}},
+		"承認した追加の課題":  {"x", true, Issue{Origin: "sv", Auto: true, Approved: 2}},
+		"除外事項の無い追加":  {"", true, Issue{Origin: "sv", Auto: true}},
+		"空白だけの除外事項":  {" \n", true, Issue{Origin: "sv", Auto: true}},
+		"印の無い頃の除外なし": {"", false, Issue{Origin: "sv"}},
+	} {
+		c.issue.Status = Todo
+		f := StartFacts{Settings: Settings{Mode: "auto"}, Request: Request{Status: Adopted, Plan: c.plan, Delegation: &Delegation{Version: 2, Scope: ScopeRequest, Exclusions: c.words}}, Issue: c.issue}
+		if v := CanStart(f); !v.OK {
 			t.Errorf("%s = %+v", name, v)
 		}
 	}

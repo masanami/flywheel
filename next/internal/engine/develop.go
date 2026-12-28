@@ -131,6 +131,9 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	if !domain.Judged(v.evidence, r, *review) && !domain.RiskAccepted(v.facts()) {
 		return e.judge(ctx, v, *review)
 	}
+	if v.trial() {
+		return e.grade(ctx, v)
+	}
 	return e.complete(v)
 }
 
@@ -168,6 +171,17 @@ func (e *Engine) realign(v *view) error {
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
+		if !domain.Begun(v.attempts) && domain.AskAdded(v.req, v.issue) && v.issue.Approved != v.req.Delegation.Version {
+			// 枠を待つ間などで、まだ何も動かしていない。未着手に戻し、着手の判断から始める。
+			i := v.issue
+			if i.StartedAt >= r.StartedAt {
+				i.StartedAt = 0
+			}
+			i.Status, i.Wait, i.WaitKind = domain.Todo, "", ""
+			r.SetWaits(nil)
+			r.Status, r.Reason, r.RetryAt, r.EndedAt = domain.Cancelled, "始める前に除外事項が変わったため、着手の判断を待ちます", 0, t.Now()
+			return true, store.Update(t, &i)
+		}
 		if r.Base != "" && r.Submitted > r.Round {
 			r.Round = r.Submitted
 		}
@@ -247,7 +261,7 @@ func (e *Engine) head(ctx context.Context, s domain.Settings) (string, error) {
 
 func (e *Engine) developJob(v *view) job {
 	r := v.run
-	dir := e.path("work", r.ID, "develop")
+	dir := e.work(r.ID, "develop")
 	return job{role: domain.RoleDevelop, round: r.Round, revision: r.Base, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			return e.Git.Checkout(ctx, mirror, r.Base, dir, "flywheel/work", false)
@@ -307,6 +321,9 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 				return false, nil
 			}
 			v.run.Round++
+			if v.trial() {
+				return true, haltTrial(t, v, domain.HaltQuestion, "利用者への問いが出ました", out.Question.Text+"\n"+out.Question.Why)
+			}
 			return true, askQuestion(t, v, out)
 		})
 	}
@@ -322,12 +339,12 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 		})
 	}
 
-	dir := e.path("work", v.run.ID, "develop")
+	dir := e.work(v.run.ID, "develop")
 	commit, _, err := e.Git.CommitAll(ctx, dir, v.issue.Title)
 	if err != nil {
 		return e.rework(v, "提出版を固定できませんでした。作業場所を直してください。\n"+clip(err.Error(), maxEvidence))
 	}
-	ref := fmt.Sprintf("flywheel/%s/%s-%d", v.issue.ID, v.run.ID, a.Round+1)
+	ref := fmt.Sprintf("flywheel/%s/%s-%d", cmp.Or(v.issue.ID, "bench"), v.run.ID, a.Round+1)
 	if err := e.Git.Import(ctx, mirror, dir, commit, ref); err != nil {
 		return err
 	}
@@ -381,6 +398,9 @@ func askQuestion(t *store.Tx, v *view, out developOut) error {
 }
 
 func (e *Engine) askPaths(v *view, hits []string) error {
+	if v.trial() {
+		return e.halt(v, domain.HaltPaths, "変更しない約束の場所を変えました", strings.Join(hits, "、"))
+	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		if v.ask() != nil || v.run.Delegation != v.req.Delegation.Version { // 前の範囲との照合を、新しい委譲の判断にしない
 			return false, nil
@@ -423,6 +443,10 @@ func (e *Engine) rework(v *view, evidence string) error {
 		if err := t.Emit(domain.Event{Kind: "run.rework", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: firstLine(evidence)}); err != nil {
 			return false, err
 		}
+		if v.trial() && r.Rework > v.method.Rework {
+			r.Rework-- // 数えるのは、実際に戻した回数
+			return true, haltTrial(t, v, domain.HaltRework, fmt.Sprintf("%d 回直しても検証に合格しません", r.Rework), evidence)
+		}
 		if r.Rework-r.ReworkFloor > v.method.Rework {
 			title := fmt.Sprintf("%d 回直しても検証に合格しません", r.Rework-1)
 			extra := []domain.Option{{ID: "retest", Label: "受入テストを作り直す", Effect: "提出版はそのままにして、テストの方を作り直して確かめます。"}}
@@ -441,6 +465,9 @@ func (e *Engine) rework(v *view, evidence string) error {
 
 // redoSuite は、受入テスト自体の問題を受入テスト担当に返す。
 func (e *Engine) redoSuite(v *view, note string) error {
+	if v.trial() { // 受入テストも題材の一部なので、作り直さない
+		return e.halt(v, domain.HaltSuite, "固定した受入テストで判定できませんでした", note)
+	}
 	suite := v.run.SuiteRound
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		r := &v.run
