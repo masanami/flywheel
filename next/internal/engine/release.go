@@ -72,7 +72,7 @@ func (e *Engine) target(ctx context.Context, pin bool) (*target, error) {
 			if err != nil {
 				return err
 			}
-			item := domain.CandidateItem{ID: i.ID, Title: i.Title, Revision: i.Revision}
+			item := domain.CandidateItem{ID: i.ID, Title: i.Title, Revision: i.Revision, RunID: run.ID}
 			if run.Suite != nil {
 				item.Suite = run.Suite.Hash
 			}
@@ -187,11 +187,15 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 			return err
 		}
 		for _, item := range c.Issues {
-			i, err := store.Get[domain.Issue](t, item.ID)
-			if err != nil {
-				return err
+			id := item.RunID
+			if id == "" { // 実行を残していなかった頃の候補
+				i, err := store.Get[domain.Issue](t, item.ID)
+				if err != nil {
+					return err
+				}
+				id = i.RunID
 			}
-			run, err := store.Get[domain.Run](t, i.RunID)
+			run, err := store.Get[domain.Run](t, id)
 			if err != nil {
 				return err
 			}
@@ -213,17 +217,47 @@ func (e *Engine) release(ctx context.Context, v *view) error {
 		_, err = e.ensure(ctx, v, e.fullJob(v, *c, suites))
 		return err
 	}
-	if c.Version == 0 || full.Verdict != domain.Pass {
+	failed, replaceable := failedSuites(*c, *full)
+	if c.Version == 0 || full.Verdict != domain.Pass && !replaceable {
 		return e.settleCandidate(v, *full)
 	}
-	left, done, err := e.inspect(ctx, v, *c)
+	left, done, err := e.inspect(ctx, v, *c, failed)
 	if err != nil || !done {
 		return err
 	}
-	if left != nil && left.Verdict != domain.Pass {
+	if left != nil && (left.Verdict != domain.Pass || full.Verdict != domain.Pass) {
 		return e.settleCandidate(v, *left)
 	}
 	return e.settleCandidate(v, *full)
+}
+
+// failedSuites は、この版で固定した受入テストに落ちた課題。製品の回帰テストは通り、落ちた課題のどれにも後から入った課題があるときだけ、
+// 要求が置き換わったのかを確かめる余地がある。
+func failedSuites(c domain.Candidate, full domain.Evidence) (ids []string, replaceable bool) {
+	if full.Verdict != domain.Fail {
+		return nil, false
+	}
+	n := 0
+	for _, i := range c.Issues {
+		if i.Suite == "" {
+			continue
+		}
+		if n >= len(full.Exits) {
+			return nil, false
+		}
+		if full.Exits[n] != 0 {
+			if ids = append(ids, i.ID); !slices.ContainsFunc(c.Issues, func(x domain.CandidateItem) bool { return x.Version > i.Version }) {
+				return ids, false
+			}
+		}
+		n++
+	}
+	for _, code := range full.Exits[n:] {
+		if code != 0 {
+			return ids, false
+		}
+	}
+	return ids, len(ids) > 0
 }
 
 // fullJob は、候補に固定した内容での検査。
@@ -239,7 +273,7 @@ func (e *Engine) fullJob(v *view, c domain.Candidate, suites map[string]domain.S
 					return err
 				}
 			}
-			if full == "" {
+			if full == "" && slices.ContainsFunc(c.Issues, func(i domain.CandidateItem) bool { return i.Suite != "" }) {
 				return nil
 			}
 			return e.checkout(ctx, v.run.ID, a.ID, len(c.Issues), c.Revision, "")
@@ -259,7 +293,7 @@ func (e *Engine) fullJob(v *view, c domain.Candidate, suites map[string]domain.S
 				s.Commands = append(s.Commands, e.checkCommand(c.Check.Network, v.run.ID, a.ID, len(c.Issues), "", []string{"/bin/sh", "-c", full}, c.Refs, "設定した検査: "+full))
 			}
 			if len(s.Commands) == 0 { // 自動の検査が 1 つも無い。通ったことにはせず、何も動かしていないことを残す
-				s.Commands = append(s.Commands, attempt.Command{Label: "自動の検査はありません", Dir: e.work(v.run.ID), Argv: []string{"/bin/sh", "-c", "echo '受入テストもフル検査も設定されていません。基準の再確認だけで判定します。'"}})
+				s.Commands = append(s.Commands, e.checkCommand(false, v.run.ID, a.ID, len(c.Issues), "", []string{"/bin/sh", "-c", "echo '受入テストもフル検査も設定されていません。基準の確認だけで判定します。'"}, c.Refs, "自動の検査はありません"))
 			}
 			return s, nil
 		}}
@@ -379,8 +413,9 @@ func settleRelease(t *store.Tx, v *view, c domain.Candidate, ev domain.Evidence)
 		return nil
 	}
 	owner := ""
-	for _, i := range c.Issues { // 自分の受入テストだけが落ちた課題があれば、それを元の課題とみなす
-		if strings.Contains(ev.Detail, "受入テスト: "+i.Title+"（終了コード 1）") || slices.ContainsFunc(ev.Marks, func(m domain.Mark) bool { return m.Verdict == domain.Fail && strings.HasPrefix(m.ID, i.ID+"/") }) {
+	failed, _ := failedSuites(c, ev)
+	for _, i := range c.Issues { // 自分の受入テストか基準が落ちた課題があれば、それを元の課題とみなす
+		if slices.Contains(failed, i.ID) || slices.ContainsFunc(ev.Marks, func(m domain.Mark) bool { return m.Verdict == domain.Fail && strings.HasPrefix(m.ID, i.ID+"/") }) {
 			owner = i.ID
 		}
 	}

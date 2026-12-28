@@ -97,9 +97,8 @@ func latest(r Records) Latest {
 		return l
 	}
 	facts := domain.ReleaseFacts{Versions: r.Versions, Issues: r.Issues, Flaws: r.Flaws}
-	after := r.Tip.From
 	for _, c := range r.Candidates {
-		if c.Version > 0 && c.Status == "passed" && c.Version > l.Release.Checked {
+		if c.Version > 0 && c.Status == "passed" && c.Version >= l.Release.Checked {
 			l.Release.Checked, l.Release.Wait = c.Version, c.LandWait
 		}
 	}
@@ -111,7 +110,7 @@ func latest(r Records) Latest {
 			l.Release.Wait = x.Reason
 		}
 	}
-	l.Release.Next, _ = facts.PickRelease(max(after, l.Release.Checked))
+	l.Release.Next, _ = facts.PickRelease(domain.CheckedTo(r.Candidates, *r.Tip, r.Settings))
 	if l.Release.Holds = facts.Holds(l.Head.N); l.Release.Holds == nil {
 		l.Release.Holds = []domain.Hold{}
 	}

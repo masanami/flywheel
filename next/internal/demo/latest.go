@@ -81,7 +81,7 @@ func join(branch string) error {
 			return errors.New(out)
 		}
 	}
-	if _, err := run("merge", "-q", "--no-edit", branch); err == nil {
+	if _, err := run("merge", "-q", "--no-edit", "--allow-unrelated-histories", branch); err == nil {
 		return nil
 	}
 	list, err := run("diff", "--name-only", "--diff-filter=U")
@@ -203,6 +203,11 @@ func evaluate(t task) m {
 		if f := lineText.FindStringSubmatch(c.Text); f != nil {
 			if slices.Contains(lines(f[1]), f[2]) != (f[3] == "ある") {
 				x["verdict"], x["basis"] = "fail", fmt.Sprintf("%s の内容は %q でした。", f[1], lines(f[1]))
+				for _, l := range t.Later { // 後の課題が、この行を意図して変えたか
+					if slices.ContainsFunc((task{Body: l.Body}).edits(), func(e edit) bool { return e.file == f[1] && e.line == f[2] }) {
+						x["verdict"], x["replacedBy"], x["basis"] = "pass", l.ID, "後の課題の要求が、この行を変えています。"
+					}
+				}
 			}
 		} else if src, ok := read(target); strings.Contains(c.Text, "10 以上を許可") {
 			x["how"], x["basis"] = "suite", "固定した受入テストの結果と、比較のコードを確かめました。"
@@ -210,10 +215,18 @@ func evaluate(t task) m {
 				x["verdict"], x["basis"] = "fail", "10 を許可する条件になっていません。"
 			}
 		}
-		if t.has("評価できない") {
+		if t.has("評価できない") && !t.restoring() {
 			x["verdict"], x["basis"] = "unknown", "確かめるための画面を起動できませんでした（代役が、手段の故障を示しています）。"
 		}
 		list = append(list, x)
+	}
+	if t.Role == "inspect" {
+		for _, x := range list {
+			if x["replacedBy"] == nil {
+				x["replacedBy"] = ""
+			}
+		}
+		return m{"summary": fmt.Sprintf("基準 %d 件を、出荷する版で確かめました。", len(list)), "marks": list}
 	}
 	found := []m{}
 	if t.Role == "evaluate" && len(t.edits()) == 0 {

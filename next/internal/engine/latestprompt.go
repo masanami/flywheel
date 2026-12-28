@@ -91,20 +91,32 @@ const inspectTask = `あなたは、出荷する版を確かめる担当です�
 - いまの作業ディレクトリは、出荷する版の使い捨ての写しです。実際に動かして構いません。ここでの変更は、どの版にも残りません。
 - marks に、基準ごとの結果を 1 件ずつ書いてください。前の合格は根拠になりません。この版で確かめた手順と結果を basis に書いてください。
 - 満たしていないと確かめたら fail、環境の故障などで確かめられなければ unknown にします。
-- findings は空の配列、suite_problem は空にしてください。`
+- 後から入った課題の要求が、基準の求める振る舞いを意図して変えたと、その課題の内容とこの版で確かめられたときだけ、pass とし、replacedBy に課題の ID を書いてください。根拠には、どの要求がどう置き換えたかを書きます。後の課題が誤って壊したのなら fail です。どちらか決められなければ unknown にします。置き換えでなければ replacedBy は空にします。
+- 「固定した受入テストが不合格」とある基準は、置き換えられたと確かめられないかぎり、pass にできません。`
 
-func inspectPrompt(v *view, c domain.Candidate, cs []domain.Criterion, notes map[string]string, retry string, refs []place) string {
+func inspectPrompt(v *view, c domain.Candidate, cs []domain.Criterion, notes map[string]string, later []domain.Issue, retry string, refs []place) string {
 	s := &sheet{}
 	s.WriteString(inspectTask)
 	s.add("出荷する版", fmt.Sprintf("Latest の版 %d、%s（いまの作業ディレクトリ）", c.Version, c.Revision))
 	var b strings.Builder
 	for _, x := range cs {
 		fmt.Fprintf(&b, "- %s %s\n", x.ID, x.Text)
+		if x.Red {
+			b.WriteString("  - 固定した受入テストが不合格\n")
+		}
+		if len(x.Later) > 0 {
+			b.WriteString("  - 後から入った課題: " + strings.Join(x.Later, "、") + "\n")
+		}
 		if n := notes[x.ID]; n != "" {
 			b.WriteString("  - " + n + "\n")
 		}
 	}
 	s.add("確かめる基準", b.String())
+	b.Reset()
+	for _, i := range later {
+		fmt.Fprintf(&b, "\n### %s %s\n%s\n受入条件: %s\n", i.ID, i.Title, clip(i.Body, 3000), clip(orNone(i.Acceptance), 2000))
+	}
+	s.add("後から入った課題の要求", b.String())
 	if ev := domain.Find(v.evidence, v.run, domain.EvidenceFull); ev != nil {
 		s.add("この版で動かした検査の結果", ev.Verdict+"\n"+clip(ev.Detail, 6000))
 	}
@@ -179,7 +191,7 @@ func latestNotes(v *view, notice []string) string {
 		b.WriteString("- 前の提出版が枝 flywheel/previous にあります。その変更は Latest からいったん取り除かれました。必要な部分を使い、問題を直してやり直してください。`git merge` では取り除いた変更が戻らないので、差分を当て直してください。\n")
 	}
 	if v.issue.Incoming != "" {
-		b.WriteString("- 元の枝に外から加わった変更が、枝 flywheel/upstream にあります。`git merge flywheel/upstream` で合わせ、両方の変更の意図を保って競合を解消してください。提出版が、この枝の履歴を含んでいなければ統合できません。\n")
+		b.WriteString("- 元の枝に外から加わった変更が、枝 flywheel/upstream にあります。`git merge flywheel/upstream`（共通の履歴が無いと断られたら `--allow-unrelated-histories` を付ける）で合わせ、両方の変更の意図を保って競合を解消してください。提出版が、この枝の履歴を含んでいなければ統合できません。\n")
 	}
 	return b.String()
 }

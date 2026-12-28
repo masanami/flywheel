@@ -59,7 +59,7 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 	if len(facts.Versions) == 0 || tip == nil {
 		return refuse("Latest をまだ用意しています")
 	}
-	after := tip.From
+	after := domain.CheckedTo(candidates, *tip, s)
 	for _, c := range candidates {
 		if c.Version == 0 {
 			continue
@@ -69,9 +69,6 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 				return work.Result{OK: true, ID: c.ID, Already: true}, nil
 			}
 			return work.Result{}, nil
-		}
-		if c.Status == "passed" && !retry {
-			after = max(after, c.Version)
 		}
 	}
 	n, holds := facts.PickRelease(after)
@@ -103,7 +100,7 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 			if err != nil {
 				return err
 			}
-			item := domain.CandidateItem{ID: i.ID, Title: i.Title, Revision: i.Revision, Version: i.Version}
+			item := domain.CandidateItem{ID: i.ID, Title: i.Title, Revision: i.Revision, Version: i.Version, RunID: run.ID}
 			if run.Suite != nil {
 				item.Suite = run.Suite.Hash
 			}
@@ -166,17 +163,21 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 // ---- 自動化していない基準の再確認 ----
 
 // pendingCriteria は、出荷する版でもう一度確かめる基準。評価したときと同じ版なら、その評価をそのまま使う。
-func pendingCriteria(t *store.Tx, c domain.Candidate) (cs []domain.Criterion, notes map[string]string, err error) {
+// failed は、固定した受入テストがこの版で不合格だった課題。後の課題が要求を置き換えたのかを、担当に確かめてもらう。
+func pendingCriteria(t *store.Tx, c domain.Candidate, failed []string) (cs []domain.Criterion, notes map[string]string, err error) {
 	notes = map[string]string{}
 	for _, item := range c.Issues {
 		if item.Version == c.Version {
 			continue
 		}
-		i, err := store.Get[domain.Issue](t, item.ID)
-		if err != nil {
-			return nil, nil, err
+		red := slices.Contains(failed, item.ID)
+		var later []string
+		for _, x := range c.Issues {
+			if x.Version > item.Version {
+				later = append(later, x.ID)
+			}
 		}
-		run, err := store.Get[domain.Run](t, i.RunID)
+		run, err := store.Get[domain.Run](t, item.RunID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -189,11 +190,11 @@ func pendingCriteria(t *store.Tx, c domain.Candidate) (cs []domain.Criterion, no
 			continue // 以前の進め方で完了した課題。固定した受入テストで確かめる
 		}
 		for _, m := range ev.Marks {
-			if !m.Must || m.How == domain.HowSuite && item.Suite != "" { // 固定した受入テストは、この検証で動かし直す
+			if !m.Must || m.How == domain.HowSuite && item.Suite != "" && !red { // 固定した受入テストは、この検証で動かし直す
 				continue
 			}
-			id := i.ID + "/" + m.ID
-			cs = append(cs, domain.Criterion{ID: id, Text: "「" + i.Title + "」 " + m.Text, Must: true, How: m.How})
+			id := item.ID + "/" + m.ID
+			cs = append(cs, domain.Criterion{ID: id, Text: "「" + item.Title + "」 " + m.Text, Must: true, How: m.How, Later: later, Red: red && m.How == domain.HowSuite})
 			notes[id] = fmt.Sprintf("版 %d で合格したときの確かめ方（%s）: %s", item.Version, howName(m.How), clip(m.Basis, 1500))
 		}
 	}
@@ -209,8 +210,23 @@ func (e *Engine) inspectJob(v *view, c domain.Candidate, cs []domain.Criterion, 
 		},
 		ai: func(*domain.Attempt) (aiCall, error) {
 			refs := e.refDirs(c.Refs)
-			return aiCall{prompt: inspectPrompt(v, c, cs, notes, lastError(v, domain.RoleInspect, round), refs), workDir: dir, readDirs: refPaths(refs), access: "write",
-				task: map[string]any{"role": domain.RoleInspect, "title": "出荷する版の確認", "criteria": cs}}, nil
+			var later []domain.Issue // 後から入った課題の要求
+			if err := e.Store.Read(func(t *store.Tx) error {
+				for _, x := range c.Issues {
+					i, err := store.Get[domain.Issue](t, x.ID)
+					if err != nil {
+						return err
+					}
+					if slices.ContainsFunc(cs, func(c domain.Criterion) bool { return slices.Contains(c.Later, i.ID) }) {
+						later = append(later, *i)
+					}
+				}
+				return nil
+			}); err != nil {
+				return aiCall{}, err
+			}
+			return aiCall{prompt: inspectPrompt(v, c, cs, notes, later, lastError(v, domain.RoleInspect, round), refs), workDir: dir, readDirs: refPaths(refs), access: "write",
+				task: map[string]any{"role": domain.RoleInspect, "title": "出荷する版の確認", "criteria": cs, "later": later}}, nil
 		}}
 }
 
@@ -220,7 +236,7 @@ func inspectEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
 	if err := json.Unmarshal(a.Output, &out); err != nil {
 		return nil, err
 	}
-	if err := domain.CheckMarks(v.run.Criteria, out.Marks); err != nil {
+	if err := errors.Join(domain.CheckMarks(v.run.Criteria, out.Marks), domain.CheckReplaced(v.run.Criteria, out.Marks)); err != nil {
 		return nil, err
 	}
 	ev := &domain.Evidence{RunID: v.run.ID, AttemptID: a.ID, Kind: domain.EvidenceInspect, Revision: a.Revision, RefsKey: domain.RefsKey(v.run.Refs), Delegation: a.Delegation,
@@ -235,10 +251,10 @@ func inspectEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
 }
 
 // inspect は、出荷する版で残りの基準を確かめる。確かめ終えたら証拠を返す。対象が無ければ done だけを返す。
-func (e *Engine) inspect(ctx context.Context, v *view, c domain.Candidate) (ev *domain.Evidence, done bool, err error) {
+func (e *Engine) inspect(ctx context.Context, v *view, c domain.Candidate, failed []string) (ev *domain.Evidence, done bool, err error) {
 	var cs []domain.Criterion
 	var notes map[string]string
-	if err := e.Store.Read(func(t *store.Tx) (err error) { cs, notes, err = pendingCriteria(t, c); return }); err != nil {
+	if err := e.Store.Read(func(t *store.Tx) (err error) { cs, notes, err = pendingCriteria(t, c, failed); return }); err != nil {
 		return nil, false, err
 	}
 	if len(cs) == 0 {
@@ -323,7 +339,7 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 			return err
 		}
 		for i := range cs {
-			if c := &cs[i]; c.Version > max(done, tip.From-1) && c.Status == "passed" && !c.Published && (best == nil || c.Version > best.Version) {
+			if c := &cs[i]; c.Version > max(done, tip.From-1) && c.Status == "passed" && !c.Published && (best == nil || c.Version >= best.Version) {
 				best = c
 			}
 		}
@@ -508,7 +524,7 @@ func (e *Engine) endLanding(l domain.Landing, status, why string) error {
 		if status != domain.LandDone {
 			return t.Emit(domain.Event{Kind: "landing.dropped", Text: why})
 		}
-		if err := errors.Join(moveTip(t, now.Commit, now.Version),
+		if err := errors.Join(moveTip(t, now.Commit, now.Version, now.Version),
 			published(t, now.Version, now.Commit, fmt.Sprintf("Flywheel が、版 %d を枝 %s のコミット %s として反映しました", now.Version, now.Branch, short(now.Commit)))); err != nil {
 			return err
 		}

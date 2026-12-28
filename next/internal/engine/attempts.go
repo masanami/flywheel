@@ -37,9 +37,6 @@ func schema(name string) json.RawMessage {
 
 // schemaFor は、実行の種類と役割に合う出力の形の名前。judge は、開発方法の版に固定した指摘の扱い。
 func schemaFor(kind, role, judge string) string {
-	if role == domain.RoleInspect {
-		return domain.RoleEvaluate
-	}
 	if role == domain.RoleGrade {
 		return "review"
 	}

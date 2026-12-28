@@ -67,9 +67,11 @@ type Clash struct {
 }
 
 // Tip は、元の枝について Latest が最後に把握した先頭。From 以降の版は、その内容をすべて含む。
+// Same は、内容が元の枝と同じか、枝に入った最も新しい版。その版までは、枝へ新しく届けるものが無い。
 type Tip struct {
 	Revision string `json:"revision"`
 	From     int    `json:"from"`
+	Same     int    `json:"same"`
 	At       int64  `json:"at"`
 }
 
@@ -138,6 +140,10 @@ type Criterion struct {
 	Text string `json:"text"`
 	Must bool   `json:"must"` // 満たさなければ完了にしない
 	How  string `json:"how"`  // 予定している確かめ方
+
+	// 出荷の検証だけ。
+	Later []string `json:"later,omitempty"` // この基準に合格した後に入った課題。要求を置き換えたとすれば、この中にある
+	Red   bool     `json:"red,omitempty"`   // 固定した受入テストが、出荷する版で不合格になった
 }
 
 // Concern は、基準を点検して見つけた問題。担当は基準を変えず、SV が決める。
@@ -219,8 +225,26 @@ type Mark struct {
 	Must        bool   `json:"must"`
 	Verdict     string `json:"verdict"` // pass|fail|unknown
 	How         string `json:"how"`
-	Basis       string `json:"basis"`       // 確かめた手順と結果
-	Unconfirmed string `json:"unconfirmed"` // 確かめていない範囲
+	Basis       string `json:"basis"`                // 確かめた手順と結果
+	Unconfirmed string `json:"unconfirmed"`          // 確かめていない範囲
+	ReplacedBy  string `json:"replacedBy,omitempty"` // 後の課題の要求が、この基準を意図して置き換えた（出荷の検証だけ）
+}
+
+// CheckReplaced は、置き換えられたとする判定が、実際に後から入った課題を示しているか。
+// 固定した受入テストが不合格の基準は、置き換えた課題を示さないかぎり合格にできない。
+func CheckReplaced(cs []Criterion, ms []Mark) error {
+	for _, m := range ms {
+		i := slices.IndexFunc(cs, func(c Criterion) bool { return c.ID == m.ID })
+		switch {
+		case i < 0:
+			return fmt.Errorf("基準 %q はありません", m.ID)
+		case m.ReplacedBy != "" && !slices.Contains(cs[i].Later, m.ReplacedBy):
+			return fmt.Errorf("基準 %s の後に入った課題に %q はありません", m.ID, m.ReplacedBy)
+		case cs[i].Red && m.Verdict == Pass && m.ReplacedBy == "":
+			return fmt.Errorf("基準 %s は、固定した受入テストがこの版で不合格です。置き換えた課題を示さないかぎり、合格にできません", m.ID)
+		}
+	}
+	return nil
 }
 
 // CheckMarks は、評価が基準のすべてに 1 つずつ対応し、合格に根拠があるか。
@@ -518,6 +542,19 @@ func (f ReleaseFacts) PickRelease(after int) (n int, holds []Hold) {
 	return 0, holds
 }
 
+// CheckedTo は、いまの設定の検査に合格したか、元の枝に入った、最も新しい版。出荷の検証は、この後の版にだけ掛ける。
+// 元の枝の内容をまだ含まない版は、反映できないので対象にしない。
+// 検査のコマンドを変えたら、前の設定で合格した版も検証し直す。
+func CheckedTo(cs []Candidate, tip Tip, s Settings) int {
+	n := max(tip.Same, tip.From-1)
+	for _, c := range cs {
+		if c.Version > 0 && c.Status == "passed" && c.Check == (CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}) {
+			n = max(n, c.Version)
+		}
+	}
+	return n
+}
+
 // Blocks は、課題 id の未解決のために、受入に合格した後続の成果が出荷を待っているか。先に戻す意味があるかの判断に使う。
 func (f ReleaseFacts) Blocks(id string) bool {
 	at := 0
@@ -592,6 +629,8 @@ func MayLand(f LandFacts) string {
 		return "検証に合格した版ではありません"
 	case c.Check.Command == "":
 		return "製品の回帰テスト（フル検査）を掛けていない版です"
+	case c.Check != CandidateCheck{Command: f.Settings.FullCheck, Network: f.Settings.CheckNetwork}:
+		return "検査の設定が変わったため、いまの設定で検証し直します"
 	}
 	v := slices.IndexFunc(f.Release.Versions, func(v Version) bool { return v.N == c.Version })
 	if v < 0 || f.Release.Versions[v].Revision != c.Revision {

@@ -88,6 +88,10 @@ type task struct {
 	Criteria  []criterion `json:"criteria"`
 	Concerns  []finding   `json:"concerns"`
 	Issues    []string    `json:"issues"`
+	Later     []struct {
+		ID   string `json:"id"`
+		Body string `json:"body"`
+	} `json:"later"`
 
 	Files   map[string]string `json:"files"`   // 改善の相談だけ。変更案を書ける指示文
 	Options []option          `json:"options"` // 方法の選択だけ。候補の記録

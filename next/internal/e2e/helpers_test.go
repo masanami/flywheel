@@ -312,7 +312,7 @@ func (a *app) until(what string, ok func(state) bool) state {
 			return s
 		}
 		if time.Now().After(end) {
-			b, _ := json.MarshalIndent(h{"issues": s.Issues, "runs": s.Runs, "decisions": s.Decisions, "requests": s.Requests}, "", " ")
+			b, _ := json.MarshalIndent(h{"issues": s.Issues, "runs": s.Runs, "decisions": s.Decisions, "requests": s.Requests, "latest": s.Latest, "candidates": s.Candidates, "activities": s.Activities}, "", " ")
 			a.t.Fatalf("待っても起きない: %s\n%s", what, b)
 		}
 		time.Sleep(50 * time.Millisecond)

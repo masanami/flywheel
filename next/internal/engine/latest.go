@@ -171,6 +171,11 @@ func (e *Engine) combine(ctx context.Context, head string, ids []string, message
 // join は 2 つの版を合わせる。base が空なら、履歴から共通の版を決める。
 func (e *Engine) join(ctx context.Context, base, ours, theirs, message string) (string, *gitx.Conflict, error) {
 	if base == "" {
+		if related, err := e.Git.Related(ctx, mirror, ours, theirs); err != nil {
+			return "", nil, err
+		} else if !related { // 枝の履歴が作り直された。利用者が合わせると決めたときだけ、ここに来る
+			return e.Git.Join(ctx, mirror, "", ours, theirs, message)
+		}
 		return e.Git.Merge(ctx, mirror, ours, []string{theirs}, message)
 	}
 	return e.Git.Join(ctx, mirror, base, ours, theirs, message)
@@ -289,7 +294,7 @@ func (e *Engine) begin(ctx context.Context, head string) error {
 		if err := store.Insert(t, &domain.Version{N: 1, Revision: head, Kind: domain.VersionStart, Source: head, Title: "元の枝の先頭から始めました", At: t.Now()}); err != nil {
 			return err
 		}
-		if err := writeMeta(t, metaTip, domain.Tip{Revision: head, From: 1, At: t.Now()}); err != nil {
+		if err := writeMeta(t, metaTip, domain.Tip{Revision: head, From: 1, Same: 1, At: t.Now()}); err != nil {
 			return err
 		}
 		return t.Emit(domain.Event{Kind: "latest.started", Text: "Latest を " + short(head) + " から始めました"})
@@ -383,7 +388,10 @@ func (e *Engine) watch(ctx context.Context, versions []domain.Version, tip *doma
 	if same, err := e.Git.SameTree(ctx, mirror, joined, last.Revision); err != nil {
 		return err
 	} else if same {
-		return e.setTip(ctx, head, last.N, "元の枝の変更は、すべて Latest に入っています")
+		// 枝が Latest のすべてを含むとは限らないので、課題を反映済みにはしない。
+		return e.Store.Write(func(t *store.Tx) error {
+			return errors.Join(moveTip(t, head, last.N, tip.Same), t.Emit(domain.Event{Kind: "upstream.known", Text: "元の枝の変更は、すべて Latest に入っています"}))
+		})
 	}
 	return e.takeIn(domain.Run{Source: head, Ancestor: base}, "元の枝に加わった変更")
 }
@@ -431,7 +439,7 @@ func (e *Engine) setIncoming(in *domain.Incoming) error {
 // setTip は、元の枝の先頭 head の内容を、版 from がすべて含むことを記録し、公開された課題に印を付ける。
 func (e *Engine) setTip(_ context.Context, head string, from int, why string) error {
 	return e.Store.Write(func(t *store.Tx) error {
-		if err := moveTip(t, head, from); err != nil {
+		if err := moveTip(t, head, from, from); err != nil {
 			return err
 		}
 		if err := published(t, from, head, why); err != nil {
@@ -441,8 +449,9 @@ func (e *Engine) setTip(_ context.Context, head string, from int, why string) er
 	})
 }
 
-func moveTip(t *store.Tx, head string, from int) error {
-	return errors.Join(writeMeta(t, metaTip, domain.Tip{Revision: head, From: from, At: t.Now()}), writeMeta(t, metaIncoming, nil))
+// moveTip は、把握している元の枝の先頭を進める。from は枝の内容をすべて含む最初の版、same は枝へ届けるものが残っていない版。
+func moveTip(t *store.Tx, head string, from, same int) error {
+	return errors.Join(writeMeta(t, metaTip, domain.Tip{Revision: head, From: from, Same: same, At: t.Now()}), writeMeta(t, metaIncoming, nil))
 }
 
 // published は、元の枝の先頭 commit が版 n の内容をすべて含むと分かったとき、版 n までに入った課題を反映済みにする。
@@ -684,6 +693,12 @@ func (e *Engine) advanceLatest(ctx context.Context, v *view, light, evidence str
 			upstream = v.issue.Incoming
 		}
 	}
+	same := false // 取り込んだ結果、枝へ新しく届けるものが残らないか
+	if upstream != "" {
+		if same, err = e.Git.SameTree(ctx, mirror, trial.Revision, upstream); err != nil {
+			return err
+		}
+	}
 	if trial.Revision != trial.Parent {
 		if err := e.Git.Pin(ctx, mirror, trial.Revision, latestPin(trial.N+1)); err != nil {
 			return err
@@ -723,7 +738,15 @@ func (e *Engine) advanceLatest(ctx context.Context, v *view, light, evidence str
 			}
 		}
 		if upstream != "" {
-			if err := moveTip(t, upstream, n); err != nil {
+			tip, err := readMeta[domain.Tip](t, metaTip)
+			if err != nil || tip == nil {
+				return false, errors.Join(err, errors.New("元の枝の把握している先頭の記録がありません"))
+			}
+			at := tip.Same
+			if same {
+				at = n
+			}
+			if err := moveTip(t, upstream, n, at); err != nil {
 				return false, err
 			}
 		}

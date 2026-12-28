@@ -135,7 +135,7 @@ func (g *Git) holds(ctx context.Context, bare, head, commit string) (bool, error
 
 // mergeTree は 2 つの版を合わせた tree。base を指定すると、それを共通の版とみなす。
 func (g *Git) mergeTree(ctx context.Context, bare, base, ours, theirs string) (string, *Conflict, error) {
-	args := []string{"merge-tree", "--write-tree", "-z", "--name-only", "--no-messages"}
+	args := []string{"merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--allow-unrelated-histories"}
 	if base != "" {
 		args = append(args, "--merge-base="+base)
 	}
@@ -231,6 +231,7 @@ func telling(s string) bool {
 
 // Join は ours に theirs を合わせたコミットを作る。base を指定すると、それを共通の版とみなす。
 // 履歴を書き換えて反映した成果を、もう一度適用しないために使う。theirs がすでに入っていれば ours を返す。
+// base が空で共通の履歴も無ければ、両方のファイルを残し、内容の違うファイルを競合とする。
 func (g *Git) Join(ctx context.Context, repo, base, ours, theirs, message string) (string, *Conflict, error) {
 	unlock, err := g.lock(ctx, repo, syscall.LOCK_SH)
 	if err != nil {
@@ -247,6 +248,21 @@ func (g *Git) Join(ctx context.Context, repo, base, ours, theirs, message string
 	}
 	made, err := g.git(ctx, bare, strings.NewReader(message), "commit-tree", tree, "-p", ours, "-p", theirs)
 	return strings.TrimSpace(string(made)), nil, err
+}
+
+// Related は、2 つの版に共通の履歴があるか。
+func (g *Git) Related(ctx context.Context, repo, a, b string) (bool, error) {
+	unlock, err := g.lock(ctx, repo, syscall.LOCK_SH)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if _, err := g.git(ctx, g.BareDir(repo), nil, "merge-base", a, b); exitCode(err) == 1 {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // SameTree は、2 つの版の内容が同じか。

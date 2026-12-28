@@ -388,6 +388,7 @@ type Evidence struct {
 	Unconfined bool      `json:"unconfined,omitempty"`
 	At         int64     `json:"at"`
 
+	Exits    []int     `json:"exits,omitempty"`    // 出荷の検証の、コマンドごとの終了コード（full）
 	Marks    []Mark    `json:"marks,omitempty"`    // 受入の基準ごとの評価（evaluate・inspect）
 	Sortings []Sorting `json:"sortings,omitempty"` // 指摘への扱い（sort）
 	SuiteBad string    `json:"suiteBad,omitempty"` // 製品ではなく、受入テストの側にある問題
@@ -522,6 +523,7 @@ type CandidateItem struct {
 	Revision string `json:"revision"`
 	Suite    string `json:"suite"`
 	Version  int    `json:"version,omitempty"` // 受入に合格した版の番号
+	RunID    string `json:"runId,omitempty"`   // 合格した実行。課題をやり直しても、検証の対象は変わらない
 }
 
 // Message は相談の発言。権限は変えない。

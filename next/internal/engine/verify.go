@@ -321,6 +321,9 @@ func checkResult(v *view, a domain.Attempt, res attempt.Result) (string, *domain
 			fmt.Fprintf(&b, "■ %s（終了コード %d）\n", c.Label, c.ExitCode)
 		}
 		b.WriteString(c.Tail + "\n")
+		if a.Role == domain.RoleFull {
+			ev.Exits = append(ev.Exits, c.ExitCode)
+		}
 	}
 	ev.Detail = clip(strings.TrimSpace(b.String()), 12_000)
 	switch res.Status {
