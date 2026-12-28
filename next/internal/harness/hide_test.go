@@ -124,9 +124,15 @@ func TestCodexHidesForReal(t *testing.T) {
 			defer m.Close()
 			r := newRig(t, m, nil)
 			tmp := filepath.Dir(r.req.WorkDir)
+			t.Setenv("CLAUDE_CONFIG_DIR", "") // 実行元の設定先を、読めるかを試す場所に入れない
 			for _, kv := range r.req.Env {
 				if k, v, _ := strings.Cut(kv, "="); k == "HOME" || k == "CODEX_HOME" {
 					t.Setenv(k, v)
+				}
+			}
+			for _, p := range hiddenPaths(Request{PrivateDir: tmp}) {
+				if !strings.HasPrefix(p, tmp+"/") {
+					t.Fatalf("一時の場所の外を試そうとした: %s", p)
 				}
 			}
 			hidden, login := filepath.Join(tmp, "hidden"), filepath.Join(tmp, "codex", "auth.json")

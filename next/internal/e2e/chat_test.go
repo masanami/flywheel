@@ -418,6 +418,46 @@ func TestConversationWithRelativeHarness(t *testing.T) {
 	})
 }
 
+// 会話の番人は、相手のハーネスに要るものだけに絞った環境で動く。ほかのハーネスの設定先を変えていても、その認証ファイルを読ませない。
+// 会話の記録まで塞ぐのはベンチマークの試行だけで、通常の会話には広げない。
+func TestConversationHidesMovedLogins(t *testing.T) {
+	t.Parallel()
+	bin, args := stubs(t)
+	a := start(t, args...)
+	a.advisor("claude")
+	r, _ := a.talk(h{"text": "条件は青"})
+	found, err := filepath.Glob(filepath.Join(a.dir, "chats", r.ConversationID, "*", "claude-settings.json"))
+	must(t, err)
+	if len(found) != 1 {
+		t.Fatalf("設定 = %v", found)
+	}
+	b, err := os.ReadFile(found[0])
+	must(t, err)
+	var s struct {
+		Permissions struct{ Deny []string }
+		Sandbox     struct {
+			Filesystem struct{ DenyRead []string }
+		}
+	}
+	must(t, json.Unmarshal(b, &s))
+	moved := filepath.Join(a.root, "codex") // serve が渡す CODEX_HOME
+	if p := filepath.Join(moved, "auth.json"); !slices.Contains(s.Sandbox.Filesystem.DenyRead, p) || !slices.Contains(s.Permissions.Deny, "Read(/"+p+")") {
+		t.Errorf("移した先の認証ファイルを読める: %s", b)
+	}
+	if strings.Contains(string(b), filepath.Join(moved, "sessions")) || strings.Contains(string(b), "/projects") {
+		t.Errorf("通常の会話で会話の記録まで塞いだ: %s", b)
+	}
+	launches := talks(t, bin, "launch")
+	if len(launches) != 1 {
+		t.Fatalf("起動 = %+v", launches)
+	}
+	for _, x := range launches {
+		if len(x.Env) == 0 || slices.ContainsFunc(x.Env, func(kv string) bool { return strings.HasPrefix(kv, "CODEX_HOME") }) {
+			t.Errorf("Claude Code に CODEX_HOME を渡した: %v", x.Env)
+		}
+	}
+}
+
 // 続けるための情報がこちら側で失われたときも、知らせる。ハーネスに会話が残っていても、別の会話を黙って始めない。
 func TestConversationWithoutItsRecordIsNotReplaced(t *testing.T) {
 	t.Parallel()

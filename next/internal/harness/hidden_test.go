@@ -65,11 +65,12 @@ func TestClaudeHidesPaths(t *testing.T) {
 			t.Errorf("作業場所まで塞いだ: %v", commands)
 		}
 		req.Hidden = nil
-		if files, commands := denied(req); !slices.Equal(commands, secretPaths(req)) || slices.ContainsFunc(files, func(f string) bool { return strings.Contains(f, "projects") }) {
+		if files, commands := denied(req); !slices.Equal(commands, literalPatterns(secretPaths(req))) || name == "ws" && !slices.Equal(commands, secretPaths(req)) || slices.ContainsFunc(files, func(f string) bool { return strings.Contains(f, "projects") }) {
 			t.Errorf("通常の依頼の制限が変わった: %v %v", files, commands)
 		} else {
 			for _, p := range []string{filepath.Join(moved, ".credentials.json"), filepath.Join(home, ".claude", ".credentials.json"), filepath.Join(home, ".codex", "auth.json")} {
-				if !slices.Contains(commands, p) || !slices.Contains(files, "Read(/"+p+")") {
+				loose := strings.NewReplacer("[", "?", "]", "?").Replace(p)
+				if !slices.Contains(commands, p) || !slices.Contains(commands, loose) || !slices.Contains(files, "Read(/"+loose+")") {
 					t.Errorf("通常の依頼が認証ファイル %s を読める: %v %v", p, files, commands)
 				}
 			}

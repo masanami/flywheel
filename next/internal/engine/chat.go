@@ -97,7 +97,7 @@ func (e *Engine) consult(ctx context.Context, v *view) error {
 				idle = talk.Idle
 			}
 			cache := e.path("cache", "ai")
-			req := harness.Request{Harness: a.Harness, PrivateDir: e.Dir, Model: a.Model, Effort: a.Effort, Schema: schema("consult"), Access: "read",
+			req := harness.Request{Harness: a.Harness, PrivateDir: e.Dir, Secrets: isolate.SecretPaths(e.Dir), Model: a.Model, Effort: a.Effort, Schema: schema("consult"), Access: "read",
 				WorkDir: e.chatRepo(id), ReadDirs: refPaths(e.refDirs(v.run.Refs)), WriteDirs: []string{cache}, Env: isolate.AIEnv(a.Harness, nil, cache, false), Config: cfg}
 			return talk.Deliver(e.Exe, e.chatDir(id), talk.Spec{Conversation: chatName(v.first), Request: req, Method: v.run.Method, MethodVersion: v.run.MethodVersion, Refs: v.run.Refs,
 				Fleet: e.Machine.Home(), Slot: "chat", IdleMS: idle.Milliseconds(), SilenceMS: int64(minutes) * time.Minute.Milliseconds()}, *turn)

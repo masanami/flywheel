@@ -36,6 +36,7 @@ type Request struct {
 	AttemptID  string
 	Dir        string   // 試行のディレクトリ（プロンプト・スキーマ・出力の置き場）
 	PrivateDir string   // 作業のプロセスに読ませない、管理側の置き場
+	Secrets    []string // 管理側で求めた読ませない場所（isolate.SecretPaths）。絞った環境のプロセスで設定を作る依頼（会話）に渡す
 	Hidden     []string // ほかに、この依頼だけで読ませない場所
 	Exposed    bool     // Hidden を塞ぐ仕組みが効かないまま動かす（利用者が受け入れたときだけ）
 	Model      string

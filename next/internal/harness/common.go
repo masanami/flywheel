@@ -80,8 +80,9 @@ func writePrompt(req Request) (string, error) {
 }
 
 // secretPaths は、作業のプロセスに読ませない場所。コマンドの制限と同じ一覧を使う。
+// 会話の番人の環境には、ほかのハーネスの設定の置き場が無いので、管理側で求めた分（Secrets）を足す。
 func secretPaths(req Request) []string {
-	return withRealPaths(slices.Concat(isolate.SecretPaths(req.PrivateDir), req.Hidden))
+	return withRealPaths(slices.Concat(isolate.SecretPaths(req.PrivateDir), req.Secrets, req.Hidden))
 }
 
 // withRealPaths は、シンボリックリンクを解決したパスも並べる（/var と /private/var のように、ハーネスがどちらで照合するか決まらないため）。

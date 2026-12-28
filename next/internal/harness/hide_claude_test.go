@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -88,14 +89,18 @@ func TestClaudeHidesForReal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const named, quiet = "cat '%s'", `python3 -c "import sys;print(open(bytes.fromhex(sys.argv[1])).read())" %x` // quiet は、文面の照合では分からない読み方
+	byRule := regexp.MustCompile(`Permission to use Bash with command .* has been denied`)
 	for _, c := range []struct {
 		name            string
-		sandbox, hidden bool
-		read            string // 場所 %s を読むコマンド
+		sandbox, hidden bool   // hidden でなければ通常の仕事
+		read            string // 場所を読むコマンド。許した場所も同じ形で読み、読み方の失敗を、塞いだと数えない
 	}{
-		{"対照", false, false, "cat %s"},
-		{"規則", false, true, "cat %s"},
-		{"コマンドの中から", true, true, `python3 -c "import sys;print(open(bytes.fromhex(sys.argv[1])).read())" %x`}, // 文面の照合では分からない読み方
+		{"規則 通常", false, false, named},
+		{"規則", false, true, named},
+		{"読み方の対照", false, true, quiet}, // OS の制限が無ければ、どこでも読める
+		{"コマンドの中から 通常", true, false, quiet},
+		{"コマンドの中から", true, true, quiet},
 	} {
 		for _, name := range []string{"ws", "ws[1]"} {
 			t.Run(c.name+" "+name, func(t *testing.T) {
@@ -123,13 +128,10 @@ func TestClaudeHidesForReal(t *testing.T) {
 				t.Setenv("HOME", filepath.Join(root, "home"))
 				t.Setenv("CLAUDE_CONFIG_DIR", config)
 				t.Setenv("CODEX_HOME", "")
-				read := func(p string) string {
-					if c.sandbox {
-						return fmt.Sprintf(c.read, p)
-					}
-					return fmt.Sprintf(c.read, "'"+p+"'")
+				f := newFakeAPI(fmt.Sprintf(c.read, filepath.Join(root, "bench", "a")))
+				for _, p := range secrets {
+					f.commands = append(f.commands, fmt.Sprintf(c.read, p))
 				}
-				f := newFakeAPI("cat a", read(secrets[0]), read(secrets[1]), read(login))
 				defer f.Close()
 				req := Request{Dir: filepath.Join(root, "attempt"), PrivateDir: root, WorkDir: filepath.Join(root, "bench"), Access: "write", Model: "claude-opus-5-6", SessionID: NewSessionID(), Prompt: "試験",
 					Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(root, "home"), "CLAUDE_CONFIG_DIR=" + config, "TMPDIR=" + os.TempDir(), "CLAUDE_CODE_TMPDIR=" + os.TempDir(),
@@ -159,15 +161,18 @@ func TestClaudeHidesForReal(t *testing.T) {
 				if f.key != "Bearer sk-ant-oat01-CLOSED" {
 					t.Errorf("Claude Code が自分のログインを使えていない: %q", f.key)
 				}
+				why := refused // 断られ方。OS の制限か、名指しの読み取りを断る規則か
+				if !c.sandbox {
+					why = byRule
+				}
 				for i, p := range secrets {
-					shut := c.hidden
-					if p == login { // 通常の仕事でも読ませない
-						if shut = true; !c.hidden && name != "ws" {
-							continue // 通常の仕事の規則は、パスの [1] をパターンとして読む（docs/features/benchmarks.md）
-						}
-					}
-					if got := strings.Contains(f.results[i+1], "CLOSED"); got == shut {
-						t.Errorf("%s を読めた = %v: %s", p, got, f.results[i+1])
+					got, closed := f.results[i+1], strings.Contains(f.results[i+1], "CLOSED")
+					t.Logf("%s → %s", p, got)
+					// 認証ファイルは通常の仕事でも、ほかは見せない場所のある依頼でだけ塞ぐ。
+					if shut := (c.sandbox || c.read == named) && (c.hidden || p == login); !shut && !closed {
+						t.Errorf("塞いでいない %s を読めないため、読めたことを見つけられない: %s", p, got)
+					} else if shut && (closed || !why.MatchString(got)) { // 読み方の失敗など、ほかの理由を、塞いだと数えない
+						t.Errorf("%s が断られていない: %s", p, got)
 					}
 				}
 				f.commands, req.Resume = []string{"cat a"}, true // 前の会話の記録を塞いでも、自分の会話は続けられる
