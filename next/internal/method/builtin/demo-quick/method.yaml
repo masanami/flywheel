@@ -1,0 +1,9 @@
+# 試験用。比較実験を試すための 2 つ目の代役。実際のモデルの成果ではない。
+name: demo-quick
+title: 試験用の代役 2（差し戻し 1 回まで）
+purpose: 比べる相手として置いた代役。limit.py の境界値の不具合だけを扱い、差し戻しは 1 回までにする。
+develop: {harness: demo, model: mock-quick, effort: "", minutes: 5}
+accept: {harness: demo, model: mock-tester, effort: "", minutes: 5}
+review: {harness: demo, model: mock-reviewer, effort: "", minutes: 5}
+advise: {harness: demo, model: mock-advisor, effort: "", minutes: 5}
+rework: 1

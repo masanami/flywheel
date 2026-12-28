@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/engine"
@@ -195,7 +194,7 @@ func slotUse(all []resource.SlotState, owner, name string) []slotBody {
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
-	rec, err := records(s.Engine.Store)
+	rec, err := s.Engine.Records()
 	if err != nil {
 		s.error(w, err)
 		return
@@ -257,33 +256,6 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// records は、一貫した時点の全部の記録を読む。
-func records(st *store.Store) (*view.Records, error) {
-	r := &view.Records{Now: time.Now().UnixMilli()}
-	return r, st.Read(func(t *store.Tx) error {
-		var err error
-		get := func(fn func() error) {
-			if err == nil {
-				err = fn()
-			}
-		}
-		get(func() (e error) { r.Settings, e = t.Settings(); return })
-		get(func() (e error) { r.Requests, e = store.List[domain.Request](t); return })
-		get(func() (e error) { r.Issues, e = store.List[domain.Issue](t); return })
-		get(func() (e error) { r.Runs, e = store.List[domain.Run](t); return })
-		get(func() (e error) { r.Attempts, e = store.List[domain.Attempt](t); return })
-		get(func() (e error) { r.Evidence, e = store.List[domain.Evidence](t); return })
-		get(func() (e error) { r.Decisions, e = store.List[domain.Decision](t); return })
-		get(func() (e error) { r.Candidates, e = store.List[domain.Candidate](t); return })
-		get(func() (e error) { r.Messages, e = store.List[domain.Message](t); return })
-		get(func() (e error) { r.Methods, e = store.List[domain.Method](t); return })
-		get(func() (e error) { r.Events, e = t.Recent(200); return })
-		get(func() (e error) { r.Since, e = t.Events(r.Settings.Seen, 0); return })
-		get(func() (e error) { r.LastSeq, e = t.LastSeq(); return })
-		return err
-	})
-}
-
 type runBody struct {
 	Run      view.Run          `json:"run"`
 	Attempts []domain.Attempt  `json:"attempts"`
@@ -329,7 +301,7 @@ func (s *Server) run(w http.ResponseWriter, r *http.Request) {
 			s.error(w, err)
 			return
 		}
-		if n := len(x.Submissions); n > 0 {
+		if len(x.Submissions) > 0 && x.Kind != domain.KindTrial { // 試行の成果は、元のリポジトリへ持ち出すものではない
 			b.Fetch = s.Engine.FetchCommand(x)
 		}
 	}
@@ -433,6 +405,8 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		Slots   map[string]int `json:"slots"`
 
 		Answers map[string]string `json:"answers"`
+
+		Bench engine.BenchOrder `json:"bench"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		fail(w, 400, "内容を読めません: "+err.Error())
@@ -446,6 +420,10 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		out, err = s.saveMethod(a.ID, a.Verify, a.Develop, a.Accept, a.Review, a.Advise)
 	case "consult-answer":
 		out, err = s.Engine.ReplyAsk(a.Key, a.ConversationID, a.ID, a.Answers)
+	case "bench":
+		out, err = s.Engine.CreateBench(r.Context(), a.Key, a.Bench)
+	case "change-adopt", "change-decline":
+		out, err = s.Engine.DecideChange(a.Key, a.ID, a.Action.Action == "change-adopt")
 	case "slots":
 		if err = s.Engine.Machine.SetLimits(a.Slots); err != nil {
 			err = &work.Error{Status: 400, Msg: err.Error()}

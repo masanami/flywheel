@@ -110,6 +110,11 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 			return err
 		}
 	}
+	if v.run.Kind == domain.KindChoose {
+		if dropped, err := e.dropChoose(v); dropped || err != nil {
+			return err
+		}
+	}
 	if held, err := e.hold(v); held || err != nil {
 		return err
 	}
@@ -131,6 +136,9 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 				return aiCall{}, err
 			}
 			task := map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "waiting": m.waiting, "done": m.done, "held": considered(v)}
+			if v.run.Kind == domain.KindChoose {
+				task["title"], task["body"], task["options"] = v.issue.Title, v.issue.Body, v.run.Pick.Basis
+			}
 			if o := v.message.Order; o != nil {
 				task["title"], task["body"], task["text"] = o.Title, o.Body, o.Reason
 			}
@@ -222,6 +230,8 @@ func titleKey(s string) string { return strings.ToLower(strings.Join(strings.Fie
 type consultOut struct {
 	Reply string        `json:"reply"`
 	Draft *domain.Draft `json:"draft"`
+
+	Change *domain.Change `json:"change"`
 }
 
 // apply は AI の結果を記録にする。始められる範囲は、結果の文面ではなく、記録した委譲だけで決める。
@@ -263,10 +273,21 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			if err != nil {
 				return false, err
 			}
-			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: out.Reply, Draft: draft, Reason: note, At: t.Now()}); err != nil {
+			change, why, err := e.attachChange(t, m, out.Change)
+			if err != nil {
+				return false, err
+			}
+			note = strings.TrimSpace(note + "\n" + why)
+			if err := store.Insert(t, &domain.Message{Kind: m.Kind, TargetID: m.TargetID, ConversationID: m.ConversationID, Role: "ai", Text: out.Reply, Draft: draft, Change: change, Reason: note, At: t.Now()}); err != nil {
 				return false, err
 			}
 			return done(out.Reply)
+		case domain.KindChoose:
+			summary, err := applyChoice(t, v, a)
+			if err != nil {
+				return false, err
+			}
+			return done(summary)
 		case domain.KindResearch, domain.KindDocument:
 			if v.settings.Paused || v.req.Paused { // 停止の後には、結果を取り込まず、業務知識にも書かない。再開したら続ける
 				return false, nil
@@ -510,6 +531,18 @@ func failLinked(t *store.Tx, r domain.Run) error {
 		}
 		return work.Tell(t, *m, orderName(*m.Order)+"を終えられませんでした。\n"+clip(strings.TrimSpace(r.Reason), 1000), domain.Report{Status: domain.Failed})
 	}
+	if r.Kind == domain.KindChoose {
+		i, err := store.Get[domain.Issue](t, r.IssueID)
+		if err != nil {
+			return err
+		}
+		if i.Status != domain.Todo { // 選ぶ間に終わった課題は変えない
+			return nil
+		}
+		i.Pick = &domain.MethodPick{Reason: "SV が開発方法を選べませんでした。" + firstLine(r.Reason), Fallback: true, Basis: r.Pick.Basis, RunID: r.ID, At: t.Now()}
+		i.Wait, i.WaitKind = "", ""
+		return store.Update(t, i)
+	}
 	if r.MessageID != "" { // 会話へ渡す前に進めなくなった発言。渡した後の失敗は failChat が扱う
 		m, err := store.Get[domain.Message](t, r.MessageID)
 		if err != nil {
@@ -599,8 +632,15 @@ func (e *Engine) material(v *view) (material, error) {
 			if asked != "" {
 				m.facts = append(m.facts, fact{"この会話から利用者が出した依頼と結果", asked})
 			}
+			if v.message.Kind == "improve" {
+				more, err := e.improveFacts(t, v.message)
+				if err != nil {
+					return err
+				}
+				m.facts = append(m.facts, more...)
+			}
 		}
-		if !chat && v.run.Kind != domain.KindPlan && v.run.Kind != domain.KindDocument {
+		if !chat && v.run.Kind != domain.KindPlan && v.run.Kind != domain.KindDocument && v.run.Kind != domain.KindChoose {
 			known, err := verified(t, v)
 			if err != nil {
 				return err

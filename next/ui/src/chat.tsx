@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./art.tsx";
+import { ChangeCard } from "./change.tsx";
 import { address, answers, condition, conversationOf, type Drafts, type Editing, type Form, follow, fresh, gather, heir, inherit, type Keys, keyFor, type Picks, pick, resend, sent, settled, start, topic, topicKey, topicOf, unanswered, unborn, unsent, type Ways, wayOf, write } from "./conversation.ts";
 import { time } from "./format.ts";
 import type { Confirm, Conversation, Ctx, Draft, Message, Target } from "./model.ts";
@@ -185,13 +186,15 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
             </button>
           )}
           <div className="messages stack" aria-live="polite">
-            {unborn(at) && <p className="sub plain">状況、選択肢の違い、次に頼むことなどを聞けます。前の会話の続きは「会話の一覧」から選べます。</p>}
+            {unborn(at) && on.kind === "improve" && <p className="sub plain">開発方法、指示文、スキル、業務知識の改善や整理を相談できます。実績と比較実験の結果も渡します。示された変更案は、あなたが採用するまで反映されません。</p>}
+            {unborn(at) && on.kind !== "improve" && <p className="sub plain">状況、選択肢の違い、次に頼むことなどを聞けます。前の会話の続きは「会話の一覧」から選べます。</p>}
             {messages.map((m) => (
               <div key={m.id} className={m.role}>
                 <span className="sub">{m.role === "user" ? "あなた" : s.workspace.demo ? "試験用の代役" : "Flywheel"}</span>
                 <p className="pre">{m.text}</p>
                 {(m.reason || m.status === "failed") && <span className="sub">{m.reason || "応答を得られませんでした。"}</span>}
                 {m.draft && <DraftCard d={m.draft} ordered={!!m.ordered} open={m === newest} usable={!next && doubt?.from !== m.id} busy={busy} go={() => accept(m)} edit={() => rewrite(m)} />}
+                {m.change && <ChangeCard m={m} c={m.change} send={send} busy={busy} />}
                 {doubt?.from === m.id && <Asking c={doubt.c} busy={busy} go={() => (m.report ? repeat(m, doubt.c.order, doubt.c) : accept(m, doubt.c))} edit={() => { m.report ? compose({ draft: doubt.c.order, at, on }) : rewrite(m, doubt.c.order); inquire(undefined); }} drop={() => inquire(undefined)} />}
                 {m.order && <OrderCard s={s} m={m} busy={busy} stop={(id) => send({ action: "stop-order", id })} />}
                 {m.report && <ReportCard m={m} busy={busy} again={again(m)} edit={() => { const o = messages.find((x) => x.id === m.report?.order)?.order; if (o) compose({ draft: o, at, on }); }} />}

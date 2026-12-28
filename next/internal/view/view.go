@@ -24,6 +24,7 @@ type Records struct {
 	Events     []domain.Event // 最近のもの
 	Since      []domain.Event // 確認済みより後の全部
 	Methods    []domain.Method
+	Benches    []domain.Bench
 	LastSeq    int64
 	Now        int64
 }
@@ -77,6 +78,9 @@ type State struct {
 	Improve    []MethodStats      `json:"improve"`
 	Seq        int64              `json:"seq"`
 	Proposals  Proposals          `json:"proposals"`
+	Benches    []Bench            `json:"benches"`  // 比較実験。新しい順
+	Subjects   []Subject          `json:"subjects"` // 終わった課題。題材にできるかと、できない理由
+	Versions   []Version          `json:"versions"` // 記録のある方法の版。新しい順
 }
 
 // Proposals は自動提案の様子。必須の判断、利用者が頼んだ提案、後で直す候補は含まない。
@@ -255,15 +259,16 @@ type MethodStats struct {
 }
 
 // Build は画面の全体を作る。
-func Build(r Records) State {
+func Build(all Records) State {
+	r, trials := split(all)
 	s := State{Requests: r.Requests, Issues: r.Issues, Runs: []Run{}, Activities: []Run{}, Decisions: slices.Clone(r.Decisions), Events: r.Events, Candidates: r.Candidates,
 		Messages: r.Messages, Chats: chats(r.Messages), Settings: r.Settings, Seq: r.LastSeq}
 	attempts := map[string][]domain.Attempt{}
-	for _, a := range r.Attempts {
+	for _, a := range all.Attempts {
 		attempts[a.RunID] = append(attempts[a.RunID], a)
 	}
 	evidence := map[string][]domain.Evidence{}
-	for _, e := range r.Evidence {
+	for _, e := range all.Evidence {
 		evidence[e.RunID] = append(evidence[e.RunID], e)
 	}
 	for _, x := range r.Runs {
@@ -293,6 +298,7 @@ func Build(r Records) State {
 	s.Proposals = proposals(r, s.Decisions, attempts)
 	s.Home = home(r, s.Runs)
 	s.Improve = improve(r, s.Runs, attempts)
+	s.Benches, s.Subjects, s.Versions = benches(r, trials, attempts, evidence), subjects(r, evidence), versions(r.Methods)
 	return s
 }
 

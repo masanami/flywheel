@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./art.tsx";
+import { Basis } from "./bench.tsx";
 import { blocking } from "./board.ts";
 import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
@@ -278,6 +279,18 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
                   {c.alternative && <span className="sub">別の案: {c.alternative}</span>}
                 </div>
               ))}
+            </details>
+          )}
+          {run.methodReason && (
+            <p className="sub pre">
+              開発方法: {methods.find((m) => m.name === run.method)?.title || run.method}（{run.methodReason}）
+            </p>
+          )}
+          {!!run.pick?.basis?.length && (
+            <details>
+              <summary>開発方法を選んだ根拠</summary>
+              <p className="sub">選んだときの、版ごとの件数です。比較実験は、判定できた試行だけを数えています。</p>
+              <Basis list={run.pick.basis} />
             </details>
           )}
           <RunView run={run} title="版・差分・証拠を見る" />

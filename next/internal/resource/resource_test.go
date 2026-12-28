@@ -162,3 +162,35 @@ func TestUnlockReleasesForkedCopy(t *testing.T) {
 	defer func() { _ = g.Close() }()
 	must(t, flock(g, syscall.LOCK_EX|syscall.LOCK_NB))
 }
+
+// 急がない処理は、枠が 2 本以上なら 1 本を空けておき、1 本しか無ければその 1 本を使う。
+func TestSpareSlotIsLeft(t *testing.T) {
+	for limit, want := range map[int]int{1: 1, 2: 1, 3: 2} {
+		m := New(t.TempDir())
+		if err := m.SetLimits(map[string]int{"ai": limit}); err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for range limit {
+			l, why, err := m.HoldSpare("ai", Holder{Holder: "試行"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if l == nil {
+				if why == "" {
+					t.Error("待つ理由が無い")
+				}
+				break
+			}
+			defer l.Release()
+			got++
+		}
+		l, _, err := m.Hold("ai", Holder{Holder: "通常"})
+		if err != nil || got != want || (l != nil) != (limit > 1) {
+			t.Errorf("%d 本: 試行 %d 本、通常 %v %v", limit, got, l != nil, err)
+		}
+		if l != nil {
+			l.Release()
+		}
+	}
+}

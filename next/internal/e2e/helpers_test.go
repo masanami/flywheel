@@ -291,6 +291,7 @@ func (a *app) done(issue string) state {
 }
 
 type detail struct {
+	Run      view.Run
 	Attempts []domain.Attempt
 	Evidence []domain.Evidence
 	Method   domain.Method

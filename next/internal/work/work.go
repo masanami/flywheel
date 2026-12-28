@@ -118,7 +118,7 @@ func (w *Service) Do(a Action) (Result, error) {
 		"pause": w.pause, "resume": w.resume, "decline": w.decline, "withdraw": w.withdraw,
 		"undepend": w.undepend, "priority": w.priority, "achieve": w.achieve, "switch-method": w.switchMethod,
 		"seen": w.seen, "consult": w.consult, "propose": w.advise, "retrospect": w.advise, "settings": w.settings,
-		"proposals": w.proposals, "notify": w.notify, "order": w.order, "stop-order": w.stopOrder,
+		"bench-start": w.benchStart, "bench-stop": w.benchStop, "proposals": w.proposals, "notify": w.notify, "order": w.order, "stop-order": w.stopOrder,
 	}[a.Action]
 	if fn == nil {
 		return Result{}, invalid("知らない操作です: %q", a.Action)
@@ -861,6 +861,9 @@ func (w *Service) settings(t *store.Tx, a Action) (Result, error) {
 		if err := setAuto(t, &s, n.AutoProposals.Paused, n.AutoProposals.Limit); err != nil {
 			return Result{}, err
 		}
+	}
+	if n.ChooseMethod != nil { // 同じく、知らない画面からの保存では変えない
+		s.ChooseMethod = n.ChooseMethod
 	}
 	names := map[string]bool{"knowledge": true}
 	for _, r := range s.Refs {

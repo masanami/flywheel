@@ -224,14 +224,15 @@ func (e *Engine) judgeJob(v *view, review domain.Evidence) job {
 			round = max(round, x.Round)
 		}
 	}
-	dir := e.path("work", r.ID, fmt.Sprintf("judge-%d", round))
+	dir := e.work(r.ID, fmt.Sprintf("judge-%d", round))
 	return job{role: domain.RoleJudge, round: round, revision: r.Revision, about: review.ID, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			return e.Git.Checkout(ctx, mirror, r.Revision, dir, "", true)
 		},
 		ai: func(*domain.Attempt) (aiCall, error) {
 			var kept []domain.Decision
-			if err := e.Store.Read(func(t *store.Tx) (err error) {
+			if v.trial() { // 固定した題材のほかに、後続候補は無い
+			} else if err := e.Store.Read(func(t *store.Tx) (err error) {
 				kept, err = work.KeptFindings(t, v.req.ID)
 				return err
 			}); err != nil {
@@ -288,6 +289,9 @@ func svView(c domain.Call) string {
 
 // askFinding は、SV だけでは決められない指摘を 1 件ずつ利用者に確かめる。
 func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c domain.Call) error {
+	if v.trial() {
+		return e.halt(v, domain.HaltFinding, "指摘「"+f.Title+"」への対応を、SV だけでは決められません", c.Why+"\n"+report(f))
+	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		if v.ask() != nil || v.run.Delegation != v.req.Delegation.Version || v.run.Revision != j.Revision {
 			return false, nil

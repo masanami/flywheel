@@ -327,7 +327,7 @@ func TestExclusionAddedBeforeStart(t *testing.T) {
 	}
 	start := func() *domain.Decision { // 着手を試し、尋ねている判断を返す。始められるなら nil
 		t.Helper()
-		v, _, _, err := b.e.judgeStart(issue().ID)
+		v, _, _, _, err := b.e.judgeStart(issue().ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -398,7 +398,7 @@ func TestSwitchMethodKeepsQuestion(t *testing.T) {
 		if _, err := svc.Do(work.Action{Action: "switch-method", ID: id, Method: "other"}); err != nil {
 			t.Fatal(err)
 		}
-		if v, _, _, err := b.e.judgeStart(id); err != nil || v.NeedsApproval == begun {
+		if v, _, _, _, err := b.e.judgeStart(id); err != nil || v.NeedsApproval == begun {
 			t.Errorf("動かした後 %v = %+v %v", begun, v, err)
 		}
 	}

@@ -34,7 +34,7 @@ const schemaVersion = 1
 // tables は種類ごとの表と、ID の接頭辞。
 var tables = map[string]string{
 	"requests": "R", "issues": "I", "runs": "E", "attempts": "A", "evidence": "V",
-	"decisions": "D", "candidates": "C", "messages": "M", "methods": "",
+	"decisions": "D", "candidates": "C", "messages": "M", "methods": "", "benches": "B",
 }
 
 type Store struct {
@@ -93,8 +93,7 @@ func (s *Store) create() error {
 	var b strings.Builder
 	b.WriteString("BEGIN IMMEDIATE;\n")
 	for t := range tables {
-		fmt.Fprintf(&b, "CREATE TABLE %s (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, parent TEXT NOT NULL, claim TEXT UNIQUE, doc TEXT NOT NULL);\n", t)
-		fmt.Fprintf(&b, "CREATE INDEX %s_parent ON %s(parent);\n", t, t)
+		b.WriteString(tableSQL(t))
 	}
 	b.WriteString(`CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, actor TEXT NOT NULL,
  request TEXT NOT NULL, issue TEXT NOT NULL, run TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
@@ -105,6 +104,11 @@ CREATE TABLE commands (key TEXT PRIMARY KEY, request TEXT NOT NULL, response TEX
 	fmt.Fprintf(&b, "PRAGMA application_id=%d;\nPRAGMA user_version=%d;\nCOMMIT;", applicationID, schemaVersion)
 	_, err := s.db.Exec(b.String())
 	return err
+}
+
+func tableSQL(t string) string {
+	return fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, parent TEXT NOT NULL, claim TEXT UNIQUE, doc TEXT NOT NULL);\n", t) +
+		fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_parent ON %s(parent);\n", t, t)
 }
 
 func (s *Store) verify() error {
@@ -121,7 +125,9 @@ func (s *Store) verify() error {
 	if version != schemaVersion {
 		return fmt.Errorf("DB の版 %d には対応していません（対応は %d）", version, schemaVersion)
 	}
-	return nil
+	// 後から増えた表。前の版はこの表を読まないので、DB の版は変えず、前の版にも戻せるままにする。
+	_, err := s.db.Exec(tableSQL("benches"))
+	return err
 }
 
 // Changed は、次の書き込みで閉じるチャンネル。
@@ -190,7 +196,11 @@ func row(v any) (table, id, parent, claim string) {
 		return "issues", d.ID, d.RequestID, ""
 	case *domain.Run:
 		c := ""
-		if d.Kind == domain.KindDevelop && d.Active() {
+		if d.Kind == domain.KindTrial {
+			return "runs", d.ID, d.BenchID, "trial:" + d.ID // 終わっても空けない。同じ試行は 1 度だけ
+		} else if d.Kind == domain.KindChoose && d.Active() {
+			c = "choose:" + d.IssueID
+		} else if d.Kind == domain.KindDevelop && d.Active() {
 			c = "issue:" + d.IssueID // 1 つの課題で動く開発は同時に 1 つ
 		} else if d.Active() && d.RequestID != "" && d.MessageID == "" {
 			c = d.Kind + ":" + d.RequestID
@@ -212,6 +222,8 @@ func row(v any) (table, id, parent, claim string) {
 		return "messages", d.ID, d.Kind + ":" + d.TargetID, ""
 	case *domain.Method:
 		return "methods", d.Version, d.Name, ""
+	case *domain.Bench:
+		return "benches", d.ID, "", ""
 	}
 	panic(fmt.Sprintf("store: 知らない型 %T", v))
 }
@@ -271,6 +283,8 @@ func setID(v any, id string) {
 	case *domain.Candidate:
 		d.ID = id
 	case *domain.Message:
+		d.ID = id
+	case *domain.Bench:
 		d.ID = id
 	}
 }

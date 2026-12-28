@@ -89,6 +89,7 @@ export type Run = {
   method: string;
   methodVersion: string;
   methodReason: string;
+  pick?: { method: string; version: string; reason: string; fallback?: boolean; basis: PickBasis[] | null; at: number }; // SV が選んだ記録
   base: string;
   revision: string;
   refs: { name: string; version: string }[] | null;
@@ -164,6 +165,8 @@ export type Decision = {
   createdAt: number;
   endedAt?: number;
 };
+// 改善の相談で AI が示した変更案。before は、案を示したときの内容。
+export type Change = { path: string; remove?: boolean; body: string; reason: string; before?: string; fresh?: boolean; status: string; decidedAt?: number };
 export type EventT = { seq: number; kind: string; actor: string; requestId?: string; issueId?: string; text: string; at: number };
 export type Message = {
   id: string;
@@ -175,6 +178,7 @@ export type Message = {
   ordered?: string; // 下書きから出した依頼の発言
   order?: Order; // 利用者が会話から出した依頼
   report?: Report; // 依頼の結果
+  change?: Change;
   status: string;
   cause?: string;
   reason?: string;
@@ -232,6 +236,7 @@ export type Settings = {
   seen: number;
   seenAt?: number;
   autoProposals?: { paused: boolean; limit: number };
+  chooseMethod?: boolean; // 指定の無い課題の開発方法を、SV が選ぶ
 };
 export type Candidate = {
   id: string;
@@ -265,6 +270,84 @@ export type MethodStats = {
   lead: number | null;
   waited: number | null;
   usage: UsageT;
+};
+// SV が開発方法を選んだ根拠。版ごとの実績と比較実験の件数。tokens が null なら未計測。
+export type PickBasis = { version: string; method: string; title: string; ended: number; done: number; firstPass: number; trials: number; passed: number; benches: number; rework: number; person: number; tokens: number | null; measured: number };
+export type Version = { version: string; name: string; title: string; develop: string; review: string; mock: boolean };
+// 題材の候補。why があれば、題材にできない理由。
+export type Subject = { issueId: string; title: string; request: string; status: string; why: string; base: string; refs: { name: string; version: string }[]; tests: number; probes: number; guidance: string[]; allowed: string[]; endedAt: number; acceptance: string };
+export type Spread = { n: number; mid: number; min: number; max: number };
+export type Trial = {
+  id: string;
+  n: number;
+  version: string;
+  nth: number;
+  outcome: string; // live|passed|failed|void|stopped|left
+  stage: string;
+  halt: string;
+  reason: string;
+  wait: string;
+  rework: number;
+  person: boolean;
+  findings: number | null;
+  harms: number;
+  span: number | null;
+  usage: UsageT;
+  active: string[];
+  startedAt: number;
+  endedAt: number;
+};
+export type TrialStats = {
+  version: string;
+  name: string;
+  title: string;
+  develop: Agent;
+  review: Agent;
+  planned: number;
+  left: number;
+  live: number;
+  passed: number;
+  failed: number;
+  void: number;
+  stopped: number;
+  firstPass: number;
+  rework: number;
+  person: number;
+  graded: number;
+  findings: number;
+  harms: number;
+  span: Spread | null; // 測れた試行が無ければ null
+  tokens: Spread | null;
+  cost: Spread | null;
+  usage: UsageT;
+};
+export type Bench = {
+  id: string;
+  title: string;
+  status: string; // ready|running|stopped|done
+  subject: {
+    requestId: string;
+    issueId: string;
+    title: string;
+    acceptance: string;
+    base: string;
+    refs: { name: string; version: string }[] | null;
+    suite: { hash: string; cases: string[] | null };
+    pick?: { probes?: Probe[] };
+    guidance?: string[];
+  };
+  each: number;
+  grader: Agent;
+  tokenLimit: number;
+  notes: string[];
+  reason?: string;
+  wait?: string;
+  createdAt: number;
+  total: number;
+  runs: Trial[];
+  stats: TrialStats[];
+  usage: UsageT; // 共通の評価も含む
+  mock: boolean;
 };
 export type Home = {
   gained: number;
@@ -305,6 +388,9 @@ export type State = {
   unknown?: string[]; // 読めなかったもの: slots|limits|quotas
   proposals?: Proposals;
   quotas?: Quota[];
+  benches?: Bench[]; // 比較実験。新しい順
+  subjects?: Subject[];
+  versions?: Version[];
 };
 export type Agent = { harness: string; model: string; effort: string; minutes: number };
 export type Method = {

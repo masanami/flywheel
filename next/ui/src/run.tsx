@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { label, measured, money, span, time, verdict } from "./format.ts";
-import { type Finding, type Probe, type Run, type RunDetail, call } from "./model.ts";
+import { type Finding, type Probe, type Run, type RunDetail, type Trial, call } from "./model.ts";
 import { Rev, Status } from "./parts.tsx";
 
 // Link は、画面がいまつないでいる先の鍵。
 export const Link = createContext("");
 
-function Diff({ text }: { text: string }) {
+export function Diff({ text }: { text: string }) {
   if (!text) return <p className="sub">開始版からの変更はありません。</p>;
   return (
     <pre className="diff">
@@ -65,13 +65,20 @@ export function ProbeView({ p }: { p: Probe }) {
   );
 }
 
+// trialRun は、比較実験の試行を RunView で開くための形。一覧に無いことは、開いたときに読む。
+export const trialRun = (t: Trial): Run => ({
+  id: t.id, kind: "trial", requestId: "", issueId: "", status: t.outcome, stage: t.stage, method: "", methodVersion: t.version, methodReason: "", base: "", revision: "", refs: null, suite: null, submissions: null,
+  rework: t.rework, summary: "", choices: null, unconfirmed: null, wait: t.wait, reason: t.reason, startedAt: t.startedAt, endedAt: t.endedAt, usage: t.usage, active: t.active, evidence: [], mock: false,
+});
+
 // RunView は、開いたときに詳しい記録を読む。
-export function RunView({ run, title }: { run: Run; title: string }) {
+export function RunView({ run: listed, title }: { run: Run; title: string }) {
   const link = useContext(Link);
   const [open, setOpen] = useState(false);
   const [d, set] = useState<RunDetail>();
   const [fail, setFail] = useState("");
-  const version = `${run.status} ${run.stage} ${run.active.join()} ${run.evidence.length} ${run.revision}`;
+  const run = listed.kind === "trial" && d ? d.run : listed;
+  const version = `${listed.status} ${listed.stage} ${listed.active.join()} ${listed.evidence.length} ${listed.revision} ${listed.usage.calls}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 進んだときだけ読み直す
   useEffect(() => {
     if (!open) return;

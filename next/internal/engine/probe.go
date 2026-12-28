@@ -30,7 +30,7 @@ const maxKits = 3 // 追加検証を作り直す回数の上限（最初の 1 �
 func (e *Engine) pickJob(v *view) job {
 	r := v.run
 	round := count(v.evidence, domain.EvidencePick)
-	dir := e.path("work", r.ID, fmt.Sprintf("pick-%d", round))
+	dir := e.work(r.ID, fmt.Sprintf("pick-%d", round))
 	return job{role: domain.RolePick, round: round, revision: r.Base, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			return e.Git.Checkout(ctx, mirror, r.Base, dir, "", true)
@@ -113,7 +113,7 @@ func (e *Engine) kitJob(v *view, pick domain.Evidence) job {
 			round = max(round, x.Round+1)
 		}
 	}
-	dir := e.path("work", r.ID, fmt.Sprintf("kit-%d", round))
+	dir := e.work(r.ID, fmt.Sprintf("kit-%d", round))
 	return job{role: domain.RoleKit, round: round, revision: r.Base, about: pick.ID, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
 			if err := e.Git.Checkout(ctx, mirror, r.Base, filepath.Join(dir, "repo"), "", true); err != nil {
@@ -151,11 +151,11 @@ func (e *Engine) takeKit(v *view, pick domain.Evidence, a domain.Attempt) error 
 	if err != nil {
 		return err
 	}
-	from, missing := e.path("work", v.run.ID, fmt.Sprintf("kit-%d", a.Round), "tests"), "tests/ にファイルがありません"
+	from, missing := e.work(v.run.ID, fmt.Sprintf("kit-%d", a.Round), "tests"), "tests/ にファイルがありません"
 	hash, files, err := hashTree(from, string(extra))
 	if d, serr := os.Lstat(from); err != nil || serr != nil || !d.IsDir() { // 担当が消したか、読めない。何も無いものとして、報告は受け取る
 		missing = "tests/ が無いか、読めません"
-		if from, err = os.MkdirTemp(e.path("work", v.run.ID), "kit-none-"); err != nil {
+		if from, err = os.MkdirTemp(e.work(v.run.ID), "kit-none-"); err != nil {
 			return err
 		}
 		defer func() { _ = os.Remove(from) }()
@@ -273,7 +273,7 @@ func (e *Engine) nextProbe(ctx context.Context, v *view, pick domain.Evidence) f
 			fmt.Fprintf(&note, "%s: 提出版で動かせませんでした。%s\n%s\n", p.ID, ev.Summary, clip(ev.Detail, 2500))
 		}
 	}
-	if len(drop) > 0 && kits(v, pick) < maxKits {
+	if len(drop) > 0 && kits(v, pick) < maxKits && !v.trial() { // 試行では、固定したものをそのまま使う
 		return func() error { return e.redoKit(v, v.run.Kit.Round, drop, note.String()) }
 	}
 	return nil
@@ -311,7 +311,7 @@ func (e *Engine) probeJob(v *view, pick domain.Evidence, p domain.Probe, suite s
 		},
 		commands: func(s domain.Settings, a *domain.Attempt) (attempt.Spec, error) {
 			c := e.checkCommand(s.CheckNetwork, r.ID, a.ID, 0, suite, p.Command, r.Refs, "追加検証")
-			return attempt.Spec{Commands: []attempt.Command{c}, Env: e.checkEnv(), TimeoutS: p.Minutes * 60}, nil
+			return attempt.Spec{Commands: []attempt.Command{c}, Env: e.checkEnv(r.ID), TimeoutS: p.Minutes * 60}, nil
 		}}
 }
 

@@ -37,6 +37,9 @@ func schema(name string) json.RawMessage {
 
 // schemaFor は、実行の種類と役割に合う出力の形の名前。judge は、開発方法の版に固定した指摘の扱い。
 func schemaFor(kind, role, judge string) string {
+	if role == domain.RoleGrade {
+		return "review"
+	}
 	if role == domain.RoleReview && judge == "" {
 		return "review-severity" // レビュー担当が重大判定をしていた頃に始めた実行
 	}
@@ -46,7 +49,7 @@ func schemaFor(kind, role, judge string) string {
 	switch kind {
 	case domain.KindPlan:
 		return "plan"
-	case domain.KindConsult, domain.KindResearch, domain.KindDocument:
+	case domain.KindConsult, domain.KindResearch, domain.KindDocument, domain.KindChoose:
 		return kind
 	}
 	return "advice"
@@ -115,8 +118,11 @@ func (e *Engine) ensure(ctx context.Context, v *view, j job) (*domain.Attempt, e
 			if last.Try > v.run.Floor[j.role] {
 				limit := maxTries
 				switch last.ErrorKind {
-				case "auth", "spawn", "timeout", "other":
+				case "auth", "spawn", "timeout", "other", domain.HaltLeak:
 					limit = 1 // 同じことを繰り返しても変わらない
+				}
+				if fails >= limit && v.trial() {
+					return nil, e.halt(v, domain.HaltFor(j.role, last.ErrorKind), roleName(j.role)+"を続けられません", last.Error)
 				}
 				if fails >= limit {
 					return nil, e.stuck(v, j.role, roleName(j.role)+"を続けられません", last.Error, nil)
@@ -162,7 +168,18 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	}
 	var held *os.File
 	if j.deliver == nil { // 会話の枠は、発言を渡した先で番人が取る
-		lease, busy, err := e.Machine.Hold(j.slot, e.holder(v.run.ID, j.role))
+		hold := e.Machine.Hold
+		if v.trial() { // 通常の仕事を先に進める
+			why, err := e.yield(j.slot)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				return wait(domain.WaitOther, "", why, 0)
+			}
+			hold = e.Machine.HoldSpare
+		}
+		lease, busy, err := hold(j.slot, e.holder(v.run.ID, j.role))
 		if err != nil {
 			return err
 		}
@@ -194,6 +211,15 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		if refused, limited = now.mayLaunch(); refused != "" {
 			return nil
 		}
+		if now.trial() { // 枠を取る間に、通常の仕事が始められるようになっていないか
+			limit, err := e.Machine.Limit(j.slot)
+			if err != nil {
+				return err
+			}
+			if refused, err = trialWait(t, j.slot, limit); err != nil || refused != "" {
+				return err
+			}
+		}
 		for _, x := range now.attempts {
 			if x.Role != j.role {
 				continue
@@ -204,7 +230,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 			}
 			a.Try = max(a.Try, x.Try+1)
 			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューとその判断、追加検証の選択は新しい会話で始める。
-			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && j.role != domain.RolePick && x.SessionID != "" {
+			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && j.role != domain.RolePick && j.role != domain.RoleGrade && x.SessionID != "" {
 				a.SessionID, a.Resumed = x.SessionID, true
 				if x.ErrorKind == "session" || x.ErrorKind == "auth" || x.ErrorKind == "spawn" || x.ErrorKind == "interrupted" {
 					a.SessionID, a.Resumed = "", false
@@ -299,7 +325,7 @@ func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, di
 		return err
 	}
 	req.WorkDir, req.ReadDirs, req.Access = call.workDir, call.readDirs, call.access
-	cache := e.path("cache", "ai")
+	cache := e.cache(v.run.ID, "ai")
 	req.WriteDirs = []string{cache}
 	req.Env = isolate.AIEnv(a.Harness, nil, cache, false)
 	spec, err := harness.New(a.Harness).Spec(req)
@@ -368,8 +394,12 @@ func (e *Engine) startCheck(v *view, j job, a *domain.Attempt, dir string, lease
 
 // request は、起動と結果の読み取りの両方で同じになる部分。
 func (e *Engine) request(v *view, a domain.Attempt, cost float64) (harness.Request, error) {
-	minutes := cmp.Or(v.method.Agent(a.Role).Minutes, 60)
-	return harness.Request{AttemptID: a.ID, Dir: e.path("attempts", a.ID), PrivateDir: e.Dir, Model: a.Model, Effort: a.Effort,
+	agent := v.method.Agent(a.Role)
+	if a.Role == domain.RoleGrade {
+		agent = v.bench.Grader
+	}
+	minutes := cmp.Or(agent.Minutes, 60)
+	return harness.Request{AttemptID: a.ID, Dir: e.path("attempts", a.ID), PrivateDir: e.Dir, Hidden: e.hidden(v, a.Role), Model: a.Model, Effort: a.Effort,
 		Schema: outputSchema(v, a.Role), SessionID: a.SessionID, Resume: a.Resumed, SessionCostUSD: cost,
 		Config: e.Harness[a.Harness], TimeoutS: minutes * 60}, nil
 }
@@ -379,13 +409,15 @@ func (v *view) mayLaunch() (string, bool) {
 	switch v.run.Kind {
 	case domain.KindDevelop:
 		return domain.MayLaunch(domain.LaunchFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Attempts: v.spent, Open: v.open})
+	case domain.KindTrial:
+		return v.trialLaunch()
 	case domain.KindPlan, domain.KindAssess:
 		if v.ask() != nil {
 			return "あなたの判断を待っています", false
 		}
 		return domain.MayAdvise(v.settings, v.req, v.spent)
-	case domain.KindReconsider:
-		reason, _ := domain.MayAdvise(v.settings, v.req, v.spent) // 上限に達しても、提案のために判断を求めない
+	case domain.KindReconsider, domain.KindChoose:
+		reason, _ := domain.MayAdvise(v.settings, v.req, v.spent) // 上限に達しても、提案や方法の選択のために判断を求めない
 		return reason, false
 	case domain.KindConsult:
 		return "", false // 相談は読むだけで、仕事を進めない
@@ -395,7 +427,20 @@ func (v *view) mayLaunch() (string, bool) {
 	return domain.PausedBy(v.settings, v.req), false // 頼まれた提案と振り返り。全体の停止と、その仕事だけの停止に従う
 }
 
+// yield は、試行の処理が枠 slot を通常の仕事に譲る理由。
+func (e *Engine) yield(slot string) (why string, err error) {
+	limit, err := e.Machine.Limit(slot)
+	if err != nil {
+		return "", err
+	}
+	err = e.Store.Read(func(t *store.Tx) (err error) { why, err = trialWait(t, slot, limit); return })
+	return why, err
+}
+
 func (e *Engine) refuse(v *view, reason string, limit bool) error {
+	if limit && v.trial() {
+		return e.limitBench(v, reason)
+	}
 	if !limit {
 		kind := domain.WaitOther
 		switch {
@@ -434,6 +479,9 @@ func (e *Engine) stuck(v *view, role, title, detail string, extra []domain.Optio
 func askStuck(t *store.Tx, v *view, role, title, detail string, extra []domain.Option) error {
 	if v.ask() != nil {
 		return nil
+	}
+	if v.trial() {
+		return haltTrial(t, v, haltAt(role), title, detail)
 	}
 	v.run.Status, v.run.Wait, v.run.RetryAt = domain.Waiting, "あなたの判断を待っています", 0
 	subject := cmp.Or(v.issue.Title, v.req.Title)
@@ -575,8 +623,14 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 			case "transient":
 				a.RetryAt = time.Now().Add(20 * time.Second << min(a.Try, 5)).UnixMilli()
 			}
+		} else if leak, err := e.leaked(req, a.Harness); err != nil {
+			return err
+		} else if leak != "" {
+			a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, domain.HaltLeak, "試行に見せない場所に触れた形跡が、出力にあります: "+leak
 		} else if a.Role == domain.RoleReview {
 			ev = reviewEvidence(v, a)
+		} else if a.Role == domain.RoleGrade {
+			ev = gradeEvidence(v, a)
 		} else if a.Role == domain.RoleJudge {
 			if ev, err = judgeEvidence(v, a); err != nil { // 判断が揃わない答えは使わず、回数の上限まで聞き直す
 				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "SV の判断が揃っていません: "+err.Error()
@@ -675,7 +729,7 @@ func (e *Engine) stop(live []domain.Attempt) error {
 func roleName(role string) string {
 	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談", domain.RoleJudge: "指摘への対応の判断",
 		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査",
-		domain.RolePick: "追加検証の選択", domain.RoleKit: "追加検証の作成", domain.RoleProbe: "提出版での追加検証"}[role]
+		domain.RolePick: "追加検証の選択", domain.RoleKit: "追加検証の作成", domain.RoleProbe: "提出版での追加検証", domain.RoleGrade: "共通の評価"}[role]
 }
 
 func clip(s string, n int) string {

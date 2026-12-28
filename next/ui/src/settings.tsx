@@ -40,6 +40,13 @@ export function SettingsForm({ s, send, busy, close, setup }: Omit<Ctx, "consult
             <p className="sub">上限を下げても、いまある未回答は消えません。必要な判断、あなたが頼んだ提案、後で直す候補は対象外です。</p>
           </fieldset>
         )}
+        <label className="check">
+          <input type="checkbox" checked={!!v.chooseMethod} onChange={(e) => set({ ...v, chooseMethod: e.target.checked })} />
+          <span>
+            開発方法を、実績と比較実験の結果から SV が選ぶ
+            <span className="sub"> 依頼か課題で指定した方法を優先します。比べられる記録が足りないときは、既定の開発方法を使います。</span>
+          </span>
+        </label>
         <div className="pair">
           <label>
             既定の開発方法

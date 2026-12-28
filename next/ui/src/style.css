@@ -1156,3 +1156,11 @@ h3 > .status { margin-left: 10px; }
 .compose .pair { margin-bottom: 10px; }
 .confirm h4, .note h4 { margin: 0; font-size: 1rem; }
 .confirm p, .note p { margin: 0; }
+
+/* 比較実験の表。版が増えたら、表だけを横に動かす。 */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--edge); min-width: 130px; }
+thead th { background: #f7f7f2; }
+tbody th { font-weight: 600; }
+th small, td small { display: block; font-weight: 400; color: var(--muted); }

@@ -4,6 +4,8 @@
 // 依頼の本文に次の印を書くと、流れの違いを試せる: [[手戻り]] [[受入の誤り]] [[待機]] [[未確認]] [[質問]] [[保護]] [[後で直す]] [[今直す]] [[判断不能]] [[見解の相違]] [[軽微な違反]] [[権限の相違]] [[残存リスク]] [[性質テスト]] [[性質の破れ]] [[実施不能]]
 // 自動提案の流れは次の印で試せる: [[解決済み]] [[重複]] [[観察で足りる]] [[根拠不足]] [[保留中に解決]] [[提案を多く]]
 // 会話からの依頼は次の印で試せる: [[曖昧]]（下書きに未決を残す）[[頼まれていない]] [[着手宣言]] [[調査失敗]] [[待機]]（調査に時間をかける）
+// 比較実験は次の印で試せる: [[方法で差]]（モデル mock-quick だけが直せない）[[軽微な違反]]（共通の評価で害として数える）[[評価不能]]。方法の選択は [[選べない]] [[候補外]]
+// 改善の相談の発言に [[変更案 methods/demo/develop.md]] や [[整理案 methods/demo-quick]] と書くと、その場所の変更案を添える。
 package demo
 
 import (
@@ -78,6 +80,18 @@ type task struct {
 	Probes   []finding `json:"probes"`   // 作る追加検証
 	Held     []idea    `json:"held"`     // 保留していて、いま確かめ直す提案の候補
 	Overview string    `json:"overview"` // 相談だけ。いまの仕事の一覧
+
+	Topic   string            `json:"topic"`   // 相談だけ。話題の種類
+	Files   map[string]string `json:"files"`   // 改善の相談だけ。変更案を書ける指示文
+	Options []option          `json:"options"` // 方法の選択だけ。候補の記録
+}
+
+type option struct {
+	Method string `json:"method"`
+	Ended  int    `json:"ended"`
+	Done   int    `json:"done"`
+	Trials int    `json:"trials"`
+	Passed int    `json:"passed"`
 }
 
 type idea struct {
@@ -143,6 +157,11 @@ func answer(t task) (m, error) {
 	case "accept":
 		return accept(t)
 	case "review":
+		return review(t)
+	case "grade": // どの方法で作ったかは知らされない。指摘の報告の形はレビューと同じ
+		if t.Judge = "sv"; t.has("評価不能") {
+			return m{"verdict": "unknown", "summary": "代役が、評価しきれない例を示しています。", "findings": []m{}, "unconfirmed": []string{}}, nil
+		}
 		return review(t)
 	case "judge":
 		return judge(t), nil
@@ -210,6 +229,9 @@ func develop(t task) (m, error) {
 	}
 	if t.has("性質の破れ") && t.Rework == 0 {
 		op = "n >= 10 and n != 50" // 受入テストの 3 件では見つからない誤りを残す
+	}
+	if t.has("方法で差") && os.Getenv("FLYWHEEL_DEMO_MODEL") == "mock-quick" {
+		op = "n >= 11" // 何度戻しても直せない版を演じる
 	}
 	if t.has("今直す") {
 		if t.Rework == 0 { // 受入テストでは見つからない問題を残し、レビューの指摘で差し戻される流れを試す
@@ -490,6 +512,8 @@ func advise(t task) m {
 		return m{"summary": "保留していた候補を、現在の版と記録で確かめ直しました。", "next": again, "conditions": []m{}}
 	case "propose":
 		return m{"summary": "未確認の効果を確かめる案です。", "next": next, "conditions": []m{}}
+	case "choose":
+		return choose(t)
 	case "retrospect":
 		return m{"summary": "## 振り返り（試験用の代役）\n\n- **決めたこと**　比較の条件だけを直し、呼び出し方は変えませんでした。\n- **観測した結果**　変更前は 10 が拒否され、提出版では許可されました。\n- **まだ分からないこと**　実際の利用での効果は測っていません。\n- **次に任せるとき**　境界の前後の値を受入条件に書くと、直し方と確かめ方がぶれません。", "next": []m{}, "conditions": []m{}}
 	}
@@ -521,7 +545,34 @@ func advise(t task) m {
 	if d := draft(t.Text); d != nil {
 		out["draft"] = d
 	}
+	if x := marked.FindStringSubmatch(t.Text); x != nil && t.Topic == "improve" {
+		c := m{"path": x[2], "remove": x[1] == "整理案", "body": "", "reason": "試験用の代役の案です。根拠にした実績はありません。"}
+		if x[1] == "変更案" {
+			c["body"] = t.Files[x[2]] + "\n- 境界値は、前後の値も合わせて確かめる。\n"
+		}
+		out["change"] = c
+	}
 	return out
+}
+
+var marked = regexp.MustCompile(`\[\[(変更案|整理案) ([^\]]+)\]\]`)
+
+// choose は、成功の割合が最も高い候補を選ぶ。
+func choose(t task) m {
+	switch {
+	case t.has("選べない"):
+		return m{"method": "", "reason": "件数が少なく、差があるとは言えません。"}
+	case t.has("候補外"):
+		return m{"method": "no-such-method", "reason": "代役が、候補に無い名前を答えた例です。"}
+	}
+	best, rate, why := "", -1.0, ""
+	for _, o := range t.Options {
+		n := o.Ended + o.Trials
+		if r := float64(o.Done+o.Passed) / float64(max(n, 1)); r > rate {
+			best, rate, why = o.Method, r, fmt.Sprintf("%s は、記録 %d 件のうち %d 件が成功していて、候補の中で最も高い割合です。", o.Method, n, o.Done+o.Passed)
+		}
+	}
+	return m{"method": best, "reason": why}
 }
 
 var (

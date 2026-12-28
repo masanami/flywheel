@@ -103,6 +103,9 @@ const labels: Record<string, string> = {
   propose: "次の課題の提案",
   reconsider: "提案の確かめ直し",
   retrospect: "振り返り",
+  choose: "開発方法の選択",
+  grade: "共通の評価",
+  trial: "比較実験の試行",
   consult: "相談",
   research: "調査",
   document: "業務知識への記録",
@@ -163,5 +166,12 @@ const events: Record<string, string> = {
   "candidate.passed": "出荷候補が合格しました",
   "candidate.failed": "出荷候補が不合格でした",
   "method.changed": "開発方法を変えました",
+  "choose.started": "開発方法を選んでいます",
+  "bench.created": "比較実験を作りました",
+  "bench.started": "比較実験を始めました",
+  "bench.stopped": "比較実験を止めました",
+  "bench.done": "比較実験が終わりました",
+  "change.adopted": "変更案を採用しました",
+  "change.declined": "変更案を見送りました",
 };
 export const eventLabel = (k: string) => events[k] || "";

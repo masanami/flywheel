@@ -214,6 +214,16 @@ export function board(s: State): Board {
     items.push(build(`${kind}:${r.id}`, `${r.title}（${label(kind)}）`, `#work/${r.id}`, [], undefined, reasons));
   }
 
+  // 比較実験は、実際の仕事とは分けて 1 件ずつ示す。
+  for (const b of s.benches || []) {
+    if (b.status !== "running") continue;
+    const t = b.runs.find((x) => x.outcome === "live");
+    const active = (t?.active || []).map((role) => ({ slot: slotOf(role), text: label(role) }));
+    const wait = t?.wait || b.wait;
+    const reasons: Reason[] = s.settings.paused ? stopped(undefined, active.length > 0) : wait ? [{ kind: "other", label: "待機", text: wait }] : [];
+    items.push(build(b.id, `比較実験: ${b.title}`, "#stats", active, undefined, reasons));
+  }
+
   items.push(...talks(s, build));
 
   // 先行課題のつながり。どこで止まっているかを、離れた先行課題までたどる。

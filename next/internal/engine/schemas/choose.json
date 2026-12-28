@@ -1,0 +1,9 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "method": {"type": "string", "description": "選んだ開発方法の名前。候補の記録だけでは決められなければ空"},
+  "reason": {"type": "string", "description": "課題の性質と、候補の件数・結果のどれを根拠に選んだか。決められないときは、何が足りないか。1〜4 文"}
+ },
+ "required": ["method", "reason"]
+}

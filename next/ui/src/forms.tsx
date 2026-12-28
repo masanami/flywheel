@@ -22,7 +22,7 @@ const scopeBody = (v: Scope) => ({
   method: v.method,
 });
 
-function ScopeFields({ v, set, methods }: { v: Scope; set: (v: Scope) => void; methods: Method[] }) {
+function ScopeFields({ v, set, methods, s }: { v: Scope; set: (v: Scope) => void; methods: Method[]; s: State }) {
   return (
     <>
       <fieldset>
@@ -52,7 +52,7 @@ function ScopeFields({ v, set, methods }: { v: Scope; set: (v: Scope) => void; m
         <label>
           開発方法
           <select value={v.method} onChange={(e) => set({ ...v, method: e.target.value })}>
-            <option value="">既定の方法</option>
+            <option value="">{s.settings.chooseMethod ? "SV が選ぶ（情報が足りなければ既定）" : "既定の方法"}</option>
             {methods.map((m) => (
               <option key={m.name} value={m.name}>
                 {m.title}
@@ -179,7 +179,7 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
                   </select>
                 </label>
               )}
-              {scoped && <ScopeFields v={v} set={set} methods={methods} />}
+              {scoped && <ScopeFields v={v} set={set} methods={methods} s={s} />}
             </div>
           </details>
         )}
@@ -215,7 +215,7 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
   );
 }
 
-export function ScopeForm({ r, send, busy, close, methods }: Omit<Ctx, "consult"> & { r: Request; close: () => void; methods: Method[] }) {
+export function ScopeForm({ s, r, send, busy, close, methods }: Omit<Ctx, "consult"> & { r: Request; close: () => void; methods: Method[] }) {
   const [v, set] = useState(fromDelegation(r.delegation));
   const first = !r.delegation;
   return (
@@ -227,7 +227,7 @@ export function ScopeForm({ r, send, busy, close, methods }: Omit<Ctx, "consult"
           if (await send({ action: first ? "delegate" : "scope", id: r.id, ...scopeBody(v) })) close();
         }}
       >
-        <ScopeFields v={v} set={set} methods={methods} />
+        <ScopeFields v={v} set={set} methods={methods} s={s} />
         {!first && <p className="note">進行中の処理はいったん止まり、新しい範囲で続きから進みます。変更前の範囲で得た合否は使いません。</p>}
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>
@@ -258,4 +258,4 @@ export function Confirm({ title, text, go, busy, close }: { title: string; text:
 }
 
 export const methodTitle = (methods: Method[], name: string, s: State) =>
-  name ? methods.find((m) => m.name === name)?.title || name : `既定（${methods.find((m) => m.name === s.settings.method)?.title || s.settings.method}）`;
+  name ? methods.find((m) => m.name === name)?.title || name : `${s.settings.chooseMethod ? "SV が選ぶ。情報が足りなければ既定" : "既定"}（${methods.find((m) => m.name === s.settings.method)?.title || s.settings.method}）`;

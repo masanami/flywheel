@@ -299,7 +299,21 @@ func (e *Engine) turn(v *view, s talk.Session, dir string) (*talk.Turn, error) {
 	if err := os.WriteFile(filepath.Join(dir, "prompt.md"), []byte(t.Prompt), 0o600); err != nil {
 		return nil, err
 	}
-	t.Task, err = json.Marshal(map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "text": m.question, "waiting": m.waiting, "done": m.done, "overview": m.overview})
+	task := map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "topic": v.message.Kind, "text": m.question, "waiting": m.waiting, "done": m.done, "overview": m.overview}
+	if v.message.Kind == "improve" {
+		ms, err := e.methods()
+		if err != nil {
+			return nil, err
+		}
+		files := map[string]string{}
+		for _, x := range ms {
+			for role, body := range x.Prompts {
+				files["methods/"+x.Name+"/"+role+".md"] = body
+			}
+		}
+		task["files"] = files
+	}
+	t.Task, err = json.Marshal(task)
 	return t, err
 }
 

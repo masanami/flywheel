@@ -126,7 +126,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
       // 応答が届かずに送り直しても、同じ操作は 1 度だけ効く。
       const r = await call<Result>(link, "/api/action", { key: crypto.randomUUID(), ...body });
       await refresh();
-      if (body.action === "method") await loadSetup();
+      if (body.action === "method" || body.action === "change-adopt") await loadSetup();
       return r.value || undefined;
     } catch (e) {
       setFail((e as Error).message || "Flywheel に接続できません");

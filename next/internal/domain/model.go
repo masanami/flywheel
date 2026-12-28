@@ -109,6 +109,7 @@ type Issue struct {
 
 	Accepted *Acceptance `json:"accepted,omitempty"` // 残存リスクを受け入れて完了した記録。通常の完了では空
 	Breaches []Breach    `json:"breaches,omitempty"` // 受入条件の違反の報告を残して完了した記録。出荷の許可ではない
+	Pick     *MethodPick `json:"pick,omitempty"`     // SV が選んだ開発方法。設定が有効で、明示の指定が無いときだけ
 }
 
 // 実行の種類。develop 以外は課題を持たないことがある。
@@ -123,6 +124,8 @@ const (
 	KindRelease    = "release"
 	KindResearch   = "research" // 会話から頼まれた調査
 	KindDocument   = "document" // 会話から頼まれた、業務知識への記録
+	KindTrial      = "trial"    // 比較実験の試行。課題も要求も持たない
+	KindChoose     = "choose"   // 課題の開発方法を、実績と比較結果から SV が選ぶ
 )
 
 // Run は、どの方法で何を試し、何が起きたかの記録。
@@ -163,6 +166,10 @@ type Run struct {
 	Accepted    *Acceptance    `json:"accepted,omitempty"` // 利用者が受け入れた残存リスク。同じ版・委譲・判断にだけ効く
 
 	Considers []string `json:"considers,omitempty"` // 確かめ直す候補の題名
+
+	BenchID string      `json:"benchId,omitempty"` // 試行の実験
+	Halt    string      `json:"halt,omitempty"`    // 試行が完了せずに終わった理由の種類
+	Pick    *MethodPick `json:"pick,omitempty"`    // SV が選んだ開発方法と、その根拠
 
 	Summary     string   `json:"summary"`
 	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと
@@ -234,11 +241,12 @@ const (
 	RoleBefore  = "before" // 開始版での受入テスト（修正前の失敗を確かめる）
 	RoleAfter   = "after"  // 提出版での受入テスト
 	RoleFull    = "full"
+	RoleGrade   = "grade" // 試行の提出版を、どの方法にも同じ担当と基準で評価する
 )
 
 // IsAI は、その役割を AI のハーネスが担うか。
 func IsAI(role string) bool {
-	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge || role == RolePick || role == RoleKit
+	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge || role == RolePick || role == RoleKit || role == RoleGrade
 }
 
 // 試行の状態。
@@ -307,6 +315,7 @@ const (
 	EvidenceJudge  = "judge" // レビューの指摘への対応の判断
 	EvidencePick   = "pick"  // 追加検証を使うかの SV の選択。対象は開始版
 	EvidenceProbe  = "probe" // 提出版での追加検証の結果
+	EvidenceGrade  = "grade" // 試行の提出版への、共通の評価
 
 	Pass    = "pass"
 	Fail    = "fail"
@@ -482,6 +491,7 @@ type Message struct {
 
 	Order   *Order  `json:"order,omitempty"`   // 利用者が会話から出した依頼。ハーネスの会話には渡さない
 	Report  *Report `json:"report,omitempty"`  // その結果
+	Change  *Change `json:"change,omitempty"`  // 開発方法・指示文・業務知識の変更案。利用者が採用するまで変わらない
 	Ordered string  `json:"ordered,omitempty"` // この発言の下書きから出した依頼の発言。1 つの下書きからは 1 度だけ依頼できる
 }
 
@@ -532,6 +542,7 @@ type Settings struct {
 	SeenAt          int64       `json:"seenAt,omitempty"`
 
 	AutoProposals *AutoProposals `json:"autoProposals,omitempty"` // 無ければ初期値。読むときは Auto を使う
+	ChooseMethod  *bool          `json:"chooseMethod,omitempty"`  // 開発方法を SV が選ぶ。無ければ選ばない。読むときは Chooses を使う
 }
 
 type RefSource struct {

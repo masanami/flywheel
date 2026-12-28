@@ -104,11 +104,27 @@ func (m *Machine) Acquire(slot, holder string) (*Lease, string, error) {
 
 // Hold は枠を 1 つ取る。埋まっていれば nil と待ちの理由を返す（待たない）。
 func (m *Machine) Hold(slot string, by Holder) (*Lease, string, error) {
+	return m.hold(slot, by, false)
+}
+
+// HoldSpare は、枠が 2 本以上あるとき、1 本を空けたまま取れる場合だけ取る。急がない処理が使う。
+// 空きの確認と取得を同じロックの中で行うので、最後の 1 本を取ってしまうことはない。
+func (m *Machine) HoldSpare(slot string, by Holder) (*Lease, string, error) {
+	return m.hold(slot, by, true)
+}
+
+// Limit は枠の本数。
+func (m *Machine) Limit(slot string) (int, error) {
+	limits, err := m.limits()
+	return limits[slot], err
+}
+
+func (m *Machine) hold(slot string, by Holder, spare bool) (*Lease, string, error) {
 	limits, err := m.limits()
 	if err != nil {
 		return nil, "", err
 	}
-	limit, ok := limits[slot]
+	total, ok := limits[slot]
 	if !ok || !validName.MatchString(slot) {
 		return nil, "", fmt.Errorf("枠 %q が machine.json にありません", slot)
 	}
@@ -122,8 +138,12 @@ func (m *Machine) Hold(slot string, by Holder) (*Lease, string, error) {
 		return nil, "", err
 	}
 	// 本数を減らした直後は、範囲の外の枠を使っているものも数える。
+	limit := total
+	if spare && total > 1 {
+		limit--
+	}
 	if len(held) < limit {
-		for i := range limit {
+		for i := range total {
 			if _, used := held[i]; used {
 				continue
 			}
@@ -148,7 +168,10 @@ func (m *Machine) Hold(slot string, by Holder) (*Lease, string, error) {
 		}
 	}
 	// 理由は記録と画面に残るので、別のワークスペースの名前や仕事は書かない。
-	return nil, fmt.Sprintf("PC 全体の枠 %s（%d 本）がすべて使用中のため、空くのを待っています", slot, limit), nil
+	if limit < total {
+		return nil, fmt.Sprintf("PC 全体の枠 %s（%d 本）のうち 1 本を通常の仕事のために空けておくため、空くのを待っています", slot, total), nil
+	}
+	return nil, fmt.Sprintf("PC 全体の枠 %s（%d 本）がすべて使用中のため、空くのを待っています", slot, total), nil
 }
 
 // Slots は枠の使用状況。

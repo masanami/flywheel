@@ -59,6 +59,35 @@
     "title",
     "body"
    ]
+  },
+  "change": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "改善の相談だけ。開発方法・指示文・業務知識の 1 つのファイルの変更案。利用者が採用するまで反映されない。無ければ書かない",
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "methods/<名前>/method.yaml・develop.md・accept.md・review.md・advise.md か knowledge/<場所>.md。方法を整理するときは methods/<名前>"
+    },
+    "remove": {
+     "type": "boolean",
+     "description": "使わなくなったものの整理なら true"
+    },
+    "body": {
+     "type": "string",
+     "description": "変更後の全文。整理なら空"
+    },
+    "reason": {
+     "type": "string",
+     "description": "変える理由と、根拠にした記録や比較結果とその件数"
+    }
+   },
+   "required": [
+    "path",
+    "remove",
+    "body",
+    "reason"
+   ]
   }
  },
  "required": [

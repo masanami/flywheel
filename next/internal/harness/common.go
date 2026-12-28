@@ -43,6 +43,11 @@ func New(name string) Harness {
 	return nil
 }
 
+// HidesReads は、この設定の AI に、指定した場所を読ませない仕組みがあるか。無ければ、場所を伝えないことしかできない。
+func HidesReads(name string, cfg Config) bool {
+	return name == "demo" || name == "claude" && cfg.Sandbox // 代役は、渡された作業場所のほかを読まない
+}
+
 func available(name string, cfg Config) error {
 	if !cfg.Enabled {
 		return fmt.Errorf("%s は設定で無効です", name)
@@ -81,7 +86,7 @@ func writePrompt(req Request) (string, error) {
 
 // secretPaths は、作業のプロセスに読ませない場所。コマンドの制限と同じ一覧を使う。
 func secretPaths(req Request) []string {
-	return withRealPaths(isolate.SecretPaths(req.PrivateDir))
+	return withRealPaths(slices.Concat(isolate.SecretPaths(req.PrivateDir), req.Hidden))
 }
 
 // withRealPaths は、シンボリックリンクを解決したパスも並べる（/var と /private/var のように、ハーネスがどちらで照合するか決まらないため）。
