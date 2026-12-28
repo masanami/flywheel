@@ -295,13 +295,18 @@ func (e *Engine) checkEnv(runID string) []string {
 func (e *Engine) checkCommand(network bool, runID, attemptID string, n int, suite string, argv []string, refs []domain.Ref, label string) attempt.Command {
 	dir := e.checkDir(runID, attemptID, n)
 	argv = append([]string{"/usr/bin/env", "FLYWHEEL_TARGET=" + dir, "FLYWHEEL_TESTS=" + e.suiteDir(suite), "FLYWHEEL_REFS=" + strings.Join(refPaths(e.refDirs(refs)), string(os.PathListSeparator))}, argv...)
-	hidden := isolate.SecretPaths(e.Dir)
-	if domain.IsTrial(runID) {
-		hidden = append(hidden, e.unseen(runID, refs, []string{e.suiteDir(suite)})...)
-	}
 	return attempt.Command{Label: label, Dir: dir, Argv: isolate.Confine(argv, isolate.Limits{
 		Protected: []string{e.Dir, e.Repo.Source}, Writable: []string{dir, e.cache(runID, "check")},
-		Hidden: hidden, Network: network})}
+		Hidden: e.checkHidden(runID, suite, refs), Network: network})}
+}
+
+// checkHidden は、検査に読ませない場所。試行の検査では試行の AI が書いたコードが動くので、AI の担当と同じ場所を塞ぐ。
+func (e *Engine) checkHidden(runID, suite string, refs []domain.Ref) []string {
+	hidden := isolate.SecretPaths(e.Dir)
+	if domain.IsTrial(runID) {
+		hidden = slices.Concat(hidden, isolate.PastTalks(), e.unseen(runID, refs, []string{e.suiteDir(suite)}))
+	}
+	return hidden
 }
 
 // checkResult は検査の終わり方を証拠にする。終了コードは 0 が合格、1 が不合格、それ以外は判定不能。

@@ -60,25 +60,9 @@ func tomlString(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// hiddenPaths は、見せない場所のある依頼で読ませない場所。前の会話の記録にも、元の課題やほかの試行の成果が残るので、どのハーネスでも両方の分を含める。
+// hiddenPaths は、見せない場所のある依頼で読ませない場所。どのハーネスでも、両方の会話の記録を含める。
 func hiddenPaths(req Request) []string {
-	home, _ := os.UserHomeDir()
-	dir := func(env, name string) string {
-		if p := os.Getenv(env); p != "" {
-			return p
-		}
-		return filepath.Join(home, name)
-	}
-	codex, claude := dir("CODEX_HOME", ".codex"), dir("CLAUDE_CONFIG_DIR", ".claude")
-	past := []string{filepath.Join(codex, "sessions"), filepath.Join(codex, "archived_sessions"), filepath.Join(codex, "history.jsonl"),
-		filepath.Join(claude, "projects"), filepath.Join(claude, "file-history"), filepath.Join(claude, "history.jsonl"), filepath.Join(claude, "plans"), filepath.Join(claude, "paste-cache")}
-	entries, _ := os.ReadDir(codex) // 場所の名前に [1] などがあっても、パターンとして読まない
-	for _, d := range entries {
-		if strings.Contains(d.Name(), ".sqlite") {
-			past = append(past, filepath.Join(codex, d.Name()))
-		}
-	}
-	return withRealPaths(slices.Concat(secretPaths(req), past))
+	return withRealPaths(slices.Concat(secretPaths(req), isolate.PastTalks()))
 }
 
 // literalPatterns は、パスをパターンとして読む相手に渡す形。[1] のような名前は、そのままでは別の名前に当たり、制限から黙って外れる。

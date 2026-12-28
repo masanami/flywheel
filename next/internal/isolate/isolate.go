@@ -130,3 +130,35 @@ func SecretPaths(private string) []string {
 	}
 	return out
 }
+
+// PastTalks は、この PC に残る Claude Code と Codex の前の会話の記録。元の課題やほかの試行の成果が残るので、ベンチマークの試行に見せない。
+// 設定で置き場を変えていても、変える前の記録が残る既定の場所を必ず含める。
+func PastTalks() []string {
+	home, _ := os.UserHomeDir()
+	var out []string
+	add := func(env, name string, list func(dir string) []string) {
+		dirs := []string{filepath.Join(home, name)}
+		if p, err := filepath.Abs(os.Getenv(env)); os.Getenv(env) != "" && err == nil && p != dirs[0] {
+			dirs = append(dirs, p)
+		}
+		for _, d := range dirs {
+			for _, n := range list(d) {
+				out = append(out, filepath.Join(d, n))
+			}
+		}
+	}
+	add("CLAUDE_CONFIG_DIR", ".claude", func(string) []string {
+		return []string{"projects", "file-history", "history.jsonl", "plans", "paste-cache"}
+	})
+	add("CODEX_HOME", ".codex", func(dir string) []string {
+		names := []string{"sessions", "archived_sessions", "history.jsonl"}
+		entries, _ := os.ReadDir(dir) // 場所の名前に [1] などがあっても、パターンとして読まない
+		for _, e := range entries {
+			if strings.Contains(e.Name(), ".sqlite") {
+				names = append(names, e.Name())
+			}
+		}
+		return names
+	})
+	return out
+}

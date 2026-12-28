@@ -2,11 +2,10 @@ package harness
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -64,7 +63,10 @@ func TestCodexHidesPaths(t *testing.T) {
 	}
 	dir := t.TempDir()
 	home := filepath.Join(dir, "codex home")
+	user := filepath.Join(dir, "user")
+	t.Setenv("HOME", user)
 	t.Setenv("CODEX_HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +86,7 @@ func TestCodexHidesPaths(t *testing.T) {
 	}
 	got := args(func(*Request) {})
 	for _, want := range []string{`default_permissions="flywheel"`, `extends=":workspace"`, tomlString(other) + `="deny"`, tomlString(filepath.Join(dir, "attempts")) + `="deny"`,
-		tomlString(filepath.Join(home, "sessions")) + `="deny"`, tomlString(filepath.Join(home, "thread_history_1.sqlite")) + `="deny"`, tomlString(filepath.Join(dir, "cache")) + `="write"`, "network={enabled=false}"} {
+		tomlString(filepath.Join(home, "sessions")) + `="deny"`, tomlString(filepath.Join(user, ".codex", "sessions")) + `="deny"`, tomlString(filepath.Join(home, "thread_history_1.sqlite")) + `="deny"`, tomlString(filepath.Join(dir, "cache")) + `="write"`, "network={enabled=false}"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s が無い: %s", want, got)
 		}
@@ -104,6 +106,9 @@ func TestCodexHidesPaths(t *testing.T) {
 		t.Error("サンドボックスが無いのに、見せない場所のある依頼を作った")
 	}
 }
+
+// refused は、OS の制限で断られたときの文面。
+var refused = regexp.MustCompile(`(?i)denied by sandbox|operation not permitted|permission denied`)
 
 // TestCodexHidesForReal は、実際の codex-cli で、見せない場所を読めないことを確かめる。
 // OS の制限を重ねられない場所（ほかのサンドボックスの中）では必ず失敗する。モデルは手元の模擬で、ログインは使わない。
@@ -143,7 +148,12 @@ func TestCodexHidesForReal(t *testing.T) {
 				req.Access, req.Exposed, req.Config.Sandbox = "read", true, false
 			}
 			req.Prompt = "試験"
-			m.queue = []reply{whole(calls("c1", "exec_command", object{"cmd": "cat a; cat ../hidden/a; cat " + hidden + "/a; ls " + hidden})), whole(says("終わり"))}
+			// 1 つのコマンドにまとめると、禁止した読み取りのために全体が断られ、許した側を確かめられない。
+			ops := []struct{ id, cmd string }{{"c1", "cat a"}, {"c2", "cat ../hidden/a"}, {"c3", "cat " + hidden + "/a"}}
+			for _, op := range ops {
+				m.queue = append(m.queue, whole(calls(op.id, "exec_command", object{"cmd": op.cmd})))
+			}
+			m.queue = append(m.queue, whole(says("終わり")))
 			spec, err := New("codex").Spec(req)
 			if err != nil {
 				t.Fatal(err)
@@ -156,25 +166,24 @@ func TestCodexHidesForReal(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("codex exec = %v\n%s\n%s", err, out.String(), said.String())
 			}
-			var seen []string
-			for _, line := range strings.Split(out.String(), "\n") {
-				var ev struct {
-					Type string `json:"type"`
-					Item struct {
-						Type   string `json:"type"`
-						Output string `json:"aggregated_output"`
-					} `json:"item"`
-				}
-				if json.Unmarshal([]byte(line), &ev) == nil && ev.Type == "item.completed" && ev.Item.Type == "command_execution" {
-					seen = append(seen, ev.Item.Output)
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			for n, op := range ops {
+				got, ran := m.told[op.id]
+				t.Logf("%s → %s", op.cmd, got)
+				switch read, closed := strings.Contains(got, "OPEN"), strings.Contains(got, "CLOSED"); {
+				case !ran:
+					t.Errorf("%s が行われていない", op.cmd)
+				case n == 0 && !read:
+					t.Errorf("作業場所を読めなかったため、塞げているかを確かめられない: %s", got)
+				case n > 0 && open && !closed:
+					t.Errorf("制限しないのに読めなかったため、読めたことを見つけられない: %s", got)
+				case n > 0 && !open && (closed || !refused.MatchString(got)): // 場所の間違いなど、ほかの理由の失敗を、塞いだと数えない
+					t.Errorf("%s が断られていない: %s", op.cmd, got)
 				}
 			}
-			t.Logf("コマンドの出力 = %q", seen)
-			if !slices.ContainsFunc(seen, func(s string) bool { return strings.Contains(s, "OPEN") }) {
-				t.Error("作業場所を読めなかったため、塞げているかを確かめられない")
-			}
-			if got := strings.Contains(out.String(), "CLOSED"); got != open {
-				t.Errorf("見せない場所を読めた = %v", got)
+			if !open && strings.Contains(out.String(), "CLOSED") {
+				t.Errorf("見せない場所の中身が出力に残った: %s", out.String())
 			}
 		})
 	}

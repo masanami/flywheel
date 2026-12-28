@@ -1,6 +1,7 @@
 package isolate
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -68,6 +69,46 @@ func TestPushIsBlockedAndCommitWorks(t *testing.T) {
 					t.Errorf("手元への push ができない %s: %s", to, out)
 				}
 			}
+		}
+	}
+}
+
+// 会話の記録の置き場を設定で変えていても、変える前の既定の場所を外さない。
+func TestPastTalksCoverBothPlaces(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "ws[1]") // パターンとして読むと、別の名前に当たる
+	home, claude, codex := filepath.Join(root, "home"), filepath.Join(root, "claude"), filepath.Join(root, "codex")
+	for _, d := range []string{filepath.Join(home, ".codex"), codex} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "state_1.sqlite-wal"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	for _, moved := range []bool{false, true} {
+		want := []string{filepath.Join(home, ".claude"), filepath.Join(home, ".codex")}
+		t.Setenv("CLAUDE_CONFIG_DIR", "")
+		t.Setenv("CODEX_HOME", want[1]) // 既定と同じ場所の指定
+		if moved {
+			t.Setenv("CLAUDE_CONFIG_DIR", claude)
+			t.Setenv("CODEX_HOME", codex)
+			want = append(want, claude, codex)
+		}
+		got := PastTalks()
+		for _, d := range want {
+			names := []string{"projects", "file-history", "history.jsonl", "plans", "paste-cache"}
+			if strings.HasSuffix(d, "codex") {
+				names = []string{"sessions", "archived_sessions", "history.jsonl", "state_1.sqlite-wal"}
+			}
+			for _, n := range names {
+				if !slices.Contains(got, filepath.Join(d, n)) {
+					t.Errorf("%s が無い: %v", filepath.Join(d, n), got)
+				}
+			}
+		}
+		if n := len(got); n != 9*len(want)/2 {
+			t.Errorf("%d 件: %v", n, got)
 		}
 	}
 }

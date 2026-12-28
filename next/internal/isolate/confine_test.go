@@ -22,15 +22,19 @@ func TestConfine(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	home := filepath.Join(root, "home")
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, "claude"))
+	t.Setenv("CODEX_HOME", "")
 	ws := filepath.Join(root, "demo", "ワーク \"1\"")
 	private := filepath.Join(ws, ".fw")
 	work, cache, bare := filepath.Join(private, "work", "F-1"), filepath.Join(private, "cache"), filepath.Join(private, "repos", "app.git")
-	for _, d := range []string{work, cache, bare, filepath.Join(private, "attempts"), filepath.Join(home, ".ssh"), filepath.Join(home, ".config", "gh")} {
+	for _, d := range []string{work, cache, bare, filepath.Join(private, "attempts"), filepath.Join(home, ".ssh"), filepath.Join(home, ".config", "gh"),
+		filepath.Join(root, "claude", "projects"), filepath.Join(home, ".claude", "projects"), filepath.Join(home, ".codex")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{private + "/token", private + "/flywheel.db", private + "/attempts/log", home + "/.ssh/id", home + "/.config/gh/hosts.yml", ws + "/goals.md"} {
+	for _, f := range []string{private + "/token", private + "/flywheel.db", private + "/attempts/log", home + "/.ssh/id", home + "/.config/gh/hosts.yml", ws + "/goals.md",
+		root + "/claude/projects/talk", home + "/.claude/projects/talk", home + "/.codex/history_1.sqlite"} {
 		if err := os.WriteFile(f, []byte("secret"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +42,7 @@ func TestConfine(t *testing.T) {
 	env := Env(nil, cache, true)
 	run := func(script string) (string, error) {
 		argv := Confine([]string{"/bin/sh", "-c", script, "sh", root, ws, private, bare}, Limits{
-			Protected: []string{ws}, Writable: []string{work, cache}, Hidden: SecretPaths(private)})
+			Protected: []string{ws}, Writable: []string{work, cache}, Hidden: append(SecretPaths(private), PastTalks()...)})
 		c := exec.Command(argv[0], argv[1:]...)
 		c.Dir, c.Env = work, env
 		b, err := c.CombinedOutput()
@@ -79,6 +83,9 @@ func TestConfine(t *testing.T) {
 		"ssh の鍵の読み取り":    `cat "$HOME/.ssh/id"`,
 		"ssh の鍵の一覧":      `ls "$HOME/.ssh"`,
 		"gh の設定の読み取り":    `cat "$HOME/.config/gh/hosts.yml"`,
+		"設定した場所の会話の記録":   `cat "$1/claude/projects/talk"`,
+		"既定の場所の会話の記録":    `cat "$HOME/.claude/projects/talk"`,
+		"会話の記録の DB":      `cat "$HOME/.codex/history_1.sqlite"`,
 		"控えへの push":      `git -C w push -q "$4" HEAD:refs/heads/main`,
 	} {
 		if out, err := run(script); err == nil {

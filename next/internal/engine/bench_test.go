@@ -12,6 +12,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/gitx"
 	"github.com/masanami/flywheel/next/internal/harness"
+	"github.com/masanami/flywheel/next/internal/isolate"
 	"github.com/masanami/flywheel/next/internal/method"
 	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/store"
@@ -68,6 +69,29 @@ func TestTrialCannotSeeOthers(t *testing.T) {
 		if e.hidden(v, domain.RoleDevelop) != nil {
 			t.Error("通常の仕事の見え方が変わった")
 		}
+	}
+}
+
+// 試行の検査では試行の AI が書いたコードが動く。前の会話の記録とほかの試行を、検査からも読ませない。通常の仕事の検査の制限は変えない。
+func TestTrialChecksCannotSeeTalks(t *testing.T) {
+	root := t.TempDir()
+	home, moved, dir := filepath.Join(root, "home"), filepath.Join(root, "moved"), filepath.Join(root, "ws")
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(moved, "claude"))
+	t.Setenv("CODEX_HOME", filepath.Join(moved, "codex"))
+	check(t, os.MkdirAll(filepath.Join(dir, "bench/B-1-T2/repo"), 0o700))
+	e := &Engine{Dir: dir, Git: &gitx.Git{Root: dir}, Repo: gitx.Repo{Source: filepath.Join(root, "app")}}
+	got := e.checkHidden("B-1-T1", "mine", nil)
+	for _, p := range append(isolate.SecretPaths(dir), filepath.Join(home, ".claude/projects"), filepath.Join(home, ".codex/sessions"), filepath.Join(moved, "claude/projects"), filepath.Join(moved, "codex/sessions")) {
+		if !slices.Contains(got, p) {
+			t.Errorf("試行の検査が %s を読める: %v", p, got)
+		}
+	}
+	if !slices.ContainsFunc(got, func(h string) bool { return isolate.Overlaps(h, filepath.Join(dir, "bench/B-1-T2/repo")) }) {
+		t.Errorf("試行の検査がほかの試行を読める: %v", got)
+	}
+	if got := e.checkHidden("E-1", "mine", nil); !slices.Equal(got, isolate.SecretPaths(dir)) {
+		t.Errorf("通常の仕事の検査の制限が変わった: %v", got)
 	}
 }
 

@@ -18,9 +18,9 @@ func TestClaudeHidesPaths(t *testing.T) {
 	}
 	for _, name := range []string{"ws", "ws[1]"} {
 		dir := filepath.Join(t.TempDir(), name)
-		other, home := filepath.Join(dir, "work", "E-1"), filepath.Join(dir, "home")
+		other, home, moved := filepath.Join(dir, "work", "E-1"), filepath.Join(dir, "home"), filepath.Join(dir, "claude")
 		t.Setenv("HOME", home)
-		t.Setenv("CLAUDE_CONFIG_DIR", "")
+		t.Setenv("CLAUDE_CONFIG_DIR", moved)
 		t.Setenv("CODEX_HOME", "")
 		req := Request{AttemptID: "A-1", Dir: filepath.Join(dir, "attempt"), PrivateDir: dir, WorkDir: filepath.Join(dir, "bench", "B-1-T1"), Access: "read", Schema: json.RawMessage(`{"type":"object"}`), Hidden: []string{other}, Config: Config{Enabled: true, Command: bin, Sandbox: true}}
 		for _, d := range []string{req.Dir, req.WorkDir, other, home} {
@@ -49,7 +49,7 @@ func TestClaudeHidesPaths(t *testing.T) {
 			return s.Permissions.Deny, s.Sandbox.Filesystem.DenyRead
 		}
 		files, commands := denied(req)
-		for _, p := range []string{other, filepath.Join(home, ".claude", "projects"), filepath.Join(home, ".claude", "file-history"), filepath.Join(home, ".codex", "sessions")} {
+		for _, p := range []string{other, filepath.Join(moved, "projects"), filepath.Join(home, ".claude", "projects"), filepath.Join(home, ".claude", "file-history"), filepath.Join(home, ".codex", "sessions")} {
 			loose := strings.NewReplacer("[", "?", "]", "?").Replace(p) // [1] は、実物の Claude Code でも 1 という名前に当たる
 			if !slices.Contains(commands, p) || !slices.Contains(commands, loose) || !slices.Contains(files, "Read(/"+loose+"/**)") {
 				t.Errorf("%s が制限に無い: %v %v", p, files, commands)
