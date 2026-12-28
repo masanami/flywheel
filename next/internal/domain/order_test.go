@@ -178,3 +178,54 @@ func TestShortenedTitleKeepsNoName(t *testing.T) {
 		t.Errorf("除くものの無い題名 = %q", got.Title)
 	}
 }
+
+// 敬称との間にどの空白があっても、名前を除く。番号の区切りの全角空白も同じ。
+func TestRedactAcceptsWideSpaces(t *testing.T) {
+	for _, gap := range []string{"", " ", "　", "　　", " 　", "\u00a0", "\t"} {
+		for _, honor := range []string{"さん", "様", "氏", "くん"} {
+			if got, n := Redact("山本太郎" + gap + honor + "の案で10件を許可する"); got != masked+"の案で10件を許可する" || n != 1 {
+				t.Errorf("%q → %q", gap+honor, got)
+			}
+		}
+	}
+	for text, want := range map[string]string{"〒　100-0001 と 090　1234　5678": masked + " と " + masked, "4111　1111　1111　1111": masked} {
+		if got, _ := Redact(text); got != want {
+			t.Errorf("%q → %q", text, got)
+		}
+	}
+	for _, keep := range []string{"利用者　さんへの案内", "担当者　様", "許可　氏名の欄", "決定　様式は変えない", "2026　12　28"} {
+		if got, n := Redact(keep); got != keep || n != 0 {
+			t.Errorf("残すはずの文 %q → %q", keep, got)
+		}
+	}
+}
+
+// 依頼と結果だけの会話も、両方が入っていれば写しとして断る。結果だけ、結果の一部、失敗した依頼の頼み直しは受ける。
+func TestCopiedFindsAnInquiryAndItsResult(t *testing.T) {
+	const ask, answer = "境界値の扱いを調べる", "10 件ちょうどは拒否されています。\n案内の表記とは合っていません。"
+	said := []Message{
+		{ID: "M-1", Role: "user", Text: ask, Order: &Order{}},
+		{ID: "M-2", Role: "ai", Text: answer, Report: &Report{Order: "M-1"}},
+		{ID: "M-3", Role: "user", Text: "10 件は許可する\n理由: 案内と合わせる", Order: &Order{}},
+		{ID: "M-4", Role: "ai", Text: "文書化「10 件は許可する」を終えられませんでした。", Report: &Report{Order: "M-3"}},
+		{ID: "M-5", Role: "user", Text: "決定", Order: &Order{}},
+		{ID: "M-6", Role: "ai", Text: "済み", Report: &Report{Order: "M-5"}},
+	}
+	for name, c := range map[string]struct {
+		d    Draft
+		want bool
+	}{
+		"全文":          {Draft{Title: "記録", Body: ask + "\n" + answer, Reason: "残すため"}, true},
+		"話者を付けて貼った全文": {Draft{Title: "記録", Body: "あなた\n" + ask + "\n\nFlywheel\n" + strings.ReplaceAll(answer, "\n", "　\n\n"), Reason: "残すため"}, true},
+		"合意と理由に分けた全文": {Draft{Title: "記録", Body: ask, Reason: answer}, true},
+		"結果だけ":        {Draft{Title: "境界値の決定", Body: answer, Reason: "調査で分かったため"}, false},
+		"依頼と結果の一部":    {Draft{Title: ask, Body: "10 件ちょうどは拒否されています。", Reason: "調査で分かったため"}, false},
+		"別の依頼と結果":     {Draft{Title: "記録", Body: "決定\n" + answer, Reason: "残すため"}, false},
+		"失敗した依頼の頼み直し": {Draft{Title: "10 件は許可する", Body: "10 件は許可する", Reason: "案内と合わせる"}, false},
+		"短い言葉が偶然含まれる": {Draft{Title: "上限の決定", Body: "確認済みの上限は 100 件とし、超えた分は次の日に回す", Reason: "処理の時間に収めるため"}, false},
+	} {
+		if got := c.d.Copied(said); got != c.want {
+			t.Errorf("%s: 写し = %v", name, got)
+		}
+	}
+}

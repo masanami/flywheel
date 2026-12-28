@@ -255,15 +255,15 @@ const masked = "（個人情報のため省略）"
 
 var personal = []*regexp.Regexp{
 	regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+`),
-	regexp.MustCompile(`〒\s*\d{3}-?\d{4}`),
-	regexp.MustCompile(`(?:\+81[-\s]?|\b0)\d{1,4}[-\s(（]{0,2}\d{1,4}[-\s)）]{0,2}\d{3,4}\b`),
-	regexp.MustCompile(`\b(?:\d{4}[-\s]){3}\d{4}\b|\b\d{12,19}\b`),
+	regexp.MustCompile(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
+	regexp.MustCompile(`(?:\+81[-\s\p{Zs}]?|\b0)\d{1,4}[-\s\p{Zs}(（]{0,2}\d{1,4}[-\s\p{Zs})）]{0,2}\d{3,4}\b`),
+	regexp.MustCompile(`\b(?:\d{4}[-\s\p{Zs}]){3}\d{4}\b|\b\d{12,19}\b`),
 	regexp.MustCompile(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
 }
 
-// 敬称の付いた名前。役割や一般の言葉（利用者さん、お客様、仕様）は残す。
+// 敬称の付いた名前。敬称との間の空白（全角を含む。Go の \s には入らない）は、あってもよい。役割や一般の言葉（利用者さん、お客様、仕様）は残す。
 var (
-	named    = regexp.MustCompile(`([\p{Han}々]{1,6}|[\p{Katakana}ー・]{2,12})\s?(さん|さま|様|氏|くん|ちゃん)`)
+	named    = regexp.MustCompile(`([\p{Han}々]{1,6}|[\p{Katakana}ー・]{2,12})(?:\s|[\t\p{Zs}]*)(さん|さま|様|氏|くん|ちゃん)`)
 	notNames = regexp.MustCompile(`(?:者|客|員|方|社|部|課|店|長|師|係|皆|業|側|先|主|屋|同|仕|多|模|一|異|有|別|両|無|各|王|神|奥|何|ユーザー|オーナー|メンバー|リーダー|マネージャー|スタッフ|ゲスト|チーム)$`)
 )
 
@@ -440,15 +440,37 @@ func (d Draft) Hollow() bool {
 	return left(d.Body) == "" || left(d.Reason) == ""
 }
 
-// Copied は、内容が 1 つの会話 said の写しか。次のどちらかなら写しとみなす。
+// Copied は、内容が 1 つの会話 said の写しか。次のどれかなら写しとみなす。
 //   - 長さのある発言が 3 つ以上、そのまま入っている。合意と理由は 1 つずつの発言で足りる。
 //   - 利用者と AI のやり取りの、すべての発言が入っている。短い会話は、全文でも 3 つに届かない。
+//   - 依頼と、その結果の両方が、そのまま入っている。結果だけから決めたことや、失敗した依頼と同じ内容は、写しとみなさない。
 func (d Draft) Copied(said []Message) bool {
 	bare := func(s string) string { // 貼り付けで変わる空白と改行、除いた個人情報の違いを、同じ発言とみなす
 		s, _ = Redact(strings.TrimSpace(s))
 		return strings.Join(strings.Fields(s), "")
 	}
 	text := bare(d.Title + "\n" + d.Body + "\n" + d.Reason)
+	// 「はい」のような短い発言だけなら、偶然すべて含まれうる。長い発言があるか、内容の半分以上を占めるときだけ写しとみなす。
+	const long = 10
+	most := func(size int) bool { return size*2 >= utf8.RuneCountInString(text) }
+	asked := map[string]string{}
+	for _, m := range said {
+		if m.Order != nil {
+			asked[m.ID] = bare(m.Text)
+		}
+	}
+	for _, m := range said {
+		if m.Report == nil {
+			continue
+		}
+		q, a := asked[m.Report.Order], bare(m.Text)
+		if q == "" || a == "" || !strings.Contains(text, q) || !strings.Contains(text, a) {
+			continue
+		}
+		if x, y := utf8.RuneCountInString(q), utf8.RuneCountInString(a); max(x, y) >= long || most(x+y) {
+			return true
+		}
+	}
 	seen, roles, size, all := map[string]bool{}, map[string]bool{}, 0, true
 	for _, m := range said {
 		if m.Order != nil || m.Report != nil {
@@ -461,12 +483,11 @@ func (d Draft) Copied(said []Message) bool {
 		}
 		roles[m.Role] = true
 		size += utf8.RuneCountInString(t)
-		if utf8.RuneCountInString(t) >= 10 {
+		if utf8.RuneCountInString(t) >= long {
 			seen[t] = true
 		}
 	}
-	// 「はい」のような短い発言だけの会話は、偶然すべて含まれうる。長い発言があるか、内容の半分以上を占めるときだけ写しとみなす。
-	whole := all && len(roles) > 1 && (len(seen) > 0 || size*2 >= utf8.RuneCountInString(text))
+	whole := all && len(roles) > 1 && (len(seen) > 0 || most(size))
 	return whole || len(seen) > 2
 }
 

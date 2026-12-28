@@ -361,6 +361,18 @@ func TestKnowledgeKeepsOnlyTheAgreement(t *testing.T) {
 		t.Errorf("短い会話の写し = %s", msg)
 	}
 
+	// 調査を頼んで結果を受け取っただけの会話も、全文は写しとして断る。結果から決めたことは残せる。全角空白を挟んだ氏名も除く。
+	s, m = a.reported(a.order(h{"new": true, "text": "境界値の扱いを調べる", "order": h{"kind": "research"}}).ID)
+	if msg := a.refused(knowledge("調査の全文", s.message(m.Report.Order).Text+"\n"+m.Text), 400); !strings.Contains(msg, "写し") {
+		t.Errorf("依頼と結果の写し = %s", msg)
+	}
+	wide := knowledge("調査からの決定", "山本太郎　さんの案で 13 件も許可する")
+	wide["confirmed"] = true
+	if _, m = a.reported(a.order(wide).ID); m.Report.Status != domain.Done || strings.Contains(a.knowledge(), "太郎") || !strings.Contains(a.knowledge(), "13 件も許可する") {
+		t.Errorf("全角空白を挟んだ氏名 = %+v\n%s", m, a.knowledge())
+	}
+	kept = a.knowledge()
+
 	// 理由の無い合意は、AI に補わせずに尋ねる。確認を読んだだけでは登録しない。
 	doc := h{"kind": "document", "title": "上限の決定", "body": "上限は 100 件にする", "place": "knowledge"}
 	if r := a.order(h{"order": doc}); r.Confirm == nil || !r.Confirm.Lacks {
@@ -479,12 +491,21 @@ func TestRepositoryDocumentsFollowTheDelegation(t *testing.T) {
 		a.do(h{"action": "achieve", "id": closed.RequestID})
 	}
 	r = a.order(h{"kind": "request", "targetId": closed.RequestID, "order": doc("達成した仕事の文書")})
-	n := len(a.state().Issues)
+	before := a.state()
 	a.do(h{"action": "answer", "id": r.DecisionID, "answer": "approve"})
 	a.reported(r.ID)
 	time.Sleep(2 * time.Second)
-	if s = a.state(); s.request(closed.RequestID).Status != domain.Achieved || len(s.Issues) != n+1 {
-		t.Errorf("達成した仕事が再開した: %+v 課題 %d → %d", s.request(closed.RequestID), n, len(s.Issues))
+	s = a.state()
+	own := s.message(r.ID).Order.RequestID
+	added := map[string]int{} // 増えた課題を、仕事ごとに数える。先に任せた big は、並行して計画から進んでいる
+	for _, i := range s.Issues {
+		if before.issue(i.ID).ID == "" {
+			added[i.RequestID]++
+		}
+	}
+	delete(added, big.RequestID)
+	if s.request(closed.RequestID).Status != domain.Achieved || own == closed.RequestID || !reflect.DeepEqual(added, map[string]int{own: 1}) {
+		t.Errorf("達成した仕事が再開した: %+v 増えた課題 %v", s.request(closed.RequestID), added)
 	}
 	// 着手のたびに確かめる設定は、会話からの依頼にも効く。
 	set := a.state().Settings
@@ -606,6 +627,10 @@ func TestDeclinedWorkWritesNoKnowledge(t *testing.T) {
 		t.Fatalf("除外事項の確認 = %+v", r)
 	}
 	body["confirmed"] = true
+	if r := a.order(body); r.Confirm == nil || r.RunID != "" {
+		t.Fatalf("除外事項を見た印の無い依頼を受けた = %+v", r)
+	}
+	body["checked"] = "料金には触れない"
 	doc := a.order(body)
 	research := a.order(h{"kind": "request", "targetId": base.RequestID, "order": h{"kind": "research", "title": "境界を調べる", "body": "場所"}})
 	a.do(h{"action": "decline", "id": base.RequestID})
@@ -621,7 +646,7 @@ func TestDeclinedWorkWritesNoKnowledge(t *testing.T) {
 	}
 	// 見送った後に改めて頼めば、受け付ける。
 	body = note("改めて頼む決定")
-	body["confirmed"] = true
+	body["confirmed"], body["checked"] = true, "料金には触れない"
 	if _, m := a.reported(a.order(body).ID); m.Report.Status != domain.Done || !strings.Contains(a.knowledge(), "改めて頼む決定") {
 		t.Errorf("改めて頼んだ記録 = %+v", m)
 	}

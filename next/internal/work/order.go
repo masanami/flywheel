@@ -123,8 +123,9 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 	if lacks && a.Confirmed {
 		return Result{}, invalid("文書に残すには、%sが必要です", strings.Join(missing, "、"))
 	}
-	changed := exclusions != "" && a.Checked != nil && *a.Checked != exclusions // 確かめている間に、除外事項が変わった
-	if a.replay || len(doubts) > 0 && (!a.Confirmed || changed) {
+	// 除外事項は、見た内容が送られて、いまと同じときだけ確かめたものとする。ほかの点を確かめた印では代えない。
+	unseen := exclusions != "" && (a.Checked == nil || *a.Checked != exclusions)
+	if a.replay || len(doubts) > 0 && (!a.Confirmed || unseen) {
 		if len(doubts) == 0 { // 前に確かめることがあった依頼の再送
 			doubts = append(doubts, "前に確認を求めた依頼です。内容を確かめてください。")
 		}

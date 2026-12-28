@@ -195,7 +195,7 @@ func documentReady(t *testing.T, exclusions string) (*Engine, *work.Service, *vi
 	w := newService(e.Store)
 	base, err := w.Do(work.Action{Action: "delegate", Title: "仕事", Exclusions: &exclusions})
 	check(t, err)
-	r, err := w.Do(work.Action{Action: "order", Kind: "request", TargetID: base.RequestID, Confirmed: true, Order: &domain.Draft{Kind: domain.OrderDocument, Title: "決定", Body: "10 を許可", Reason: "案内と合わせる", Place: domain.PlaceKnowledge}})
+	r, err := w.Do(work.Action{Action: "order", Kind: "request", TargetID: base.RequestID, Confirmed: true, Checked: &exclusions, Order: &domain.Draft{Kind: domain.OrderDocument, Title: "決定", Body: "10 を許可", Reason: "案内と合わせる", Place: domain.PlaceKnowledge}})
 	check(t, err)
 	v, err := e.load(r.RunID)
 	check(t, err)

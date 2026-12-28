@@ -280,6 +280,22 @@ func TestKnowledgeAsksAboutExclusions(t *testing.T) {
 			t.Errorf("関係の無い依頼 = %+v", r.Confirm)
 		}
 	}
+	// 見た除外事項を送らなければ、ほかの点を確かめた印があっても、確かめたことにしない。
+	blind := order("見ていない", "request", base.RequestID)
+	blind.Confirmed = true
+	empty := ""
+	for _, seen := range []*string{nil, &empty} {
+		blind.Checked = seen
+		if c := d.do(blind).Confirm; c == nil || c.Exclusions != never {
+			t.Errorf("見ていない除外事項 = %+v", c)
+		}
+	}
+	late := order("途中で決まった", "request", free.RequestID) // 除外事項の無いうちに確認を受けた依頼
+	late.Confirmed = true
+	d.do(Action{Action: "scope", ID: free.RequestID, Exclusions: &other})
+	if c := d.do(late).Confirm; c == nil || c.Exclusions != other {
+		t.Errorf("確認の後に加わった除外事項 = %+v", c)
+	}
 	// 確かめている間に除外事項が変わったら、見ていない内容を確かめたことにしない。
 	a := order("変わった後", "request", base.RequestID)
 	seen := d.do(a).Confirm.Exclusions

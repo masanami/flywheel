@@ -81,7 +81,7 @@ type Action struct {
 	Order     *domain.Draft `json:"order,omitempty"`     // 会話からの依頼の内容
 	Draft     string        `json:"draft,omitempty"`     // 依頼にする下書きの発言
 	Confirmed bool          `json:"confirmed,omitempty"` // 登録の前の確認を読んだ
-	Checked   *string       `json:"checked,omitempty"`   // 確認で示された除外事項。いまと違えば、もう一度確かめる
+	Checked   *string       `json:"checked,omitempty"`   // 確認で示された除外事項。無いか、いまと違えば、もう一度確かめる
 
 	replay bool // 確認を返した依頼の再送。同じ確認だけを返し、登録しない
 }
