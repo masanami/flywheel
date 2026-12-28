@@ -1,0 +1,78 @@
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// 端末に AI のログインの情報があっても、模擬AIには渡らない。ほかの秘密は隠さず、製品が渡したら既存の検査で見つかるようにする。
+func TestKitHidesLogins(t *testing.T) {
+	logins := []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "OPENAI_API_KEY"}
+	for _, n := range logins {
+		t.Setenv(n, filepath.Join(t.TempDir(), "dummy"))
+	}
+	if got := withoutLogins([]string{"A=1", "OPENAI_API_KEY=x", "MY_TOKEN=y", "GITHUB_TOKEN=z"}); !slices.Equal(got, []string{"A=1", "MY_TOKEN=y", "GITHUB_TOKEN=z"}) {
+		t.Errorf("残した環境変数 = %q", got)
+	}
+	ai := NewStubAI(t)
+	a := ai.Start()
+	a.done(a.do(fix(nil)).IssueID)
+	seen := map[string][]string{}
+	for _, c := range ai.Calls("") {
+		seen[c.CLI] = append(seen[c.CLI], c.Env...)
+	}
+	for _, cli := range []string{"claude", "codex"} {
+		a.advisor(cli)
+		a.talk(h{"new": true, "text": "状況は？"})
+		if len(seen[cli]) == 0 {
+			t.Errorf("%s が仕事で呼ばれていない", cli)
+		}
+	}
+	launches := talks(t, ai.dir, "launch")
+	if len(launches) != 2 {
+		t.Fatalf("会話の起動 = %d 回", len(launches))
+	}
+	for _, c := range launches {
+		seen[c.CLI] = append(seen[c.CLI], c.Env...)
+	}
+	for cli, env := range seen {
+		for _, n := range logins {
+			if slices.Contains(env, n) {
+				t.Errorf("%s に %s が渡った", cli, n)
+			}
+		}
+	}
+}
+
+// 起動の引数を足しても代役のまま動き、PATH にある CLI を起動しない。
+func TestStartKeepsStandIn(t *testing.T) {
+	bin := t.TempDir()
+	called := filepath.Join(bin, "called")
+	for _, n := range []string{"claude", "codex"} {
+		must(t, os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\necho x >> '"+called+"'\nexit 1\n"), 0o755))
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	a := Start(t, "--chat-idle", "300ms")
+	a.talk(h{"text": "状況は？"})
+	if _, err := os.Stat(called); !os.IsNotExist(err) {
+		t.Errorf("PATH の CLI を起動した: %v", err)
+	}
+	for _, c := range []struct {
+		args, want []string // want が nil なら断る
+	}{
+		{nil, []string{"--demo"}},
+		{[]string{"--chat-idle", "1s"}, []string{"--chat-idle", "1s", "--demo"}},
+		{[]string{"--demo=false"}, []string{"--demo=false", "--demo"}}, // 後の指定が勝つ
+		{[]string{"--claude", "/x/claude", "--codex=/x/codex"}, []string{"--claude", "/x/claude", "--codex=/x/codex"}},
+		{[]string{"--claude", "/x/claude"}, nil},
+		{[]string{"-codex=/x/codex"}, nil},
+		{[]string{"--claude", "claude", "--codex", "codex"}, nil},
+		{[]string{"--claude=", "--codex", "/x/codex"}, nil},
+	} {
+		if got, err := standIn(c.args); !slices.Equal(got, c.want) || (err != nil) != (c.want == nil) {
+			t.Errorf("%q → %q %v（期待 %q）", c.args, got, err, c.want)
+		}
+	}
+}

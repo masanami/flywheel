@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -92,18 +93,49 @@ func newRepo(t *testing.T, dir string) {
 	Git(t, dir, "commit", "-qm", "init")
 }
 
-// Start は、決まった動きの代役（--demo）で起動し、試験の終わりに止めて片付ける。args を渡すと --demo の代わりに使う。
+// standIn は、実際の AI につながらない引数にする。AI の実行ファイルの指定が無ければ --demo を足す。
+// 片方だけの指定や、PATH から探す指定では、利用者の CLI が動きうるので断る。
+func standIn(args []string) ([]string, error) {
+	path := map[string]string{}
+	for i, x := range args {
+		k, v, joined := strings.Cut(strings.TrimLeft(x, "-"), "=")
+		if !strings.HasPrefix(x, "-") || k != "claude" && k != "codex" {
+			continue
+		}
+		if !joined && i+1 < len(args) {
+			v = args[i+1]
+		}
+		path[k] = v
+	}
+	if len(path) == 0 {
+		return append(slices.Clone(args), "--demo"), nil
+	}
+	if !strings.Contains(path["claude"], "/") || !strings.Contains(path["codex"], "/") {
+		return nil, fmt.Errorf("--claude と --codex は、両方を代役のパスで指定する: %q", args)
+	}
+	return args, nil
+}
+
+// withoutLogins は、端末にある AI のログインの情報を外す。ほかの秘密は、製品が渡さないことを試験で見つけられるように残す。
+func withoutLogins(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.Contains([]string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "OPENAI_API_KEY"}, k)
+	})
+}
+
+// Start は、決まった動きの代役（--demo）で起動し、試験の終わりに止めて片付ける。
+// args は serve に足す引数。AI の実行ファイルを指定しない限り、--demo のまま変わらない。
 func Start(t *testing.T, args ...string) *App {
 	t.Helper()
 	if binary == "" {
 		t.Fatal("製品をビルドしていない。このパッケージに func TestMain(m *testing.M) { e2e.Main(m) } を置く")
 	}
+	args, err := standIn(args)
+	must(t, err)
 	a := &App{t: t, root: t.TempDir()}
 	a.dir, a.repo = filepath.Join(a.root, "ws"), filepath.Join(a.root, "app")
 	newRepo(t, a.repo)
-	if len(args) == 0 {
-		args = []string{"--demo"}
-	}
 	a.args = args
 	t.Cleanup(func() {
 		a.kill()
@@ -142,7 +174,7 @@ func (a *App) serve() {
 	a.cmd.Stdout, a.cmd.Stderr = w, a.stderr
 	codex := filepath.Join(a.root, "codex") // 利用者の設定を読まない
 	must(a.t, os.MkdirAll(codex, 0o700))
-	a.cmd.Env = append(os.Environ(), "FLYWHEEL_DEMO_DELAY_MS=50", "CODEX_HOME="+codex)
+	a.cmd.Env = append(withoutLogins(os.Environ()), "FLYWHEEL_DEMO_DELAY_MS=50", "CODEX_HOME="+codex)
 	must(a.t, a.cmd.Start())
 	_ = w.Close()
 	line := make(chan string, 1)
