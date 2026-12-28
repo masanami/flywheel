@@ -6,7 +6,7 @@ import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
 import { Confirm, ScopeForm, methodTitle } from "./forms.tsx";
 import type { Acceptance, Breach, Candidate, Ctx, Issue, Method, Request, Run, State } from "./model.ts";
-import { LatestPanel, Marks, StartLatest } from "./latest.tsx";
+import { LatestPanel, Marks, StandAsk, StartLatest } from "./latest.tsx";
 import { Feed, Rev, Status } from "./parts.tsx";
 import { RunView } from "./run.tsx";
 
@@ -234,6 +234,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
           </div>
         );
       })}
+      {s.latest?.unsure.includes(i.id) && <StandAsk i={i} {...p} />}
       {i.wait && <p className="note">{i.wait}</p>}
       {run && (
         <div className="box stack">
@@ -277,7 +278,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
               <Status value={i.merged ? "done" : "todo"} text={i.merged ? "元の枝に反映済み" : "未反映"} />
             </div>
           </div>
-          {i.stand && <p className={i.stand.state === "unsure" ? "note pre" : "sub pre"}>元の枝との照合: {i.stand.basis}</p>}
+          {i.stand && !s.latest?.unsure.includes(i.id) && <p className="sub pre">元の枝との照合: {i.stand.basis}</p>}
           {run.summary && <p className="pre">{run.summary}</p>}
           <Marks run={run} />
           {(run.unconfirmed || []).length > 0 && (

@@ -546,3 +546,131 @@ func TestLatestChecksAgainAfterFixingTheCheck(t *testing.T) {
 		t.Errorf("片付いていない: %+v", s.Latest.Flaws[0])
 	}
 }
+
+// 最新の版が重大な問題で止まっていても、その手前の適格な版を検証して反映する。
+func TestLatestLandsTheVersionBeforeAHeldOne(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	x := a.line("メモを加える", "notes/a.txt", "一行目")
+	a.done(x.IssueID)
+	y := a.line("危ないメモを加える", "notes/b.txt", "危険な行")
+	a.done(y.IssueID)
+	s := a.until("重大な問題", func(s state) bool { return len(s.Latest.Flaws) > 0 })
+	if s.Latest.Flaws[0].Since != 3 {
+		t.Skipf("問題を版 %d からと見積もった", s.Latest.Flaws[0].Since)
+	}
+	a.allowLanding("test -f notes/a.txt")
+	s = a.landed(2)
+	if s.Latest.Release.Landed != 2 || !s.issue(x.IssueID).Merged || s.issue(y.IssueID).Merged || a.source("ls-tree", "--name-only", "main", "notes/b.txt") != "" {
+		t.Errorf("反映 = %+v", s.Latest.Release)
+	}
+}
+
+// 作業中の担当には、Latest と競合しそうなことを知らせるだけで、作業中のファイルには書き込まない。解消した版では両方の変更が残る。
+func TestLatestWarnsOfComingConflicts(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	slow := a.line("遅い課題", "notes/a.txt", "遅い行", "[[待機]]")
+	a.until("遅い課題の着手", func(s state) bool { x := s.runs(slow.IssueID); return len(x) == 1 && len(x[0].Active) > 0 })
+	fast := a.line("速い課題", "notes/a.txt", "速い行")
+	a.done(fast.IssueID)
+	s := a.done(slow.IssueID)
+	got := a.content(s.Latest.Head.Revision, "notes/a.txt")
+	if !strings.Contains(got, "速い行") || !strings.Contains(got, "遅い行") {
+		t.Errorf("どちらかの変更が消えた: %q", got)
+	}
+	run := s.runs(slow.IssueID)[0]
+	if run.Clash == nil && run.Conflicts == 0 {
+		t.Errorf("競合の見込みも競合も記録していない: %+v", run)
+	}
+}
+
+// ベンチマークの試行は、Latest にも出荷の検証にも入らない。
+func TestLatestBenchStaysApart(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	r := a.solved("")
+	s := a.until("検証とレビュー", func(s state) bool {
+		return s.Latest.Release.Checked == s.Latest.Head.N && s.Latest.Review.Version == s.Latest.Head.N
+	})
+	versions, candidates := len(s.Latest.Versions), len(s.Candidates)
+	made := a.do(h{"action": "bench", "bench": h{"issueId": r.IssueID, "versions": a.pair(), "each": 1}})
+	a.until("準備", func(s state) bool { return s.bench(made.ID).Status == domain.BenchReady })
+	a.do(h{"action": "bench-start", "id": made.ID})
+	b := a.ended(made.ID)
+	if n := len(b.of(domain.TrialPassed)); n != 2 {
+		t.Errorf("合格した試行 = %d 件 %+v", n, b.Runs)
+	}
+	if s = a.state(); len(s.Latest.Versions) != versions || len(s.Candidates) != candidates {
+		t.Errorf("試行が混ざった: 版 %d → %d、候補 %d → %d", versions, len(s.Latest.Versions), candidates, len(s.Candidates))
+	}
+}
+
+// 以前の進め方のままでも、ほかの変更とまとめて公開された成果は重ねて統合せず、公開後の依存課題と出荷候補を進める。
+func TestSquashedResultIsNotCombinedAgain(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	x := a.do(fix(nil))
+	z := a.do(fix(h{"title": "未公開の成果", "body": "[[保護]]"})) // LOCKED.md も加える
+	a.done(x.IssueID)
+	a.done(z.IssueID)
+	must(t, os.WriteFile(filepath.Join(a.repo, "limit.py"), []byte("def allowed(n): return n >= 10\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(a.repo, "other.txt"), []byte("別の変更\n"), 0o644))
+	a.source("add", ".")
+	a.source("commit", "-qm", "まとめて公開")
+	head := a.source("rev-parse", "main")
+	y := a.do(h{"action": "delegate", "title": "続きの課題", "body": "10 以上を許可し、9 は拒否する。", "dependsOn": []string{x.IssueID}})
+	s := a.until("続きの課題の開始", func(s state) bool { r := s.runs(y.IssueID); return len(r) == 1 && r[0].Base != "" })
+	if run := s.runs(y.IssueID)[0]; run.Base != head {
+		t.Errorf("公開後の枝から始めていない: %s（枝 %s）", run.Base, head)
+	}
+	if i := s.issue(x.IssueID); !i.Merged || i.Stand == nil || i.Stand.State != domain.StandContent {
+		t.Errorf("公開の対応 = %+v", i.Stand)
+	}
+	// 未公開の成果は、公開された変更と一部だけ同じなので、利用者が決めるまで候補にしない。
+	a.refused(h{"action": "candidate"}, 409)
+	if u := a.state().Latest.Unsure; len(u) != 1 || u[0] != z.IssueID {
+		t.Errorf("確認が必要な成果 = %v", u)
+	}
+	a.do(h{"action": "stand", "id": z.IssueID, "answer": "absent"})
+	got := a.judged(a.do(h{"action": "candidate"}).ID)
+	if got.Status != "passed" || len(got.Issues) != 1 || got.Issues[0].ID != z.IssueID {
+		t.Errorf("候補 = %+v", got)
+	}
+	if a.show(got.Revision, "LOCKED.md") == "" || a.content(got.Revision, "other.txt") != "別の変更" || a.content(got.Revision, "limit.py") != "def allowed(n): return n >= 10" {
+		t.Error("公開済みの変更か、未公開の成果が欠けた")
+	}
+}
+
+// 反映済みか決められない成果は、利用者が決めるまでどちらとも扱わない。提出版と過去の証拠は変わらない。
+func TestUnsureResultWaitsForTheUser(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	x := a.do(fix(nil))
+	s := a.done(x.IssueID)
+	old := s.issue(x.IssueID).Revision
+	before := len(a.detail(s.runs(x.IssueID)[0].ID).Evidence)
+	must(t, os.WriteFile(filepath.Join(a.repo, "limit.py"), []byte("def allowed(n):\n    return n >= 10 and n < 1000\n"), 0o644))
+	a.source("commit", "-qam", "書き直して公開")
+	a.do(h{"action": "start-latest"})
+	s = a.until("反映済みかの確認", func(s state) bool { return len(s.Latest.Unsure) == 1 })
+	if i := s.issue(x.IssueID); i.Merged || i.Version != 0 || i.Stand.Basis == "" {
+		t.Errorf("決める前に扱った: %+v", i)
+	}
+	y := a.do(h{"action": "delegate", "title": "続きの課題", "body": "[[追記 notes/a.txt=一行目]]", "dependsOn": []string{x.IssueID}})
+	time.Sleep(2 * time.Second)
+	s = a.state()
+	if rs := s.runs(y.IssueID); len(rs) != 1 || rs[0].Base != "" || len(rs[0].Active) != 0 || !strings.Contains(rs[0].Wait, "扱いを決める") {
+		t.Errorf("決める前に依存課題を始めた: %+v", rs)
+	}
+	a.refused(h{"action": "stand", "id": x.IssueID, "answer": "maybe"}, 400)
+	a.do(h{"action": "stand", "id": x.IssueID, "answer": "reflected"})
+	s = a.done(y.IssueID)
+	i := s.issue(x.IssueID)
+	if !i.Merged || i.Stand.By != "user" || i.Revision != old || len(a.detail(s.runs(x.IssueID)[0].ID).Evidence) != before {
+		t.Errorf("決めた後 = %+v", i)
+	}
+	if got := a.content(s.Latest.Head.Revision, "limit.py"); !strings.Contains(got, "1000") {
+		t.Errorf("公開後の内容が古い提出版に戻った: %s", got)
+	}
+}

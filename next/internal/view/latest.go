@@ -112,7 +112,7 @@ func latest(r Records) Latest {
 		}
 	}
 	facts = facts.Under(domain.CandidateCheck{Command: r.Settings.FullCheck, Network: r.Settings.CheckNetwork}, false)
-	l.Release.Next, _ = facts.PickRelease(domain.CheckedTo(r.Candidates, *r.Tip, r.Settings))
+	l.Release.Next, _ = facts.PickRelease(facts.CheckedTo(r.Candidates, *r.Tip, r.Settings))
 	if l.Release.Holds = facts.Holds(l.Head.N); l.Release.Holds == nil {
 		l.Release.Holds = []domain.Hold{}
 	}

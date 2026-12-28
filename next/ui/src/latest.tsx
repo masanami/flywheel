@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Icon } from "./art.tsx";
 import { label, span, time } from "./format.ts";
 import { Confirm } from "./forms.tsx";
-import type { Ctx, Flaw, Run } from "./model.ts";
+import type { Ctx, Flaw, Issue, Run } from "./model.ts";
 import { Rev, Status } from "./parts.tsx";
 
 // StartLatest は、以前の進め方の保存先で、新しい進め方への切り替えを選べるようにする。
@@ -50,6 +50,25 @@ export function Marks({ run }: { run: Run }) {
         </div>
       ))}
     </details>
+  );
+}
+
+// StandAsk は、元の枝に反映済みか決められない成果を、利用者が確かめて決める。
+export function StandAsk({ i, send, busy }: Ctx & { i: Issue }) {
+  return (
+    <div className="box stack" role="group" aria-label="反映済みかの確認">
+      <h3>「{i.title}」は、元の枝に反映済みですか？</h3>
+      <p className="pre">{i.stand?.basis}</p>
+      <p className="sub">決めるまで、この成果はどちらとも扱わず、続く課題と出荷を待たせます。提出版と証拠は変わりません。</p>
+      <div className="row">
+        <button type="button" disabled={busy} onClick={() => send({ action: "stand", id: i.id, answer: "reflected" })}>
+          反映済み
+        </button>
+        <button type="button" disabled={busy} onClick={() => send({ action: "stand", id: i.id, answer: "absent" })}>
+          まだ反映されていない
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -250,21 +269,7 @@ export function LatestPanel(p: Ctx) {
       )}
       {l.unsure.map((id) => {
         const i = s.issues.find((x) => x.id === id);
-        return (
-          <div className="box stack" key={id} role="group" aria-label="反映済みかの確認">
-            <h3>「{i?.title}」は、元の枝に反映済みですか？</h3>
-            <p className="pre">{i?.stand?.basis}</p>
-            <p className="sub">決めるまで、この成果はどちらとも扱いません。提出版と証拠は変わりません。</p>
-            <div className="row">
-              <button type="button" disabled={busy} onClick={() => send({ action: "stand", id, answer: "reflected" })}>
-                反映済み
-              </button>
-              <button type="button" disabled={busy} onClick={() => send({ action: "stand", id, answer: "absent" })}>
-                まだ反映されていない
-              </button>
-            </div>
-          </div>
-        );
+        return i && <StandAsk key={id} i={i} {...p} />;
       })}
       {flaws.length > 0 && (
         <details className="box" open={flaws.some((f) => f.grave && f.status === "open")}>

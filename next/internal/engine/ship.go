@@ -62,7 +62,6 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 	if len(facts.Versions) == 0 || tip == nil {
 		return refuse("Latest をまだ用意しています")
 	}
-	after := domain.CheckedTo(candidates, *tip, s)
 	for _, c := range candidates {
 		if c.Version == 0 {
 			continue
@@ -75,7 +74,9 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 		}
 	}
 	check := domain.CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}
-	n, holds := facts.Under(check, retry).PickRelease(after)
+	now := facts.Under(check, retry)
+	after := now.CheckedTo(candidates, *tip, s)
+	n, holds := now.PickRelease(after)
 	if n == 0 {
 		if len(holds) > 0 {
 			more := ""
@@ -346,9 +347,18 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 		if tip, err = readMeta[domain.Tip](t, metaTip); err != nil || tip == nil {
 			return err
 		}
+		facts, err := releaseFacts(t)
+		if err != nil {
+			return err
+		}
+		held := false // 合格した後に止まった版は、手前に出荷できる版が無いときだけ、理由を示すために選ぶ
 		for i := range cs {
-			if c := &cs[i]; c.Version > max(done, tip.From-1) && c.Status == "passed" && !c.Published && (best == nil || c.Version >= best.Version) {
-				best = c
+			c := &cs[i]
+			if c.Version <= max(done, tip.From-1) || c.Status != "passed" || c.Published {
+				continue
+			}
+			if h := len(facts.Holds(c.Version)) > 0; best == nil || held && !h || h == held && c.Version >= best.Version {
+				best, held = c, h
 			}
 		}
 		return nil

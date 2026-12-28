@@ -563,10 +563,11 @@ func (f ReleaseFacts) Under(check CandidateCheck, again bool) ReleaseFacts {
 // CheckedTo は、いまの設定の検査に合格したか、元の枝に入った、最も新しい版。出荷の検証は、この後の版にだけ掛ける。
 // 元の枝の内容をまだ含まない版は、反映できないので対象にしない。
 // 検査のコマンドを変えたら、前の設定で合格した版も検証し直す。
-func CheckedTo(cs []Candidate, tip Tip, s Settings) int {
+// 合格した後に出荷を止める問題が見つかった版は数えず、手前の適格な版を検証できるようにする。
+func (f ReleaseFacts) CheckedTo(cs []Candidate, tip Tip, s Settings) int {
 	n := max(tip.Same, tip.From-1)
 	for _, c := range cs {
-		if c.Version > 0 && c.Status == "passed" && c.Check == (CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}) {
+		if c.Version > 0 && c.Status == "passed" && c.Check == (CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}) && len(f.Holds(c.Version)) == 0 {
 			n = max(n, c.Version)
 		}
 	}

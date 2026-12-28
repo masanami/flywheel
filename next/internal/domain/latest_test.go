@@ -283,16 +283,21 @@ func TestMayLand(t *testing.T) {
 
 // 検証の始まりは、枝に届けるものが無い版と、いまの検査に合格した版の後。外の変更を取り込んだ版は、未反映の成果を含むなら対象に残る。
 func TestCheckedTo(t *testing.T) {
+	var f ReleaseFacts
 	s := Settings{FullCheck: "new"}
 	cs := []Candidate{{Version: 3, Status: "passed", Check: CandidateCheck{Command: "new"}}, {Version: 5, Status: "passed", Check: CandidateCheck{Command: "old"}}, {Version: 6, Status: "failed", Check: CandidateCheck{Command: "new"}}}
-	if n := CheckedTo(cs, Tip{From: 1, Same: 1}, s); n != 3 {
+	if n := f.CheckedTo(cs, Tip{From: 1, Same: 1}, s); n != 3 {
 		t.Errorf("検査を変えた後 = %d", n)
 	}
-	if n := CheckedTo(cs, Tip{From: 5, Same: 2}, s); n != 4 {
+	if n := f.CheckedTo(cs, Tip{From: 5, Same: 2}, s); n != 4 {
 		t.Errorf("外の変更を取り込んだ後 = %d", n)
 	}
-	if n := CheckedTo(cs, Tip{From: 7, Same: 7}, s); n != 7 {
+	if n := f.CheckedTo(cs, Tip{From: 7, Same: 7}, s); n != 7 {
 		t.Errorf("枝と同じ版 = %d", n)
+	}
+	f.Flaws = []Flaw{{ID: "F", Grave: true, Status: FlawOpen, Since: 3}}
+	if n := f.CheckedTo(cs, Tip{From: 1, Same: 1}, s); n != 1 {
+		t.Errorf("合格した後に止まった版の手前 = %d", n)
 	}
 }
 
