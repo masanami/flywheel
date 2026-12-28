@@ -465,6 +465,32 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
           </div>
         )}
       </section>
+      {s.decisions
+        .filter((x) => x.other === r.id && x.status === "open")
+        .map((x) => (
+          <p className="note" key={x.id}>
+            並行している仕事と条件が両立しません。この仕事は合意した内容のまま進んでいます。{" "}
+            <a className="under" href={`#work/${x.requestId}`}>
+              「{s.requests.find((q) => q.id === x.requestId)?.title}」で、進め方を決める
+            </a>
+          </p>
+        ))}
+      {!!r.adjusted?.length && (
+        <section className="box stack" aria-label="並行する仕事との調整">
+          <h3>
+            <Icon name="layers" />
+            並行する仕事との調整
+          </h3>
+          {r.adjusted.map((x) => (
+            <p key={x.requestId + x.note}>
+              <a className="under" href={`#work/${x.requestId}`}>
+                {s.requests.find((q) => q.id === x.requestId)?.title || x.requestId}
+              </a>
+              : {x.note}
+            </p>
+          ))}
+        </section>
+      )}
       {(r.conditions || []).length > 0 && (
         <section className="box stack" aria-label="達成の目安">
           <h3>

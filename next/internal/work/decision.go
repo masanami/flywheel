@@ -30,6 +30,11 @@ func Void(t *store.Tx, d domain.Decision, reason string) error {
 	if err := store.Update(t, &d); err != nil {
 		return err
 	}
+	if d.Kind == domain.AskConflict { // 答えが出なくなった矛盾で、課題を止め続けない
+		if err := unhold(t, d.ID); err != nil {
+			return err
+		}
+	}
 	return t.Emit(domain.Event{Kind: "decision.cancelled", RequestID: d.RequestID, IssueID: d.IssueID, RunID: d.RunID, Text: d.Question})
 }
 
@@ -114,6 +119,9 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 		}
 		return out, nil
 	}
+	if a.Answer == domain.AnswerRevise && strings.TrimSpace(a.Note) == "" {
+		return Result{}, invalid("改める条件を、補足に書いてください")
+	}
 	d.Status, d.Answer, d.Note, d.EndedAt = domain.Answered, a.Answer, strings.TrimSpace(a.Note), t.Now()
 	if err := store.Update(t, d); err != nil {
 		return Result{}, err
@@ -124,6 +132,9 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 	}
 	if d.Kind == domain.AskProposal {
 		return out, w.answerProposal(t, r, d, &out)
+	}
+	if d.Kind == domain.AskConflict {
+		return out, w.answerConflict(t, d)
 	}
 	if d.IssueID == "" {
 		return out, w.answerRequest(t, r, d)

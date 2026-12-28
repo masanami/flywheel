@@ -417,7 +417,7 @@ func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 	}
 	for _, q := range open {
 		switch {
-		case q.Kind == domain.AskProposal: // 新しい範囲に合わせてある
+		case q.Kind == domain.AskProposal || q.Kind == domain.AskConflict: // 新しい範囲に合わせてある。要求同士の矛盾は、範囲が変わっても残る
 		case changed || q.Kind == domain.AskLimit:
 			err = Void(t, q, "委譲の内容が変わりました")
 		}
@@ -508,6 +508,9 @@ func Decline(t *store.Tx, r *domain.Request) error {
 			return err
 		}
 	}
+	if err := dropConflicts(t, *r); err != nil {
+		return err
+	}
 	runs, err := store.Under[domain.Run](t, r.ID)
 	if err != nil {
 		return err
@@ -550,7 +553,7 @@ func Withdraw(t *store.Tx, i domain.Issue, reason string) error {
 	if err := endRun(t, i.RunID, domain.Cancelled, reason); err != nil {
 		return err
 	}
-	if err := voidFor(t, i, reason); err != nil {
+	if err := errors.Join(voidFor(t, i, reason), settledByWithdrawal(t, i)); err != nil {
 		return err
 	}
 	return t.Emit(domain.Event{Kind: "issue.withdrawn", Actor: "user", RequestID: i.RequestID, IssueID: i.ID, RunID: i.RunID, Text: i.Title})

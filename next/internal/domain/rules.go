@@ -26,6 +26,8 @@ type StartFacts struct {
 	Request  Request
 	Issue    Issue
 	Deps     []Issue // Issue.DependsOn の先行課題
+
+	Conflicts []Decision // Issue.Conflicts の判断
 }
 
 type StartVerdict struct {
@@ -34,13 +36,17 @@ type StartVerdict struct {
 	Wait          string
 }
 
-// CanStart は委譲・個別の承認・先行課題・停止の順に照合する。先行課題を待つ間に承認を済ませられるよう、承認を先に見る。
+// CanStart は委譲・並行する要求との矛盾・個別の承認・先行課題・停止の順に照合する。先行課題を待つ間に承認を済ませられるよう、承認を先に見る。
+// 矛盾への答えで課題の条件が変わるので、着手の承認は、答えが出てから尋ねる。
 func CanStart(f StartFacts) StartVerdict {
 	switch {
 	case f.Issue.Status != Todo:
 		return StartVerdict{}
 	case f.Request.Delegation == nil || f.Request.Status != Adopted:
 		return StartVerdict{Wait: "まだ任されていません"}
+	}
+	if Unsettled(f.Issue, f.Conflicts) {
+		return StartVerdict{Wait: "並行する要求と条件が両立しないため、あなたの判断を待っています"}
 	}
 	if NeedsApproval(f.Settings, f.Request, f.Issue) {
 		return StartVerdict{NeedsApproval: true, Wait: "着手の判断を待っています"}

@@ -25,6 +25,7 @@ export type Request = {
   conditions: Condition[] | null;
   assess: boolean;
   createdAt: number;
+  adjusted?: { requestId: string; note: string }[]; // 計画のときに、並行する要求と調整したこと
 };
 // 残存リスクを受け入れて完了した記録。
 export type Acceptance = {
@@ -59,6 +60,7 @@ export type Issue = {
   fixes?: string; // 直す対象の問題
   accepted?: Acceptance;
   breaches?: Breach[]; // 受入条件の違反の報告を残して完了した記録
+  conflicts?: string[]; // 並行する要求との矛盾の判断
 };
 export type UsageT = {
   tokens: number | null;
@@ -184,6 +186,7 @@ export type Decision = {
   revision: string;
   findingKey?: string; // レビューか追加検証の指摘から残した後続候補
   adopted?: string; // 採用して作った課題
+  other?: string; // 条件が両立しない相手の要求（kind が conflict のとき）
   status: string; // open|answered|cancelled|kept（後続候補。答えなくても何も待たせない）
   answer: string;
   note: string;

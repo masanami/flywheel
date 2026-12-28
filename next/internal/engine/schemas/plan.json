@@ -36,7 +36,7 @@
       "items": {
        "type": "string"
       },
-      "description": "成果が無いと始められない課題の key だけ"
+      "description": "成果が無いと始められない課題の key だけ。並行している要求の、終わっていない課題を待つなら、その課題の ID"
      }
     },
     "required": [
@@ -71,6 +71,121 @@
   },
   "summary": {
    "type": "string"
+  },
+  "parallel": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "adjustments": {
+     "type": "array",
+     "description": "合意と委譲の範囲内で、あなたが決めた調整。無ければ空",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "request": {
+        "type": "string",
+        "description": "相手の要求の ID"
+       },
+       "note": {
+        "type": "string",
+        "description": "省いた重複、待つ理由、分担の線引き。利用者向けに 1〜2 文"
+       }
+      },
+      "required": [
+       "request",
+       "note"
+      ]
+     }
+    },
+    "conflicts": {
+     "type": "array",
+     "description": "要求・受入条件・権限のどれかを変えないと両立しないもの。無ければ空",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "request": {
+        "type": "string",
+        "description": "相手の要求の ID"
+       },
+       "ours": {
+        "type": "string",
+        "description": "この要求の、両立しない条件"
+       },
+       "theirs": {
+        "type": "string",
+        "description": "相手の要求の、両立しない条件"
+       },
+       "why": {
+        "type": "string",
+        "description": "対象と適用条件がどこで重なり、なぜ同時に満たせないか"
+       },
+       "decide": {
+        "type": "string",
+        "description": "利用者が決める点"
+       },
+       "issues": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "この矛盾に関わる課題の key。関わらない課題は含めない"
+       },
+       "options": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "label": {
+           "type": "string"
+          },
+          "effect": {
+           "type": "string",
+           "description": "この要求の条件をどう改めるか。担当がこの文だけで分かるように書く"
+          }
+         },
+         "required": [
+          "label",
+          "effect"
+         ]
+        },
+        "description": "この要求の側を改めて両立させる案。0〜3 件"
+       },
+       "recommended": {
+        "type": "integer",
+        "description": "推奨する案の番号（0 から）。無ければ -1"
+       },
+       "reason": {
+        "type": "string",
+        "description": "推奨の根拠"
+       },
+       "asked": {
+        "type": "string",
+        "description": "同じ矛盾をすでに利用者に尋ねていれば、その判断の ID。無ければ空"
+       }
+      },
+      "required": [
+       "request",
+       "ours",
+       "theirs",
+       "why",
+       "decide",
+       "issues",
+       "options",
+       "recommended",
+       "reason",
+       "asked"
+      ]
+     }
+    }
+   },
+   "required": [
+    "adjustments",
+    "conflicts"
+   ],
+   "description": "並行している要求との照合。記録に「並行している要求」があるときは必ず書く"
   }
  },
  "required": [

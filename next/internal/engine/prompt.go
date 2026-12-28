@@ -363,6 +363,9 @@ func advisePrompt(v *view, m material, refs []place) string {
 		s.add("開発方法の候補", basisText(v.run.Pick.Basis))
 	}
 	s.add("記録", m.text())
+	if m.others != "" {
+		s.add("並行している要求", peerRules+"\n"+m.others)
+	}
 	if hs := considered(v); len(hs) > 0 {
 		s.add("確かめ直す候補", heldText(v))
 	}

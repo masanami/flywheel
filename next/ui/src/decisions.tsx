@@ -36,6 +36,7 @@ function Grounds({ d }: { d: Decision }) {
 export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: Decision; compact?: boolean }) {
   const [note, setNote] = useState("");
   const [adding, add] = useState(false);
+  const [lacking, lack] = useState(false); // 補足に条件を書かないと答えられない選択肢を押した
   const request = s.requests.find((r) => r.id === d.requestId);
   const kept = d.status === "kept";
   const risky = d.options.some((o) => o.id === "accept-risk"); // リスクを読んでから選ぶ判断では、続きを枠の中に隠さない
@@ -99,7 +100,12 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
             key={o.id}
             disabled={busy}
             className={o.id === d.recommend && !kept ? "primary choice" : "choice"}
-            onClick={() => send({ action: "answer", id: d.id, answer: o.id, note })}
+            onClick={() => {
+              const bare = o.id === "revise" && !note.trim();
+              lack(bare);
+              if (bare) return add(true);
+              return send({ action: "answer", id: d.id, answer: o.id, note });
+            }}
           >
             <span>
               {o.label}
@@ -112,6 +118,11 @@ export function DecisionCard({ d, s, send, busy, consult, compact }: Ctx & { d: 
           </button>
         ))}
       </div>
+      {lacking && (
+        <p className="note" role="alert">
+          改める条件を補足に書いてから、もう一度選んでください。
+        </p>
+      )}
       {adding && (
         <label>
           補足（回答と一緒に担当へ伝わります）

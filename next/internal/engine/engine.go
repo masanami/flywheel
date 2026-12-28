@@ -509,6 +509,13 @@ func startFacts(t *store.Tx, id string) (*domain.StartFacts, error) {
 		}
 		f.Deps = append(f.Deps, *d)
 	}
+	for _, id := range i.Conflicts {
+		d, err := store.Get[domain.Decision](t, id)
+		if err != nil {
+			return nil, err
+		}
+		f.Conflicts = append(f.Conflicts, *d)
+	}
 	return f, nil
 }
 

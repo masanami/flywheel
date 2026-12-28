@@ -52,6 +52,8 @@ type Request struct {
 
 	Held      []HeldProposal `json:"held,omitempty"`      // 休止か上限のために尋ねていない自動提案
 	HeldUntil int64          `json:"heldUntil,omitempty"` // 確かめ直しに失敗した後、次に試す時刻
+
+	Adjusted []Adjustment `json:"adjusted,omitempty"` // 計画のときに、並行する要求と調整したこと
 }
 
 // Condition は要求の達成の目安の 1 つ。Status は met（確認済み）・unmet（未達）・unknown（未確認）。
@@ -118,6 +120,8 @@ type Issue struct {
 	Incoming string `json:"incoming,omitempty"` // 競合の解消を任された、元の枝のコミット
 	Previous string `json:"previous,omitempty"` // やり直しの前の提出版。参考に渡す
 	Setback  string `json:"setback,omitempty"`  // 前の提出版を取り除いた理由。やり直す担当に伝える
+
+	Conflicts []string `json:"conflicts,omitempty"` // 並行する要求との矛盾の判断（Decision.ID）。すべて答えが出るまで着手しない
 }
 
 // 実行の種類。develop 以外は課題を持たないことがある。
@@ -175,7 +179,8 @@ type Run struct {
 	AllowedIn   int            `json:"allowedIn,omitempty"`
 	Accepted    *Acceptance    `json:"accepted,omitempty"` // 利用者が受け入れた残存リスク。同じ版・委譲・判断にだけ効く
 
-	Considers []string `json:"considers,omitempty"` // 確かめ直す候補の題名
+	Considers []string  `json:"considers,omitempty"` // 確かめ直す候補の題名
+	Parallel  *Parallel `json:"parallel,omitempty"`  // 計画のときに照合した、並行する要求
 
 	BenchID string      `json:"benchId,omitempty"` // 試行のベンチマーク
 	Halt    string      `json:"halt,omitempty"`    // 試行が完了せずに終わった理由の種類
@@ -425,6 +430,7 @@ const (
 	AskQuestion = "question" // 担当からの問い
 	AskLimit    = "limit"    // 上限に達した・上限を確かめられない
 	AskFinding  = "finding"  // レビューの指摘を今回直すか、SV だけでは決められない
+	AskConflict = "conflict" // 並行する要求と条件が両立しない
 )
 
 // 判断依頼の状態。
@@ -457,6 +463,7 @@ type Decision struct {
 	Finding     string    `json:"finding,omitempty"`    // 対象の指摘（Finding.ID）
 	FindingKey  string    `json:"findingKey,omitempty"` // 同じ指摘を後続候補に重ねないための値
 	Adopted     string    `json:"adopted,omitempty"`    // 採用して作った課題
+	Other       string    `json:"other,omitempty"`      // 条件が両立しない相手の要求（conflict だけ）
 	Flaw        string    `json:"flaw,omitempty"`       // 直すかを尋ねている問題（Flaw.ID）
 	Origin      string    `json:"origin,omitempty"`     // 提案の出どころ（ProposalOrigin）
 	NotifiedAt  int64     `json:"notifiedAt,omitempty"` // ブラウザ通知で知らせた時刻。通知は承認にならない

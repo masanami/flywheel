@@ -15,6 +15,7 @@ import (
 //
 // 依頼の本文に次の印を書く: [[追記 ファイル=行]] [[削除 ファイル=行]] [[直し損ね]]（最初の提出だけ誤る）[[懸念]]（基準の点検で補足する）
 // [[懸念を尋ねる]]（利用者に決めてもらう）[[評価できない]]（確かめる手段が無い例）[[基準を尋ねる]]
+// 計画では、並行する要求が同じ行を変えるかを照らす（parallel.go）。
 // 独立レビューは「危険」で始まる行を重大な問題、「改善」で始まる行を改善の候補として報告する。
 
 var lineMark = regexp.MustCompile(`\[\[(追記|削除) ([^=\]]+)=([^\]]+)\]\]`)
@@ -38,7 +39,11 @@ func (t task) restoring() bool {
 
 func (t task) edits() []edit {
 	var out []edit
-	for _, x := range lineMark.FindAllStringSubmatch(t.Body, -1) {
+	body := t.Body
+	if _, ruled, ok := strings.Cut(body, "利用者が決めたこと"); ok && lineMark.MatchString(ruled) {
+		body = ruled // 元の条件と食い違うときは、利用者の決定を優先する
+	}
+	for _, x := range lineMark.FindAllStringSubmatch(body, -1) {
 		out = append(out, edit{file: strings.TrimSpace(x[2]), line: x[3], add: (x[1] == "追記") != t.restoring()})
 	}
 	return out

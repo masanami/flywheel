@@ -83,14 +83,14 @@ func Propose(t *store.Tx, r domain.Request, run domain.Run, p domain.Proposal, o
 			{ID: "reject", Label: "見送る", Effect: "始めません。" + cmp.Or(p.Skip, "要求の未確認の部分は記録に残ります。")}}})
 }
 
-// carryProposals は、未回答の提案を r のいまの委譲に合わせる。提案の意味は、任せた範囲が決まったり変わったりしても変わらない。
+// carryProposals は、未回答の提案と、並行する要求との矛盾の判断を、r のいまの委譲に合わせる。どちらの意味も、任せた範囲が決まったり変わったりしても変わらない。
 func carryProposals(t *store.Tx, r domain.Request) error {
 	open, err := OpenDecisions(t, r.ID)
 	if err != nil {
 		return err
 	}
 	for _, q := range open {
-		if q.Kind == domain.AskProposal && q.Delegation != r.Delegation.Version {
+		if (q.Kind == domain.AskProposal || q.Kind == domain.AskConflict) && q.Delegation != r.Delegation.Version {
 			q.Delegation = r.Delegation.Version
 			if err := store.Update(t, &q); err != nil {
 				return err
