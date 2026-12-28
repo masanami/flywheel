@@ -28,7 +28,7 @@ func HideReads(ctx context.Context, name string, cfg Config, private string, hid
 	case !cfg.Sandbox:
 		return errors.New("サンドボックスが無効です")
 	case name == "codex":
-		return codexHides(ctx, cfg, codexSecrets(Request{PrivateDir: private, Hidden: hidden}))
+		return codexHides(ctx, cfg, hiddenPaths(Request{PrivateDir: private, Hidden: hidden}))
 	}
 	return errors.New("読む場所を制限する仕組みがありません")
 }
@@ -60,8 +60,8 @@ func tomlString(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// codexSecrets は、Codex に読ませない場所。前の会話の記録にも、元の課題やほかの試行の成果が残る。
-func codexSecrets(req Request) []string {
+// hiddenPaths は、見せない場所のある依頼で読ませない場所。前の会話の記録にも、元の課題やほかの試行の成果が残るので、どのハーネスでも両方の分を含める。
+func hiddenPaths(req Request) []string {
 	home, _ := os.UserHomeDir()
 	dir := func(env, name string) string {
 		if p := os.Getenv(env); p != "" {
@@ -69,10 +69,34 @@ func codexSecrets(req Request) []string {
 		}
 		return filepath.Join(home, name)
 	}
-	codex := dir("CODEX_HOME", ".codex")
-	past := []string{filepath.Join(codex, "sessions"), filepath.Join(codex, "archived_sessions"), filepath.Join(codex, "history.jsonl"), filepath.Join(dir("CLAUDE_CONFIG_DIR", ".claude"), "projects")}
-	stores, _ := filepath.Glob(filepath.Join(codex, "*.sqlite*"))
-	return withRealPaths(slices.Concat(secretPaths(req), past, stores))
+	codex, claude := dir("CODEX_HOME", ".codex"), dir("CLAUDE_CONFIG_DIR", ".claude")
+	past := []string{filepath.Join(codex, "sessions"), filepath.Join(codex, "archived_sessions"), filepath.Join(codex, "history.jsonl"),
+		filepath.Join(claude, "projects"), filepath.Join(claude, "file-history"), filepath.Join(claude, "history.jsonl"), filepath.Join(claude, "plans"), filepath.Join(claude, "paste-cache")}
+	entries, _ := os.ReadDir(codex) // 場所の名前に [1] などがあっても、パターンとして読まない
+	for _, d := range entries {
+		if strings.Contains(d.Name(), ".sqlite") {
+			past = append(past, filepath.Join(codex, d.Name()))
+		}
+	}
+	return withRealPaths(slices.Concat(secretPaths(req), past))
+}
+
+// literalPatterns は、パスをパターンとして読む相手に渡す形。[1] のような名前は、そのままでは別の名前に当たり、制限から黙って外れる。
+// 逃がす書き方が揃っていないので、特別な文字を「どれか 1 文字」に替えた形を足す。余分に当たることはあっても、外れることはない。
+func literalPatterns(ps []string) []string {
+	out := slices.Clone(ps)
+	for _, p := range ps {
+		if strings.ContainsAny(p, `*?[]\`) {
+			loose := strings.Map(func(r rune) rune {
+				if strings.ContainsRune(`*?[]\`, r) {
+					return '?'
+				}
+				return r
+			}, p)
+			out = append(out, loose, loose+"/**")
+		}
+	}
+	return out
 }
 
 // hideScript は、作業場所の $1 を示し、読ませない $2 を絶対と相対の両方のパスで試し、残りの引数のうち読めた場所を挙げる。

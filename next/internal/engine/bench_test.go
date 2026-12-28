@@ -21,18 +21,18 @@ import (
 // 試行の担当に見せない場所。元の課題の完成版、ほかの試行、ほかの版の資料を含み、自分の作業場所と題材は含まない。
 func TestTrialCannotSeeOthers(t *testing.T) {
 	for _, nested := range []bool{false, true} { // 保存先が、リポジトリの中にあることもある
-		root := t.TempDir()
+		root := filepath.Join(t.TempDir(), "ws[1]*") // パターンとして読むと、別の名前に当たる
 		repo := filepath.Join(root, "app")
 		dir := filepath.Join(root, "ws")
 		if nested {
 			dir = filepath.Join(repo, "local", "ws")
 		}
-		for _, p := range []string{"work/E-1/repo", "bench/B-1-T1/repo", "bench/B-1-T2/repo", "suites/mine", "suites/other", "refs/knowledge/v1", "refs/knowledge/v2", "refs/extra/v1", "knowledge", "methods", "cache/ai"} {
+		for _, p := range []string{"work/E-1/repo", "bench/B-1-T1/repo", "bench/B-1-T2/repo", "suites/mine", "suites/other", "refs/knowledge/v1", "refs/knowledge/v2", "refs/extra/v1", "knowledge", "methods", "cache/ai", "mirror.git", "old.git"} {
 			check(t, os.MkdirAll(filepath.Join(dir, p), 0o700))
 		}
 		check(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o700))
 		check(t, os.WriteFile(filepath.Join(repo, "solution.py"), nil, 0o600))
-		e := &Engine{Dir: dir, Repo: gitx.Repo{Source: repo}}
+		e := &Engine{Dir: dir, Git: &gitx.Git{Root: dir}, Repo: gitx.Repo{Source: repo}}
 		v := &view{run: domain.Run{ID: "B-1-T1", Kind: domain.KindTrial, Refs: []domain.Ref{{Name: "knowledge", Version: "v1", Source: filepath.Join(dir, "knowledge")}}}}
 		v.bench.Subject.Suite.Hash = "mine"
 		sees := func(role, p string) bool {
@@ -45,7 +45,7 @@ func TestTrialCannotSeeOthers(t *testing.T) {
 			})
 		}
 		for _, role := range []string{domain.RoleDevelop, domain.RoleReview, domain.RoleGrade} {
-			for _, p := range []string{"work/E-1/repo", "bench/B-1-T2/repo", "suites/other", "refs/knowledge/v2", "refs/extra", "knowledge", "methods", "cache/ai"} {
+			for _, p := range []string{"work/E-1/repo", "bench/B-1-T2/repo", "suites/other", "refs/knowledge/v2", "refs/extra", "knowledge", "methods", "cache/ai", "mirror.git", "old.git"} {
 				if sees(role, filepath.Join(dir, p)) {
 					t.Errorf("%v %s が %s を読める", nested, role, p)
 				}
@@ -277,6 +277,34 @@ func TestChangeKeepsPeopleOut(t *testing.T) {
 		}
 		return nil
 	}))
+}
+
+// ほかの会話を貼った写しも、文書の依頼と同じ照合で断る。示した後にできた会話や、前の版で示した案は、採用のときに照らす。
+func TestChangeRefusesOtherConversations(t *testing.T) {
+	b := adopting(t)
+	asked, said := "十件ちょうどの注文を許可するか、担当と相談したいです", "境界を含めて許可する案と、含めない案の二つがあります"
+	c := domain.Change{Path: "knowledge/a.md", Body: "# 記録\n\n" + asked + "\n\n" + said + "\n", Reason: "残したい"}
+	id := b.propose(c)
+	check(t, b.Store.Write(func(tx *store.Tx) error {
+		return errors.Join(store.Insert(tx, &domain.Message{Kind: "workspace", ConversationID: "C-9", Role: "user", Text: asked}), store.Insert(tx, &domain.Message{Kind: "workspace", ConversationID: "C-9", Role: "ai", Text: said}))
+	}))
+	check(t, b.Store.Write(func(tx *store.Tx) error {
+		here := domain.Message{Kind: "improve", ConversationID: "C-10", Role: "ai"}
+		if got, why, err := b.attachChange(tx, here, &c); err != nil || got != nil || !strings.Contains(why, "写し") {
+			t.Errorf("別の会話の写し = %+v %q %v", got, why, err)
+		}
+		short := domain.Change{Path: "knowledge/b.md", Body: "十件ちょうどは許可する。境界の扱いを揃えるため。", Reason: "合意"}
+		if got, why, err := b.attachChange(tx, here, &short); err != nil || got == nil {
+			t.Errorf("合意だけの案 = %q %v", why, err)
+		}
+		return nil
+	}))
+	if _, err := b.DecideChange("", id, true); err == nil || !strings.Contains(err.Error(), "写し") {
+		t.Errorf("採用 = %v", err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(b.Dir, "knowledge")); len(left) != 0 {
+		t.Errorf("残したもの = %v", left)
+	}
 }
 
 // 壊れた設定になる案は、方法のファイルを変えない。終わっていない仕事が使う方法は整理しない。

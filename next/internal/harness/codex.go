@@ -47,7 +47,7 @@ func (Codex) Spec(req Request) (attempt.Spec, error) {
 		if !req.Config.Sandbox {
 			return attempt.Spec{}, errors.New("サンドボックスが無効なため、読ませない場所を塞げません")
 		}
-		limits = append(codexProfile(req.Access, withRealPaths(req.WriteDirs), codexSecrets(req)), "-c", "default_permissions="+tomlString(codexProfileName))
+		limits = append(codexProfile(req.Access, withRealPaths(req.WriteDirs), hiddenPaths(req)), "-c", "default_permissions="+tomlString(codexProfileName))
 	}
 	argv := slices.Concat([]string{exe, "exec", "--json", "-o", filepath.Join(req.Dir, lastFile), "-C", req.WorkDir}, limits, []string{
 		"--skip-git-repo-check", "--ignore-user-config",

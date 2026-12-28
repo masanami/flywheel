@@ -95,11 +95,9 @@ func (e *Engine) attachChange(t *store.Tx, m domain.Message, c *domain.Change) (
 		if out.Body, n = domain.Redact(out.Body); n > 0 {
 			note = fmt.Sprintf("変更案から、個人情報らしい文字を %d か所除きました。", n)
 		}
-		said, err := conversation(t, m)
-		if err != nil {
+		if copied, err := work.Copies(t, domain.Draft{Body: out.Body}); err != nil {
 			return nil, "", err
-		}
-		if (domain.Draft{Body: out.Body}).Copied(said) {
+		} else if copied {
 			return unusable("会話の写しになっています")
 		}
 	}
@@ -170,6 +168,13 @@ func (e *Engine) applyChange(t *store.Tx, c domain.Change) error {
 	name, file, err := c.Place()
 	if err != nil {
 		return refused("%s", err)
+	}
+	if name == "" && !c.Remove { // 前の版で示した案も、いまある全部の会話と照らす
+		if copied, err := work.Copies(t, domain.Draft{Body: c.Body}); err != nil {
+			return err
+		} else if copied {
+			return refused("会話の写しになっているため、業務知識に残せません。合意と理由だけに絞るよう相談してください")
+		}
 	}
 	now, fresh, err := e.readChange(c)
 	if err != nil {

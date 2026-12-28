@@ -105,6 +105,9 @@ func claudeArgs(req Request, talk bool) ([]string, error) {
 // claudeSettings は、この試行だけに効かせる設定（--settings で渡す）。
 func claudeSettings(req Request) map[string]any {
 	secrets := secretPaths(req)
+	if len(req.Hidden) > 0 {
+		secrets = literalPatterns(hiddenPaths(req))
+	}
 	allow, deny := []string{}, []string{}
 	for _, p := range secrets {
 		deny = append(deny, "Read(/"+p+")", "Read(/"+p+"/**)")

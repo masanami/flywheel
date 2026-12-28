@@ -90,7 +90,7 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 		for i := range doubts {
 			doubts[i], _ = domain.Redact(doubts[i])
 		}
-		if copied, err := copies(t, d); err != nil {
+		if copied, err := Copies(t, d); err != nil {
 			return Result{}, err
 		} else if copied {
 			return Result{}, invalid("会話のやり取りがそのまま入っています。会話の写しは文書に残せません。合意と理由だけに絞ってください")
@@ -356,8 +356,8 @@ func conversation(t *store.Tx, a Action) ([]domain.Message, error) {
 	return all, err
 }
 
-// copies は、内容がどれかの会話の写しか。新しい会話から頼むときや、別の会話から貼ったときも見分ける。
-func copies(t *store.Tx, d domain.Draft) (bool, error) {
+// Copies は、内容がどれかの会話の写しか。新しい会話から頼むときや、別の会話から貼ったときも見分ける。
+func Copies(t *store.Tx, d domain.Draft) (bool, error) {
 	all, err := store.List[domain.Message](t)
 	if err != nil {
 		return false, err

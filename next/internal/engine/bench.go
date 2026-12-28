@@ -519,8 +519,13 @@ func (e *Engine) unseen(runID string, refs []domain.Ref, suites []string) []stri
 	out := []string{e.path("work"), e.path("cache"), e.path("knowledge"), e.path("methods")}
 	out = append(out, around(e.Repo.Source, e.Dir)...)
 	if e.Git != nil {
-		bare, _ := filepath.Glob(filepath.Join(e.Git.Root, "*.git"))
-		out = append(out, bare...)
+		out = append(out, e.Git.BareDir(mirror)) // 一覧を読めなくても、控えは必ず塞ぐ
+		entries, _ := os.ReadDir(e.Git.Root)
+		for _, d := range entries {
+			if p := filepath.Join(e.Git.Root, d.Name()); strings.HasSuffix(p, ".git") && !slices.Contains(out, p) {
+				out = append(out, p)
+			}
+		}
 	}
 	others := func(keep []string, p ...string) {
 		if len(keep) == 0 {
