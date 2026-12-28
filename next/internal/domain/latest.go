@@ -289,6 +289,15 @@ func MarkVerdict(ms []Mark) string {
 	return verdict
 }
 
+// PlanKey は、評価がどの点検とテストに基づくかを示す値。確かめ方を作り直したら、前の評価は使わない。
+func PlanKey(r Run) string {
+	hash := ""
+	if r.Suite != nil {
+		hash = r.Suite.Hash
+	}
+	return fmt.Sprintf("plan:%d:%s", r.Planned, hash)
+}
+
 // Latest は、この実行が、Latest に統合してから受入を評価する進め方か。
 func (r Run) Latest() bool { return r.Flow == FlowLatest }
 
@@ -342,12 +351,12 @@ func missingLatest(f CompletionFacts) []string {
 // ---- 統合の順番 ----
 
 // NextInQueue は、次に Latest へ統合する実行。提出した順に 1 つずつ進める。
-// 止めた仕事と、判断を待つ仕事は、後ろを待たせない。
+// 止めた仕事、判断を待つ仕事、直している仕事は、後ろを待たせない。
 func NextInQueue(runs []Run, held func(Run) bool) string {
 	var next *Run
 	for i := range runs {
 		r := &runs[i]
-		if !r.Active() || r.Queued == 0 || held(*r) {
+		if !r.Active() || r.Queued == 0 || r.Submitted <= r.Round || r.Landed() || held(*r) {
 			continue
 		}
 		if next == nil || r.Queued < next.Queued || r.Queued == next.Queued && r.ID < next.ID {
@@ -478,7 +487,8 @@ func (f ReleaseFacts) restored(id string, after, n int) bool {
 
 // Holds は、版 n を出荷できない理由の全部。空なら、受入合格済みの変更だけを含み、重大な未解決の問題も無い。
 //
-// 課題は、版 n までの最後の統合が、受入に合格した版そのものでなければならない。直して後の版で合格しても、直す前の版は適格にならない。
+// 課題は、版 n までの最後の統合の後の版で、受入に合格していなければならない。直して後の版で合格しても、直す前の版は適格にならない。
+// 直す必要が無いと分かり、変更を加えずに合格したときは、評価したその版から適格になる。
 func (f ReleaseFacts) Holds(n int) []Hold {
 	last := map[string]int{}
 	var order []string
@@ -494,7 +504,7 @@ func (f ReleaseFacts) Holds(n int) []Hold {
 	var out []Hold
 	for _, id := range order {
 		i, at := f.issue(id), last[id]
-		if i != nil && i.Status == Done && i.Version == at || f.restored(id, at, n) {
+		if i != nil && i.Status == Done && at <= i.Version && i.Version <= n || f.restored(id, at, n) {
 			continue
 		}
 		h := Hold{Version: at, IssueID: id, Kind: "accept"}
@@ -503,8 +513,8 @@ func (f ReleaseFacts) Holds(n int) []Hold {
 			h.Text = "課題 " + id + " の記録がありません"
 		case i.Status == Withdrawn:
 			h.Kind, h.Text = "withdrawn", "「"+i.Title+"」は取り下げられましたが、変更が残っています。元の振る舞いへ戻すまで出荷しません"
-		case i.Status == Done && i.Version > at:
-			h.Text = fmt.Sprintf("「%s」が受入に合格したのは、直した後の版 %d です", i.Title, i.Version)
+		case i.Status == Done && i.Version > n:
+			h.Text = fmt.Sprintf("「%s」が受入に合格したのは、後の版 %d です", i.Title, i.Version)
 		default:
 			h.Text = "「" + i.Title + "」の受入の合格を待っています"
 		}

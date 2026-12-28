@@ -63,10 +63,16 @@ func (e *Engine) supervise(id string) error {
 		}
 		switch domain.Assess(f) {
 		case domain.AssessNone:
+			if len(f.Issues) > 0 && !slices.ContainsFunc(f.Issues, func(i domain.Issue) bool { return i.Status != domain.Withdrawn && i.Restores == "" }) {
+				return work.Decline(t, r) // 取り下げた課題の変更を、元へ戻し終えた
+			}
 			r.Assess = false
 			return store.Update(t, r)
 		case domain.AssessReuse:
 			basis := "提出版 " + short(last.Revision) + " が受入テストに合格し、別モデルのレビューで今回直す問題は残っていません"
+			if last.Version > 0 {
+				basis = fmt.Sprintf("Latest の版 %d（%s）が、必須の受入基準をすべて満たしていると、独立した担当が確かめました", last.Version, short(last.Revision))
+			}
 			if x := last.Accepted; x != nil {
 				basis = fmt.Sprintf("提出版 %s が受入テストに合格しました。別モデルのレビューの指摘 %d 件は直っておらず、利用者が残存リスクとして受け入れました", short(last.Revision), len(x.Risks))
 			}

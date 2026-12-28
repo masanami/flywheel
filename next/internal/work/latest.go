@@ -253,6 +253,9 @@ func Restore(t *store.Tx, id, by string) (*domain.Issue, error) {
 			if n := len(run.Submissions); n > 0 {
 				i.Previous = run.Submissions[n-1].Revision
 			}
+			if i.Setback, err = setback(t, *i, *run); err != nil {
+				return nil, err
+			}
 		}
 		if err := errors.Join(endRun(t, i.RunID, domain.Superseded, "変更を元へ戻してから、やり直します"), voidFor(t, *i, "変更を元へ戻してから、やり直します")); err != nil {
 			return nil, err
@@ -269,4 +272,32 @@ func Restore(t *store.Tx, id, by string) (*domain.Issue, error) {
 		}
 	}
 	return made, t.Emit(domain.Event{Kind: "issue.restore", Actor: by, RequestID: r.ID, IssueID: i.ID, Text: i.Title})
+}
+
+// setback は、課題の変更を取り除くことになった、分かっている問題。
+func setback(t *store.Tx, i domain.Issue, run domain.Run) (string, error) {
+	var parts []string
+	open, err := OpenDecisions(t, i.RequestID)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range open {
+		if d.RunID == run.ID && d.Kind == domain.AskStuck {
+			parts = append(parts, d.Why)
+		}
+	}
+	if len(parts) == 0 && run.Feedback != "" {
+		parts = append(parts, run.Feedback)
+	}
+	flaws, err := store.List[domain.Flaw](t)
+	if err != nil {
+		return "", err
+	}
+	for _, x := range flaws {
+		if x.IssueID == i.ID && x.Status == domain.FlawOpen && x.Action == domain.SortFix {
+			parts = append(parts, fmt.Sprintf("%s\n発生条件: %s\n影響: %s\n根拠: %s", x.Finding.Title, x.Finding.Condition, x.Finding.Impact, x.Finding.Basis))
+		}
+	}
+	text := []rune(strings.Join(parts, "\n\n"))
+	return string(text[:min(len(text), 6000)]), nil
 }

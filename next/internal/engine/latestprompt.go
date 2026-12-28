@@ -189,6 +189,9 @@ func latestNotes(v *view, notice []string) string {
 	}
 	if v.issue.Previous != "" {
 		b.WriteString("- 前の提出版が枝 flywheel/previous にあります。その変更は Latest からいったん取り除かれました。必要な部分を使い、問題を直してやり直してください。`git merge` では取り除いた変更が戻らないので、差分を当て直してください。\n")
+		if v.issue.Setback != "" {
+			b.WriteString("\n取り除いた理由（同じ問題を繰り返さないでください）:\n" + v.issue.Setback + "\n")
+		}
 	}
 	if v.issue.Incoming != "" {
 		b.WriteString("- 元の枝に外から加わった変更が、枝 flywheel/upstream にあります。`git merge flywheel/upstream`（共通の履歴が無いと断られたら `--allow-unrelated-histories` を付ける）で合わせ、両方の変更の意図を保って競合を解消してください。提出版が、この枝の履歴を含んでいなければ統合できません。\n")

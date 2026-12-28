@@ -97,7 +97,7 @@ func TestPickReleaseMatchesContents(t *testing.T) {
 		r := rand.New(rand.NewSource(seed))
 		w := &world{}
 		for range 14 {
-			switch r.Intn(9) {
+			switch r.Intn(10) {
 			case 0, 1:
 				w.integrate(w.add(Issue{Title: "新しい課題"}))
 			case 2, 3, 4: // 統合した版そのものだけが合格になる
@@ -123,6 +123,15 @@ func TestPickReleaseMatchesContents(t *testing.T) {
 				for k := range w.facts.Issues {
 					if i := &w.facts.Issues[k]; i.Status == Running && w.last(i.ID) > 0 && r.Intn(2) == 0 {
 						w.integrate(i)
+						break
+					}
+				}
+			case 9: // 直す必要が無いと分かり、変更を加えずに、いまの最新の版で合格した
+				for k := range w.facts.Issues {
+					if i := &w.facts.Issues[k]; i.Status == Running && i.Fixes == "" && i.Restores == "" && w.last(i.ID) > 0 && r.Intn(2) == 0 {
+						i.Status, i.Version = Done, w.head()
+						w.contents[w.head()-1][i.ID] = &part{ok: true}
+						w.say("%s が変更なしで版 %d で合格", i.ID, i.Version)
 						break
 					}
 				}
@@ -300,7 +309,7 @@ func TestCheckReplaced(t *testing.T) {
 }
 
 func TestIntegrationQueue(t *testing.T) {
-	runs := []Run{{ID: "R1", Status: Running, Queued: 30}, {ID: "R2", Status: Running, Queued: 10}, {ID: "R3", Status: Waiting, Queued: 5}, {ID: "R4", Status: Done, Queued: 1}, {ID: "R5", Status: Running}}
+	runs := []Run{{ID: "R1", Status: Running, Queued: 30, Submitted: 1}, {ID: "R2", Status: Running, Queued: 10, Submitted: 1}, {ID: "R3", Status: Waiting, Queued: 5, Submitted: 1}, {ID: "R6", Status: Running, Queued: 1, Submitted: 1, Round: 1}, {ID: "R4", Status: Done, Queued: 1}, {ID: "R5", Status: Running}}
 	held := func(r Run) bool { return r.ID == "R3" }
 	if got := NextInQueue(runs, held); got != "R2" {
 		t.Errorf("次 = %s", got)
@@ -348,9 +357,9 @@ func TestGrave(t *testing.T) {
 }
 
 func latestFacts() CompletionFacts {
-	r := Run{ID: "R", Kind: KindDevelop, Flow: FlowLatest, Status: Running, Submitted: 1, Revision: "joined", Integrated: &Integrated{Version: 2, Revision: "joined", Round: 1},
+	r := Run{ID: "R", Kind: KindDevelop, Flow: FlowLatest, Status: Running, Submitted: 1, Planned: 1, Revision: "joined", Integrated: &Integrated{Version: 2, Revision: "joined", Round: 1},
 		Criteria: []Criterion{{ID: "C1", Text: "必須", Must: true, How: HowRead}, {ID: "C2", Text: "任意", How: HowRead}}}
-	return CompletionFacts{Run: r, Developer: Attempt{SessionID: "dev"}, Evidence: []Evidence{{RunID: "R", Kind: EvidenceEvaluate, Revision: "joined", RefsKey: RefsKey(nil), Verdict: Pass, SessionID: "eval",
+	return CompletionFacts{Run: r, Developer: Attempt{SessionID: "dev"}, Evidence: []Evidence{{RunID: "R", Kind: EvidenceEvaluate, Suite: "plan:1:", Revision: "joined", RefsKey: RefsKey(nil), Verdict: Pass, SessionID: "eval",
 		Marks: []Mark{{ID: "C1", Must: true, Verdict: Pass, How: HowRead, Basis: "読んだ"}, {ID: "C2", Verdict: Unknown, Basis: "見られない"}}}}}
 }
 
@@ -360,18 +369,19 @@ func TestMissingLatest(t *testing.T) {
 		t.Fatalf("足りない = %v", m)
 	}
 	for name, change := range map[string]func(*CompletionFacts){
-		"統合していない":     func(f *CompletionFacts) { f.Run.Integrated = nil },
-		"前の提出の統合":     func(f *CompletionFacts) { f.Run.Submitted = 2 },
-		"基準が無い":       func(f *CompletionFacts) { f.Run.Criteria = nil },
-		"懸念への答えが無い":   func(f *CompletionFacts) { f.Run.Concerns = []Concern{{ID: "Q1"}} },
-		"受入テストの結果が無い": func(f *CompletionFacts) { f.Run.Suite = &Suite{Hash: "s"} },
-		"評価が無い":       func(f *CompletionFacts) { f.Evidence = nil },
-		"別の版の評価":      func(f *CompletionFacts) { f.Evidence[0].Revision = "old" },
-		"必須が未確認":      func(f *CompletionFacts) { f.Evidence[0].Marks[0].Verdict = Unknown },
-		"必須が不合格":      func(f *CompletionFacts) { f.Evidence[0].Marks[0].Verdict = Fail },
-		"基準の評価漏れ":     func(f *CompletionFacts) { f.Evidence[0].Marks = f.Evidence[0].Marks[:1] },
-		"根拠が無い":       func(f *CompletionFacts) { f.Evidence[0].Marks[0].Basis = " " },
-		"開発と同じセッション":  func(f *CompletionFacts) { f.Evidence[0].SessionID = "dev" },
+		"統合していない":        func(f *CompletionFacts) { f.Run.Integrated = nil },
+		"前の提出の統合":        func(f *CompletionFacts) { f.Run.Submitted = 2 },
+		"基準が無い":          func(f *CompletionFacts) { f.Run.Criteria = nil },
+		"懸念への答えが無い":      func(f *CompletionFacts) { f.Run.Concerns = []Concern{{ID: "Q1"}} },
+		"受入テストの結果が無い":    func(f *CompletionFacts) { f.Run.Suite = &Suite{Hash: "s"} },
+		"評価が無い":          func(f *CompletionFacts) { f.Evidence = nil },
+		"作り直す前の確かめ方での評価": func(f *CompletionFacts) { f.Run.Planned = 2 },
+		"別の版の評価":         func(f *CompletionFacts) { f.Evidence[0].Revision = "old" },
+		"必須が未確認":         func(f *CompletionFacts) { f.Evidence[0].Marks[0].Verdict = Unknown },
+		"必須が不合格":         func(f *CompletionFacts) { f.Evidence[0].Marks[0].Verdict = Fail },
+		"基準の評価漏れ":        func(f *CompletionFacts) { f.Evidence[0].Marks = f.Evidence[0].Marks[:1] },
+		"根拠が無い":          func(f *CompletionFacts) { f.Evidence[0].Marks[0].Basis = " " },
+		"開発と同じセッション":     func(f *CompletionFacts) { f.Evidence[0].SessionID = "dev" },
 	} {
 		f := latestFacts()
 		if change(&f); len(missingLatest(f)) == 0 {

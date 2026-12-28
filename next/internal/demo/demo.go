@@ -84,6 +84,7 @@ type task struct {
 	Topic     string      `json:"topic"` // 相談だけ。話題の種類
 	Flow      string      `json:"flow"`  // latest なら、基準の書き出しも頼まれている
 	Conflicts int         `json:"conflicts"`
+	Repaired  bool        `json:"repaired"` // 評価の行き詰まりに、利用者が答えた
 	Incoming  string      `json:"incoming"`
 	Criteria  []criterion `json:"criteria"`
 	Concerns  []finding   `json:"concerns"`

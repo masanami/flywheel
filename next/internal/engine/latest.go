@@ -618,7 +618,7 @@ func (v *view) again(role string, ev domain.Evidence) (n int) {
 		if x.Kind != ev.Kind {
 			continue
 		}
-		if x.Verdict != domain.Unknown || x.Revision != ev.Revision || try[x.AttemptID] <= v.run.Floor[role] {
+		if x.Verdict != domain.Unknown || x.Revision != ev.Revision || x.Suite != ev.Suite || try[x.AttemptID] <= v.run.Floor[role] {
 			break
 		}
 		n++

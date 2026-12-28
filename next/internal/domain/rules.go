@@ -319,6 +319,9 @@ func Find(all []Evidence, r Run, kind string) *Evidence {
 		if (kind == EvidenceBefore || kind == EvidenceAfter) && (r.Suite == nil || e.Suite != r.Suite.Hash) {
 			continue
 		}
+		if kind == EvidenceEvaluate && e.Suite != PlanKey(r) {
+			continue
+		}
 		// 開始版の失敗は、委譲の範囲が変わっても事実として変わらない。
 		if kind != EvidenceBefore && e.Delegation != r.Delegation {
 			continue
@@ -379,7 +382,9 @@ func Assess(f AssessFacts) string {
 		case Todo, Running:
 			return AssessWait
 		case Done:
-			done++
+			if i.Restores == "" { // 元の振る舞いへ戻しただけでは、何も実現していない
+				done++
+			}
 		}
 	}
 	if slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.RequestID == f.Request.ID }) {

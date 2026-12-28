@@ -24,6 +24,9 @@ func (e *Engine) ship(ctx context.Context) error {
 	if busy, err := e.land(ctx); err != nil || busy {
 		return err
 	}
+	if err := e.relieve(); err != nil {
+		return err
+	}
 	_, err := e.choose(ctx, false, false)
 	return err
 }

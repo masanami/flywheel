@@ -215,7 +215,7 @@ func evaluate(t task) m {
 				x["verdict"], x["basis"] = "fail", "10 を許可する条件になっていません。"
 			}
 		}
-		if t.has("評価できない") && !t.restoring() {
+		if t.has("評価できない") && !t.restoring() && !t.Repaired {
 			x["verdict"], x["basis"] = "unknown", "確かめるための画面を起動できませんでした（代役が、手段の故障を示しています）。"
 		}
 		list = append(list, x)

@@ -525,7 +525,11 @@ func askStuck(t *store.Tx, v *view, role, title, detail string, extra []domain.O
 	}
 	options := []domain.Option{{ID: "approve", Label: "もう一度任せる", Effect: "これまでの作業を引き継いで、続きから試します。補足を書くと担当に伝わります。"}}
 	options = append(options, extra...)
-	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: "取り下げます。ここまでの記録は残り、完了にはなりません。"})
+	drop := "取り下げます。ここまでの記録は残り、完了にはなりません。"
+	if v.run.Integrated != nil {
+		drop += "Latest に入った変更は、元の振る舞いへ戻します。"
+	}
+	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: drop})
 	_, err := work.Ask(t, domain.Decision{Kind: domain.AskStuck, RequestID: v.req.ID, IssueID: v.run.IssueID, RunID: v.run.ID, Role: role,
 		Delegation: v.req.Delegation.Version, Revision: v.run.Revision,
 		Question:    fmt.Sprintf("「%s」をどう進めますか？", subject),

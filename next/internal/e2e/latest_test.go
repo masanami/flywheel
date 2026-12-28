@@ -434,3 +434,66 @@ func TestSwitchToLatestCarriesOldResults(t *testing.T) {
 		t.Error("公開済みの成果が欠けた")
 	}
 }
+
+// 直す回数の上限に達した変更が後ろの成果を待たせていたら、任せた範囲で SV が先に元へ戻し、後ろの成果を出荷できるようにする。
+func TestLatestRestoresWhenFixingDrags(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	x := a.do(h{"action": "delegate", "title": "直せないメモ", "body": "[[追記 notes/a.txt=一行目]] [[直せない]]", "scope": domain.ScopeRequest})
+	a.until("合格していない変更の統合", func(s state) bool { return s.Latest.Head != nil && s.Latest.Head.N == 2 })
+	y := a.line("後ろの成果", "notes/b.txt", "別の行")
+	a.done(y.IssueID)
+	s := a.until("後ろの成果の検証", func(s state) bool {
+		return s.Latest.Release.Checked > 0 && s.Latest.Release.Checked >= s.issue(y.IssueID).Version
+	})
+	var back domain.Issue
+	for _, i := range s.Issues {
+		if i.Restores == x.IssueID {
+			back = i
+		}
+	}
+	if back.Status != domain.Done || back.Origin != "sv" || s.request(x.RequestID).Added != 1 {
+		t.Errorf("戻す課題 = %+v 要求 = %+v", back, s.request(x.RequestID))
+	}
+	if i := s.issue(x.IssueID); i.Status == domain.Done || i.Setback == "" || s.request(x.RequestID).Status == domain.Achieved {
+		t.Errorf("元の課題 = %+v", i)
+	}
+	// 戻した後で、新しい Latest の上でやり直している。
+	s = a.until("やり直しの開始", func(s state) bool { return len(s.runs(x.IssueID)) == 2 && s.runs(x.IssueID)[1].Base != "" })
+	if s.runs(x.IssueID)[1].Base == s.runs(x.IssueID)[0].Base {
+		t.Error("前と同じ版からやり直した")
+	}
+}
+
+// 統合した後で取り下げた課題の変更は、元へ戻すまで出荷に含めない。要求は達成にしない。
+func TestLatestWithdrawnChangeIsRemoved(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	x := a.line("要らなくなるメモ", "notes/a.txt", "一行目", "[[評価できない]]")
+	a.until("評価の行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	d := a.state().open(domain.AskStuck)
+	if !strings.Contains(fmt.Sprint(d.Options), "元の振る舞いへ戻します") {
+		t.Errorf("取り下げの結果を説明していない: %+v", d.Options)
+	}
+	a.do(h{"action": "answer", "id": d.ID, "answer": "reject"})
+	s := a.until("変更を除いた版の検証", func(s state) bool { return s.Latest.Release.Checked == 3 })
+	if out := git(t, a.root, "--git-dir", filepath.Join(a.dir, "mirror.git"), "ls-tree", "--name-only", s.Latest.Head.Revision, "notes/"); out != "" {
+		t.Errorf("変更が残っている: %s", out)
+	}
+	a.until("要求の見送り", func(s state) bool { return s.request(x.RequestID).Status == domain.Declined })
+}
+
+// 確かめる手段が直ったら、提出版と基準はそのままで、評価だけをやり直せる。
+func TestLatestRetriesOnlyTheEvaluation(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	x := a.line("メモを加える", "notes/a.txt", "一行目", "[[評価できない]]")
+	s := a.until("評価の行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	before := s.runs(x.IssueID)[0]
+	a.do(h{"action": "answer", "id": s.open(domain.AskStuck).ID, "answer": "approve", "note": "画面を起動できるようにしました"})
+	s = a.done(x.IssueID)
+	r := s.runs(x.IssueID)[0]
+	if len(r.Submissions) != 1 || r.Rework != 0 || len(r.Criteria) != len(before.Criteria) || r.Criteria[0].Text != before.Criteria[0].Text || r.Planned != before.Planned || len(s.Latest.Versions) != 2 {
+		t.Errorf("評価のほかもやり直した: %+v", r.Run)
+	}
+}

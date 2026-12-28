@@ -398,7 +398,13 @@ func raise(t *store.Tx, v *view, x *domain.Flaw, p domain.Proposal, to int) erro
 	if err != nil {
 		return err
 	}
-	if x.Action == domain.SortFix && domain.MayAdd(settings, *q) {
+	// 任せた要求の中で入った重大な問題なら、達成とした後でも、その要求の範囲で直す。
+	reopened := *q
+	if x.Grave && x.IssueID != "" && q.Status == domain.Achieved {
+		reopened.Status, reopened.EndedAt = domain.Adopted, 0
+	}
+	if x.Action == domain.SortFix && domain.MayAdd(settings, reopened) {
+		*q = reopened
 		q.Added++
 		if err := store.Update(t, q); err != nil {
 			return err
@@ -506,38 +512,72 @@ func (e *Engine) latestBase(v *view) (base, wait string, err error) {
 	return base, wait, err
 }
 
-// stuckLatest は、直す回数の上限に達したとき、後ろの成果が待っていれば、元の振る舞いへ先に戻す道を開く。
-// 任された範囲で課題を加えられるなら Flywheel が進め、そうでなければ利用者に尋ねる。
+// stuckLatest は、直す回数の上限に達したことを尋ねる。後ろの成果が待っていれば、元の振る舞いへ先に戻す（relieve）。
 func stuckLatest(t *store.Tx, v *view, title, evidence string) error {
-	facts, err := releaseFacts(t)
-	if err != nil {
-		return err
+	return askStuck(t, v, domain.RoleDevelop, title, evidence, append([]domain.Option{{ID: "retest", Label: "受入テストを作り直す", Effect: "提出版と受入の基準はそのままにして、確かめ方の方を作り直します。"}}, restoreOption(*v)...))
+}
+
+// restoreOption は、Latest に入った変更だけを先に取り除く選択肢。戻す課題そのものには出さない。
+func restoreOption(v view) []domain.Option {
+	if v.issue.Restores != "" || v.run.Integrated == nil {
+		return nil
 	}
-	waiting := v.issue.Restores == "" && facts.Blocks(v.issue.ID)
-	if waiting && domain.MayAdd(v.settings, v.req) {
-		v.req.Added++
-		if err := store.Update(t, &v.req); err != nil {
-			return err
-		}
-		if err := t.Emit(domain.Event{Kind: "issue.restoring", Actor: "sv", RequestID: v.req.ID, IssueID: v.issue.ID, RunID: v.run.ID, Text: "後ろの成果が出荷を待っているため、「" + v.issue.Title + "」の変更を先に元へ戻します"}); err != nil {
-			return err
-		}
-		if _, err := work.Restore(t, v.issue.ID, "sv"); err != nil {
-			return err
-		}
-		run, err := store.Get[domain.Run](t, v.run.ID) // 復元の操作が、この実行を終わらせている
+	return []domain.Option{{ID: domain.AnswerRestore, Label: "先に元の振る舞いへ戻す", Effect: "この課題の変更だけを Latest から取り除く課題を加え、後ろの成果を先に出荷できるようにします。この課題は達成済みにせず、その後でやり直します。"}}
+}
+
+// relieve は、Latest に残った合格していない変更が後ろの成果を待たせ続けないように、元の振る舞いへ戻す課題を加える。
+//   - 取り下げた課題の変更は、取り下げた時点で要らないので戻す。
+//   - 直す回数の上限に達した課題は、任された範囲で課題を加えてよいときだけ戻す。そうでなければ、利用者の判断を待つ。
+func (e *Engine) relieve() error {
+	return e.Store.Write(func(t *store.Tx) error {
+		f, err := releaseFacts(t)
 		if err != nil {
 			return err
 		}
-		v.run = *run
+		s, err := t.Settings()
+		if err != nil {
+			return err
+		}
+		landed := map[string]bool{}
+		for _, v := range f.Versions {
+			landed[v.IssueID] = true
+		}
+		for _, i := range f.Issues {
+			if !landed[i.ID] || i.Restores != "" || slices.ContainsFunc(f.Issues, func(x domain.Issue) bool { return x.Restores == i.ID }) {
+				continue // 前に戻したことのある課題は、繰り返さずに利用者へ任せる
+			}
+			if i.Status == domain.Withdrawn {
+				_, err := work.Restore(t, i.ID, "user")
+				return err
+			}
+			if i.Status != domain.Running || !f.Blocks(i.ID) {
+				continue
+			}
+			r, err := store.Get[domain.Request](t, i.RequestID)
+			if err != nil {
+				return err
+			}
+			open, err := work.OpenDecisions(t, r.ID)
+			if err != nil {
+				return err
+			}
+			if !domain.MayAdd(s, *r) || !slices.ContainsFunc(open, func(d domain.Decision) bool {
+				return d.RunID == i.RunID && d.Kind == domain.AskStuck && d.Role == domain.RoleDevelop
+			}) {
+				continue
+			}
+			r.Added++
+			if err := store.Update(t, r); err != nil {
+				return err
+			}
+			if err := t.Emit(domain.Event{Kind: "issue.restoring", Actor: "sv", RequestID: r.ID, IssueID: i.ID, RunID: i.RunID, Text: "後ろの成果が出荷を待っているため、「" + i.Title + "」の変更を先に元へ戻します"}); err != nil {
+				return err
+			}
+			_, err = work.Restore(t, i.ID, "sv")
+			return err
+		}
 		return nil
-	}
-	extra := []domain.Option{{ID: "retest", Label: "受入テストを作り直す", Effect: "提出版と受入の基準はそのままにして、確かめ方の方を作り直します。"}}
-	if waiting {
-		evidence += "\n\nこの課題の変更は Latest に入っているため、後ろの成果の出荷も待っています。"
-		extra = append(extra, domain.Option{ID: domain.AnswerRestore, Label: "先に元の振る舞いへ戻す", Effect: "この課題の変更だけを Latest から取り除く課題を加え、後ろの成果を先に出荷できるようにします。この課題は、その後でやり直します。"})
-	}
-	return askStuck(t, v, domain.RoleDevelop, title, evidence, extra)
+	})
 }
 
 func releaseFacts(t *store.Tx) (f domain.ReleaseFacts, err error) {

@@ -378,7 +378,11 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 	options := []domain.Option{{ID: "approve", Label: "もう一度任せる", Effect: "これまでの作業を引き継いで、続きから試します。補足を書くと担当に伝わります。"},
 		{ID: domain.AnswerAccept, Label: "残存リスクを受け入れて完了", Effect: effect + "main への反映や公開は行いません。"}}
 	options = append(options, extra...)
-	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: "取り下げます。ここまでの記録は残り、完了にはなりません。"})
+	drop := "取り下げます。ここまでの記録は残り、完了にはなりません。"
+	if v.run.Integrated != nil {
+		drop += "Latest に入った変更は、元の振る舞いへ戻します。"
+	}
+	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: drop})
 	r.Status, r.Wait, r.RetryAt = domain.Waiting, "あなたの判断を待っています", 0
 	_, err = work.Ask(t, domain.Decision{Kind: domain.AskStuck, RequestID: v.req.ID, IssueID: r.IssueID, RunID: r.ID, Role: domain.RoleDevelop,
 		Delegation: v.req.Delegation.Version, Revision: r.Revision, Evidence: j.ID,

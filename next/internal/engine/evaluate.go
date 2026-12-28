@@ -110,8 +110,10 @@ func (e *Engine) continuous(ctx context.Context, v *view) error {
 	case domain.Fail:
 		return e.fix(ctx, v, "統合した版 "+short(r.Revision)+" が、必須の受入基準を満たしていません。\n"+clip(ev.Summary+"\n"+marks(ev.Marks, true), maxEvidence))
 	case domain.Unknown:
-		return e.stuck(v, domain.RoleEvaluate, "必須の受入基準を確かめられません。製品の不合格ではなく、受入の基準も変えていません", ev.Summary+"\n"+marks(ev.Marks, true)+
-			"\nもう一度任せると、提出版と基準はそのままで、確かめられなかった評価だけをやり直します。", nil)
+		why := ev.Summary + "\n" + marks(ev.Marks, true) + "\nもう一度任せると、提出版と基準はそのままで、確かめられなかった評価だけをやり直します。"
+		return e.update(r.ID, func(t *store.Tx, v *view) (bool, error) {
+			return true, askStuck(t, v, domain.RoleEvaluate, "必須の受入基準を確かめられません。製品の不合格ではなく、受入の基準も変えていません", why, restoreOption(*v))
+		})
 	}
 	if !domain.Judged(v.evidence, r, *ev) {
 		return e.judge(ctx, v, *ev)
@@ -332,7 +334,7 @@ func (e *Engine) evaluateJob(v *view) job {
 			refs := e.refDirs(r.Refs)
 			dirs := append(slices.Concat(refPaths(refs), e.suiteDirs(v)), diff)
 			return aiCall{prompt: evaluatePrompt(v, d, e.suiteDir, lastError(v, domain.RoleEvaluate, round), refs), workDir: dir, readDirs: dirs, access: "write",
-				task: map[string]any{"role": domain.RoleEvaluate, "title": v.issue.Title, "body": v.issue.Body, "criteria": r.Criteria, "rework": r.Rework}}, nil
+				task: map[string]any{"role": domain.RoleEvaluate, "title": v.issue.Title, "body": v.issue.Body, "criteria": r.Criteria, "rework": r.Rework, "repaired": r.Floor[domain.RoleEvaluate] > 0}}, nil
 		}}
 }
 
@@ -352,7 +354,7 @@ func evaluateEvidence(v *view, a domain.Attempt) (*domain.Evidence, error) {
 	if err := domain.CheckMarks(v.run.Criteria, out.Marks); err != nil {
 		return nil, err
 	}
-	ev := &domain.Evidence{RunID: v.run.ID, AttemptID: a.ID, Kind: domain.EvidenceEvaluate, Revision: a.Revision, RefsKey: domain.RefsKey(v.run.Refs), Delegation: a.Delegation,
+	ev := &domain.Evidence{RunID: v.run.ID, AttemptID: a.ID, Kind: domain.EvidenceEvaluate, Suite: domain.PlanKey(v.run), Revision: a.Revision, RefsKey: domain.RefsKey(v.run.Refs), Delegation: a.Delegation,
 		Model: a.ModelActual, SessionID: a.SessionID, Summary: out.Summary, SuiteBad: strings.TrimSpace(out.SuiteBad)}
 	for _, c := range v.run.Criteria {
 		m := out.Marks[slices.IndexFunc(out.Marks, func(m domain.Mark) bool { return m.ID == c.ID })]

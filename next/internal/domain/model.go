@@ -117,6 +117,7 @@ type Issue struct {
 	Fixes    string `json:"fixes,omitempty"`    // 直す対象の問題（Flaw）
 	Incoming string `json:"incoming,omitempty"` // 競合の解消を任された、元の枝のコミット
 	Previous string `json:"previous,omitempty"` // やり直しの前の提出版。参考に渡す
+	Setback  string `json:"setback,omitempty"`  // 前の提出版を取り除いた理由。やり直す担当に伝える
 }
 
 // 実行の種類。develop 以外は課題を持たないことがある。
