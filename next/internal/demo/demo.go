@@ -290,7 +290,7 @@ func report(t task, out m, bad bool) m {
 	if t.has("軽微な違反") {
 		add("境界の扱いが説明に出ていない", target+":1", "関数の説明を読む", "呼び出す人が、10 を含むか迷う", "判定は正しく、関数に説明が無いことだけを確かめた", "境界を示すという条件の一部を満たさない", "acceptance")
 	}
-	if src, _ := read(target); t.has("権限の相違") && !strings.Contains(src, numbersOnly) { // 受入条件の指摘に、SV だけでは先送りできない害が混ざる
+	if src, _ := read(target); t.has("権限の相違") && !strings.Contains(src, numbersOnly) { // 権限の逸脱についてレビューと SV の見解が分かれる
 		add("停止中の依頼も判定してしまう", target+":1", "停止中に allowed(10) を呼ぶ", "止めたはずの処理が動く", "コードを読んで確かめた", "停止の扱いに関わる", "acceptance", "permission")
 	}
 	if t.has("後で直す") || t.has("判断不能") {

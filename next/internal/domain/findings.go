@@ -13,8 +13,10 @@ import (
 // レビューの指摘への対応を SV が決める方針。開発方法の版に含めて固定し、判断の 1 件ごとに Call.Rule として残す。
 // 始まっている実行は、始めたときの方針のまま終わる。空の版（この方針より前に始まった実行）は、レビュー担当の重大判定で差し戻す。
 const (
-	// JudgeBySV は、いまの方針。独立レビューの指摘のうち受入条件に関わるものも、SV が今回直すかを決める。
-	JudgeBySV = "sv-2"
+	// JudgeBySV では、独立レビューとの見解の違いだけで利用者に尋ねない。
+	JudgeBySV = "sv-3"
+	// JudgeAcceptance では、受入条件以外の害の見解が分かれると尋ねる。
+	JudgeAcceptance = "sv-2"
 	// JudgeStrict は、前の方針。受入条件の不成立も、権限・情報・データの害と同じく、SV だけでは先送りできない。
 	JudgeStrict = "sv-1"
 )
@@ -65,13 +67,8 @@ type Call struct {
 	Rule      string   `json:"rule,omitempty"` // 当てた規則（方針の版）。空なら JudgeStrict
 }
 
-// Settle は、判断に規則を当てる。害のある問題を、SV の先送りだけでは残せない。
-//
-//   - SV も害を認めたなら、今回直す。
-//   - レビューが確かめた害を SV が認めないか、前の問題の解消を確かめられないなら、利用者が決める。
-//
-// JudgeBySV では、独立レビューの指摘が受入条件を満たさないことは、この害に数えない。SV が認めていてもいなくても、SV の答えに従う。
-// ほかの害が混ざっていれば、その害について同じ規則を当てる。追加検証の結果は、通常の条件で破れたかが決まっていないので、これまでどおり数える。
+// Settle は、指摘と SV の判断を変えず、開始時の規則で今回の対応を決める。
+// 追加検証、未確認の再レビュー、未知の規則には見解の相違による例外を適用しない。
 func Settle(f Finding, c Call) (outcome, why string) {
 	if c.Action != ActNow && c.Action != ActLater && c.Action != ActNone {
 		return ActAsk, "SV が決められない指摘は、利用者が決めるまで完了にしません"
@@ -79,7 +76,7 @@ func Settle(f Finding, c Call) (outcome, why string) {
 	if c.Action == ActNow || c.By == "user" {
 		return c.Action, ""
 	}
-	if c.Rule == JudgeBySV && f.Probe == "" { // 知らない版には、厳しい方を当てる
+	if (c.Rule == JudgeBySV || c.Rule == JudgeAcceptance) && f.Probe == "" { // 知らない版には、厳しい方を当てる
 		f.Touches, c.Touches = without(f.Touches, []string{TouchAcceptance}), without(c.Touches, []string{TouchAcceptance})
 	}
 	if len(c.Touches) > 0 {
@@ -89,6 +86,9 @@ func Settle(f Finding, c Call) (outcome, why string) {
 		return ActAsk, "追加検証が不合格です。通常想定する条件で性質が破れたのなら「" + touchNames(f.Supposed) + "」につながりますが、どちらの条件での不合格かは記録だけでは決まらず、SV はこの版でその害を認めていません"
 	}
 	if len(f.Touches) > len(f.Supposed) {
+		if c.Rule == JudgeBySV && f.Probe == "" && f.State != Unknown && c.By == "sv" && strings.TrimSpace(c.Reason) != "" {
+			return c.Action, ""
+		}
 		return ActAsk, "レビューは「" + touchNames(f.Touches) + "」と報告し、SV はそう見ていません。この種の問題は、SV の判断だけでは先送りしません"
 	}
 	if f.State == Unknown && f.Probe != "" {
@@ -132,7 +132,7 @@ func Breaches(review, j Evidence) (out []Breach) {
 
 // Held は、その規則で、SV の判断だけでは先送りできない害の名前。
 func Held(rule string) string {
-	if rule == JudgeBySV {
+	if rule == JudgeBySV || rule == JudgeAcceptance {
 		return touchNames([]string{TouchPermission, TouchSecret, TouchLoss})
 	}
 	return touchNames([]string{TouchAcceptance, TouchPermission, TouchSecret, TouchLoss})

@@ -100,7 +100,25 @@ func TestAcceptanceFindingsAreSorted(t *testing.T) {
 	}
 }
 
-// 受入条件の指摘に混ざっていても、権限・情報・データの害は SV だけで先送りできない。判断カードは、規則と SV の見解を分ける。
+// レビューの報告を保持し、SV と見解が違うだけなら人の回答を待たずに完了する。
+func TestDisputedHarmFollowsSV(t *testing.T) {
+	t.Parallel()
+	a, calls := harness(t, []h{found(h{}, finding("甲", "acceptance", "permission"), finding("乙", "acceptance", "loss"))}, [][]h{{call("F1", "later", "acceptance"), call("F2", "none")}})
+	r := a.do(fix(nil))
+	s := a.done(r.IssueID)
+	run := s.runs(r.IssueID)[0]
+	d := a.detail(run.ID)
+	rev := only(t, "独立レビュー", of(d, "review"))
+	j := only(t, "指摘への判断", of(d, "judge"))
+	if run.Rework != 0 || s.open(domain.AskFinding) != nil || len(s.kept()) != 1 || len(calls("judge")) != 1 ||
+		rev.Verdict != domain.Found || !slices.Contains(rev.Findings[0].Touches, "permission") || !slices.Contains(rev.Findings[1].Touches, "loss") ||
+		j.Verdict != domain.Pass || j.Calls[0].Outcome != domain.ActLater || j.Calls[1].Outcome != domain.ActNone || j.Calls[1].Reason != "F2 の理由" ||
+		only(t, "残した違反", s.issue(r.IssueID).Breaches).By != "sv" {
+		t.Errorf("報告 = %+v 判断 = %+v", rev, j)
+	}
+}
+
+// SV が判断できない場合は尋ね、害を認めたら今回直す。
 func TestMixedHarmIsNotLeft(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -109,8 +127,6 @@ func TestMixedHarmIsNotLeft(t *testing.T) {
 		rule    string
 		view    string
 	}{
-		"権限が混ざる":            {[]string{"acceptance", "permission"}, call("F1", "later", "acceptance"), "レビューは「権限の逸脱」と報告し", "後で直す。SV が認めた害: 受入条件を満たさない。F1 の理由"},
-		"消失を対応しないとする":       {[]string{"acceptance", "loss"}, call("F1", "none"), "レビューは「データの消失」と報告し", "対応しない。F1 の理由"},
 		"決められない":            {[]string{"acceptance"}, call("F1", "unknown", "acceptance"), "SV が決められない指摘", "決められない。SV が認めた害: 受入条件を満たさない。F1 の理由"},
 		"SV だけが害を認めて決められない": {[]string{"acceptance"}, call("F1", "unknown", "acceptance", "permission", "secret", "loss"), "SV が決められない指摘", "決められない。SV が認めた害: 受入条件を満たさない、権限の逸脱、情報の混入、データの消失。F1 の理由"},
 		"報告に無い害を認めて決められない":  {[]string{}, call("F1", "unknown", "loss"), "SV が決められない指摘", "決められない。SV が認めた害: データの消失。F1 の理由"},

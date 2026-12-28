@@ -161,7 +161,7 @@ func TestFixNowAndRecheck(t *testing.T) {
 	}
 }
 
-// 決められないことと、害についての見解の違いは、利用者が決めるまで完了しない。
+// 判断不能な指摘と、旧方針での権限の見解の違いは、利用者が決めるまで完了しない。
 func TestUndecidedFindingAsksUser(t *testing.T) {
 	t.Parallel()
 	a := start(t)
@@ -178,7 +178,9 @@ func TestUndecidedFindingAsksUser(t *testing.T) {
 		t.Errorf("判断の記録 = %+v", j)
 	}
 
-	o := a.do(fix(h{"body": "[[権限の相違]]"}))
+	o := a.do(fix(h{"body": "[[待機]] [[権限の相違]]"}))
+	s = a.until("開発の開始", func(s state) bool { x := s.runs(o.IssueID); return len(x) == 1 && len(x[0].Active) > 0 })
+	a.under(s.runs(o.IssueID)[0].MethodVersion, domain.JudgeAcceptance)
 	s = a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
 	q = s.open(domain.AskFinding)
 	if !strings.Contains(q.Why, "レビューは「権限の逸脱」と報告し") {
@@ -437,15 +439,36 @@ func TestDeclineClosesCandidates(t *testing.T) {
 	}
 }
 
-// 再レビューで初めて分かったデータの消失を、SV の先送りだけで残して完了しない。
-func TestHarmFoundOnRecheckAsksUser(t *testing.T) {
+// 再レビューで初めて分かった害も SV に渡す。根拠があれば見解の違いだけでは止めず、判断不能なら利用者に尋ねる。
+func TestHarmFoundOnRecheck(t *testing.T) {
 	t.Parallel()
-	a, _ := harness(t, []h{found(h{}, finding("甲"), finding("乙")), found(checks(check("F1", "resolved"), check("F2", "remains", "loss")))},
-		[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", "later")}})
-	r := a.do(fix(nil))
-	s := a.until("利用者の判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
-	if q := s.open(domain.AskFinding); q.Finding != "F2" || !strings.Contains(q.Why, "データの消失") || s.issue(r.IssueID).Status == domain.Done {
-		t.Errorf("判断 = %+v", q)
+	for _, action := range []string{"later", "unknown"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			a, _ := harness(t, []h{found(h{}, finding("甲"), finding("乙")), found(checks(check("F1", "resolved"), check("F2", "remains", "loss")))},
+				[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", action)}})
+			r := a.do(fix(nil))
+			s := a.until("再レビューの判断", func(s state) bool {
+				return s.open(domain.AskFinding) != nil || s.issue(r.IssueID).Status == domain.Done
+			})
+			if action == "unknown" {
+				if q := s.open(domain.AskFinding); q == nil || q.Finding != "F2" || !strings.Contains(q.Why, "データの消失") || s.issue(r.IssueID).Status == domain.Done {
+					t.Fatalf("判断 = %+v", q)
+				}
+				return
+			}
+			d := a.detail(s.runs(r.IssueID)[0].ID)
+			rev := of(d, "review")
+			j := of(d, "judge")
+			if s.issue(r.IssueID).Status != domain.Done || len(s.kept()) != 1 || len(rev) != 2 || len(j) != 2 {
+				t.Fatal("後続候補と判断を残して完了しなかった")
+			}
+			f := only(t, "再レビューの指摘", rev[1].Findings)
+			c := only(t, "再レビューへの判断", j[1].Calls)
+			if f.ID != "F2" || only(t, "害", f.Touches) != domain.TouchLoss || c.ID != f.ID || c.Outcome != domain.ActLater || c.By != "sv" {
+				t.Errorf("報告 = %+v 判断 = %+v", f, c)
+			}
+		})
 	}
 }
 
