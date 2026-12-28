@@ -377,6 +377,13 @@ func TestKnowledgeKeepsOnlyTheAgreement(t *testing.T) {
 	if _, m = a.reported(a.order(forms).ID); m.Report.Status != domain.Done || strings.ContainsAny(a.knowledge(), "鈴渡ハ０＠＋") || strings.Contains(a.knowledge(), "2345") || !strings.Contains(a.knowledge(), "申請者氏名の欄は残し、１４件も許可する") {
 		t.Errorf("書き方の違う個人情報 = %+v\n%s", m, a.knowledge())
 	}
+	// 隣の数字とつながる番号、ピリオドや空白を挟んだ区切り、数字の組を含む鍵も、全体を除く。1 行目から作る題名にも、番号の一部を残さない。
+	fakeToken := fmt.Sprintf("xoxb-%[1]d-%[1]d-abcdefghijklmnop", int64(765_432_109_876))
+	lines := "合意: 窓口はTEL090-7654\n3218とする。受付001\n03 - 7654 - 3217 と 03.7654.3216、鍵 " + fakeToken + " は使わない\n理由: 窓口を一本化して、１５件も許可するため"
+	if _, m = a.reported(a.order(h{"action": "order", "new": true, "text": lines, "confirmed": true, "order": h{"kind": "document", "place": "knowledge"}}).ID); m.Report.Status != domain.Done ||
+		strings.Contains(a.knowledge(), "7654") || strings.Contains(a.knowledge(), "321") || strings.Contains(a.knowledge(), "xoxb") || strings.Contains(a.knowledge(), "abcdef") || !strings.Contains(a.knowledge(), "受付001") || !strings.Contains(a.knowledge(), "１５件も許可する") {
+		t.Errorf("隣とつながる番号 = %+v\n%s", m, a.knowledge())
+	}
 	kept = a.knowledge()
 
 	// 理由の無い合意は、AI に補わせずに尋ねる。確認を読んだだけでは登録しない。

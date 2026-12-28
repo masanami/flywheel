@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -242,7 +243,10 @@ func TestPhoneNumbersAreRedactedInEveryForm(t *testing.T) {
 	for _, number := range []string{
 		"090-1234-5678", "090 1234 5678", "09012345678", "090(1234)5678", "03-1234-5678", "0312345678", "(03)1234-5678", "(03) 1234-5678", "0120-123-456", "0800-123-4567",
 		"+81-90-1234-5678", "+81 90 1234 5678", "+819012345678", "+81(0)90-1234-5678", "+81 (0)90-1234-5678", "+81-(0)-90-1234-5678", "+81(0) 90 1234 5678", "+81(0)9012345678",
-		"+81(0)3-1234-5678", "+81 (0)3 1234 5678", "(+81)90-1234-5678", "(+81)(0)90-1234-5678", "+81(90)1234-5678",
+		"+81(0)3-1234-5678", "+81 (0)3 1234 5678", "(+81)90-1234-5678", "(+81)(0)90-1234-5678", "+81(90)1234-5678", "0081-90-1234-5678",
+		"090 - 1234 - 5678", "03 - 1234 - 5678", "0120 - 123 - 456", "(03) - 1234 - 5678", "090 -1234 -5678", "090-1234 - 5678", "+81 - 90 - 1234 - 5678", "+81(0)90 - 1234 - 5678", "+81 (0)3 - 1234 - 5678",
+		"090.1234.5678", "03.1234.5678", "0120.123.456", "(03)1234.5678", "03.1234-5678", "090 . 1234 . 5678", "+81.90.1234.5678", "+81(0)90.1234.5678", "+81 (0)3.1234.5678",
+		"090　-　1234　-　5678", "090 ー 1234 ー 5678", "090 − 1234 − 5678", "090 – 1234 – 5678", "090-12345678", "090\n1234\n5678", "090-1234\n5678", "090-\n1234-5678",
 	} {
 		for _, around := range [][2]string{{"", ""}, {"TEL", ""}, {"Tel.", ""}, {"TEL:", ""}, {"TEL ", ""}, {"TEL_", ""}, {"携帯TEL", ""}, {"3FTEL", ""}, {"FAX", ""}, {"mobile", ""}, {"", "FAX"}, {"TEL", "ext12"}, {"（", "、担当）"}} {
 			for form, text := range map[string]string{
@@ -286,13 +290,116 @@ func TestNumbersThatAreNotPhonesAreKept(t *testing.T) {
 	for _, keep := range []string{
 		"2026-12-28", "TEL2026-12-28", "20261228", "v01-02-2026", "2026-12-28 10:30", "2026/12/28 09:00-10:00", "100-200件", "1000件", "上限0件", "TEL0120", "内線TEL012-345",
 		"E-24", "SKU0123456789", "ID0202612281030", "ABC-0012", "PO0012-3456-7890", "a0123456789b", "0123456789abcdef", "d6086a84285bb83fd5dfbe45e593fe50e8e032f3", "3e695190b5", "550e8400-e29b-41d4-a716-4466554400ab", "12ab03-1234-5678",
-		"10901234567", "TEL1090-1234-5678", "090-1234-56789", "+81(0)3-12", "(0)", "+81", "10(0)件",
+		"10901234567", "TEL1090-1234-5678", "090-1234-56789", "+81(0)3-12", "2026.12.28", "2026 - 12 - 28", "01.02.2026", "2026.12.28 10.30", "100 - 200件", "0 - 100件", "0100 - 0200 - 0300", "0100 - 200000件", "05 - 1000 - 2000件", "05.1000.2000",
+		"版 0.12.3456", "v1.03.1234.5678", "03.1234.5678.9", "010.020.030.040", "192.168.001.010", "03.12345678", "第 3.1 節", "TEL2026.12.28", "(0)", "+81", "10(0)件",
 	} {
 		for _, text := range []string{keep, widen(keep)} {
 			if got, n := Redact("対象は" + text + "とする"); got != "対象は"+text+"とする" || n != 0 {
 				t.Errorf("残すはずの %q → %q", text, got)
 			}
 		}
+	}
+}
+
+// 隣にある別の数字とつなげずに、電話番号の全体だけを除く。
+func TestPhoneNumbersNextToOtherNumbers(t *testing.T) {
+	others := []string{"001", "0012", "060-0001", "015-0001", "064-0801", "0600001", "2026-12-28", "2026.12.28", "10:30", "10", "1234567", "0"}
+	for _, number := range []string{"090-1234-5678", "09012345678", "03-1234-5678", "0312345678", "(03)1234-5678", "0123-45-6789", "0120-123-456", "+81(0)90-1234-5678", "090 - 1234 - 5678", "03.1234.5678"} {
+		for _, other := range others {
+			for _, gap := range []string{" ", "　", "\n", "\n\n", "、", "/", " / ", "番 "} {
+				for in, want := range map[string]string{
+					"受付" + other + gap + number + "で統一": "受付" + other + gap + masked + "で統一",
+					"受付" + number + gap + other + "で統一": "受付" + masked + gap + other + "で統一",
+				} {
+					for _, wide := range []bool{false, true} {
+						if wide {
+							in, want = widen(in), strings.ReplaceAll(widen(strings.ReplaceAll(want, masked, "\r")), "\r", masked)
+						}
+						if got, n := Redact(in); got != want || n != 1 {
+							t.Errorf("%q → %q (%d)", in, got, n)
+						}
+					}
+				}
+			}
+		}
+		for _, next := range []string{"090-8765-4321", "03-8765-4321", "0120-765-432"} {
+			for _, gap := range []string{" ", "\n", "、", "/"} {
+				if got, n := Redact("窓口は" + number + gap + next + "とする"); got != "窓口は"+masked+gap+masked+"とする" || n != 2 {
+					t.Errorf("%q と %q → %q (%d)", number, next, got, n)
+				}
+			}
+		}
+	}
+	for in, want := range map[string]string{
+		"受付001\n1234567件":                "受付001\n1234567件",
+		"060-0001 100件":                  "060-0001 100件",
+		"015-0001 100件":                  "015-0001 100件",
+		"+81(0)90-1234-567":              masked, // 桁の数が合わなくても、国番号があれば除く
+		"090-1234-567":                   masked,
+		"0909 -1234-5678":                masked,
+		"0901-2345-6789-0":               masked, // 続きの組を残さない
+		"〒060-0001 011-123-4567":         masked + " " + masked,
+		"TEL 03-1234-5678 FAX 1234-5679": "TEL " + masked + " FAX 1234-5679",
+		"015 0001 090 1234 5678":         "015 0001 " + masked,
+		"0901 090 1234 5678":             masked, // どこまでが受付番号か決められないので、両方を除く
+	} {
+		if got, _ := Redact(in); got != want {
+			t.Errorf("%q → %q", in, got)
+		}
+	}
+}
+
+// 鍵とカード番号は、中の数字が電話番号や長い数字の形でも、全体を除く。
+func TestSecretsContainingNumbersAreRedactedWhole(t *testing.T) {
+	// 電話番号やカード番号に似た数字列を含む架空の認証情報を組み立てる。
+	fakeSlackToken := func(prefix string, team, id int64, suffix string) string {
+		return fmt.Sprintf("%s-%012d-%d-%s", prefix, team, id, suffix)
+	}
+	for _, secret := range []string{
+		"ghp_abc09012345678abcdefghijklmnopqrstuv", "ghp_09012345678abcdefghijklmnopqrstuv", "sk-proj-03-1234-5678-abcdefghijkl", "github_pat_11ABC090-1234-5678_abcdefgh", "AKIA0901234567812345",
+		fakeSlackToken("xoxb", 123_456_789_012, 123_456_789_012, "abcdefghijklmnop"),
+		fakeSlackToken("xoxb", 1_234_567_890_123, 1_234_567_890_123, "AbCdEfGh"),
+		fakeSlackToken("xoxp", 90_123_456_789, 4_111_111_111_111_111, "abcdef"),
+		"4111 0111 1111 1111", "4111-0901-2345-6789", "0120 1234 5678 9012",
+	} {
+		for _, x := range []string{secret, widen(secret)} {
+			got, n := Redact("鍵は " + x + " とする")
+			if got != "鍵は "+masked+" とする" || n != 1 {
+				t.Errorf("%q → %q (%d)", x, got, n)
+			}
+		}
+	}
+}
+
+// 1 行目の終わりで分かれた番号と氏名は、1 行目から作った題名にも残さない。除くものが無ければ、題名は変えない。
+func TestTitleDoesNotKeepHalfOfANumber(t *testing.T) {
+	for _, agreed := range []string{"合意: ", "記録の窓口\n合意: ", ""} {
+		for _, number := range []string{"090-1234\n5678", "090\n1234-5678", "090-\n1234-5678", "03-1234\n5678", "０９０－１２３４\n５６７８", "+81(0)90-1234\n5678"} {
+			d, n := ReadDraft(OrderDocument, agreed+"連絡先はTEL"+number+"とする\n理由: 窓口を一本化する").RedactDraft(nil)
+			if text := d.Title + d.Body; n == 0 || strings.ContainsAny(text, "0123456789０１２３４５６７８９") || !strings.Contains(text, "連絡先はTEL"+masked) || !strings.HasSuffix(d.Body, masked+"とする") {
+				t.Errorf("%q → 題名 %q 本文 %q", agreed+number, d.Title, d.Body)
+			}
+			if again, n := d.RedactDraft(nil); n != 0 || !again.Same(d) {
+				t.Errorf("除き直すと変わる: %+v → %+v", d, again)
+			}
+		}
+	}
+	d, _ := ReadDraft(OrderDocument, "合意: 担当は佐々木\n次郎に決めた\n理由: 窓口を一本化する").RedactDraft([]string{"佐々木次郎"})
+	if d.Title != "担当は"+masked+"に決めた" {
+		t.Errorf("行で分かれた氏名 → 題名 %q", d.Title)
+	}
+	for _, keep := range []Draft{
+		{Kind: OrderDocument, Title: "上限は 10", Body: "20 件まで許可する", Reason: "理由"},
+		{Kind: OrderDocument, Title: "受付 001", Body: "1234567 件まで許可する", Reason: "理由"},
+		{Kind: OrderDocument, Title: "窓口の決定", Body: "窓口の決定\n10 件まで", Reason: "理由"},
+	} {
+		if got, n := keep.RedactDraft(nil); n != 0 || !got.Same(keep) {
+			t.Errorf("%+v → %+v", keep, got)
+		}
+	}
+	d, _ = (Draft{Kind: OrderDocument, Title: "窓口 001", Body: "090-1234-5678 とする", Reason: "理由"}).RedactDraft(nil)
+	if d.Title != "窓口 001" || d.Body != masked+" とする" {
+		t.Errorf("題名の番号と本文の電話番号 → %q %q", d.Title, d.Body)
 	}
 }
 

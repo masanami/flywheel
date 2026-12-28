@@ -142,9 +142,8 @@ func ReadDraft(kind, text string) Draft {
 		d.Body = head // 題名の無い合意は、合意をそのまま本文にも残す
 	}
 	first, rest, _ := strings.Cut(head, "\n")
-	d.Title = strings.TrimSpace(first)
-	if utf8.RuneCountInString(d.Title) > maxTitle {
-		d.Title, rest = shorten(d.Title), head
+	if d.Title = titleOf(head); d.Title != strings.TrimSpace(first) { // 短くしたら、全文を本文に残す
+		rest = head
 	}
 	if d.Body == "" {
 		d.Body = strings.TrimSpace(strings.TrimSpace(rest) + "\n\n" + agreed)
@@ -153,6 +152,15 @@ func ReadDraft(kind, text string) Draft {
 		d.Body = head
 	}
 	return d.Trim()
+}
+
+// titleOf は、本文の 1 行目から作る題名。
+func titleOf(body string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	if first = strings.TrimSpace(first); utf8.RuneCountInString(first) > maxTitle {
+		return shorten(first)
+	}
+	return first
 }
 
 func shorten(s string) string {
@@ -254,69 +262,20 @@ func (d Draft) Unspecific() bool {
 const masked = "（個人情報のため省略）"
 
 // personal は、narrow で書き方をそろえた文章から、個人情報と認証情報の範囲を探す。
+// 前の規則が途中だけを除くと、後の規則は残りを見分けられない。長く続く鍵とカード番号を、その中の数字に当たりうる規則より先に当てる。
 var personal = []func(string) [][]int{
 	all(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+`),
-	all(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
-	phones,
-	all(`\b(?:\d{4}[-\s\p{Zs}]){3}\d{4}\b|\b\d{12,19}\b`),
 	all(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
+	all(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
+	all(`\b(?:\d{4}[-\s\p{Zs}]){3}\d{4}\b`),
+	phones,
+	all(`\b\d{12,19}\b`),
 }
 
 func all(expr string) func(string) [][]int {
 	re := regexp.MustCompile(expr)
 	return func(s string) [][]int { return re.FindAllStringIndex(s, -1) }
 }
-
-var (
-	// 電話番号の形。国番号の後には、国内用の 0 を括弧書きで添えることがある（+81(0)90-1234-5678）。
-	phone = regexp.MustCompile(`^((?:\(0\d{1,4}\)|(?:\(\+81\)|\+81)[-\s\p{Zs}(]{0,2}(?:0\)[-\s\p{Zs}]{0,2})?\d{1,4}|0\d{1,4})[-\s\p{Zs}()]{0,2}\d{1,4}[-\s\p{Zs})]{0,2}\d{3,4})(?:\D|$)`)
-	// 番号にそのまま続く英数字と、そのうち番号の見出しになる言葉。
-	wordBefore  = regexp.MustCompile(`\w*$`)
-	wordAfter   = regexp.MustCompile(`^\w*`)
-	phoneBefore = regexp.MustCompile(`(?i)(?:tel|fax|phone|mobile|cell)_*$`)
-	phoneAfter  = regexp.MustCompile(`(?i)^_*(?:tel|fax|phone|mobile|cell|mail|ext|x\d)`)
-	cellular    = regexp.MustCompile(`^0[5-9]0\d{8}$`)
-	landline    = regexp.MustCompile(`^0[1-9]\d{8}$`)
-)
-
-// phones は、電話番号の範囲を返す。数字の続きからは始めず、数字の途中では終わらない。
-func phones(s string) (out [][]int) {
-	for i := 0; i < len(s); i++ {
-		if !strings.ContainsRune("0(+", rune(s[i])) || s[i] == '0' && i > 0 && isDigit(s[i-1]) {
-			continue
-		}
-		if m := phone.FindStringSubmatchIndex(s[i:]); m != nil && isPhone(s[:i], s[i:i+m[3]], s[i+m[3]:]) {
-			out = append(out, []int{i, i + m[3]})
-			i += m[3] - 1
-		}
-	}
-	return out
-}
-
-// isPhone は、電話番号の形をした x が電話番号か。日付や短い番号は、桁数で見分ける。
-// 英数字がそのまま続くときは、識別番号（SKU0123456789、ハッシュ値）と見分けるため、見出し（TEL）か、携帯電話の形か、区切りがあるものに限る。
-func isPhone(before, x, after string) bool {
-	number := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, x)
-	if len(number) < 10 {
-		return false
-	}
-	head, tail := wordBefore.FindString(before), wordAfter.FindString(after)
-	if x[0] != '0' { // 括弧か国番号から始まる
-		head = ""
-	}
-	switch {
-	case head == "" && tail == "", phoneBefore.MatchString(head), phoneAfter.MatchString(tail), strings.Contains(x, "+"), cellular.MatchString(number):
-		return true
-	}
-	return landline.MatchString(number) && len(x) > len(number) && !strings.ContainsAny(head+tail, "0123456789")
-}
-
-func isDigit(b byte) bool { return b >= '0' && b <= '9' }
 
 // Redact は、形から分かる個人情報と認証情報を除き、除いた数を返す。
 func Redact(s string) (string, int) {
@@ -351,15 +310,19 @@ func Redact(s string) (string, int) {
 }
 
 // narrow は、全角の英数字と記号、番号の区切りに使う横線を、半角にそろえた文章と、その各バイトの s での位置を返す。
-// 「データー」の長音を壊さないよう、横線とみなすのは数字か閉じ括弧の直後だけ。
+// 「データー」の長音を壊さないよう、横線とみなすのは、空白を除いて数字か閉じ括弧の次にあるものだけ。
 func narrow(s string) (string, []int) {
 	out, at := make([]byte, 0, len(s)), make([]int, 0, len(s)+1)
+	ended := false // 空白を除いて、直前が数字か閉じ括弧
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r >= '！' && r <= '～' {
 			r -= '！' - '!'
-		} else if len(out) > 0 && strings.ContainsRune("0123456789)", rune(out[len(out)-1])) && strings.ContainsRune("‐‑‒–—―−ーｰ", r) {
+		} else if ended && strings.ContainsRune("‐‑‒–—―−ーｰ", r) {
 			r = '-'
+		}
+		if !unicode.IsSpace(r) {
+			ended = r == ')' || r >= '0' && r <= '9'
 		}
 		if r < utf8.RuneSelf {
 			out, at = append(out, byte(r)), append(at, i)
@@ -481,20 +444,26 @@ func pick(found []string, ok func(string) bool) []string {
 // RedactDraft は、文書に残す項目から個人情報を除く。
 func (d Draft) RedactDraft(found []string) (Draft, int) {
 	total := 0
-	// 本文の初めを短くした題名は、切れ目にかかった氏名を見分けられない。本文から除いた後で、題名を作り直す。
+	// 本文の 1 行目から作った題名は、行や文の切れ目にかかった氏名や番号を見分けられない。本文から除いた後で、題名を作り直す。
 	head, cut := strings.CutSuffix(d.Title, "…")
-	cut = cut && head != "" && strings.HasPrefix(d.Body, head)
+	derived := d.Title != "" && d.Title == titleOf(d.Body) || cut && head != "" && strings.HasPrefix(d.Body, head)
+	if !derived { // 1 行目が題名、2 行目からが本文になると、番号も分かれる
+		for _, m := range phonesIn(d.Title + "\n" + d.Body) {
+			if at := len(d.Title); m[0] < at && at < m[1] {
+				d.Title, d.Body = d.Title[:m[0]]+masked, masked+d.Body[m[1]-at-1:]
+				total++
+				break
+			}
+		}
+	}
 	for _, p := range []*string{&d.Title, &d.Body, &d.Reason, &d.Acceptance} {
 		var a, b int
 		*p, a = Redact(*p)
 		*p, b = Hide(*p, found)
 		total += a + b
 	}
-	if cut && total > 0 {
-		d.Title, _, _ = strings.Cut(strings.TrimSpace(d.Body), "\n")
-		if d.Title = strings.TrimSpace(d.Title); utf8.RuneCountInString(d.Title) > maxTitle {
-			d.Title = shorten(d.Title)
-		}
+	if derived && total > 0 {
+		d.Title = titleOf(d.Body)
 	}
 	d.Unclear = slices.Clone(d.Unclear)
 	for i := range d.Unclear {
