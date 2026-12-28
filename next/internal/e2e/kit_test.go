@@ -59,19 +59,43 @@ func TestStartKeepsStandIn(t *testing.T) {
 	if _, err := os.Stat(called); !os.IsNotExist(err) {
 		t.Errorf("PATH の CLI を起動した: %v", err)
 	}
+}
+
+// 引数の書き誤りで、代役や専用の実行枠から外れない。外れうる指定は起動前に断る。
+func TestStartRefusesUnsafeOptions(t *testing.T) {
+	t.Parallel()
+	stub := []string{"--claude", "/x/claude", "--codex", "/x/codex"}
 	for _, c := range []struct {
 		args, want []string // want が nil なら断る
 	}{
 		{nil, []string{"--demo"}},
-		{[]string{"--chat-idle", "1s"}, []string{"--chat-idle", "1s", "--demo"}},
-		{[]string{"--demo=false"}, []string{"--demo=false", "--demo"}}, // 後の指定が勝つ
-		{[]string{"--claude", "/x/claude", "--codex=/x/codex"}, []string{"--claude", "/x/claude", "--codex=/x/codex"}},
-		{[]string{"--claude", "/x/claude"}, nil},
+		{[]string{"--demo", "--chat-idle", "300ms"}, []string{"--demo", "--chat-idle", "300ms"}},
+		{[]string{"-codex=/x/codex", "--claude", "/x/claude"}, stub},
+		{append(slices.Clone(stub), "--fleet", "/x/fleet"), append(slices.Clone(stub), "--fleet", "/x/fleet")},
+		{[]string{"--demo=false"}, nil},
+		{append([]string{"--demo=false"}, stub...), nil},
+		{stub[:2], nil},
 		{[]string{"-codex=/x/codex"}, nil},
 		{[]string{"--claude", "claude", "--codex", "codex"}, nil},
 		{[]string{"--claude=", "--codex", "/x/codex"}, nil},
+		// 値の付け忘れと、次の引数を値として読む形
+		{[]string{"--fleet"}, nil},
+		{append(slices.Clone(stub), "--fleet"), nil},
+		{[]string{"--chat-idle"}, nil},
+		{[]string{"--fleet", "--demo"}, nil},
+		{append([]string{"--fleet"}, stub...), nil},
+		{[]string{"--fleet", "--claude=/x/claude", "--codex=/x/codex"}, nil},
+		// 空の指定は、製品では利用者の実行枠に戻る
+		{[]string{"--fleet", ""}, nil},
+		{append(slices.Clone(stub), "--fleet="), nil},
+		{append(slices.Clone(stub), "--fleet", "fleet"), nil},
+		// 専用の保存先とリポジトリは置き換えられない
+		{[]string{"--dir", "/x"}, nil},
+		{[]string{"--repo", "/x"}, nil},
+		{[]string{"余分"}, nil},
+		{[]string{"--", "--demo"}, nil},
 	} {
-		if got, err := standIn(c.args); !slices.Equal(got, c.want) || (err != nil) != (c.want == nil) {
+		if got, err := options(c.args); !slices.Equal(got, c.want) || (err != nil) != (c.want == nil) {
 			t.Errorf("%q → %q %v（期待 %q）", c.args, got, err, c.want)
 		}
 	}

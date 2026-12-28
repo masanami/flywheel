@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -93,27 +94,45 @@ func newRepo(t *testing.T, dir string) {
 	Git(t, dir, "commit", "-qm", "init")
 }
 
-// standIn は、実際の AI につながらない引数にする。AI の実行ファイルの指定が無ければ --demo を足す。
-// 片方だけの指定や、PATH から探す指定では、利用者の CLI が動きうるので断る。
-func standIn(args []string) ([]string, error) {
-	path := map[string]string{}
-	for i, x := range args {
-		k, v, joined := strings.Cut(strings.TrimLeft(x, "-"), "=")
-		if !strings.HasPrefix(x, "-") || k != "claude" && k != "codex" {
-			continue
-		}
-		if !joined && i+1 < len(args) {
-			v = args[i+1]
-		}
-		path[k] = v
+// options は、serve に足す引数を製品と同じ規則で読み、確かめた値だけで組み直す。
+// 文字列のまま継ぎ足すと、値の付け忘れが次の引数を値として読み、代役や専用の場所から外れるため。
+// AI の実行ファイルの指定が無ければ --demo にする。片方だけの指定や、PATH から探す指定では、利用者の CLI が動きうるので断る。
+func options(args []string) ([]string, error) {
+	f := flag.NewFlagSet("e2e", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	demo := f.Bool("demo", true, "")
+	claude, codex := f.String("claude", "", ""), f.String("codex", "", "")
+	fleet, idle := f.String("fleet", "", ""), f.Duration("chat-idle", 0, "")
+	if err := f.Parse(args); err != nil {
+		return nil, fmt.Errorf("起動の引数 %q: %w（製品に足した引数は kit.go の options にも足す）", args, err)
 	}
-	if len(path) == 0 {
-		return append(slices.Clone(args), "--demo"), nil
-	}
-	if !strings.Contains(path["claude"], "/") || !strings.Contains(path["codex"], "/") {
+	given := map[string]bool{}
+	f.Visit(func(x *flag.Flag) { given[x.Name] = true })
+	stub := given["claude"] || given["codex"]
+	var out []string
+	switch {
+	case f.NArg() > 0:
+		return nil, fmt.Errorf("起動の引数に余分なものがある: %q", args)
+	case !*demo:
+		return nil, fmt.Errorf("--demo は外せない。模擬AIを使うなら StubAI の Start を使う: %q", args)
+	case stub && (!strings.Contains(*claude, "/") || !strings.Contains(*codex, "/")):
 		return nil, fmt.Errorf("--claude と --codex は、両方を代役のパスで指定する: %q", args)
+	case given["fleet"] && !filepath.IsAbs(*fleet):
+		return nil, fmt.Errorf("--fleet は、試験用の場所の絶対パスで指定する: %q", args)
 	}
-	return args, nil
+	if stub {
+		out = append(out, "--claude", *claude, "--codex", *codex)
+	}
+	if !stub || given["demo"] {
+		out = append(out, "--demo")
+	}
+	if given["fleet"] {
+		out = append(out, "--fleet", *fleet)
+	}
+	if given["chat-idle"] {
+		out = append(out, "--chat-idle", idle.String())
+	}
+	return out, nil
 }
 
 // withoutLogins は、端末にある AI のログインの情報を外す。ほかの秘密は、製品が渡さないことを試験で見つけられるように残す。
@@ -125,13 +144,13 @@ func withoutLogins(env []string) []string {
 }
 
 // Start は、決まった動きの代役（--demo）で起動し、試験の終わりに止めて片付ける。
-// args は serve に足す引数。AI の実行ファイルを指定しない限り、--demo のまま変わらない。
+// args は serve に足す引数で、使えるのは options にあるものだけ。AI の実行ファイルを指定しない限り、--demo のまま変わらない。
 func Start(t *testing.T, args ...string) *App {
 	t.Helper()
 	if binary == "" {
 		t.Fatal("製品をビルドしていない。このパッケージに func TestMain(m *testing.M) { e2e.Main(m) } を置く")
 	}
-	args, err := standIn(args)
+	args, err := options(args)
 	must(t, err)
 	a := &App{t: t, root: t.TempDir()}
 	a.dir, a.repo = filepath.Join(a.root, "ws"), filepath.Join(a.root, "app")
