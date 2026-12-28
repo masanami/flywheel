@@ -1327,7 +1327,7 @@ func TestModelsCatchWrongImplementation(t *testing.T) {
 			Test: "TestStartModel", Breaks: "終わった判断は変わらない"},
 		"起動の直前に照合し直さない": {File: attempts, From: "if refused, limited = now.mayLaunch(); refused != \"\" {", To: "if false {",
 			Test: "TestLaunchModel", Breaks: "停止中や取り下げた後は始めない"},
-		"読んだ後に合わせ直した範囲を見直さない": {File: attempts, From: "if stale = now.run.Delegation != v.run.Delegation; stale {", To: "if stale {",
+		"読んだ後に合わせ直した範囲を見直さない": {File: attempts, From: "if stale = now.run.Delegation != v.run.Delegation || !now.run.Active(); stale {", To: "if stale {",
 			Test: "TestLaunchModel", Breaks: "前の範囲で読んだ依頼では始めない"},
 		"3 つ目の範囲でだけ、前の承認を使い回す": {File: rules, From: "i.Approved != r.Delegation.Version", To: "i.Approved != r.Delegation.Version && (i.Approved == 0 || r.Delegation.Version < 3)",
 			Test: "TestStartModel", Breaks: "利用者がいまの範囲で認めるまで始めない", Full: true},

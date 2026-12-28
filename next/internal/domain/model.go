@@ -276,7 +276,7 @@ type Attempt struct {
 	RetryAt     int64           `json:"retryAt,omitempty"`
 	Output      json.RawMessage `json:"output,omitempty"`
 	Text        string          `json:"text,omitempty"`
-	StopAt      int64           `json:"stopAt,omitempty"` // 停止を頼んだ時刻
+	StopAt      int64           `json:"stopAt,omitempty"` // 停止を頼んだ時刻。準備の間に止められて起動しなかったときは、起動をやめた時刻
 	Replies     []Reply         `json:"replies,omitempty"`
 	StartedAt   int64           `json:"startedAt"`
 	EndedAt     int64           `json:"endedAt,omitempty"`

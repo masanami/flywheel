@@ -102,6 +102,27 @@ test("確認から、合意した下書きをそのまま依頼できる", async
   expect(sent[1]).toMatchObject({ action: "order", draft: "M-2" });
 });
 
+test("題名が同じ下書きでも、確認に出る内容と新しさで見分けて依頼できる", async () => {
+  s.messages.push(say("M-4", { role: "ai", text: "直しました", at: 100_000_000, draft: { ...draft, kind: "research", body: "20 件を許可する", acceptance: "", unclear: ["対象の画面"] } as Message["draft"] }));
+  turn("仕事の依頼");
+  type("依頼の内容", "それで");
+  replies = [{ ok: false, confirm: { doubts: ["何を指すか"], order: { title: "それで", body: "" }, drafts: ["M-4", "M-2"] } }];
+  await press("依頼する");
+  const card = within(screen.getByRole("alertdialog", { name: "依頼する前の確認" }));
+  const cards = card.getAllByRole("group", { name: /・(開発|調査)$/ });
+  expect(cards).toHaveLength(2);
+  const newer = within(cards[0] as HTMLElement);
+  const older = within(cards[1] as HTMLElement);
+  expect(newer.getByText(/いちばん新しい下書き.*調査/)).toBeTruthy();
+  expect(newer.getByText("20 件を許可する")).toBeTruthy();
+  expect(newer.getByText("対象の画面")).toBeTruthy();
+  expect(older.queryByText(/いちばん新しい/)).toBeNull();
+  expect(older.getByText("10 件を許可する")).toBeTruthy();
+  expect(older.getByText("9 は拒否する")).toBeTruthy();
+  await act(async () => void fireEvent.click(older.getByRole("button", { name: "下書き「境界を直す」で依頼する" })));
+  expect(sent[1]).toMatchObject({ action: "order", draft: "M-2" });
+});
+
 test("下書きは、書き写さずに依頼できる。応答が途絶えて押し直しても、同じ操作になる", async () => {
   expect(panel().getByText("9 は拒否する")).toBeTruthy(); // 受入条件まで、依頼する前に見える
   replies = [new Error("途絶")];

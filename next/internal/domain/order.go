@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -294,30 +295,105 @@ func Redact(s string) (string, int) {
 	return strings.ReplaceAll(b.String(), "（"+masked+"）", masked), n // 括弧の中を除いたときに、括弧を重ねない
 }
 
-// Hide は、SV が個人情報だと見分けた文字を除く。除くだけで、内容を加えない。
+// Hide は、SV が個人情報だと見分けた文字を除く。空白・全角と半角・大文字と小文字の違いは、同じ文字とみなす。除くだけで、内容を加えない。
 func Hide(s string, found []string) (string, int) {
 	n := 0
 	found = slices.Clone(found)
-	slices.SortFunc(found, func(a, b string) int { return len(b) - len(a) })
+	slices.SortStableFunc(found, func(a, b string) int { return len(plain(b)) - len(plain(a)) })
 	for _, x := range found {
-		if x = strings.TrimSpace(x); utf8.RuneCountInString(x) < 2 || strings.Contains(masked, x) {
+		if utf8.RuneCountInString(plain(x)) < 2 || inMask(x) {
 			continue
 		}
-		if c := strings.Count(s, x); c > 0 {
-			s, n = strings.ReplaceAll(s, x, masked), n+c
+		var b strings.Builder
+		last := 0
+		for _, at := range spans(s, x) {
+			b.WriteString(s[last:at[0]])
+			b.WriteString(masked)
+			last = at[1]
+			n++
 		}
+		b.WriteString(s[last:])
+		s = b.String()
 	}
 	return s, n
 }
 
+func inMask(x string) bool { return strings.Contains(plain(masked), plain(x)) }
+
+// fold は、書き方の違いを除いた文字。空白と見えない文字は 0 にする。
+func fold(r rune) rune {
+	switch {
+	case unicode.IsSpace(r) || unicode.Is(unicode.Cf, r):
+		return 0
+	case r >= '！' && r <= '～': // 全角の英数字と記号
+		r -= '！' - '!'
+	}
+	return unicode.ToLower(r)
+}
+
+func plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r = fold(r); r == 0 {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// spans は、書き方の違いを除くと x と同じになる、s の中の範囲。重ならないように前から選ぶ。
+// 書き方が違うときは、英数字の語の途中から始まるか途中で終わるものを含めない。「a l」は「a later」の一部ではない。
+func spans(s, x string) [][2]int {
+	want := []rune(plain(x))
+	x = strings.TrimSpace(x)
+	if len(want) == 0 {
+		return nil
+	}
+	var runes []rune // 比べる文字と、その s での位置
+	var from, to []int
+	for i, r := range s {
+		if f := fold(r); f != 0 {
+			runes, from, to = append(runes, f), append(from, i), append(to, i+utf8.RuneLen(r))
+		}
+	}
+	word := func(r rune) bool { return r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)) }
+	var out [][2]int
+	for i := 0; i+len(want) <= len(runes); i++ {
+		end := i + len(want)
+		if !slices.Equal(runes[i:end], want) {
+			continue
+		}
+		a, b := from[i], to[end-1]
+		if s[a:b] != x && (i > 0 && to[i-1] == a && word(runes[i-1]) && word(want[0]) ||
+			end < len(runes) && from[end] == b && word(runes[end]) && word(want[len(want)-1])) {
+			continue
+		}
+		out = append(out, [2]int{a, b})
+		i = end - 1
+	}
+	return out
+}
+
+func (d Draft) kept() string { return d.Title + "\n" + d.Body + "\n" + d.Reason + "\n" + d.Acceptance }
+
 // Unhidable は、SV が個人情報だと見分けたのに Hide では除けず、残す文章に残る文字。
 // 1 文字を一律に置き換えると無関係な語を壊すので、除かずに利用者へ書き直しを頼む。
 func (d Draft) Unhidable(found []string) []string {
-	d, _ = d.RedactDraft(found)
-	text := strings.ReplaceAll(d.Title+"\n"+d.Body+"\n"+d.Reason, masked, "")
+	r, _ := d.RedactDraft(found)
+	text := strings.ReplaceAll(r.kept(), masked, "\n")
+	return pick(found, func(x string) bool { return len(spans(text, x)) > 0 })
+}
+
+// Unfound は、SV が個人情報だと見分けたのに、書き方の違いを除いても依頼の文章に見つからない文字。
+// 別の書き方で残っているかもしれないので、除けたことにしない。
+func (d Draft) Unfound(found []string) []string {
+	text := d.kept()
+	return pick(found, func(x string) bool { return !inMask(x) && len(spans(text, x)) == 0 })
+}
+
+func pick(found []string, ok func(string) bool) []string {
 	var out []string
 	for _, x := range found {
-		if x = strings.TrimSpace(x); x != "" && strings.Contains(text, x) && !slices.Contains(out, x) {
+		if x = strings.TrimSpace(x); plain(x) != "" && ok(x) && !slices.Contains(out, x) {
 			out = append(out, x)
 		}
 	}
@@ -333,6 +409,11 @@ func (d Draft) RedactDraft(found []string) (Draft, int) {
 		*p, b = Hide(*p, found)
 		total += a + b
 	}
+	d.Unclear = slices.Clone(d.Unclear)
+	for i := range d.Unclear {
+		d.Unclear[i], _ = Redact(d.Unclear[i])
+		d.Unclear[i], _ = Hide(d.Unclear[i], found)
+	}
 	return d, total
 }
 
@@ -346,17 +427,17 @@ func (d Draft) Hollow() bool {
 //   - 長さのある発言が 3 つ以上、そのまま入っている。合意と理由は 1 つずつの発言で足りる。
 //   - 利用者と AI のやり取りの、すべての発言が入っている。短い会話は、全文でも 3 つに届かない。
 func (d Draft) Copied(said []Message) bool {
-	plain := func(s string) string { // 貼り付けで変わる空白と改行、除いた個人情報の違いを、同じ発言とみなす
+	bare := func(s string) string { // 貼り付けで変わる空白と改行、除いた個人情報の違いを、同じ発言とみなす
 		s, _ = Redact(strings.TrimSpace(s))
 		return strings.Join(strings.Fields(s), "")
 	}
-	text := plain(d.Title + "\n" + d.Body + "\n" + d.Reason)
+	text := bare(d.Title + "\n" + d.Body + "\n" + d.Reason)
 	seen, roles, size, all := map[string]bool{}, map[string]bool{}, 0, true
 	for _, m := range said {
 		if m.Order != nil || m.Report != nil {
 			continue
 		}
-		t := plain(m.Text)
+		t := bare(m.Text)
 		if !strings.Contains(text, t) {
 			all = false
 			continue

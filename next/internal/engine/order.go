@@ -53,11 +53,20 @@ func (e *Engine) concludeOrder(t *store.Tx, v *view, a domain.Attempt) (string, 
 	rep := domain.Report{Status: domain.Done, Basis: out.Basis, Unconfirmed: out.Unconfirmed, Revision: r.Base}
 	text := out.Summary
 	if r.Kind == domain.KindDocument {
+		out.Summary, _ = domain.Hide(out.Summary, out.Personal)
+		for _, list := range [][]string{rep.Basis, rep.Unconfirmed} {
+			for i := range list {
+				list[i], _ = domain.Hide(list[i], out.Personal)
+			}
+		}
 		d, n := v.message.Order.RedactDraft(out.Personal)
-		left := v.message.Order.Unhidable(out.Personal)
-		if d.Hollow() || len(left) > 0 {
+		left, unfound := v.message.Order.Unhidable(out.Personal), v.message.Order.Unfound(out.Personal)
+		if d.Hollow() || len(left)+len(unfound) > 0 {
 			rep.Status = domain.Failed
 			text = "個人情報を除くと、残す合意か理由がありません。業務知識には何も書いていません。書き直して、もう一度依頼してください。"
+			if len(unfound) > 0 {
+				text = "SV が個人情報として挙げた「" + strings.Join(unfound, "」「") + "」が、依頼の文章に同じ形で見つからず、除けたか確かめられません。業務知識には何も書いていません。個人を特定できる文字を消して書き直し、もう一度依頼してください。"
+			}
 			if len(left) > 0 {
 				text = "個人情報らしい「" + strings.Join(left, "」「") + "」を、ほかの語を壊さずに除けません。業務知識には何も書いていません。その文字を使わずに書き直して、もう一度依頼してください。"
 			}
@@ -74,19 +83,14 @@ func (e *Engine) concludeOrder(t *store.Tx, v *view, a domain.Attempt) (string, 
 		if n > 0 {
 			text += fmt.Sprintf("個人情報らしい文字を %d か所除きました。", n)
 		}
-		if missed := unmatched(*v.message.Order, out.Personal); missed > 0 {
-			rep.Unconfirmed = append(rep.Unconfirmed, fmt.Sprintf("SV が個人情報として挙げた文字のうち %d 件は、文章に同じ形で見つからず、除けたか確かめられていません。残したファイルを確かめてください。", missed))
-		}
 		text += "\n\n" + out.Summary
 		if isRepo(e.path("knowledge")) {
 			rep.Unconfirmed = append(rep.Unconfirmed, "業務知識の置き場は Git リポジトリです。コミットするまで、次の仕事の参照には入りません。")
 		}
-		if d.Title != v.message.Order.Title || n > 0 { // 除いた文字を、依頼の控えにも残さない
+		if n > 0 { // 除いた文字を、依頼の発言と控えにも残さない
 			m := v.message
 			o := *m.Order
-			if m.Text == o.Title {
-				m.Text = d.Title
-			}
+			m.Text, _ = domain.Hide(m.Text, out.Personal)
 			o.Draft, m.Order = d, &o
 			if err := store.Update(t, &m); err != nil {
 				return "", err
@@ -95,17 +99,6 @@ func (e *Engine) concludeOrder(t *store.Tx, v *view, a domain.Attempt) (string, 
 	}
 	r.Unconfirmed = rep.Unconfirmed
 	return text, work.Tell(t, v.message, text, rep)
-}
-
-// unmatched は、SV が挙げた個人情報のうち、依頼の文章に無いものの数。書き写しの違いで除けなかったことを、黙って済ませない。
-func unmatched(o domain.Order, found []string) int {
-	n := 0
-	for _, x := range found {
-		if x = strings.TrimSpace(x); x != "" && !strings.Contains(o.Title+"\n"+o.Body+"\n"+o.Reason, x) {
-			n++
-		}
-	}
-	return n
 }
 
 // writeKnowledge は、記録を 1 件 1 ファイルで残す。名前と内容は実行から決まるので、取り込みをやり直しても増えない。

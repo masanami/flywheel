@@ -81,6 +81,8 @@ type Action struct {
 	Order     *domain.Draft `json:"order,omitempty"`     // 会話からの依頼の内容
 	Draft     string        `json:"draft,omitempty"`     // 依頼にする下書きの発言
 	Confirmed bool          `json:"confirmed,omitempty"` // 登録の前の確認を読んだ
+
+	replay bool // 確認を返した依頼の再送。同じ確認だけを返し、登録しない
 }
 
 // Result は操作の結果。
@@ -120,24 +122,31 @@ func (w *Service) Do(a Action) (Result, error) {
 	if fn == nil {
 		return Result{}, invalid("知らない操作です: %q", a.Action)
 	}
-	raw, err := json.Marshal(a)
-	if err != nil {
-		return Result{}, err
-	}
 	var out Result
-	err = w.Store.Write(func(t *store.Tx) error {
+	err := w.Store.Write(func(t *store.Tx) error {
+		record, private, err := recordOf(t, a)
+		if err != nil {
+			return err
+		}
 		if a.Key != "" {
 			req, res, err := t.Command(a.Key)
 			if err != nil {
 				return err
 			}
 			if res != "" {
-				if req != string(raw) {
+				if req != record {
 					return conflict("同じ鍵で別の操作を受けました")
 				}
 				out = Result{}
 				if err := json.Unmarshal([]byte(res), &out); err != nil {
 					return err
+				}
+				if private && out.Confirm != nil { // 確かめる内容は残していないので、届いた依頼から作り直す。登録はしない
+					a.replay = true
+					if out, err = w.order(t, a); err != nil {
+						return err
+					}
+					out.OK = out.Confirm == nil
 				}
 				out.Already = true
 				return nil
@@ -150,11 +159,15 @@ func (w *Service) Do(a Action) (Result, error) {
 		if a.Key == "" {
 			return nil
 		}
-		b, err := json.Marshal(out)
+		kept := out
+		if private && kept.Confirm != nil {
+			kept.Confirm = &Confirm{}
+		}
+		b, err := json.Marshal(kept)
 		if err != nil {
 			return err
 		}
-		return t.SetCommand(a.Key, string(raw), string(b))
+		return t.SetCommand(a.Key, record, string(b))
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		err = &Error{404, err.Error()}
@@ -253,7 +266,7 @@ func (w *Service) delegate(t *store.Tx, a Action) (Result, error) {
 	if a.Priority != nil {
 		r.Priority = clampPriority(*a.Priority)
 	}
-	if err := store.Update(t, r); err != nil {
+	if err := errors.Join(store.Update(t, r), carryProposals(t, *r)); err != nil {
 		return Result{}, err
 	}
 	if err := t.Emit(domain.Event{Kind: "request.delegated", Actor: "user", RequestID: r.ID, Text: r.Title}); err != nil {
@@ -379,7 +392,7 @@ func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 		d.At = t.Now()
 	}
 	r.Delegation = &d
-	if err := store.Update(t, r); err != nil {
+	if err := errors.Join(store.Update(t, r), carryProposals(t, *r)); err != nil {
 		return Result{}, err
 	}
 	open, err := OpenDecisions(t, r.ID)
@@ -388,9 +401,7 @@ func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 	}
 	for _, q := range open {
 		switch {
-		case changed && q.Kind == domain.AskProposal:
-			q.Delegation = d.Version // 提案は範囲の変更で意味が変わらない
-			err = store.Update(t, &q)
+		case q.Kind == domain.AskProposal: // 新しい範囲に合わせてある
 		case changed || q.Kind == domain.AskLimit:
 			err = Void(t, q, "委譲の内容が変わりました")
 		}

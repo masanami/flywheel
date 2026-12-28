@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./art.tsx";
+import { time } from "./format.ts";
 import type { Confirm, Draft, Message, State } from "./model.ts";
 import { Status } from "./parts.tsx";
 
@@ -98,11 +99,21 @@ export function Asking({ c, go, edit, busy, drop, consult, drafts, pick }: Act &
       <Doubts items={c.doubts} />
       {!!drafts?.length && pick && (
         <div className="stack tight">
-          <span className="sub">この会話の下書きのことなら、そのまま依頼できます。</span>
-          {drafts.map((m) => (
-            <button type="button" key={m.id} disabled={busy} onClick={() => pick(m)}>
-              下書き「{m.draft?.title}」で依頼する
-            </button>
+          <span className="sub">この会話の下書きのことなら、内容を確かめて、そのまま依頼できます。新しい順です。</span>
+          {[...drafts].reverse().map((m, i) => m.draft && (
+            <fieldset className="slip stack tight" key={m.id}>
+              <legend className="sub">
+                {i ? "" : "いちばん新しい下書き・"}
+                {time(m.at)}・{kindName(m.draft)}
+              </legend>
+              <Content d={m.draft} />
+              <List title="まだ決まっていないこと" items={m.draft.unclear} />
+              <div className="actions">
+                <button type="button" disabled={busy} onClick={() => pick(m)}>
+                  下書き「{m.draft.title}」で依頼する
+                </button>
+              </div>
+            </fieldset>
           ))}
         </div>
       )}

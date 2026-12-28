@@ -454,6 +454,24 @@ func TestRepositoryDocumentsFollowTheDelegation(t *testing.T) {
 	if q := s.request(r.RequestID); r.RequestID == wide.RequestID || q.Delegation.Exclusions != "文書は変えない" || !slices.Equal(q.Delegation.Protected, []string{"docs/**"}) || r.DecisionID == "" || s.issue(r.IssueID).Status != domain.Todo {
 		t.Errorf("見送った仕事から = %+v %+v", r, q.Delegation)
 	}
+	// 記録しただけの大きな仕事の文書を採用しても、始まるのはその課題だけ。結果は会話に返り、仕事は任せたときに計画から始まる。
+	big := a.do(h{"action": "record", "title": "まだ任せない仕事", "body": "一覧と詳細", "plan": true})
+	r = a.order(h{"kind": "request", "targetId": big.RequestID, "order": doc("先に残す文書")})
+	left := a.order(h{"kind": "request", "targetId": big.RequestID, "order": doc("後で見送る文書")})
+	a.do(h{"action": "answer", "id": r.DecisionID, "answer": "approve"})
+	s, m = a.reported(r.ID)
+	if q := s.request(big.RequestID); q.Status != domain.Considering || q.Delegation != nil || m.Report.Status != domain.Done || s.message(r.ID).Order.RequestID == big.RequestID ||
+		slices.ContainsFunc(s.Issues, func(i domain.Issue) bool { return i.RequestID == big.RequestID }) {
+		t.Errorf("記録しただけの仕事が始まった: %+v %+v", q, m)
+	}
+	for _, x := range s.Activities {
+		if x.RequestID == big.RequestID {
+			t.Errorf("記録しただけの仕事の実行 = %+v", x)
+		}
+	}
+	a.do(h{"action": "delegate", "id": big.RequestID})
+	a.do(h{"action": "answer", "id": left.DecisionID, "answer": "reject"})
+	a.until("計画", func(s state) bool { return s.request(big.RequestID).Planned })
 	// 着手のたびに確かめる設定は、会話からの依頼にも効く。
 	set := a.state().Settings
 	set.Mode = "careful"

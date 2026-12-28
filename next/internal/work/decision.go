@@ -94,8 +94,12 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 	}
 	if again {
 		out.Already = true
-		if d.Adopted != "" {
-			out.IssueID = d.Adopted // 採ったときと同じ課題を返す。元の課題との関連は判断の記録に残る
+		if d.Adopted != "" { // 採ったときと同じ課題を返す。元の課題との関連は判断の記録に残る
+			i, err := store.Get[domain.Issue](t, d.Adopted)
+			if err != nil {
+				return Result{}, err
+			}
+			out.RequestID, out.IssueID = i.RequestID, i.ID
 		}
 		return out, nil
 	}
@@ -137,14 +141,25 @@ func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decis
 	if d.Answer != "approve" {
 		return nil // 見送った提案は記録に残る。同じ照合を繰り返して聞き直さない
 	}
-	if r.Delegation == nil {
-		r.Delegation = &domain.Delegation{Version: 1, Scope: domain.ScopeIssue, Protected: []string{}, At: t.Now()}
-	}
-	r.Status, r.EndedAt = domain.Adopted, 0
-	if err := store.Update(t, r); err != nil {
-		return err
-	}
 	p := d.Proposal
+	apart := domain.AdoptApart(*r, *d)
+	if apart {
+		var err error
+		if r, err = splitOff(t, *r, *p); err != nil {
+			return err
+		}
+	} else {
+		if r.Delegation == nil {
+			r.Delegation = &domain.Delegation{Version: 1, Scope: domain.ScopeIssue, Protected: []string{}, At: t.Now()}
+			if err := carryProposals(t, *r); err != nil {
+				return err
+			}
+		}
+		r.Status, r.EndedAt = domain.Adopted, 0
+		if err := store.Update(t, r); err != nil {
+			return err
+		}
+	}
 	var deps []string
 	if d.FindingKey != "" {
 		deps = []string{d.IssueID} // 指摘は、その課題の成果の中にある
@@ -158,8 +173,46 @@ func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decis
 	if err != nil {
 		return err
 	}
-	out.IssueID, d.Adopted = i.ID, i.ID
-	return store.Update(t, d)
+	out.RequestID, out.IssueID, d.Adopted = r.ID, i.ID, i.ID
+	if err := store.Update(t, d); err != nil || !apart {
+		return err
+	}
+	return followOrder(t, d.ID, *i)
+}
+
+// splitOff は、採用した提案の課題だけを持つ要求を作る。元の要求 r は、利用者が任せるまで始めない。
+// 元の要求で決めた制限と停止は引き継ぐ。
+func splitOff(t *store.Tx, r domain.Request, p domain.Proposal) (*domain.Request, error) {
+	d := domain.Delegation{Protected: []string{}}
+	if r.Delegation != nil {
+		d = *r.Delegation
+	}
+	d.Version, d.Scope, d.At = 1, domain.ScopeIssue, t.Now()
+	n := &domain.Request{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Status: domain.Adopted, Priority: r.Priority, Delegation: &d,
+		Paused: r.Paused, PausedAt: r.PausedAt, Conditions: []domain.Condition{}, CreatedAt: t.Now()}
+	if err := store.Insert(t, n); err != nil {
+		return nil, err
+	}
+	return n, t.Emit(domain.Event{Kind: "request.delegated", Actor: "user", RequestID: n.ID, Text: n.Title})
+}
+
+// followOrder は、判断 id を待っていた会話の依頼を、採用してできた課題に結び直す。結果は、その課題が終わったときに会話へ返る。
+func followOrder(t *store.Tx, id string, i domain.Issue) error {
+	all, err := store.List[domain.Message](t)
+	if err != nil {
+		return err
+	}
+	for _, m := range all {
+		if m.Order != nil && m.Order.DecisionID == id {
+			o := *m.Order
+			o.RequestID, o.IssueID = i.RequestID, i.ID
+			m.Order = &o
+			if err := store.Update(t, &m); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // answerRequest は、課題の無い判断（計画や達成の照合の行き詰まり）への回答。

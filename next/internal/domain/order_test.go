@@ -133,3 +133,26 @@ func TestMayInquireFollowsTheStop(t *testing.T) {
 		t.Error("調査を始める条件")
 	}
 }
+
+// SV が書き写した名前の空白・全角と半角・大文字と小文字が違っても除く。似ただけの語は壊さず、見つからないものは黙って済ませない。
+func TestNamesAreHiddenDespiteTheirSpelling(t *testing.T) {
+	for _, c := range []struct{ text, found, want string }{
+		{"担当は山本 太郎と決めた", "山本太郎", "担当は" + masked + "と決めた"},
+		{"担当は山本太郎と決めた", "山本　太郎", "担当は" + masked + "と決めた"},
+		{"山本太郎と山本 太郎", "山本太郎", masked + "と" + masked},
+		{"ＴＡＮＡＫＡ＿Ｔ が決めた", "tanaka_t", masked + " が決めた"},
+		{"Taro  Yamamoto が決めた", "taro yamamoto", masked + " が決めた"},
+		{"見る a later 版", "al", "見る a later 版"},
+	} {
+		if got, _ := Hide(c.text, []string{c.found}); got != c.want {
+			t.Errorf("%q から %q = %q", c.text, c.found, got)
+		}
+	}
+	d := Draft{Title: "決定", Body: "山本 太郎と Sato が決めた", Reason: "案内と合わせる"}
+	if got := d.Unfound([]string{"山本太郎", "山本", "ＳＡＴＯ", " ", "個人情報", "山元太郎"}); !slices.Equal(got, []string{"山元太郎"}) {
+		t.Errorf("見つからない文字 = %q", got)
+	}
+	if got := d.Unhidable([]string{"山本太郎", "山本", "ＳＡＴＯ"}); len(got) != 0 {
+		t.Errorf("除けない文字 = %q", got)
+	}
+}

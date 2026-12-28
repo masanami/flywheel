@@ -406,6 +406,13 @@ func MayAdd(s Settings, r Request) bool {
 		!r.Delegation.Excludes() && !r.Delegation.Ask && s.Mode != "careful" && r.Added < MaxAdded
 }
 
+// AdoptApart は、提案 d を採ったときに、要求 r に加えず、その課題だけの要求に分けるか。
+// 記録しただけの仕事や、計画の前に終えた仕事に加えると、文書を 1 つ直すだけの承認で、仕事全体が始まってしまう。
+func AdoptApart(r Request, d Decision) bool {
+	fromTalk := d.RunID == "" // 会話から頼まれた文書。SV の提案は、それを求めた仕事の一部になる
+	return r.Status != Adopted && (r.Plan && !r.Planned || r.Delegation == nil && fromTalk)
+}
+
 // ---- 判断 ----
 
 var (

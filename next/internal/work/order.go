@@ -2,6 +2,9 @@ package work
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -81,6 +84,10 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 		if d, n = d.RedactDraft(nil); n > 0 {
 			doubts = append(doubts, fmt.Sprintf("個人情報か認証情報らしい文字を %d か所除きました。残すのは、除いた後の内容です。", n))
 		}
+		text, _ = domain.Redact(text) // 発言にも、除いた後の文章だけを残す
+		for i := range doubts {
+			doubts[i], _ = domain.Redact(doubts[i])
+		}
 		if copied, err := copies(t, d); err != nil {
 			return Result{}, err
 		} else if copied {
@@ -103,7 +110,7 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 	if lacks && a.Confirmed {
 		return Result{}, invalid("文書に残すには、%sが必要です", strings.Join(missing, "、"))
 	}
-	if len(doubts) > 0 && !a.Confirmed {
+	if a.replay || len(doubts) > 0 && !a.Confirmed {
 		c := &Confirm{Doubts: doubts, Order: d, Lacks: lacks}
 		if free {
 			if c.Drafts, err = candidates(t, a); err != nil {
@@ -114,6 +121,35 @@ func (w *Service) order(t *store.Tx, a Action) (Result, error) {
 	}
 	d.Unclear, d.Unasked = nil, false
 	return w.place(t, a, d, text)
+}
+
+// recordOf は、再送を見分けるために残す操作の記録。文書化の依頼は、個人情報を含むことがあり、後から SV が見つけることもある。
+// 文章は残さず、規則で除いた後の内容から作った値だけを残す。private は、その形で残すとき。
+func recordOf(t *store.Tx, a Action) (record string, private bool, err error) {
+	if a.Action == "order" {
+		d := a.Order
+		if d == nil && a.Draft != "" {
+			from, err := store.Get[domain.Message](t, a.Draft)
+			if err != nil {
+				return "", false, err
+			}
+			d = from.Draft
+		}
+		private = d != nil && d.OrderKind() == domain.OrderDocument
+	}
+	if private {
+		a.Text, _ = domain.Redact(a.Text)
+		if a.Order != nil {
+			d, _ := a.Order.RedactDraft(nil)
+			a.Order = &d
+		}
+	}
+	raw, err := json.Marshal(a)
+	if err != nil || !private {
+		return string(raw), false, err
+	}
+	sum := sha256.Sum256(raw)
+	return `{"action":"order","kind":"document","sha256":"` + hex.EncodeToString(sum[:]) + `"}`, true, nil
 }
 
 // place は、確かめ終えた依頼を、会話の発言と仕事として 1 つのトランザクションで残す。
@@ -137,7 +173,7 @@ func (w *Service) place(t *store.Tx, a Action, d domain.Draft, text string) (Res
 		run := &domain.Run{Kind: kind, RequestID: requestID, IssueID: issueID, MessageID: m.ID, Status: domain.Running, Stage: domain.RoleAdvise, StartedAt: t.Now()}
 		if err = store.Insert(t, run); err == nil {
 			o.RunID = run.ID
-			err = t.Emit(domain.Event{Kind: kind + ".asked", Actor: "user", RequestID: requestID, IssueID: issueID, RunID: run.ID, Text: d.Title})
+			err = t.Emit(domain.Event{Kind: kind + ".asked", Actor: "user", RequestID: requestID, IssueID: issueID, RunID: run.ID, Text: about(d)})
 		}
 	}
 	if err != nil {
@@ -157,6 +193,14 @@ func (w *Service) place(t *store.Tx, a Action, d domain.Draft, text string) (Res
 		}
 	}
 	return orderResult(*m), nil
+}
+
+// about は、出来事の記録に残す依頼の名前。業務知識への記録は、後から SV が題名に個人情報を見つけることがあるので、題名を写さない。
+func about(d domain.Draft) string {
+	if d.Kind == domain.OrderDocument {
+		return "決定事項の文書化"
+	}
+	return d.Title
 }
 
 func orderResult(m domain.Message) Result {
@@ -217,8 +261,12 @@ func (w *Service) document(t *store.Tx, a Action, d domain.Draft, o *domain.Orde
 		}
 		return err
 	}
+	why := "あなたが会話から頼んだ、文書の更新です。"
+	if r.Status != domain.Adopted {
+		why += "採用で始めるのは、この文書の課題だけです。仕事「" + r.Title + "」のほかの部分は、任せるまで始めません。"
+	}
 	q, err := Propose(t, *r, domain.Run{}, domain.Proposal{Title: d.Title, Body: d.Body, Acceptance: d.Acceptance, Size: "S",
-		Why: "あなたが会話から頼んだ、文書の更新です。", Reason: "会話で確かめた合意と理由だけを、通常の課題と検証で文書に反映します。", Skip: "合意は、リポジトリの文書に残りません。"}, domain.OriginUser)
+		Why: why, Reason: "会話で確かめた合意と理由だけを、通常の課題と検証で文書に反映します。", Skip: "合意は、リポジトリの文書に残りません。"}, domain.OriginUser)
 	if err == nil {
 		o.DecisionID = q.ID
 	}
@@ -352,7 +400,7 @@ func (w *Service) stopOrder(t *store.Tx, a Action) (Result, error) {
 	if err := Tell(t, *m, what+"「"+m.Order.Title+"」を止めました。結果はありません。", domain.Report{Status: domain.Cancelled}); err != nil {
 		return Result{}, err
 	}
-	return Result{RunID: run.ID}, t.Emit(domain.Event{Kind: "run.stopped", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: m.Order.Title})
+	return Result{RunID: run.ID}, t.Emit(domain.Event{Kind: "run.stopped", Actor: "user", RequestID: run.RequestID, IssueID: run.IssueID, RunID: run.ID, Text: about(m.Order.Draft)})
 }
 
 // Tell は、依頼 m の結果を元の会話に返す。

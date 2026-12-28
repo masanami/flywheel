@@ -265,7 +265,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		if errors.As(err, new(refusal)) {
 			res.Status = statusRefused
 		} else if errors.Is(err, errHeld) {
-			res.Status, res.Error = "cancelled", ""
+			res.Status, res.Error = statusHeld, ""
 		}
 		return e.finish(v, a, *res)
 	}
@@ -281,7 +281,7 @@ func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, di
 		return j.deliver(a, dir)
 	}
 	if j.ai == nil {
-		return e.startCheck(v.run.ID, j, a, dir, lease)
+		return e.startCheck(v, j, a, dir, lease)
 	}
 	call, err := j.ai(a)
 	if err != nil {
@@ -306,14 +306,33 @@ func (e *Engine) boot(ctx context.Context, v *view, j job, a *domain.Attempt, di
 	if err != nil {
 		return err
 	}
-	return attempt.Start(e.Exe, dir, spec, []*os.File{lease})
+	// 準備の間に止められたり範囲が変わったりしていないかを、起動と同じトランザクションで確かめる。
+	return e.Store.Read(func(t *store.Tx) error {
+		now := &view{}
+		if err := now.read(t, v.run.ID); err != nil {
+			return err
+		}
+		if !now.startable(v.run.Delegation) {
+			return errHeld
+		}
+		return attempt.Start(e.Exe, dir, spec, []*os.File{lease})
+	})
+}
+
+// startable は、委譲 delegation の範囲で用意した処理を、いまも起動してよいか。
+func (v *view) startable(delegation int) bool {
+	reason, _ := v.mayLaunch()
+	return v.run.Active() && v.run.Delegation == delegation && reason == ""
 }
 
 // canConfine は、試験で制限できない環境をまねるために置き換える。
 var canConfine = isolate.CanConfine
 
-// errHeld は、準備の間に検査を始められなくなったこと。試行は止めたものとし、待つ理由は次の確認で示す。
-var errHeld = errors.New("準備の間に、検査を始められなくなりました")
+// errHeld は、準備の間に処理を始められなくなったこと。試行は止めたものとし、待つ理由は次の確認で示す。
+var errHeld = errors.New("準備の間に、処理を始められなくなりました")
+
+// statusHeld は、errHeld で起動しなかった試行の終わり方。
+const statusHeld = "held"
 
 // holdCheck は、いまの設定で検査を始められない理由。
 func (e *Engine) holdCheck(s domain.Settings) string {
@@ -325,13 +344,13 @@ func (e *Engine) holdCheck(s domain.Settings) string {
 
 // startCheck は、準備の後に許可を読み直して検査を起動する。照合と起動の間に設定が変わらないよう、1 つのトランザクションで行う。
 // 起動するだけで、終わりは待たない。
-func (e *Engine) startCheck(runID string, j job, a *domain.Attempt, dir string, lease *os.File) error {
+func (e *Engine) startCheck(v *view, j job, a *domain.Attempt, dir string, lease *os.File) error {
 	return e.Store.Read(func(t *store.Tx) error {
 		now := &view{}
-		if err := now.read(t, runID); err != nil {
+		if err := now.read(t, v.run.ID); err != nil {
 			return err
 		}
-		if reason, _ := now.mayLaunch(); reason != "" || e.holdCheck(now.settings) != "" {
+		if !now.startable(v.run.Delegation) || e.holdCheck(now.settings) != "" {
 			return errHeld
 		}
 		// Linux では隔離の引数を作る時点で存在する場所を隠す。初回も試行の記録を見せない。
@@ -508,6 +527,10 @@ func (e *Engine) collect(v *view) (changed bool, err error) {
 
 // finish は終わった処理の結果を 1 度だけ取り込む。検査とレビュー、SV の選択と判断は、同じトランザクションで証拠にする。
 func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
+	held := res.Status == statusHeld
+	if held {
+		res.Status = "cancelled"
+	}
 	a.Unsure, a.EndedAt = false, res.EndedAt.UnixMilli()
 	var ev *domain.Evidence
 	if domain.IsAI(a.Role) {
@@ -581,12 +604,18 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 		// 管理側の終了で始まらなかっただけなので、失敗に数えずにやり直す。
 		a.Status, a.ErrorKind, a.Error = domain.AttemptCancelled, "interrupted", "Flywheel の終了で、起動の準備が中断しました"
 	}
+	if held && domain.IsAI(a.Role) { // AI を呼んでいないので、使用量は無く、続ける会話も無い
+		a.SessionID, a.ErrorKind, a.Error = "", "interrupted", "起動の準備の間に始められなくなったため、起動していません"
+	}
 	return e.Store.Write(func(t *store.Tx) error {
 		now, err := store.Get[domain.Attempt](t, a.ID)
 		if err != nil || now.Status != domain.AttemptLive {
 			return err // すでに取り込んだ結果の再送
 		}
 		a.StopAt, a.Replies = now.StopAt, now.Replies
+		if held && a.StopAt == 0 {
+			a.StopAt = t.Now()
+		}
 		if err := errors.Join(store.Update(t, &a), e.unused(t, a)); err != nil {
 			return err
 		}
