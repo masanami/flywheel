@@ -253,26 +253,79 @@ func (d Draft) Unspecific() bool {
 
 const masked = "（個人情報のため省略）"
 
-// personal は narrow で書き方をそろえた文章に当てる。
-var personal = []*regexp.Regexp{
-	regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+`),
-	regexp.MustCompile(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
-	regexp.MustCompile(`(?:\(0\d{1,4}\)|(?:\+81[-\s\p{Zs}]?|\b0)\d{1,4})[-\s\p{Zs}()]{0,2}\d{1,4}[-\s\p{Zs})]{0,2}\d{3,4}\b`),
-	regexp.MustCompile(`\b(?:\d{4}[-\s\p{Zs}]){3}\d{4}\b|\b\d{12,19}\b`),
-	regexp.MustCompile(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
+// personal は、narrow で書き方をそろえた文章から、個人情報と認証情報の範囲を探す。
+var personal = []func(string) [][]int{
+	all(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+`),
+	all(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
+	phones,
+	all(`\b(?:\d{4}[-\s\p{Zs}]){3}\d{4}\b|\b\d{12,19}\b`),
+	all(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
 }
+
+func all(expr string) func(string) [][]int {
+	re := regexp.MustCompile(expr)
+	return func(s string) [][]int { return re.FindAllStringIndex(s, -1) }
+}
+
+var (
+	// 電話番号の形。国番号の後には、国内用の 0 を括弧書きで添えることがある（+81(0)90-1234-5678）。
+	phone = regexp.MustCompile(`^((?:\(0\d{1,4}\)|(?:\(\+81\)|\+81)[-\s\p{Zs}(]{0,2}(?:0\)[-\s\p{Zs}]{0,2})?\d{1,4}|0\d{1,4})[-\s\p{Zs}()]{0,2}\d{1,4}[-\s\p{Zs})]{0,2}\d{3,4})(?:\D|$)`)
+	// 番号にそのまま続く英数字と、そのうち番号の見出しになる言葉。
+	wordBefore  = regexp.MustCompile(`\w*$`)
+	wordAfter   = regexp.MustCompile(`^\w*`)
+	phoneBefore = regexp.MustCompile(`(?i)(?:tel|fax|phone|mobile|cell)_*$`)
+	phoneAfter  = regexp.MustCompile(`(?i)^_*(?:tel|fax|phone|mobile|cell|mail|ext|x\d)`)
+	cellular    = regexp.MustCompile(`^0[5-9]0\d{8}$`)
+	landline    = regexp.MustCompile(`^0[1-9]\d{8}$`)
+)
+
+// phones は、電話番号の範囲を返す。数字の続きからは始めず、数字の途中では終わらない。
+func phones(s string) (out [][]int) {
+	for i := 0; i < len(s); i++ {
+		if !strings.ContainsRune("0(+", rune(s[i])) || s[i] == '0' && i > 0 && isDigit(s[i-1]) {
+			continue
+		}
+		if m := phone.FindStringSubmatchIndex(s[i:]); m != nil && isPhone(s[:i], s[i:i+m[3]], s[i+m[3]:]) {
+			out = append(out, []int{i, i + m[3]})
+			i += m[3] - 1
+		}
+	}
+	return out
+}
+
+// isPhone は、電話番号の形をした x が電話番号か。日付や短い番号は、桁数で見分ける。
+// 英数字がそのまま続くときは、識別番号（SKU0123456789、ハッシュ値）と見分けるため、見出し（TEL）か、携帯電話の形か、区切りがあるものに限る。
+func isPhone(before, x, after string) bool {
+	number := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, x)
+	if len(number) < 10 {
+		return false
+	}
+	head, tail := wordBefore.FindString(before), wordAfter.FindString(after)
+	if x[0] != '0' { // 括弧か国番号から始まる
+		head = ""
+	}
+	switch {
+	case head == "" && tail == "", phoneBefore.MatchString(head), phoneAfter.MatchString(tail), strings.Contains(x, "+"), cellular.MatchString(number):
+		return true
+	}
+	return landline.MatchString(number) && len(x) > len(number) && !strings.ContainsAny(head+tail, "0123456789")
+}
+
+func isDigit(b byte) bool { return b >= '0' && b <= '9' }
 
 // Redact は、形から分かる個人情報と認証情報を除き、除いた数を返す。
 func Redact(s string) (string, int) {
 	n := 0
-	for i, re := range personal {
+	for _, find := range personal {
 		text, at := narrow(s)
 		var b strings.Builder
 		last := 0
-		for _, m := range re.FindAllStringIndex(text, -1) {
-			if i == 2 && digits(text[m[0]:m[1]]) < 10 { // 電話番号。日付や短い番号を消さない
-				continue
-			}
+		for _, m := range find(text) {
 			b.WriteString(s[last:at[m[0]]])
 			b.WriteString(masked)
 			last = at[m[1]]
@@ -318,16 +371,6 @@ func narrow(s string) (string, []int) {
 		i += size
 	}
 	return string(out), append(at, len(s))
-}
-
-func digits(s string) int {
-	n := 0
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			n++
-		}
-	}
-	return n
 }
 
 // Hide は、SV が個人情報だと見分けた文字を除く。空白・全角と半角・大文字と小文字の違いは、同じ文字とみなす。除くだけで、内容を加えない。

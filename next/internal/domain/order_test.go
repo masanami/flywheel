@@ -227,6 +227,75 @@ func TestRedactTreatsWideFormsAsTheSame(t *testing.T) {
 	}
 }
 
+// widen は、英数字と記号を全角にする。
+func widen(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '!' && r <= '~' {
+			return r + '！' - '!'
+		}
+		return r
+	}, s)
+}
+
+// 同じ電話番号は、全角と半角、区切り、国番号、前後にそのまま続く見出しの違いによらず除く。
+func TestPhoneNumbersAreRedactedInEveryForm(t *testing.T) {
+	for _, number := range []string{
+		"090-1234-5678", "090 1234 5678", "09012345678", "090(1234)5678", "03-1234-5678", "0312345678", "(03)1234-5678", "(03) 1234-5678", "0120-123-456", "0800-123-4567",
+		"+81-90-1234-5678", "+81 90 1234 5678", "+819012345678", "+81(0)90-1234-5678", "+81 (0)90-1234-5678", "+81-(0)-90-1234-5678", "+81(0) 90 1234 5678", "+81(0)9012345678",
+		"+81(0)3-1234-5678", "+81 (0)3 1234 5678", "(+81)90-1234-5678", "(+81)(0)90-1234-5678", "+81(90)1234-5678",
+	} {
+		for _, around := range [][2]string{{"", ""}, {"TEL", ""}, {"Tel.", ""}, {"TEL:", ""}, {"TEL ", ""}, {"TEL_", ""}, {"携帯TEL", ""}, {"3FTEL", ""}, {"FAX", ""}, {"mobile", ""}, {"", "FAX"}, {"TEL", "ext12"}, {"（", "、担当）"}} {
+			for form, text := range map[string]string{
+				"半角":     around[0] + "|" + number + "|" + around[1],
+				"全角":     widen(around[0]) + "|" + widen(number) + "|" + widen(around[1]),
+				"見出しが全角": widen(around[0]) + "|" + number + "|" + widen(around[1]),
+				"番号が全角":  around[0] + "|" + widen(number) + "|" + around[1],
+			} {
+				part := strings.Split(text, "|")
+				in, want := "連絡先は"+strings.Join(part, "")+"、上限は10件", "連絡先は"+part[0]+masked+part[2]+"、上限は10件"
+				got, n := Redact(in)
+				if got != want || n != 1 {
+					t.Errorf("%s %q → %q (%d)", form, in, got, n)
+				}
+				if again, n := Redact(got); again != got || n != 0 {
+					t.Errorf("除き直すと変わる: %q → %q", got, again)
+				}
+			}
+		}
+	}
+	for text, want := range map[string]string{
+		"TEL03-1234-5678FAX03-1234-5679": "TEL" + masked + "FAX" + masked,
+		"TEL0312345678/FAX0312345679":    "TEL" + masked + "/FAX" + masked,
+		"営業T03-1234-5678":                "営業T" + masked,
+		"docomo09012345678":              "docomo" + masked,
+	} {
+		for _, in := range []string{text, widen(text)} {
+			got, _ := Redact(in)
+			if in != text {
+				want = strings.ReplaceAll(widen(strings.ReplaceAll(want, masked, "\n")), "\n", masked)
+			}
+			if got != want {
+				t.Errorf("%q → %q", in, got)
+			}
+		}
+	}
+}
+
+// 日付、件数、英数字の識別番号と、桁の合わない数字は、見出しに続いていても消さない。
+func TestNumbersThatAreNotPhonesAreKept(t *testing.T) {
+	for _, keep := range []string{
+		"2026-12-28", "TEL2026-12-28", "20261228", "v01-02-2026", "2026-12-28 10:30", "2026/12/28 09:00-10:00", "100-200件", "1000件", "上限0件", "TEL0120", "内線TEL012-345",
+		"E-24", "SKU0123456789", "ID0202612281030", "ABC-0012", "PO0012-3456-7890", "a0123456789b", "0123456789abcdef", "d6086a84285bb83fd5dfbe45e593fe50e8e032f3", "3e695190b5", "550e8400-e29b-41d4-a716-4466554400ab", "12ab03-1234-5678",
+		"10901234567", "TEL1090-1234-5678", "090-1234-56789", "+81(0)3-12", "(0)", "+81", "10(0)件",
+	} {
+		for _, text := range []string{keep, widen(keep)} {
+			if got, n := Redact("対象は" + text + "とする"); got != "対象は"+text+"とする" || n != 0 {
+				t.Errorf("残すはずの %q → %q", text, got)
+			}
+		}
+	}
+}
+
 // 依頼と結果だけの会話も、両方が入っていれば写しとして断る。結果だけ、結果の一部、失敗した依頼の頼み直しは受ける。
 func TestCopiedFindsAnInquiryAndItsResult(t *testing.T) {
 	const ask, answer = "境界値の扱いを調べる", "10 件ちょうどは拒否されています。\n案内の表記とは合っていません。"
