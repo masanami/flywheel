@@ -277,7 +277,8 @@ type Attempt struct {
 	Probe       string          `json:"probe,omitempty"` // 動かした追加検証（Probe.ID）
 	Delegation  int             `json:"delegation"`
 	Unconfined  bool            `json:"unconfined,omitempty"`
-	Usage       *Usage          `json:"usage"` // 取れなければ nil（未計測）
+	Exposed     bool            `json:"exposed,omitempty"` // 見せない場所の読み取りを制限できないまま動かした
+	Usage       *Usage          `json:"usage"`             // 取れなければ nil（未計測）
 	CostUSD     *float64        `json:"costUsd"`
 	ErrorKind   string          `json:"errorKind,omitempty"`
 	Error       string          `json:"error,omitempty"`

@@ -495,6 +495,9 @@ func CheckMethod(m Method) error {
 		if a.Harness == "" || a.Model == "" {
 			return fmt.Errorf("開発方法 %s の%sに、ハーネスとモデルを指定してください", m.Name, a.name)
 		}
+		if a.Minutes < 0 { // 負の時間では、時間切れが働かない
+			return fmt.Errorf("開発方法 %s の%sの minutes は 0 以上で指定してください（0 なら既定の 60 分）", m.Name, a.name)
+		}
 	}
 	if SameModel(m.Develop.Model, m.Review.Model) {
 		return fmt.Errorf("開発方法 %s は、開発とレビューに別のモデルが必要です", m.Name)

@@ -83,6 +83,9 @@ type Action struct {
 	Confirmed bool          `json:"confirmed,omitempty"` // 登録の前の確認を読んだ
 	Checked   *string       `json:"checked,omitempty"`   // 確認で示された除外事項。無いか、いまと違えば、もう一度確かめる
 
+	Exposed    bool `json:"exposed,omitempty"`    // ベンチマークを、見せない場所の読み取りを制限できないまま動かしてよい
+	FreeMethod bool `json:"freeMethod,omitempty"` // 任せる範囲の変更で、開発方法の指定をやめる
+
 	replay bool // 確認を返した依頼の再送。同じ確認だけを返し、登録しない
 }
 
@@ -367,7 +370,7 @@ func AddIssue(t *store.Tx, r *domain.Request, i domain.Issue) (*domain.Issue, er
 
 func actor(origin string) string { return cmp.Or(origin, "flywheel") }
 
-// scope は任せた範囲を変える。進行中の作業は、engine が新しい範囲に合わせ直す。
+// scope は任せた範囲を変える。進行中の作業は、engine が新しい範囲に合わせ直す。開発方法の指定は、これから着手する課題に効く。
 func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 	r, err := store.Get[domain.Request](t, a.ID)
 	if err != nil {
@@ -381,9 +384,18 @@ func (w *Service) scope(t *store.Tx, a Action) (Result, error) {
 	if err := w.applyScope(&d, a); err != nil {
 		return Result{}, err
 	}
+	switch {
+	case a.FreeMethod:
+		d.Method = ""
+	case a.Method != "" && a.Method != d.Method:
+		if err := w.HasMethod(a.Method); err != nil {
+			return Result{}, invalid("%s", err)
+		}
+		d.Method = a.Method
+	}
 	out := Result{ID: r.ID, RequestID: r.ID}
-	changed := domain.ScopeChanged(*r.Delegation, d)
-	if !changed && d.TokenLimit == r.Delegation.TokenLimit {
+	changed := domain.ScopeChanged(*r.Delegation, d) // 方法と上限の変更だけなら、進行中の処理と、得た合否はそのまま使う
+	if !changed && d.TokenLimit == r.Delegation.TokenLimit && d.Method == r.Delegation.Method {
 		out.Already = true
 		return out, nil
 	}

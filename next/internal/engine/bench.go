@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/harness"
@@ -138,7 +139,8 @@ func (e *Engine) CreateBench(ctx context.Context, key string, o BenchOrder) (wor
 			return out, &work.Error{Status: 409, Msg: "題材の参照資料か受入テストの写しが残っていないため、同じ条件にできません: " + filepath.Base(dir)}
 		}
 	}
-	b.Notes = e.benchNotes(b, ms, clash)
+	b.Open = e.openReads(ctx, b.Grader, ms)
+	b.Notes = benchNotes(b, ms, clash)
 	err = e.pinBench(ctx, key, string(raw), b, ms, &out)
 	return out, err
 }
@@ -211,25 +213,81 @@ func (e *Engine) usable(ms []domain.Method, grader domain.Agent) error {
 	return nil
 }
 
+// openReads は、比べる版と評価の担当のハーネスのうち、見せない場所の読み取りを制限できないもの。
+func (e *Engine) openReads(ctx context.Context, grader domain.Agent, ms []domain.Method) (out []domain.OpenRead) {
+	agents := []domain.Agent{grader}
+	for _, m := range ms {
+		agents = append(agents, m.Develop, m.Review, m.Advise)
+	}
+	var seen []string
+	for _, a := range agents {
+		if slices.Contains(seen, a.Harness) {
+			continue
+		}
+		seen = append(seen, a.Harness)
+		if err := harness.HideReads(ctx, a.Harness, e.Harness[a.Harness], e.Dir, nil); err != nil {
+			out = append(out, domain.OpenRead{Harness: a.Harness, Why: err.Error()})
+		}
+	}
+	return out
+}
+
+// exposure は、試行の担当を動かす直前に、見せない場所を塞げるかを確かめる。
+// 塞げず、利用者が受け入れていなければ、待つ理由 why を返す。受け入れていれば、制限なしで動かす（open）。
+func (e *Engine) exposure(ctx context.Context, v *view, role, name string) (why string, open bool, err error) {
+	id := v.bench.ID + " " + name
+	e.hideMu.Lock()
+	last, known := e.hideFailed[id]
+	e.hideMu.Unlock()
+	fail := last.err
+	if !known || time.Since(last.at) > time.Minute { // 塞げない間、確認のたびに試さない
+		fail = harness.HideReads(ctx, name, e.Harness[name], e.Dir, e.hidden(v, role))
+		if ctx.Err() != nil {
+			return "", false, ctx.Err()
+		}
+		e.hideMu.Lock()
+		if delete(e.hideFailed, id); fail != nil {
+			if e.hideFailed == nil {
+				e.hideFailed = map[string]hideFailure{}
+			}
+			e.hideFailed[id] = hideFailure{time.Now(), fail}
+		}
+		e.hideMu.Unlock()
+	}
+	if fail == nil {
+		return "", false, nil
+	}
+	err = e.Store.Write(func(t *store.Tx) error {
+		b, err := store.Get[domain.Bench](t, v.bench.ID)
+		if err != nil {
+			return err
+		}
+		if open = slices.Contains(b.Accepted, name); open || slices.ContainsFunc(b.Open, func(o domain.OpenRead) bool { return o.Harness == name }) {
+			return nil
+		}
+		b.Open = append(b.Open, domain.OpenRead{Harness: name, Why: fail.Error()}) // 作った後に塞げなくなった
+		return store.Update(t, b)
+	})
+	if err != nil || open {
+		return "", open, err
+	}
+	return fmt.Sprintf("%s が見せない場所を読むのを制限できないため、保留しています（%s）。制限できるようになるか、改善の画面で受け入れると続きます", name, fail), false, nil
+}
+
+type hideFailure struct {
+	at  time.Time
+	err error
+}
+
 // benchNotes は、結果を読むときに知っておく必要のある、比べ方の限界。開始の前に示す。
-func (e *Engine) benchNotes(b domain.Bench, ms []domain.Method, clash bool) []string {
+func benchNotes(b domain.Bench, ms []domain.Method, clash bool) []string {
 	out := []string{"受入テストは元の課題で固定したものを使うため、受入テストの作り方の違いは比べられません。"}
 	if clash {
 		out = append(out, "共通の評価の担当が、比べる版のどれかの開発と同じモデルです。その版に甘くなることがあります。")
 	}
-	agents, open := []domain.Agent{b.Grader}, []string{}
+	mock := b.Grader.Harness == "demo"
 	for _, m := range ms {
-		agents = append(agents, m.Develop, m.Review, m.Advise)
-	}
-	mock := false
-	for _, a := range agents {
-		mock = mock || a.Harness == "demo"
-		if !harness.HidesReads(a.Harness, e.Harness[a.Harness]) && !slices.Contains(open, a.Harness) {
-			open = append(open, a.Harness)
-		}
-	}
-	if len(open) > 0 {
-		out = append(out, strings.Join(open, "、")+" は、読める場所を仕組みで制限できません。元の課題の完成版などの場所は知らせず、触れた形跡が出力に残った試行は「判定できず」にしますが、見ていないことの保証にはなりません。")
+		mock = mock || m.Develop.Harness == "demo" || m.Review.Harness == "demo" || m.Advise.Harness == "demo"
 	}
 	if !canConfine() && !mock {
 		out = append(out, "この環境では、検査が読み書きする場所を制限できません。")
@@ -555,9 +613,9 @@ func (e *Engine) hidden(v *view, role string) []string {
 	return e.unseen(v.run.ID, v.run.Refs, suites)
 }
 
-// leaked は、読み取りを制限できないハーネスの出力に、見せない場所の名前が残っていれば返す。
-func (e *Engine) leaked(req harness.Request, name string) (string, error) {
-	if harness.HidesReads(name, req.Config) {
+// leaked は、読み取りを制限せずに動かした出力に、見せない場所の名前が残っていれば返す。残らない読み方もあるので、保証にはならない。
+func leaked(req harness.Request) (string, error) {
+	if !req.Exposed {
 		return "", nil
 	}
 	for _, p := range req.Hidden {

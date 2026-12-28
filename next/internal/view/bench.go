@@ -36,6 +36,7 @@ type Trial struct {
 	Span     *int64   `json:"span"`     // 処理が動いていた時間（ミリ秒）。待った時間と共通の評価は含まない
 	Usage    Usage    `json:"usage"`    // 共通の評価は含まない
 	Active   []string `json:"active"`
+	Exposed  bool     `json:"exposed"` // 見せない場所の読み取りを制限できないまま動かした処理がある
 	Started  int64    `json:"startedAt"`
 	Ended    int64    `json:"endedAt"`
 }
@@ -227,6 +228,7 @@ func trial(x domain.Run, attempts []domain.Attempt, evidence []domain.Evidence) 
 		if a.Status == domain.AttemptLive {
 			t.Active = append(t.Active, a.Role)
 		}
+		t.Exposed = t.Exposed || a.Exposed
 		if a.Role == domain.RoleGrade {
 			continue
 		}

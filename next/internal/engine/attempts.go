@@ -190,9 +190,20 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		defer func() { _ = lease.Close() }()
 		held = lease.File()
 	}
+	exposed := false
+	if ai && v.trial() {
+		why, open, err := e.exposure(ctx, v, j.role, agent.Harness)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return wait(domain.WaitSetup, agent.Harness, why, 0)
+		}
+		exposed = open
+	}
 
 	a := domain.Attempt{RunID: v.run.ID, Role: j.role, Round: j.round, Try: 1, Status: domain.AttemptLive,
-		Revision: j.revision, Suite: j.suite, About: j.about, Probe: j.probe, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine()}
+		Revision: j.revision, Suite: j.suite, About: j.about, Probe: j.probe, Delegation: v.run.Delegation, Unconfined: !ai && !canConfine(), Exposed: exposed}
 	if ai {
 		a.Harness, a.Model, a.Effort = agent.Harness, agent.Model, agent.Effort
 	}
@@ -398,8 +409,11 @@ func (e *Engine) request(v *view, a domain.Attempt, cost float64) (harness.Reque
 	if a.Role == domain.RoleGrade {
 		agent = v.bench.Grader
 	}
-	minutes := cmp.Or(agent.Minutes, 60)
-	return harness.Request{AttemptID: a.ID, Dir: e.path("attempts", a.ID), PrivateDir: e.Dir, Hidden: e.hidden(v, a.Role), Model: a.Model, Effort: a.Effort,
+	minutes := agent.Minutes
+	if minutes <= 0 { // 0 以下のままでは、時間切れが働かない
+		minutes = 60
+	}
+	return harness.Request{AttemptID: a.ID, Dir: e.path("attempts", a.ID), PrivateDir: e.Dir, Hidden: e.hidden(v, a.Role), Exposed: a.Exposed, Model: a.Model, Effort: a.Effort,
 		Schema: outputSchema(v, a.Role), SessionID: a.SessionID, Resume: a.Resumed, SessionCostUSD: cost,
 		Config: e.Harness[a.Harness], TimeoutS: minutes * 60}, nil
 }
@@ -623,7 +637,7 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 			case "transient":
 				a.RetryAt = time.Now().Add(20 * time.Second << min(a.Try, 5)).UnixMilli()
 			}
-		} else if leak, err := e.leaked(req, a.Harness); err != nil {
+		} else if leak, err := leaked(req); err != nil {
 			return err
 		} else if leak != "" {
 			a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, domain.HaltLeak, "試行に見せない場所に触れた形跡が、出力にあります: "+leak

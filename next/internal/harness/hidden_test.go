@@ -43,7 +43,7 @@ func TestClaudeHidesPaths(t *testing.T) {
 	if !slices.Contains(s.Sandbox.Filesystem.DenyRead, other) || !slices.ContainsFunc(s.Permissions.Deny, func(d string) bool { return strings.HasPrefix(d, "Read(") && strings.Contains(d, other) }) {
 		t.Errorf("制限 = %s", raw)
 	}
-	if !HidesReads("claude", Config{Sandbox: true}) || HidesReads("claude", Config{}) || HidesReads("codex", Config{Sandbox: true}) {
+	if HideReads(t.Context(), "claude", Config{Sandbox: true}, "", nil) != nil || HideReads(t.Context(), "claude", Config{}, "", nil) == nil {
 		t.Error("読ませない仕組みの有無")
 	}
 }

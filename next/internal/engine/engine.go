@@ -40,7 +40,10 @@ type Engine struct {
 	ChatIdle time.Duration
 	// Harness は、名前ごとの起動の設定。無い名前は使えない。
 	Harness map[string]harness.Config
-	Log     *slog.Logger
+
+	hideMu     sync.Mutex
+	hideFailed map[string]hideFailure // 見せない場所を塞げなかった、最後の確認
+	Log        *slog.Logger
 
 	mu        sync.Mutex
 	busy      map[string]bool

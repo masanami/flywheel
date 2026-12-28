@@ -32,15 +32,40 @@ type Bench struct {
 	Status     string        `json:"status"`
 	Subject    Subject       `json:"subject"`
 	Methods    []BenchMethod `json:"methods"`
-	Each       int           `json:"each"`       // 版ごとの試行の数
-	Grader     Agent         `json:"grader"`     // 全試行の提出版を同じ基準で評価する担当
-	TokenLimit int64         `json:"tokenLimit"` // ベンチマーク全体の上限。0 なら上限なし
-	Notes      []string      `json:"notes"`      // 開始の前に知らせる、比べ方の限界
+	Each       int           `json:"each"`               // 版ごとの試行の数
+	Grader     Agent         `json:"grader"`             // 全試行の提出版を同じ基準で評価する担当
+	TokenLimit int64         `json:"tokenLimit"`         // ベンチマーク全体の上限。0 なら上限なし
+	Notes      []string      `json:"notes"`              // 開始の前に知らせる、比べ方の限界
+	Open       []OpenRead    `json:"open,omitempty"`     // 見せない場所の読み取りを制限できないハーネス
+	Accepted   []string      `json:"accepted,omitempty"` // そのうち、制限できないまま動かしてよいと利用者が受け入れたもの
 	Reason     string        `json:"reason,omitempty"`
 	Wait       string        `json:"wait,omitempty"` // 次の試行を始めずに待っている理由
 	CreatedAt  int64         `json:"createdAt"`
 	StartedAt  int64         `json:"startedAt,omitempty"`
 	EndedAt    int64         `json:"endedAt,omitempty"`
+}
+
+// OpenRead は、見せない場所の読み取りを制限できないハーネスと、その理由。
+type OpenRead struct {
+	Harness string `json:"harness"`
+	Why     string `json:"why"`
+}
+
+// Unaccepted は、読み取りを制限できず、利用者がまだ受け入れていないハーネス。残っている間は、そのハーネスを動かさない。
+func (b Bench) Unaccepted() (out []OpenRead) {
+	for _, o := range b.Open {
+		if !slices.Contains(b.Accepted, o.Harness) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// AcceptOpen は、いま示しているハーネスを、読み取りを制限できないまま動かしてよいものにする。後から見つかったものは含まない。
+func (b *Bench) AcceptOpen() {
+	for _, o := range b.Unaccepted() {
+		b.Accepted = append(b.Accepted, o.Harness)
+	}
 }
 
 // Subject は固定した題材。元の課題は控えで、ベンチマークの途中では読まない。
@@ -131,6 +156,8 @@ func CheckBench(b Bench) error {
 		return fmt.Errorf("トークンの上限は 0 以上で指定してください")
 	case b.Grader.Harness == "" || b.Grader.Model == "":
 		return fmt.Errorf("共通の評価の担当に、ハーネスとモデルを指定してください")
+	case b.Grader.Minutes < 0:
+		return fmt.Errorf("共通の評価の担当の時間（minutes）は 0 以上で指定してください")
 	}
 	return nil
 }
@@ -448,6 +475,11 @@ func (c Change) Place() (method, file string, err error) {
 func CheckChange(c Change) error {
 	if _, _, err := c.Place(); err != nil {
 		return err
+	}
+	if !c.Remove && strings.HasPrefix(c.Path, "knowledge/") { // 本文と違い、除くと別のファイルになるので断る。すでにあるものの整理は妨げない
+		if _, n := Redact(c.Path); n > 0 {
+			return fmt.Errorf("業務知識のファイル名に、個人情報らしい文字が入っています")
+		}
 	}
 	switch {
 	case strings.TrimSpace(c.Reason) == "":

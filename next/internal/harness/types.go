@@ -37,6 +37,7 @@ type Request struct {
 	Dir        string   // 試行のディレクトリ（プロンプト・スキーマ・出力の置き場）
 	PrivateDir string   // 作業のプロセスに読ませない、管理側の置き場
 	Hidden     []string // ほかに、この依頼だけで読ませない場所
+	Exposed    bool     // Hidden を塞ぐ仕組みが効かないまま動かす（利用者が受け入れたときだけ）
 	Model      string
 	Effort     string
 	Prompt     string

@@ -169,6 +169,7 @@ const events: Record<string, string> = {
   "choose.started": "開発方法を選んでいます",
   "bench.created": "ベンチマークを作りました",
   "bench.started": "ベンチマークを始めました",
+  "bench.exposed": "読み取りを制限できないまま進めることを受け入れました",
   "bench.stopped": "ベンチマークを止めました",
   "bench.done": "ベンチマークが終わりました",
   "change.adopted": "変更案を採用しました",

@@ -148,3 +148,26 @@ func TestCheckChange(t *testing.T) {
 		}
 	}
 }
+
+// 時間切れを無効にする負の時間を、方法でも評価の担当でも受けない。
+func TestMinutesKeepTimeout(t *testing.T) {
+	a, r := Agent{Harness: "x", Model: "a"}, Agent{Harness: "x", Model: "b"}
+	m := Method{Name: "m", Develop: a, Accept: a, Review: r, Advise: a}
+	if err := CheckMethod(m); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []*Agent{&m.Develop, &m.Accept, &m.Review, &m.Advise} {
+		p.Minutes = -1
+		if CheckMethod(m) == nil {
+			t.Errorf("負の時間を受けた: %+v", m)
+		}
+		p.Minutes = 0
+	}
+	b := Bench{Each: 1, Methods: []BenchMethod{{Version: "a"}, {Version: "b"}}, Grader: r}
+	if err := CheckBench(b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Grader.Minutes = -1; CheckBench(b) == nil {
+		t.Error("評価の担当の負の時間を受けた")
+	}
+}

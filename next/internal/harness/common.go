@@ -43,11 +43,6 @@ func New(name string) Harness {
 	return nil
 }
 
-// HidesReads は、この設定の AI に、指定した場所を読ませない仕組みがあるか。無ければ、場所を伝えないことしかできない。
-func HidesReads(name string, cfg Config) bool {
-	return name == "demo" || name == "claude" && cfg.Sandbox // 代役は、渡された作業場所のほかを読まない
-}
-
 func available(name string, cfg Config) error {
 	if !cfg.Enabled {
 		return fmt.Errorf("%s は設定で無効です", name)

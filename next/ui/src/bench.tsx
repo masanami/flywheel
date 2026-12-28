@@ -261,6 +261,7 @@ function TrialRow({ t, b }: { t: Trial; b: Bench }) {
           {first}
         </span>
       )}
+      {t.exposed && <span className="sub">見せない場所の読み取りを制限できないまま動かした処理があります。</span>}
       {t.outcome !== "left" && (
         <span className="sub">
           処理時間 {span(t.span)}・差し戻し {t.rework} 回・トークン {tokens.text}
@@ -285,6 +286,12 @@ export function BenchCard({ b, send, busy }: { b: Bench } & Pick<Ctx, "send" | "
   const j = b.subject;
   const spent = measured(b.usage, "tokens");
   const cost = measured(b.usage, "cost");
+  const open = (b.open || []).filter((o) => !b.accepted?.includes(o.harness));
+  const accepted = (b.open || []).filter((o) => b.accepted?.includes(o.harness));
+  const ended = b.status === "stopped" || b.status === "done";
+  const [ok, accept] = useState("");
+  const names = open.map((o) => o.harness).join("、");
+  const agreed = !open.length || ok === names; // 後から別のハーネスが加わったら、もう一度確かめてもらう
   return (
     <section className="box stack" aria-label={`ベンチマーク ${b.title}`}>
       <div className="spread">
@@ -300,10 +307,36 @@ export function BenchCard({ b, send, busy }: { b: Bench } & Pick<Ctx, "send" | "
       {b.status === "ready" && <p className="note">まだ始まっていません。下の内容で、{b.stats.length} 版 × {b.each} 回の合わせて {b.total} 回を試します。通常の仕事を先に進め、試行は一度に 1 つずつ行います。</p>}
       {b.wait && b.status === "running" && <p className="note">次の試行を待たせています: {b.wait}</p>}
       {b.reason && <p className="note">{b.reason}</p>}
-      {(b.status === "ready" || b.status === "running") && (
+      {open.length > 0 && !ended && (
+        <div className="note stack" role="group" aria-label="読み取りを制限できないハーネス">
+          <span>
+            {names} が、元の課題の完成版やほかの試行を読むのを制限できません。{b.status === "ready" ? "このままでは開始できません。制限できるようにした後は、ベンチマークを作り直すと確かめ直します。" : "このハーネスを使う処理を保留しています。"}
+          </span>
+          <ul>
+            {open.map((o) => (
+              <li key={o.harness}>
+                {o.harness}: {o.why}
+              </li>
+            ))}
+          </ul>
+          <label className="check">
+            <input type="checkbox" checked={agreed} onChange={(e) => accept(e.target.checked ? names : "")} />
+            <span>
+              制限できないまま進めてよい
+              <span className="sub"> 場所は知らせず、触れた形跡が出力に残った試行は「判定できず」にします。形跡を残さずに読まれると気づけず、比較の結果が正しくないことがあります。</span>
+            </span>
+          </label>
+          {b.status === "running" && (
+            <button type="button" disabled={busy || !agreed} onClick={() => send({ action: "bench-start", id: b.id, exposed: true })}>
+              受け入れて続ける
+            </button>
+          )}
+        </div>
+      )}
+      {!ended && (
         <div className="actions">
           {b.status === "ready" && (
-            <button type="button" className="primary" disabled={busy} onClick={() => send({ action: "bench-start", id: b.id })}>
+            <button type="button" className="primary" disabled={busy || !agreed} onClick={() => send({ action: "bench-start", id: b.id, ...(open.length ? { exposed: true } : {}) })}>
               <Icon name="play" size={15} />
               ベンチマークを開始（{b.total} 回の試行）
             </button>
@@ -373,10 +406,13 @@ export function BenchCard({ b, send, busy }: { b: Bench } & Pick<Ctx, "send" | "
           </ul>
         </div>
       </details>
-      {b.notes.length > 0 && (
+      {(b.notes.length > 0 || accepted.length > 0) && (
         <div>
           <strong>結果を読むときの限界</strong>
           <ul>
+            {accepted.map((o) => (
+              <li key={o.harness}>{o.harness} が完成版やほかの試行を読むのを制限できないまま進めることを、あなたが受け入れました。見ていないことの保証はありません。</li>
+            ))}
             {b.notes.map((n) => (
               <li key={n}>{n}</li>
             ))}

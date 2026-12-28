@@ -294,6 +294,7 @@ export type Trial = {
   span: number | null;
   usage: UsageT;
   active: string[];
+  exposed?: boolean; // 見せない場所の読み取りを制限できないまま動かした処理がある
   startedAt: number;
   endedAt: number;
 };
@@ -340,6 +341,8 @@ export type Bench = {
   grader: Agent;
   tokenLimit: number;
   notes: string[];
+  open?: { harness: string; why: string }[]; // 見せない場所の読み取りを制限できないハーネス
+  accepted?: string[]; // そのうち、利用者が受け入れたもの
   reason?: string;
   wait?: string;
   createdAt: number;

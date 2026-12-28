@@ -298,19 +298,53 @@ func TestUsualWorkGoesBeforeBench(t *testing.T) {
 	})
 }
 
-// 受入条件 6: トークンの上限に達したら止める。実際の CLI と同じ入出力の代役で、使用量と費用を測る。
+// 受入条件 3・6: 見せない場所を Codex に読ませない仕組みが効かなければ、受け入れるまで始めない。効けば、塞いで動かす。
+// トークンの上限に達したら止める。実際の CLI と同じ入出力の代役で、使用量と費用を測る。
 func TestBenchMeasuresAndLimits(t *testing.T) {
 	t.Parallel()
 	a, _ := harness(t, []h{}, []h{})
+	bin := filepath.Dir(a.args[1])
 	r := a.do(fix(nil))
 	a.done(r.IssueID)
 	m := a.methods()
+	fenced := func() (yes, no int) { // Codex の呼び出しのうち、見せない場所を塞いだ数と、塞がなかった数
+		raw, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
+		must(t, err)
+		for line := range strings.Lines(string(raw)) {
+			var c struct {
+				CLI    string
+				Fenced bool
+			}
+			must(t, json.Unmarshal([]byte(line), &c))
+			if c.CLI == "codex" && c.Fenced {
+				yes++
+			} else if c.CLI == "codex" {
+				no++
+			}
+		}
+		return yes, no
+	}
+	_, usual := fenced()
+	if usual == 0 {
+		t.Fatal("通常の仕事で Codex を使っていない")
+	}
 	vs := []string{m["standard"].Version, m["crosscheck"].Version}
 	id := a.do(h{"action": "bench", "bench": h{"issueId": r.IssueID, "versions": vs, "each": 1}}).ID
-	a.do(h{"action": "bench-start", "id": id})
+	if why := a.refused(h{"action": "bench-start", "id": id}, 409); !strings.Contains(why, "codex") || !strings.Contains(why, "Operation not permitted") || a.state().bench(id).Status != domain.BenchReady {
+		t.Fatalf("塞げないときの開始 = %s", why)
+	}
+	a.do(h{"action": "bench-start", "id": id, "exposed": true})
 	b := a.ended(id)
-	if len(b.of(domain.TrialPassed)) != 2 {
-		t.Fatalf("結果 = %+v", b)
+	yes, no := fenced()
+	if len(b.of(domain.TrialPassed)) != 2 || !b.Runs[0].Exposed || !b.Runs[1].Exposed || yes != 0 || no <= usual {
+		t.Fatalf("受け入れた結果 = %+v（塞いだ %d、塞がない %d）", b, yes, no)
+	}
+	must(t, os.WriteFile(filepath.Join(bin, "hides"), nil, 0o600))
+	id = a.do(h{"action": "bench", "bench": h{"issueId": r.IssueID, "versions": vs, "each": 1}}).ID
+	a.do(h{"action": "bench-start", "id": id})
+	b = a.ended(id)
+	if yes, now := fenced(); len(b.of(domain.TrialPassed)) != 2 || b.Runs[0].Exposed || b.Runs[1].Exposed || yes == 0 || now != no {
+		t.Fatalf("塞いだ結果 = %+v（塞いだ %d、塞がない %d）", b, yes, now)
 	}
 	for _, x := range b.Stats {
 		if x.Tokens == nil || x.Tokens.N != 1 || x.Tokens.Mid <= 0 {
@@ -386,6 +420,23 @@ func TestMethodChoice(t *testing.T) {
 	if x := made(h{"method": "demo-quick"}); x.Method != "demo-quick" || x.Pick != nil || x.MethodReason != "依頼での指定" {
 		t.Errorf("指定 = %+v", x.MethodReason)
 	}
+	// 着手の前なら、任せる範囲の変更でも、指定と解除が効く。
+	for _, c := range []struct{ first, next, want, reason string }{{"", "demo-quick", "demo-quick", "依頼での指定"}, {"demo-quick", "", "demo", "SV が選択"}} {
+		a.do(h{"action": "pause"})
+		x := a.do(fix(h{"method": c.first}))
+		if got := a.do(h{"action": "scope", "id": x.RequestID, "method": c.next}); got.Already {
+			t.Error("方法だけの変更を、変更なしとした")
+		}
+		a.do(h{"action": "scope", "id": x.RequestID, "exclusions": "文書は変えない"}) // 方法に触れない変更では、指定が残る
+		if d := a.state().request(x.RequestID).Delegation; d.Method != c.next || d.Exclusions == "" {
+			t.Errorf("変更の後 = %+v", d)
+		}
+		a.do(h{"action": "resume"})
+		if x := a.done(x.IssueID).runs(x.IssueID)[0]; x.Method != c.want || !strings.Contains(x.MethodReason, c.reason) {
+			t.Errorf("%q から %q = %s %s", c.first, c.next, x.Method, x.MethodReason)
+		}
+	}
+	a.refused(h{"action": "scope", "id": r.RequestID, "method": "nowhere"}, 400)
 	for _, mark := range []string{"[[選べない]]", "[[候補外]]"} {
 		if x := made(h{"body": "10 以上を許可する。" + mark}); x.Method != "demo-quick" || !x.Pick.Fallback || x.Pick.Reason == "" {
 			t.Errorf("%s = %+v", mark, x.Pick)

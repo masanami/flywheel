@@ -406,11 +406,16 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 
 		Answers map[string]string `json:"answers"`
 
-		Bench engine.BenchOrder `json:"bench"`
+		Bench  engine.BenchOrder `json:"bench"`
+		Method *string           `json:"method"` // 空の指定と、指定が無いことを分ける
 	}
 	if err := json.Unmarshal(raw, &a); err != nil {
 		fail(w, 400, "内容を読めません: "+err.Error())
 		return
+	}
+	if a.Method != nil {
+		a.Action.Method = *a.Method
+		a.FreeMethod = a.Action.Action == "scope" && *a.Method == ""
 	}
 	var out work.Result
 	switch a.Action.Action {

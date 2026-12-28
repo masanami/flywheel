@@ -228,7 +228,7 @@ export function ScopeForm({ s, r, send, busy, close, methods }: Omit<Ctx, "consu
         }}
       >
         <ScopeFields v={v} set={set} methods={methods} s={s} />
-        {!first && <p className="note">進行中の処理はいったん止まり、新しい範囲で続きから進みます。変更前の範囲で得た合否は使いません。</p>}
+        {!first && <p className="note">進行中の処理はいったん止まり、新しい範囲で続きから進みます。変更前の範囲で得た合否は使いません。開発方法とトークンの上限だけを変えたときは止めません。開発方法は、これから着手する課題から使います。</p>}
         <div className="actions">
           <button type="submit" className="primary" disabled={busy}>
             {first ? "任せる" : "範囲を変更"}

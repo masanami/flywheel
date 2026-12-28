@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +12,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/gitx"
 	"github.com/masanami/flywheel/next/internal/harness"
+	"github.com/masanami/flywheel/next/internal/method"
 	"github.com/masanami/flywheel/next/internal/resource"
 	"github.com/masanami/flywheel/next/internal/store"
 	"github.com/masanami/flywheel/next/internal/work"
@@ -68,18 +71,19 @@ func TestTrialCannotSeeOthers(t *testing.T) {
 	}
 }
 
-// 読み取りを制限できないハーネスでは、見せない場所の名前が出力に残った試行を見分ける。
+// 読み取りを制限せずに動かした試行では、見せない場所の名前が出力に残った試行を見分ける。
 func TestLeakIsNoticed(t *testing.T) {
 	dir := t.TempDir()
-	req := harness.Request{Dir: dir, Hidden: []string{"/ws/work", "/ws/bench/B-1-T2"}}
-	e := &Engine{}
+	req := harness.Request{Dir: dir, Exposed: true, Hidden: []string{"/ws/work", "/ws/bench/B-1-T2"}}
 	for text, want := range map[string]string{"cat /ws/bench/B-1-T1/repo/a": "", "cat /ws/work/E-1/repo/a": "/ws/work"} {
 		check(t, os.WriteFile(filepath.Join(dir, "0.out"), []byte(text), 0o600))
-		if got, err := e.leaked(req, "codex"); err != nil || got != want {
+		if got, err := leaked(req); err != nil || got != want {
 			t.Errorf("%q = %q %v", text, got, err)
 		}
-		if got, _ := e.leaked(req, "demo"); got != "" {
-			t.Errorf("制限できる代役で %q", got)
+		shut := req
+		shut.Exposed = false
+		if got, _ := leaked(shut); got != "" { // 塞いだ場所の名前は、断られた跡としても残る
+			t.Errorf("塞いだ試行で %q", got)
 		}
 	}
 }
@@ -125,6 +129,137 @@ func TestChangeStaysInside(t *testing.T) {
 	}
 }
 
+// 保存先の中を指すリンクでも、業務知識の案で別のものを変えない。リンクは、案を示す前でも、採用までの間でも見つける。
+func TestChangeRefusesLinks(t *testing.T) {
+	b := adopting(t)
+	target := filepath.Join(b.Dir, "methods", "demo", "develop.md")
+	check(t, os.MkdirAll(filepath.Dir(target), 0o700))
+	check(t, os.WriteFile(target, []byte("指示\n"), 0o600))
+	team := filepath.Join(b.Dir, "knowledge", "team")
+	check(t, os.MkdirAll(team, 0o700))
+	check(t, os.WriteFile(filepath.Join(team, "develop.md"), []byte("指示\n"), 0o600))
+	drop := b.propose(domain.Change{Path: "knowledge/team/develop.md", Remove: true, Reason: "使っていない"})
+	edit := b.propose(domain.Change{Path: "knowledge/team/develop.md", Body: "書き換え", Reason: "理由"})
+	check(t, os.RemoveAll(team))
+	check(t, os.Symlink(filepath.Join("..", "methods", "demo"), team))
+	check(t, os.Symlink(filepath.Join("..", "methods", "demo", "develop.md"), filepath.Join(b.Dir, "knowledge", "one.md")))
+	for _, id := range []string{drop, edit} {
+		if _, err := b.DecideChange("", id, true); err == nil || !strings.Contains(err.Error(), "リンク") {
+			t.Errorf("採用 = %v", err)
+		}
+	}
+	check(t, b.Store.Write(func(tx *store.Tx) error {
+		for _, c := range []domain.Change{{Path: "knowledge/team/develop.md", Remove: true, Reason: "理由"}, {Path: "knowledge/team/new.md", Body: "案", Reason: "理由"}, {Path: "knowledge/one.md", Body: "案", Reason: "理由"}} {
+			if got, why, err := b.attachChange(tx, domain.Message{Kind: "improve"}, &c); err != nil || got != nil || !strings.Contains(why, "リンク") {
+				t.Errorf("%s = %+v %q %v", c.Path, got, why, err)
+			}
+		}
+		return nil
+	}))
+	if got, _ := os.ReadFile(target); string(got) != "指示\n" {
+		t.Errorf("開発方法の指示文 = %q", got)
+	}
+}
+
+// 整理した方法の置き場がリンクなら、中を指すものも外を指すものも、何も動かさない。
+func TestRetireRefusesLinks(t *testing.T) {
+	for _, outside := range []bool{true, false} {
+		dir := t.TempDir()
+		methods, to := filepath.Join(dir, "methods"), t.TempDir()
+		if !outside {
+			to = filepath.Join(dir, "methods", "keep")
+		}
+		check(t, os.MkdirAll(filepath.Join(methods, "old"), 0o700))
+		check(t, os.MkdirAll(filepath.Join(to, "old"), 0o700))
+		check(t, os.Symlink(to, filepath.Join(methods, ".retired")))
+		if err := method.Retire(methods, "old"); err == nil || !strings.Contains(err.Error(), "リンク") {
+			t.Errorf("外 %v = %v", outside, err)
+		}
+		if left, _ := os.ReadDir(to); len(left) != 1 || left[0].Name() != "old" {
+			t.Errorf("リンクの先 = %v", left)
+		}
+		if _, err := os.Stat(filepath.Join(methods, "old")); err != nil {
+			t.Error(err)
+		}
+		check(t, os.Remove(filepath.Join(methods, ".retired")))
+		for range 2 { // 前に整理したものは残す
+			check(t, os.MkdirAll(filepath.Join(methods, "old"), 0o700))
+			check(t, method.Retire(methods, "old"))
+		}
+		if kept, _ := os.ReadDir(filepath.Join(methods, ".retired")); len(kept) != 2 {
+			t.Errorf("残したもの = %v", kept)
+		}
+	}
+}
+
+// 見せない場所を塞げない Codex は、利用者が受け入れるまで動かさない。塞げれば、そのまま塞いで動かす。
+func TestTrialHoldsWhenReadsAreOpen(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	b := newBench(t, false, domain.Settings{})
+	codex := filepath.Join(t.TempDir(), "codex")
+	script := func(body string) { check(t, os.WriteFile(codex, []byte("#!/bin/sh\n"+body+"\n"), 0o700)) }
+	b.Harness = map[string]harness.Config{"codex": {Enabled: true, Sandbox: true, Command: codex}}
+	agent := domain.Agent{Harness: "codex", Model: "a"}
+	m := domain.Method{Version: "m-1", Name: "m", Develop: agent, Review: domain.Agent{Harness: "codex", Model: "b"}, Advise: agent}
+	script("echo refused >&2; exit 71")
+	bn := domain.Bench{Status: domain.BenchReady, Each: 1, Methods: []domain.BenchMethod{{Version: "m-1"}, {Version: "m-2"}}, Open: b.openReads(t.Context(), agent, []domain.Method{m})}
+	if len(bn.Open) != 1 || bn.Open[0].Harness != "codex" || !strings.Contains(bn.Open[0].Why, "refused") {
+		t.Fatalf("塞げないもの = %+v", bn.Open)
+	}
+	check(t, b.Store.Write(func(tx *store.Tx) error { return errors.Join(store.Insert(tx, &m), store.Insert(tx, &bn)) }))
+	svc := &work.Service{Store: b.Store}
+	if _, err := svc.Do(work.Action{Action: "bench-start", ID: bn.ID}); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("受け入れずに開始 = %v", err)
+	}
+	set := func(open []domain.OpenRead, accepted []string) {
+		check(t, b.Store.Write(func(tx *store.Tx) error {
+			now, err := store.Get[domain.Bench](tx, bn.ID)
+			check(t, err)
+			now.Status, now.Open, now.Accepted = domain.BenchRunning, open, accepted
+			return store.Update(tx, now)
+		}))
+	}
+	set(nil, nil) // 作ったときは塞げたが、動かすときに塞げなくなった
+	check(t, b.Store.Write(func(tx *store.Tx) error { return startTrial(tx, bn, domain.Slot{N: 1, Version: "m-1"}) }))
+	launch := func(role string) (domain.Run, []domain.Attempt) {
+		t.Helper()
+		v, err := b.load("B-1-T1")
+		check(t, err)
+		check(t, b.launch(t.Context(), v, job{role: role, slot: "ai", agent: &agent, prepare: func(context.Context, *domain.Attempt) error { return nil }, ai: func(*domain.Attempt) (aiCall, error) {
+			return aiCall{prompt: "依頼", workDir: b.Dir, access: "read"}, nil
+		}}))
+		v, err = b.load("B-1-T1")
+		check(t, err)
+		return v.run, v.attempts
+	}
+	if r, as := launch(domain.RoleDevelop); len(as) != 0 || !strings.Contains(r.Wait, "保留") || r.Waits[0].Kind != domain.WaitSetup {
+		t.Fatalf("塞げないとき = %q %+v", r.Wait, as)
+	}
+	if got, err := svc.Do(work.Action{Action: "bench-start", ID: bn.ID}); err != nil || !got.Already {
+		t.Errorf("受け入れない開始の送り直し = %+v %v", got, err)
+	}
+	if _, as := launch(domain.RoleDevelop); len(as) != 0 {
+		t.Fatal("受け入れていないのに動かした")
+	}
+	_, err := svc.Do(work.Action{Action: "bench-start", ID: bn.ID, Exposed: true})
+	check(t, err)
+	argv := func(id string) string {
+		b, _ := os.ReadFile(filepath.Join(b.Dir, "attempts", id, "spec.json"))
+		return string(b)
+	}
+	if r, as := launch(domain.RoleDevelop); len(as) != 1 || !as[0].Exposed || r.Wait != "" || strings.Contains(argv(as[0].ID), "permissions.flywheel") {
+		t.Fatalf("受け入れた後 = %q %+v", r.Wait, as)
+	}
+	// 塞げるようになれば、受け入れた後でも塞ぐ。
+	b.hideFailed = nil
+	script(`while [ "$1" != -- ]; do shift; done; echo FLYWHEEL-OPEN; echo END`)
+	if _, as := launch(domain.RoleReview); len(as) != 2 || as[1].Exposed || !strings.Contains(argv(as[1].ID), "permissions.flywheel") {
+		t.Fatalf("塞げるとき = %+v %s", as, argv(as[len(as)-1].ID))
+	}
+}
+
 // 業務知識の案から個人情報を除き、会話の写しは受けない。
 func TestChangeKeepsPeopleOut(t *testing.T) {
 	b := adopting(t)
@@ -133,6 +268,12 @@ func TestChangeKeepsPeopleOut(t *testing.T) {
 		c, note, err := b.attachChange(tx, m, &domain.Change{Path: "knowledge/a.md", Body: "連絡は someone@example.com へ", Reason: "理由"})
 		if err != nil || c == nil || strings.Contains(c.Body, "someone@") || note == "" {
 			t.Errorf("案 = %+v %q %v", c, note, err)
+		}
+		for path, ok := range map[string]bool{"knowledge/someone@example.com.md": false, "knowledge/someone@example.com/a.md": false, "knowledge/2026-12-28-境界値.md": true} {
+			c, why, err := b.attachChange(tx, m, &domain.Change{Path: path, Body: "案", Reason: "理由"})
+			if err != nil || (c != nil) != ok || strings.Contains(why, "someone@") {
+				t.Errorf("%s = %+v %q %v", path, c, why, err)
+			}
 		}
 		return nil
 	}))
@@ -153,6 +294,10 @@ func TestChangeKeepsMethodsUsable(t *testing.T) {
 	id := b.propose(domain.Change{Path: "methods/other/method.yaml", Body: strings.Replace(string(before), "model: b", "model: a", 1), Reason: "開発とレビューを同じにする"})
 	if _, err := b.DecideChange("", id, true); err == nil {
 		t.Error("独立したレビューの無い方法を受けた")
+	}
+	id = b.propose(domain.Change{Path: "methods/other/method.yaml", Body: strings.Replace(string(before), "model: b}", "model: b, minutes: -1}", 1), Reason: "時間切れを無くす"})
+	if _, err := b.DecideChange("", id, true); err == nil || !strings.Contains(err.Error(), "minutes") {
+		t.Errorf("負の時間 = %v", err)
 	}
 	if now, _ := os.ReadFile(path); string(now) != string(before) {
 		t.Errorf("設定 = %s", now)

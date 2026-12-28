@@ -128,16 +128,28 @@ func Retire(dir, name string) error {
 	if !validName.MatchString(name) {
 		return fmt.Errorf("開発方法の名前 %q は使えません", name)
 	}
-	to := filepath.Join(dir, retired, name)
-	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+	root, err := os.OpenRoot(dir) // 移す途中でリンクに替わっても、dir の外は変えない
+	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(to); err == nil {
-		if err := os.Rename(to, fmt.Sprintf("%s-%d", to, time.Now().UnixNano())); err != nil {
+	defer func() { _ = root.Close() }()
+	if err := root.Mkdir(retired, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	for _, p := range []string{retired, name} {
+		if st, err := root.Lstat(p); err != nil {
+			return err
+		} else if !st.IsDir() {
+			return fmt.Errorf("%s がリンクかファイルになっているため、移しません", filepath.Join(filepath.Base(dir), p))
+		}
+	}
+	to := filepath.Join(retired, name)
+	if _, err := root.Lstat(to); err == nil {
+		if err := root.Rename(to, fmt.Sprintf("%s-%d", to, time.Now().UnixNano())); err != nil {
 			return err
 		}
 	}
-	return os.Rename(filepath.Join(dir, name), to)
+	return root.Rename(name, to)
 }
 
 // Replace は、方法の 1 つのファイルの内容を置き換える。置き換えた後の全体が使える形かを、写しで確かめてから書く。

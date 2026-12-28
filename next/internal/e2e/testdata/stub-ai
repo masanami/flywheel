@@ -332,6 +332,12 @@ if "--input-format" in args:
 if args[:1] == ["app-server"]:
     codex_talk()
     sys.exit()
+if args[:1] == ["sandbox"]:  # 隣に hides があれば読み取りを止められ、無ければ OS の制限を掛けられない
+    if not os.path.exists(os.path.join(home, "hides")):
+        sys.exit("sandbox-exec: sandbox_apply: Operation not permitted")
+    assert any(a.startswith("permissions.flywheel=") and '="deny"' in a for a in args), args
+    print(open(args[args.index("--") + 5]).read() + "END")
+    sys.exit()
 
 if me == "claude":
     opt, rest = values({"--output-format", "--settings", "--setting-sources", "--permission-prompts", "--permission-mode", "--tools", "--model",
@@ -348,6 +354,8 @@ else:
     opt, rest = values({"-o", "-C", "-s", "-c", "--output-schema", "-m", "--add-dir"}, {"--json", "--skip-git-repo-check", "--ignore-user-config"})
     schema, model, cwd = json.load(open(opt["--output-schema"][0])), opt["-m"][0], opt["-C"][0]
     resumed = rest[0] == "resume"
+    fenced = any(a.startswith("permissions.flywheel=") for a in opt["-c"])
+    assert fenced == ('default_permissions="flywheel"' in opt["-c"]) == ("-s" not in opt), opt
     session = rest[1] if resumed else f"codex-{os.getpid()}"
 
 prompt = sys.stdin.read()
@@ -355,7 +363,7 @@ props = schema["properties"]
 role = "pick" if "probes" in props else "kit" if "items" in props else "develop" if "choices" in props else "judge" if "calls" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
 os.chdir(cwd)
 with open(os.path.join(home, "calls.jsonl"), "a") as f:
-    f.write(json.dumps({"cli": me, "role": role, "model": model, "resumed": resumed, "session": session, "prompt": prompt, "env": sorted(os.environ)}) + "\n")
+    f.write(json.dumps({"cli": me, "role": role, "model": model, "resumed": resumed, "session": session, "prompt": prompt, "env": sorted(os.environ), "fenced": me == "codex" and fenced}) + "\n")
 
 if role == "develop" and hook("revert") and sum(json.loads(l)["role"] == "develop" for l in open(os.path.join(home, "calls.jsonl"))) == 3:
     subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], check=True)  # 3 回目の提出で、最初の提出版に戻す

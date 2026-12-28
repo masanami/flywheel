@@ -24,6 +24,26 @@ import (
 // inside は、保存先の中だけを読み書きする入口。リンクで外を指すものは os.Root が拒む。
 func (e *Engine) inside() (*os.Root, error) { return os.OpenRoot(e.Dir) }
 
+// unlinked は、保存先から path までの途中にリンクが無いことを確かめる。
+// 保存先の中を指すリンクでも、業務知識の案で開発方法を変えるなど、場所ごとの検査を通らない変更になるため。
+func unlinked(root *os.Root, path string) error {
+	at := ""
+	for _, p := range strings.Split(path, string(filepath.Separator)) {
+		at = filepath.Join(at, p)
+		st, err := root.Lstat(at)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if st.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s がリンクです。リンクの先は変えません", filepath.ToSlash(at))
+		}
+	}
+	return nil
+}
+
 // readChange は、変更案の対象のいまの内容。無ければ fresh。
 func (e *Engine) readChange(c domain.Change) (body string, fresh bool, err error) {
 	root, err := e.inside()
@@ -32,6 +52,9 @@ func (e *Engine) readChange(c domain.Change) (body string, fresh bool, err error
 	}
 	defer func() { _ = root.Close() }()
 	path := filepath.FromSlash(c.Path)
+	if err := unlinked(root, path); err != nil {
+		return "", false, err
+	}
 	if name, file, _ := c.Place(); name != "" && file == "" {
 		path = filepath.Join(path, "method.yaml")
 	}
@@ -141,13 +164,16 @@ func (e *Engine) DecideChange(key, id string, adopt bool) (out work.Result, err 
 }
 
 func (e *Engine) applyChange(t *store.Tx, c domain.Change) error {
+	if err := domain.CheckChange(c); err != nil { // 前の版で示した案も、いまの規則で確かめる
+		return refused("%s", err)
+	}
 	name, file, err := c.Place()
 	if err != nil {
 		return refused("%s", err)
 	}
 	now, fresh, err := e.readChange(c)
 	if err != nil {
-		return refused("%s を読めません。リンクが保存先の外を指していないかを確かめてください: %s", c.Path, err)
+		return refused("%s を変えられません: %s", c.Path, err)
 	}
 	if c.Remove && fresh || !c.Remove && !fresh && now == c.Body {
 		return nil // もう反映されている
@@ -159,7 +185,10 @@ func (e *Engine) applyChange(t *store.Tx, c domain.Change) error {
 		if err := unused(t, name); err != nil {
 			return err
 		}
-		return method.Retire(e.path("methods"), name)
+		if err := method.Retire(e.path("methods"), name); err != nil {
+			return refused("開発方法を整理できません: %s", err)
+		}
+		return nil
 	}
 	if name != "" {
 		if err := method.Replace(e.path("methods"), name, file, []byte(c.Body)); err != nil {

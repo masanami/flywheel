@@ -5,9 +5,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BenchCard, BenchForm, rows, versionsOf } from "./bench.tsx";
 import { board } from "./board.ts";
 import { ImprovePage } from "./improve.tsx";
+import { ScopeForm } from "./forms.tsx";
 import { ChangeCard } from "./change.tsx";
 import { lines } from "./diff.ts";
-import type { Bench, Message, Setup, State, Trial, TrialStats } from "./model.ts";
+import type { Bench, Message, Request, Setup, State, Trial, TrialStats } from "./model.ts";
 import { SettingsForm } from "./settings.tsx";
 
 beforeEach(() => {
@@ -72,6 +73,43 @@ test("開始の前に、固定した内容と合計を示し、開始と停止�
   expect(send).toHaveBeenLastCalledWith({ action: "bench-stop", id: "B-1" });
   rerender(createElement(BenchCard, { b: bench({ status: "stopped", reason: "利用者が止めました" }), send, busy: false }));
   expect(screen.queryByRole("button", { name: /開始|停止/ })).toBeNull(); // 止めたベンチマークは再開できない
+});
+
+test("見せない場所を塞げないハーネスがあれば、理由を示し、利用者が受け入れるまで開始も続行もできない", () => {
+  const send = vi.fn(async () => undefined);
+  const open = [{ harness: "codex", why: "効きませんでした" }];
+  const { rerender } = render(createElement(BenchCard, { b: bench({ open }), send, busy: false }));
+  const go = () => screen.getByRole("button", { name: /ベンチマークを開始/ }) as HTMLButtonElement;
+  expect(document.body.textContent).toContain("codex: 効きませんでした");
+  expect(go().disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/制限できないまま進めてよい/));
+  fireEvent.click(go());
+  expect(send).toHaveBeenLastCalledWith({ action: "bench-start", id: "B-1", exposed: true });
+  // 動いている途中で別のハーネスを塞げなくなったら、前の受け入れでは進めない
+  rerender(createElement(BenchCard, { b: bench({ status: "running", open: [...open, { harness: "claude", why: "無効" }], accepted: ["codex"] }), send, busy: false }));
+  const next = screen.getByRole("button", { name: "受け入れて続ける" }) as HTMLButtonElement;
+  expect(next.disabled).toBe(true);
+  expect(document.body.textContent).toContain("claude が、元の課題の完成版");
+  fireEvent.click(screen.getByLabelText(/制限できないまま進めてよい/));
+  fireEvent.click(next);
+  expect(send).toHaveBeenLastCalledWith({ action: "bench-start", id: "B-1", exposed: true });
+  rerender(createElement(BenchCard, { b: bench({ status: "done", open, accepted: ["codex"], runs: [trial(1, "a", "passed", { exposed: true })] }), send, busy: false }));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(document.body.textContent).toContain("あなたが受け入れました");
+  expect(document.body.textContent).toContain("制限できないまま動かした処理があります");
+});
+
+test("任せる範囲の変更で、開発方法の指定と解除を送る", async () => {
+  const send = vi.fn(async (_: Record<string, unknown>) => ({ ok: true }));
+  const r = { id: "R-1", delegation: { version: 1, scope: "issue", exclusions: "", protected: [], tokenLimit: 0, ask: false, method: "a" } } as unknown as Request;
+  render(createElement(ScopeForm, { s: state(), r, send, busy: false, close: vi.fn(), methods: setup.methods }));
+  const box = screen.getByLabelText("開発方法") as HTMLSelectElement;
+  expect(box.value).toBe("a");
+  for (const method of ["b", ""]) {
+    fireEvent.change(box, { target: { value: method } });
+    fireEvent.click(screen.getByRole("button", { name: "範囲を変更" }));
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ action: "scope", id: "R-1", method })));
+  }
 });
 
 test("改善の画面にベンチマークがあり、終わった課題が無くても作り方が分かる。作る画面はそこから開く", () => {
