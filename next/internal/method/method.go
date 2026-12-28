@@ -33,7 +33,7 @@ var (
 func Install(dir string, demo bool) error {
 	names := []string{"standard", "crosscheck"}
 	if demo {
-		names = []string{"demo", "demo-quick"} // 比較実験を試せるように 2 つ置く
+		names = []string{"demo", "demo-quick"} // ベンチマークを試せるように 2 つ置く
 	}
 	for _, n := range names {
 		to := filepath.Join(dir, n)

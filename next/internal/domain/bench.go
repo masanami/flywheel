@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// ベンチマーク（比較実験）の規則。利用者が選んだ実課題を固定し、開発方法の版ごとに隔離して解き直す。
+// ベンチマークの規則。利用者が選んだ実課題を固定し、開発方法の版ごとに隔離して解き直す。
 // 試行は課題も要求も持たないので、実績、要求の達成、出荷候補には入らない。
 
-// 実験の状態。停止は終わりで、再開しない。
+// ベンチマークの状態。停止は終わりで、再開しない。
 const (
 	BenchReady   = "ready"   // 作っただけ。利用者が開始するまで何も動かさない
 	BenchRunning = "running" // 利用者が開始した
@@ -18,14 +18,14 @@ const (
 	BenchDone    = "done"
 )
 
-// 1 つの実験の大きさの上限。
+// 1 つのベンチマークの大きさの上限。
 const (
 	MaxBenchMethods = 6
 	MaxBenchEach    = 10
 	MaxBenchTrials  = 30
 )
 
-// Bench は 1 つの比較実験。
+// Bench は 1 つのベンチマーク。
 type Bench struct {
 	ID         string        `json:"id"`
 	Title      string        `json:"title"`
@@ -34,7 +34,7 @@ type Bench struct {
 	Methods    []BenchMethod `json:"methods"`
 	Each       int           `json:"each"`       // 版ごとの試行の数
 	Grader     Agent         `json:"grader"`     // 全試行の提出版を同じ基準で評価する担当
-	TokenLimit int64         `json:"tokenLimit"` // 実験全体の上限。0 なら上限なし
+	TokenLimit int64         `json:"tokenLimit"` // ベンチマーク全体の上限。0 なら上限なし
 	Notes      []string      `json:"notes"`      // 開始の前に知らせる、比べ方の限界
 	Reason     string        `json:"reason,omitempty"`
 	Wait       string        `json:"wait,omitempty"` // 次の試行を始めずに待っている理由
@@ -43,7 +43,7 @@ type Bench struct {
 	EndedAt    int64         `json:"endedAt,omitempty"`
 }
 
-// Subject は固定した題材。元の課題は控えで、実験の途中では読まない。
+// Subject は固定した題材。元の課題は控えで、ベンチマークの途中では読まない。
 type Subject struct {
 	RequestID string `json:"requestId"`
 	IssueID   string `json:"issueId"`
@@ -80,7 +80,7 @@ type BenchMethod struct {
 
 // Slot は試行の予定の 1 つ。
 type Slot struct {
-	N       int    // 実験の中の通し番号。1 から
+	N       int    // ベンチマークの中の通し番号。1 から
 	Version string // 方法の版
 	Nth     int    // その版の何回目か。1 から
 }
@@ -99,7 +99,7 @@ func (b Bench) Schedule() []Slot {
 // TrialID は試行の ID。予定から 1 つに決まるので、再起動しても同じ試行を二重に作らない。
 func TrialID(bench string, n int) string { return fmt.Sprintf("%s-T%d", bench, n) }
 
-// IsTrial は、実行の ID が比較実験の試行のものか。
+// IsTrial は、実行の ID がベンチマークの試行のものか。
 func IsTrial(runID string) bool { return strings.HasPrefix(runID, "B-") }
 
 // NextTrial は、まだ作っていない最初の試行。全部作っていれば ok は false。
@@ -112,7 +112,7 @@ func NextTrial(b Bench, runs []Run) (s Slot, ok bool) {
 	return Slot{}, false
 }
 
-// CheckBench は、実験の大きさと担当の指定を確かめる。
+// CheckBench は、ベンチマークの大きさと担当の指定を確かめる。
 func CheckBench(b Bench) error {
 	versions := map[string]bool{}
 	for _, m := range b.Methods {
@@ -124,7 +124,7 @@ func CheckBench(b Bench) error {
 	case len(b.Methods) > MaxBenchMethods:
 		return fmt.Errorf("比べる版は %d つまでです", MaxBenchMethods)
 	case b.Each < 1 || b.Each > MaxBenchEach:
-		return fmt.Errorf("版ごとの試行の数は 1〜%d で指定してください", MaxBenchEach)
+		return fmt.Errorf("版ごとの試行数は 1〜%d で指定してください", MaxBenchEach)
 	case b.Each*len(b.Methods) > MaxBenchTrials:
 		return fmt.Errorf("試行は合わせて %d 回までです（いまの指定は %d 回）", MaxBenchTrials, b.Each*len(b.Methods))
 	case b.TokenLimit < 0:
@@ -197,7 +197,7 @@ const (
 	TrialPassed  = "passed"
 	TrialFailed  = "failed"
 	TrialVoid    = "void"    // 方法のせいと言えない理由で、判定できない
-	TrialStopped = "stopped" // 実験を止めた
+	TrialStopped = "stopped" // ベンチマークを止めた
 )
 
 // Outcome は試行の成否。
@@ -247,7 +247,7 @@ func HaltFor(role, kind string) string {
 
 // ---- 通常業務の優先 ----
 
-// TrialFacts は、比較実験の処理をいま始めてよいかを決める事実。Limit は枠の本数。
+// TrialFacts は、ベンチマークの処理をいま始めてよいかを決める事実。Limit は枠の本数。
 type TrialFacts struct {
 	Slot   string
 	Limit  int
@@ -291,9 +291,9 @@ type PickBasis struct {
 	Ended     int    `json:"ended"`          // 終わった実績の件数
 	Done      int    `json:"done"`
 	FirstPass int    `json:"firstPass"`
-	Trials    int    `json:"trials"` // 比較実験で判定できた試行の数
+	Trials    int    `json:"trials"` // ベンチマークで判定できた試行の数
 	Passed    int    `json:"passed"`
-	Benches   int    `json:"benches"` // 試行のもとになった実験の数
+	Benches   int    `json:"benches"` // 試行のもとになったベンチマークの数
 	Rework    int    `json:"rework"`  // 差し戻しの合計
 	Person    int    `json:"person"`  // 試行のうち、通常なら利用者の判断を待つところで終わった数
 	Tokens    *int64 `json:"tokens"`  // 使用量を全部測れた記録の平均。無ければ nil

@@ -186,7 +186,7 @@ export function Chat({ s, send, busy, target, close, compose, memo }: Panel & { 
             </button>
           )}
           <div className="messages stack" aria-live="polite">
-            {unborn(at) && on.kind === "improve" && <p className="sub plain">開発方法、指示文、スキル、業務知識の改善や整理を相談できます。実績と比較実験の結果も渡します。示された変更案は、あなたが採用するまで反映されません。</p>}
+            {unborn(at) && on.kind === "improve" && <p className="sub plain">開発方法、指示文、スキル、業務知識の改善や整理を相談できます。実績とベンチマークの結果も渡します。示された変更案は、あなたが採用するまで反映されません。</p>}
             {unborn(at) && on.kind !== "improve" && <p className="sub plain">状況、選択肢の違い、次に頼むことなどを聞けます。前の会話の続きは「会話の一覧」から選べます。</p>}
             {messages.map((m) => (
               <div key={m.id} className={m.role}>

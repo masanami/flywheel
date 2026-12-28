@@ -289,7 +289,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
           {!!run.pick?.basis?.length && (
             <details>
               <summary>開発方法を選んだ根拠</summary>
-              <p className="sub">選んだときの、版ごとの件数です。比較実験は、判定できた試行だけを数えています。</p>
+              <p className="sub">選んだときの、版ごとの件数です。ベンチマークは、判定できた試行だけを数えています。</p>
               <Basis list={run.pick.basis} />
             </details>
           )}

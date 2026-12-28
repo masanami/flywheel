@@ -124,7 +124,7 @@ const (
 	KindRelease    = "release"
 	KindResearch   = "research" // 会話から頼まれた調査
 	KindDocument   = "document" // 会話から頼まれた、業務知識への記録
-	KindTrial      = "trial"    // 比較実験の試行。課題も要求も持たない
+	KindTrial      = "trial"    // ベンチマークの試行。課題も要求も持たない
 	KindChoose     = "choose"   // 課題の開発方法を、実績と比較結果から SV が選ぶ
 )
 
@@ -167,7 +167,7 @@ type Run struct {
 
 	Considers []string `json:"considers,omitempty"` // 確かめ直す候補の題名
 
-	BenchID string      `json:"benchId,omitempty"` // 試行の実験
+	BenchID string      `json:"benchId,omitempty"` // 試行のベンチマーク
 	Halt    string      `json:"halt,omitempty"`    // 試行が完了せずに終わった理由の種類
 	Pick    *MethodPick `json:"pick,omitempty"`    // SV が選んだ開発方法と、その根拠
 

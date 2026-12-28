@@ -104,6 +104,7 @@ function App({ link, relink }: { link: string; relink: (key: string) => void }) 
       if (key !== link) return relink(key);
       route(location.hash);
       setFail("");
+      if (location.hash.startsWith("#stats")) loadSetup(); // ベンチマークで選ぶ版を、いまの設定に合わせる
       window.scrollTo(0, 0);
     };
     const onShow = () => !document.hidden && refresh();

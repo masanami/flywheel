@@ -78,7 +78,7 @@ type State struct {
 	Improve    []MethodStats      `json:"improve"`
 	Seq        int64              `json:"seq"`
 	Proposals  Proposals          `json:"proposals"`
-	Benches    []Bench            `json:"benches"`  // 比較実験。新しい順
+	Benches    []Bench            `json:"benches"`  // ベンチマーク。新しい順
 	Subjects   []Subject          `json:"subjects"` // 終わった課題。題材にできるかと、できない理由
 	Versions   []Version          `json:"versions"` // 記録のある方法の版。新しい順
 }

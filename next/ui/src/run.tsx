@@ -65,7 +65,7 @@ export function ProbeView({ p }: { p: Probe }) {
   );
 }
 
-// trialRun は、比較実験の試行を RunView で開くための形。一覧に無いことは、開いたときに読む。
+// trialRun は、ベンチマークの試行を RunView で開くための形。一覧に無いことは、開いたときに読む。
 export const trialRun = (t: Trial): Run => ({
   id: t.id, kind: "trial", requestId: "", issueId: "", status: t.outcome, stage: t.stage, method: "", methodVersion: t.version, methodReason: "", base: "", revision: "", refs: null, suite: null, submissions: null,
   rework: t.rework, summary: "", choices: null, unconfirmed: null, wait: t.wait, reason: t.reason, startedAt: t.startedAt, endedAt: t.endedAt, usage: t.usage, active: t.active, evidence: [], mock: false,

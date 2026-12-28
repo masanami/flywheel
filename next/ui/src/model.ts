@@ -271,7 +271,7 @@ export type MethodStats = {
   waited: number | null;
   usage: UsageT;
 };
-// SV が開発方法を選んだ根拠。版ごとの実績と比較実験の件数。tokens が null なら未計測。
+// SV が開発方法を選んだ根拠。版ごとの実績とベンチマークの件数。tokens が null なら未計測。
 export type PickBasis = { version: string; method: string; title: string; ended: number; done: number; firstPass: number; trials: number; passed: number; benches: number; rework: number; person: number; tokens: number | null; measured: number };
 export type Version = { version: string; name: string; title: string; develop: string; review: string; mock: boolean };
 // 題材の候補。why があれば、題材にできない理由。
@@ -388,7 +388,7 @@ export type State = {
   unknown?: string[]; // 読めなかったもの: slots|limits|quotas
   proposals?: Proposals;
   quotas?: Quota[];
-  benches?: Bench[]; // 比較実験。新しい順
+  benches?: Bench[]; // ベンチマーク。新しい順
   subjects?: Subject[];
   versions?: Version[];
 };

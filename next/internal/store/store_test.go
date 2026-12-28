@@ -7,7 +7,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/domain"
 )
 
-// 比較実験の表が無い前の版の DB も、そのまま開いて使え、記録は残る。
+// ベンチマークの表が無い前の版の DB も、そのまま開いて使え、記録は残る。
 func TestOpensStoreWithoutBenches(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "flywheel.db")
 	db, err := Open(path, true)
@@ -32,7 +32,7 @@ func TestOpensStoreWithoutBenches(t *testing.T) {
 			if err != nil || len(q) != 1 {
 				t.Errorf("前の記録 = %+v %v", q, err)
 			}
-			return Insert(tx, &domain.Bench{Title: "実験"})
+			return Insert(tx, &domain.Bench{Title: "ベンチマーク"})
 		}); err != nil {
 			t.Fatal(err)
 		}

@@ -5,7 +5,7 @@ import type { Bench, Ctx, PickBasis, Setup, Spread, State, Trial, TrialStats, Ve
 import { Dialog, Rev, Status } from "./parts.tsx";
 import { RunView, trialRun } from "./run.tsx";
 
-// 比較実験。題材と方法の版を選んで固定し、内容を確かめてから利用者が始める。実績とは別に数える。
+// ベンチマーク。題材と方法の版を選んで固定し、内容を確かめてから利用者が始める。実績とは別に数える。
 
 const halts: Record<string, string> = {
   question: "利用者への問いが出た",
@@ -58,11 +58,11 @@ export function BenchForm({ s, setup, send, busy, close }: { setup: Setup | null
     if (await send({ action: "bench", bench })) close();
   };
   return (
-    <Dialog title="比較実験を作る" close={close}>
+    <Dialog title="ベンチマークを作る" close={close}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <p className="sub">終わった課題を、選んだ開発方法の版で最初から解き直して比べます。ここでは内容を固定するだけで、次の画面で「開始」を押すまで何も動きません。</p>
         <label>
-          題材にする課題
+          題材にする実課題
           <select required value={issue} onChange={(e) => { setIssue(e.target.value); guide(false); }}>
             {!usable.length && <option value="">題材にできる課題がありません</option>}
             {usable.map((x) => (
@@ -125,11 +125,11 @@ export function BenchForm({ s, setup, send, busy, close }: { setup: Setup | null
         </fieldset>
         <div className="pair">
           <label>
-            版ごとの試行の数
+            版ごとの試行数
             <input type="number" required min="1" max="10" value={each || ""} onChange={(e) => setEach(Number(e.target.value))} />
           </label>
           <label>
-            実験全体のトークンの上限（0 なら上限なし）
+            ベンチマーク全体のトークンの上限（0 なら上限なし）
             <input type="number" required min="0" value={limit} onChange={(e) => setLimit(Number(e.target.value))} />
           </label>
         </div>
@@ -286,7 +286,7 @@ export function BenchCard({ b, send, busy }: { b: Bench } & Pick<Ctx, "send" | "
   const spent = measured(b.usage, "tokens");
   const cost = measured(b.usage, "cost");
   return (
-    <section className="box stack" aria-label={`比較実験 ${b.title}`}>
+    <section className="box stack" aria-label={`ベンチマーク ${b.title}`}>
       <div className="spread">
         <h3>
           {b.title}
@@ -305,20 +305,20 @@ export function BenchCard({ b, send, busy }: { b: Bench } & Pick<Ctx, "send" | "
           {b.status === "ready" && (
             <button type="button" className="primary" disabled={busy} onClick={() => send({ action: "bench-start", id: b.id })}>
               <Icon name="play" size={15} />
-              {b.total} 回の試行を開始
+              ベンチマークを開始（{b.total} 回の試行）
             </button>
           )}
           <button type="button" disabled={busy} onClick={() => send({ action: "bench-stop", id: b.id })}>
-            {b.status === "ready" ? "始めずにやめる" : "実験を止める"}
+            {b.status === "ready" ? "始めずにやめる" : "ベンチマークを停止"}
           </button>
-          {b.status === "running" && <span className="sub">止めると、この実験は再開できません。終わった試行の結果は残ります。</span>}
+          {b.status === "running" && <span className="sub">止めると、このベンチマークは再開できません。終わった試行の結果は残ります。</span>}
         </div>
       )}
       {made > 0 && (
         <>
           <Compare b={b} />
           <p className="sub">
-            時間とトークンは、成否を判定できた試行だけの値です。時間は処理が動いていた分で、枠や制限を待った分と共通の評価は含みません。実験全体の使用量は {spent.text} トークン（{spent.note}）、費用 {cost.text}。
+            時間とトークンは、成否を判定できた試行だけの値です。時間は処理が動いていた分で、枠や制限を待った分と共通の評価は含みません。ベンチマーク全体の使用量は {spent.text} トークン（{spent.note}）、費用 {cost.text}。
           </p>
           {few && <p className="sub">判定できた試行が 5 回に満たない版があります。差があるとは、まだ言い切れません。</p>}
         </>
@@ -404,15 +404,15 @@ export function BenchSection({ s, send, busy, setup }: Pick<Ctx, "s" | "send" | 
     <>
       <div className="spread">
         <div>
-          <h2>比較実験</h2>
+          <h2>ベンチマーク</h2>
           <p className="sub">終わった課題を題材に、開発方法の版を同じ条件で比べます。結果は、上の実績、課題、出荷候補には入りません。</p>
         </div>
         <button type="button" onClick={() => show(true)}>
           <Icon name="plus" size={16} />
-          比較実験を作る
+          ベンチマークを作る
         </button>
       </div>
-      {!all.length && <p className="box sub">まだ比較実験はありません。課題が終わると、その課題を題材に選べます。</p>}
+      {!all.length && <p className="box sub">まだベンチマークはありません。課題が終わると、その課題を題材に選べます。</p>}
       {all.map((b) => (
         <BenchCard key={b.id} b={b} send={send} busy={busy} />
       ))}
@@ -430,7 +430,7 @@ export function Basis({ list }: { list: PickBasis[] }) {
           <tr>
             <th scope="col">候補</th>
             <th scope="col">実績</th>
-            <th scope="col">比較実験</th>
+            <th scope="col">ベンチマーク</th>
             <th scope="col">トークンの平均</th>
           </tr>
         </thead>
@@ -447,7 +447,7 @@ export function Basis({ list }: { list: PickBasis[] }) {
                 完了 {x.done} / {x.ended} 件<small>差し戻しなし {x.firstPass} 件</small>
               </td>
               <td>
-                成功 {x.passed} / {x.trials} 件<small>実験 {x.benches} 件</small>
+                成功 {x.passed} / {x.trials} 件<small>ベンチマーク {x.benches} 件</small>
               </td>
               <td>
                 {x.tokens === null ? "未計測" : count(x.tokens)}

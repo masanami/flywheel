@@ -261,7 +261,7 @@ func (e *Engine) improveFacts(t *store.Tx, m domain.Message) ([]fact, error) {
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, fact{"開発方法の実績と比較実験", stats})
+	out = append(out, fact{"開発方法の実績とベンチマーク", stats})
 	said, err := conversation(t, m)
 	if err != nil {
 		return nil, err
@@ -278,7 +278,7 @@ func (e *Engine) improveFacts(t *store.Tx, m domain.Message) ([]fact, error) {
 	return out, nil
 }
 
-// records は、版ごとの実績と比較実験の結果を文章にする。画面と同じ集計を使う。
+// records は、版ごとの実績とベンチマークの結果を文章にする。画面と同じ集計を使う。
 func records(t *store.Tx) (string, error) {
 	r, err := allRecords(t)
 	if err != nil {
@@ -297,7 +297,7 @@ func records(t *store.Tx) (string, error) {
 			x.Version, x.Develop, x.Review, x.Ended, x.Done, x.FirstPass, x.Rework, x.Answers, usage(x.Usage), time.UnixMilli(x.Last).Format("2006-01-02"))
 	}
 	for _, x := range s.Benches {
-		fmt.Fprintf(&b, "- 比較実験 %s「%s」（%s）\n", x.ID, x.Title, map[string]string{domain.BenchReady: "開始前", domain.BenchRunning: "実行中", domain.BenchStopped: "停止", domain.BenchDone: "終了"}[x.Status])
+		fmt.Fprintf(&b, "- ベンチマーク %s「%s」（%s）\n", x.ID, x.Title, map[string]string{domain.BenchReady: "開始前", domain.BenchRunning: "実行中", domain.BenchStopped: "停止", domain.BenchDone: "終了"}[x.Status])
 		for _, m := range x.Stats {
 			fmt.Fprintf(&b, "  - %s: 予定 %d 回、成功 %d、失敗 %d、判定できず %d、停止 %d、差し戻し %d 回、利用者の判断が必要 %d、%s\n", m.Version, m.Planned, m.Passed, m.Failed, m.Void, m.Stopped, m.Rework, m.Person, usage(m.Usage))
 		}

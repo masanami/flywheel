@@ -16,7 +16,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/view"
 )
 
-// 比較実験、方法の選択、改善の変更案の試験。どれも画面と同じ操作を、別のプロセスの実物へ送る。
+// ベンチマーク、方法の選択、改善の変更案の試験。どれも画面と同じ操作を、別のプロセスの実物へ送る。
 
 func (s state) bench(id string) view.Bench {
 	for _, b := range s.Benches {
@@ -70,7 +70,7 @@ func (a *app) solved(marks string) result {
 	return r
 }
 
-// usual は、実験の前後で変わってはいけない、実際の仕事の記録。
+// usual は、ベンチマークの前後で変わってはいけない、実際の仕事の記録。
 func usual(s state) string {
 	b, _ := json.MarshalIndent(h{"requests": s.Requests, "issues": s.Issues, "runs": s.Runs, "activities": s.Activities, "decisions": s.Decisions, "candidates": s.Candidates, "home": s.Home, "improve": s.Improve, "messages": s.Messages, "proposals": s.Proposals}, "", " ")
 	return string(b)
@@ -179,7 +179,7 @@ func TestBench(t *testing.T) {
 	}
 }
 
-// 受入条件 1・6: 途中で止められる。再起動しても試行を二重に起動せず、止めた実験を再開しない。
+// 受入条件 1・6: 途中で止められる。再起動しても試行を二重に起動せず、止めたベンチマークを再開しない。
 func TestBenchStopAndRestart(t *testing.T) {
 	t.Parallel()
 	a := start(t)
@@ -235,7 +235,7 @@ func TestUsualWorkGoesBeforeBench(t *testing.T) {
 			id := a.do(h{"action": "bench", "bench": h{"issueId": r.IssueID, "versions": a.pair(), "each": 3}}).ID
 			a.do(h{"action": "bench-start", "id": id})
 			a.until("最初の試行", func(s state) bool { return len(s.bench(id).Runs[0].Active) > 0 })
-			w := a.do(fix(h{"title": "実験の途中で頼んだ仕事"}))
+			w := a.do(fix(h{"title": "ベンチマークの途中で頼んだ仕事"}))
 			for end := time.Now().Add(50 * time.Second); a.state().issue(w.IssueID).Status != domain.Done; time.Sleep(20 * time.Millisecond) {
 				b, mine := a.board(), 0
 				for _, u := range b.use("ai") {
@@ -253,7 +253,7 @@ func TestUsualWorkGoesBeforeBench(t *testing.T) {
 			run := a.state().runs(w.IssueID)[0]
 			b := a.ended(id)
 			if b.Status != domain.BenchDone || len(b.of(domain.TrialPassed)) != 6 {
-				t.Fatalf("実験 = %+v", b)
+				t.Fatalf("ベンチマーク = %+v", b)
 			}
 			for _, x := range b.Runs {
 				for _, at := range a.detail(x.ID).Attempts {
@@ -471,7 +471,7 @@ func TestImprovementChanges(t *testing.T) {
 	}
 }
 
-// 受入条件 9: 提案の制御、会話からの依頼、比較実験、方法の選択、改善の依頼を続けて使う。
+// 受入条件 9: 提案の制御、会話からの依頼、ベンチマーク、方法の選択、改善の依頼を続けて使う。
 func TestThemesTogether(t *testing.T) {
 	t.Parallel()
 	a := start(t)
@@ -482,7 +482,7 @@ func TestThemesTogether(t *testing.T) {
 	id := a.do(h{"action": "bench", "bench": h{"issueId": o.IssueID, "versions": a.pair(), "each": 3}}).ID
 	a.do(h{"action": "bench-start", "id": id})
 	if b := a.ended(id); len(b.of(domain.TrialPassed)) != 3 {
-		t.Fatalf("実験 = %+v", b)
+		t.Fatalf("ベンチマーク = %+v", b)
 	}
 	a.choose(true)
 	next := a.order(h{"kind": "improve", "order": h{"title": "境界値をもう一度確かめる", "body": "10 以上を許可し、9 以下を拒否する。", "acceptance": "9 を拒否し、10 と 11 を許可する。"}})
@@ -512,7 +512,7 @@ func TestBenchKeepsProbes(t *testing.T) {
 	b := a.ended(id)
 	kit := b.Subject.Kit
 	if kit == nil || b.Subject.Pick == nil || len(b.of(domain.TrialPassed)) != 2 {
-		t.Fatalf("実験 = %+v", b)
+		t.Fatalf("ベンチマーク = %+v", b)
 	}
 	for _, x := range b.Runs {
 		d := a.detail(x.ID)
@@ -574,11 +574,15 @@ func TestBenchObeysLimitsAndPause(t *testing.T) {
 	must(t, m.Block("demo", "上限", &soon))
 	a.do(h{"action": "bench-start", "id": id})
 	s := a.until("制限の待ち", func(s state) bool { return strings.Contains(s.bench(id).Runs[0].Wait, "制限") })
-	if x := s.bench(id).Runs[0]; x.Usage.Calls != 0 || len(x.Active) != 0 {
-		t.Errorf("制限の間に始めた: %+v", x)
-	}
+	// 利用制限は AI のもの。変更前の版での受入テストはこの PC だけで済むので、待たずに進めてよい。
 	active := func(s state) bool { return len(s.bench(id).Runs[0].Active) > 0 }
-	a.until("制限の後", active)
+	developing := func(s state) bool { return slices.Contains(s.bench(id).Runs[0].Active, domain.RoleDevelop) }
+	a.until("制限の後", developing)
+	for _, x := range a.detail(s.bench(id).Runs[0].ID).Attempts {
+		if x.Harness != "" && x.StartedAt < soon.UnixMilli() {
+			t.Errorf("制限が解ける前に AI を始めた: %+v", x)
+		}
+	}
 	a.do(h{"action": "pause"})
 	a.until("停止", func(s state) bool { return !active(s) })
 	time.Sleep(700 * time.Millisecond)
@@ -586,7 +590,7 @@ func TestBenchObeysLimitsAndPause(t *testing.T) {
 		t.Errorf("停止中 = %+v", s.bench(id))
 	}
 	a.do(h{"action": "resume"})
-	a.until("再開", active)
+	a.until("再開", developing)
 	if b := (trials{a.state().bench(id)}); len(b.of("live")) != 1 || len(b.of("left")) != 1 {
 		t.Errorf("再開の後 = %+v", b)
 	}

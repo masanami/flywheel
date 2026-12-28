@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BenchCard, BenchForm, rows, versionsOf } from "./bench.tsx";
 import { board } from "./board.ts";
+import { ImprovePage } from "./improve.tsx";
 import { ChangeCard } from "./change.tsx";
 import { lines } from "./diff.ts";
 import type { Bench, Message, Setup, State, Trial, TrialStats } from "./model.ts";
@@ -45,7 +46,7 @@ test("題材・版・試行数を選んで固定するまで作れず、合計�
   fireEvent.click(boxes[0] as Element);
   expect(go.disabled).toBe(true);
   fireEvent.click(boxes[2] as Element);
-  fireEvent.change(screen.getByLabelText("版ごとの試行の数"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText("版ごとの試行数"), { target: { value: "3" } });
   expect(screen.getByRole("status").textContent).toContain("合わせて 6 回");
   fireEvent.click(screen.getByLabelText(/途中であなたが答えたこと/));
   fireEvent.click(go);
@@ -63,14 +64,26 @@ test("開始の前に、固定した内容と合計を示し、開始と停止�
   expect(text()).toContain("限界の説明");
   expect(screen.queryByRole("table")).toBeNull();
   expect(send).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "4 回の試行を開始" }));
+  fireEvent.click(screen.getByRole("button", { name: "ベンチマークを開始（4 回の試行）" }));
   expect(send).toHaveBeenLastCalledWith({ action: "bench-start", id: "B-1" });
   rerender(createElement(BenchCard, { b: bench({ status: "running", wait: "通常の仕事を先に進めています" }), send, busy: false }));
   expect(text()).toContain("通常の仕事を先に進めています");
-  fireEvent.click(screen.getByRole("button", { name: "実験を止める" }));
+  fireEvent.click(screen.getByRole("button", { name: "ベンチマークを停止" }));
   expect(send).toHaveBeenLastCalledWith({ action: "bench-stop", id: "B-1" });
   rerender(createElement(BenchCard, { b: bench({ status: "stopped", reason: "利用者が止めました" }), send, busy: false }));
-  expect(screen.queryByRole("button", { name: /開始|止める/ })).toBeNull(); // 止めた実験は再開できない
+  expect(screen.queryByRole("button", { name: /開始|停止/ })).toBeNull(); // 止めたベンチマークは再開できない
+});
+
+test("改善の画面にベンチマークがあり、終わった課題が無くても作り方が分かる。作る画面はそこから開く", () => {
+  const page = (s: State) => createElement(ImprovePage, { s, send: vi.fn(), busy: false, consult: vi.fn(), setup });
+  const { rerender } = render(page(state({ improve: [], candidates: [] })));
+  expect(screen.getByRole("heading", { name: "ベンチマーク" })).toBeTruthy();
+  expect(document.body.textContent).toContain("課題が終わると、その課題を題材に選べます");
+  rerender(page(state({ improve: [], candidates: [], subjects: [subject], benches: [bench()] })));
+  expect(screen.getByRole("region", { name: "ベンチマーク 境界値を直す" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "ベンチマークを作る" }));
+  expect(screen.getByRole("dialog", { name: "ベンチマークを作る" })).toBeTruthy();
+  expect((screen.getByLabelText("題材にする実課題") as HTMLSelectElement).value).toBe("I-1");
 });
 
 test("比較は件数を添え、失敗を隠さず、未計測を 0 と示さない", () => {
@@ -89,9 +102,9 @@ test("比較は件数を添え、失敗を隠さず、未計測を 0 と示さ�
   expect(document.body.textContent).toContain("差があるとは、まだ言い切れません");
 });
 
-test("動いている比較実験を、実際の仕事と分けて示す", () => {
+test("動いているベンチマークを、実際の仕事と分けて示す", () => {
   const b = board(state({ benches: [bench({ status: "running", runs: [trial(1, "a", "live", { active: ["develop"] })] }), bench({ id: "B-2" })] }));
-  expect(b.items.map((i) => [i.title, i.href, i.procs.length])).toEqual([["比較実験: 境界値を直す", "#stats", 1]]); // 開始前は、動きではない
+  expect(b.items.map((i) => [i.title, i.href, i.procs.length])).toEqual([["ベンチマーク: 境界値を直す", "#stats", 1]]); // 開始前は、動きではない
   expect(versionsOf(state(), setup).every((v) => v.now)).toBe(true);
 });
 
@@ -123,7 +136,7 @@ test("差分は、変わらない行を省き、増減した行をすべて残�
 test("設定で、開発方法を SV が選ぶかを切り替えられる", async () => {
   const send = vi.fn(async (_: Record<string, unknown>) => ({ ok: true }));
   render(createElement(SettingsForm, { s: state(), send, busy: false, close: vi.fn(), setup }));
-  const box = screen.getByLabelText(/実績と比較実験の結果から SV が選ぶ/) as HTMLInputElement;
+  const box = screen.getByLabelText(/実績とベンチマークの結果から SV が選ぶ/) as HTMLInputElement;
   expect(box.checked).toBe(false);
   fireEvent.click(box);
   fireEvent.click(screen.getByRole("button", { name: "保存" }));

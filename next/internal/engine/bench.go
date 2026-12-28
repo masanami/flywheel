@@ -18,7 +18,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/work"
 )
 
-// 比較実験。固定した題材を、開発方法の版ごとに、通常の開発と同じ工程で解き直す。
+// ベンチマーク。固定した題材を、開発方法の版ごとに、通常の開発と同じ工程で解き直す。
 // 試行は課題も要求も持たず、人に尋ねる代わりに理由を残して終わる。成果は元のリポジトリにも出荷候補にも渡さない。
 
 const stageGrade = "grade" // 共通の評価
@@ -82,7 +82,7 @@ func (e *Engine) methods() ([]domain.Method, error) {
 	return out, nil
 }
 
-// CreateBench は、題材と方法の版を固定して実験を作る。作るだけで、開始するまで何も動かさない。
+// CreateBench は、題材と方法の版を固定してベンチマークを作る。作るだけで、開始するまで何も動かさない。
 func (e *Engine) CreateBench(ctx context.Context, key string, o BenchOrder) (work.Result, error) {
 	raw, err := json.Marshal([]any{"bench", o})
 	if err != nil {
@@ -143,7 +143,7 @@ func (e *Engine) CreateBench(ctx context.Context, key string, o BenchOrder) (wor
 	return out, err
 }
 
-// subject は、元の課題から題材を写す。写した後に元の課題や設定が変わっても、実験には効かない。
+// subject は、元の課題から題材を写す。写した後に元の課題や設定が変わっても、ベンチマークには効かない。
 func subject(t *store.Tx, o BenchOrder, b *domain.Bench) error {
 	i, err := store.Get[domain.Issue](t, o.IssueID)
 	if err != nil {
@@ -267,7 +267,7 @@ func (e *Engine) pinBench(ctx context.Context, key, record string, b domain.Benc
 
 // ---- 進行 ----
 
-// advance は、実験の次の試行を 1 つ始める。試行は保存先の全体で一度に 1 つだけ動かす。
+// advance は、ベンチマークの次の試行を 1 つ始める。試行は保存先の全体で一度に 1 つだけ動かす。
 func (e *Engine) advance(id string) error {
 	limit, err := e.Machine.Limit("ai")
 	if err != nil {
@@ -293,7 +293,7 @@ func (e *Engine) advance(id string) error {
 			if runs[i].BenchID == id {
 				return note("")
 			}
-			return note("別の比較実験の試行が終わるのを待っています")
+			return note("別のベンチマークの試行が終わるのを待っています")
 		}
 		slot, ok := domain.NextTrial(*b, runs)
 		if !ok {
@@ -321,7 +321,7 @@ func startTrial(t *store.Tx, b domain.Bench, slot domain.Slot) error {
 	s, m := b.Subject, b.Methods[slices.IndexFunc(b.Methods, func(m domain.BenchMethod) bool { return m.Version == slot.Version })]
 	suite := s.Suite
 	r := domain.Run{ID: domain.TrialID(b.ID, slot.N), Kind: domain.KindTrial, BenchID: b.ID, Status: domain.Running, Stage: stageWork, Method: m.Name, MethodVersion: m.Version,
-		MethodReason: "比較実験 " + b.ID + " で選んだ版", Delegation: 1, Base: s.Base, Refs: s.Refs, Suite: &suite, Guidance: s.Guidance, Allowed: s.Allowed, AllowedIn: 1,
+		MethodReason: "ベンチマーク " + b.ID + " で選んだ版", Delegation: 1, Base: s.Base, Refs: s.Refs, Suite: &suite, Guidance: s.Guidance, Allowed: s.Allowed, AllowedIn: 1,
 		Submissions: []domain.Submission{}, Choices: []domain.Choice{}, Unconfirmed: []string{}, StartedAt: t.Now()}
 	if s.Pick != nil {
 		pick := *s.Pick
@@ -399,16 +399,16 @@ func (v *view) readTrial(t *store.Tx) error {
 // trialLaunch は、試行の処理を始めてよいか。
 func (v *view) trialLaunch() (string, bool) {
 	if v.bench.Status != domain.BenchRunning {
-		return "比較実験は終わっています", false
+		return "ベンチマークは終わっています", false
 	}
 	if v.revoked {
 		return "題材は、検査に外部への通信を許した条件で固定しています。設定で許可すると続きます", false
 	}
 	why, limit := domain.MayLaunch(domain.LaunchFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Attempts: v.spent})
-	return strings.Replace(why, "この仕事", "この実験", 1), limit
+	return strings.Replace(why, "この仕事", "このベンチマーク", 1), limit
 }
 
-// limitBench は、上限に達したか守れるか分からない実験を止める。
+// limitBench は、上限に達したか守れるか分からないベンチマークを止める。
 func (e *Engine) limitBench(v *view, why string) error {
 	return e.Store.Write(func(t *store.Tx) error {
 		b, err := store.Get[domain.Bench](t, v.bench.ID)
@@ -598,7 +598,7 @@ func (e *Engine) grade(ctx context.Context, v *view) error {
 		r.SetWaits(nil)
 		r.Unconfirmed = clean(slices.Concat(developer, reviewer, v.unproven()))
 		r.Status, r.Stage, r.EndedAt = domain.Done, domain.Done, t.Now()
-		return true, t.Emit(domain.Event{Kind: "trial.ended", RunID: r.ID, Text: "比較実験の試行が、受入テストと共通の評価を終えました"})
+		return true, t.Emit(domain.Event{Kind: "trial.ended", RunID: r.ID, Text: "ベンチマークの試行が、受入テストと共通の評価を終えました"})
 	})
 }
 

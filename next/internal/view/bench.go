@@ -7,13 +7,13 @@ import (
 	"github.com/masanami/flywheel/next/internal/domain"
 )
 
-// Bench は比較実験と、その試行・版ごとの集計。通常の実績とは別に数える。
+// Bench はベンチマークと、その試行・版ごとの集計。通常の実績とは別に数える。
 type Bench struct {
 	domain.Bench
 	Total  int          `json:"total"` // 試行の予定
 	Runs   []Trial      `json:"runs"`
 	Stats  []TrialStats `json:"stats"`
-	Usage  Usage        `json:"usage"`  // 評価も含む、実験の全体
+	Usage  Usage        `json:"usage"`  // 評価も含む、ベンチマークの全体
 	Grader Usage        `json:"graded"` // 共通の評価の分
 	Mock   bool         `json:"mock"`
 }

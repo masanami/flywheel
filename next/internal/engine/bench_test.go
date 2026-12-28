@@ -205,7 +205,7 @@ func TestTrialObeysUsageLimit(t *testing.T) {
 	check(t, b.Store.Read(func(tx *store.Tx) error {
 		now, err := store.Get[domain.Bench](tx, bn.ID)
 		if err != nil || now.Status != domain.BenchStopped {
-			t.Errorf("実験 = %+v %v", now, err)
+			t.Errorf("ベンチマーク = %+v %v", now, err)
 		}
 		r, err := store.Get[domain.Run](tx, "B-1-T1")
 		if err != nil || r.Outcome() != domain.TrialStopped {
@@ -215,7 +215,7 @@ func TestTrialObeysUsageLimit(t *testing.T) {
 	}))
 	svc := &work.Service{Store: b.Store}
 	if _, err := svc.Do(work.Action{Action: "bench-start", ID: bn.ID}); err == nil {
-		t.Error("止めた実験を再開した")
+		t.Error("止めたベンチマークを再開した")
 	}
 	if n, err := resource.New(filepath.Join(b.Dir, "fleet")).Limit("ai"); err != nil || n < 1 {
 		t.Errorf("枠 = %d %v", n, err)

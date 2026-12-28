@@ -196,7 +196,7 @@ func basisText(bs []domain.PickBasis) string {
 	for _, x := range bs {
 		fmt.Fprintf(&b, "- %s「%s」（版 %s、開発 %s）: %s\n", x.Method, x.Title, x.Version, x.Develop, cmp.Or(x.Purpose, "目的の説明なし"))
 		fmt.Fprintf(&b, "  - 実績: 終わった %d 件のうち完了 %d 件、差し戻しなしの完了 %d 件\n", x.Ended, x.Done, x.FirstPass)
-		fmt.Fprintf(&b, "  - 比較実験: 判定できた試行 %d 件（実験 %d 件）のうち成功 %d 件、利用者の判断が必要になったもの %d 件\n", x.Trials, x.Benches, x.Passed, x.Person)
+		fmt.Fprintf(&b, "  - ベンチマーク: 判定できた試行 %d 件（ベンチマーク %d 件）のうち成功 %d 件、利用者の判断が必要になったもの %d 件\n", x.Trials, x.Benches, x.Passed, x.Person)
 		tokens := "計測できた記録がありません"
 		if x.Tokens != nil {
 			tokens = fmt.Sprintf("1 件あたり平均 %d トークン（計測できた %d 件）", *x.Tokens, x.Measured)

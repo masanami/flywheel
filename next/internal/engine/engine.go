@@ -216,7 +216,7 @@ type view struct {
 	spent    []domain.Attempt // 要求全体の試行（上限の照合に使う）
 	message  domain.Message   // 相談か、会話から出した依頼の発言
 	first    domain.Message   // その会話の最初の発言
-	bench    domain.Bench     // 試行の実験
+	bench    domain.Bench     // 試行のベンチマーク
 	revoked  bool             // 試行の題材が要る通信の許可が、いまは無い
 }
 
