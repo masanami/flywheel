@@ -360,7 +360,7 @@ else:
 
 prompt = sys.stdin.read()
 props = schema["properties"]
-role = "pick" if "probes" in props else "kit" if "items" in props else "develop" if "choices" in props else "judge" if "calls" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
+role = "evaluate" if "marks" in props else "weigh" if "weighings" in props else "sort" if "items" in props and "grave" in props["items"]["items"]["properties"] else "pick" if "probes" in props else "kit" if "items" in props else "develop" if "choices" in props else "judge" if "calls" in props else "accept" if "command" in props else "review" if "verdict" in props else "other"
 os.chdir(cwd)
 with open(os.path.join(home, "calls.jsonl"), "a") as f:
     f.write(json.dumps({"cli": me, "role": role, "model": model, "resumed": resumed, "session": session, "prompt": prompt, "env": sorted(os.environ), "fenced": me == "codex" and fenced}) + "\n")
@@ -395,6 +395,21 @@ elif role == "accept":
         else:
             open("tests/overlay/limit.py", "w").write("def allowed(n): return n >= 10\n")
     out = {"outcome": "ready", "command": ["sh", "-c", 'exec python3 "$FLYWHEEL_TESTS/t.py"' if os.path.exists("tests/t.py") else "exec python3 checks/t.py"], "cases": ["9", "10", "11"], "expect": "change", "summary": "境界の 3 件"}
+    if "criteria" in props:  # 基準の書き出しも頼まれている
+        out.update(criteria=[{"text": "9 を拒否し、10 以上を許可する", "must": True, "how": "suite"}], concerns=json.loads(hook("concerns.json") or "[]"), blocked="")
+elif role == "evaluate":
+    ok = "n >= 10" in open("limit.py").read()
+    listed = prompt.split("## 受入の基準" if "suite_problem" in props else "## 確かめる基準")[-1].split("\n## ")[0]
+    out = {"summary": "確認しました", "marks": [{"id": i, "verdict": "pass" if ok else "fail", "how": "suite", "basis": "limit.py を動かしました", "unconfirmed": ""} for i in re.findall(r"(?m)^- ([\w/-]*C\d+)", listed)]}
+    if "suite_problem" in props:
+        plan, n = json.loads(hook("reviews.json") or "[]"), sum(json.loads(l)["role"] == "evaluate" for l in open(os.path.join(home, "calls.jsonl")))
+        out.update(findings=plan[n - 1]["findings"] if n <= len(plan) else [], suite_problem="")
+    else:
+        out["marks"] = [dict(x, replacedBy="") for x in out["marks"]]
+elif role == "weigh":
+    out = {"weighings": [{"id": i, "action": "none", "note": "", "reason": "影響しません"} for i in re.findall(r"(?m)^- (Q\d+)", prompt)]}
+elif role == "sort":
+    out = {"summary": "", "items": [{"id": i, "action": "none", "grave": False, "issue": "", "title": "", "body": "", "acceptance": "", "size": "S", "reason": "影響しません"} for i in re.findall(r"(?m)^- (F\d+)", prompt)]}
 elif role == "review":
     ok = "n >= 10" in open("limit.py").read()
     out = {"verdict": "pass" if ok else "fail", "summary": "確認しました", "findings": [], "unconfirmed": []}

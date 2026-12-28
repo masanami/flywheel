@@ -388,7 +388,7 @@ func (e *Engine) refresh(ctx context.Context) error {
 }
 
 // settleRelease は、不合格だった版の問題を記録し、直す課題につなぐ。検査そのものが動かなかったときは、製品の問題にしない。
-// 同じ版をもう一度検証して合格したら、前の検証が残した問題は片付いたものとする。
+// その問題を含む版か、後の版が検証に合格したら、前の検証が残した問題は片付いたものとする。
 func settleRelease(t *store.Tx, v *view, c domain.Candidate, ev domain.Evidence) error {
 	flaws, err := store.List[domain.Flaw](t)
 	if err != nil {
@@ -396,12 +396,8 @@ func settleRelease(t *store.Tx, v *view, c domain.Candidate, ev domain.Evidence)
 	}
 	if ev.Verdict == domain.Pass {
 		for _, x := range flaws {
-			run, err := store.Get[domain.Run](t, x.RunID)
-			if err != nil {
-				return err
-			}
-			if x.Status == domain.FlawOpen && run.Kind == domain.KindRelease && run.Revision == c.Revision {
-				x.Status, x.Note, x.ClosedAt = domain.FlawDismissed, "同じ版をもう一度検証し、合格しました（"+c.ID+"）", t.Now()
+			if x.Status == domain.FlawOpen && x.Check != nil && x.Since <= c.Version {
+				x.Status, x.Note, x.ClosedAt = domain.FlawDismissed, fmt.Sprintf("版 %d がいまの検査に合格しました（%s）", c.Version, c.ID), t.Now()
 				if err := store.Update(t, &x); err != nil {
 					return err
 				}
@@ -411,6 +407,19 @@ func settleRelease(t *store.Tx, v *view, c domain.Candidate, ev domain.Evidence)
 	}
 	if ev.Verdict != domain.Fail {
 		return nil
+	}
+	for _, x := range flaws { // 直している間に、同じ検査の不合格の課題を増やさない
+		if x.Status == domain.FlawOpen && x.Check != nil && x.Since <= c.Version {
+			x.Seen, x.Check = max(x.Seen, c.Version), &c.Check
+			if x.FixID != "" {
+				if fix, err := store.Get[domain.Issue](t, x.FixID); err != nil {
+					return err
+				} else if fix.Status == domain.Done || fix.Status == domain.Withdrawn {
+					continue // 直したはずの版でまた落ちた。新しい問題として残す
+				}
+			}
+			return store.Update(t, &x)
+		}
 	}
 	owner := ""
 	failed, _ := failedSuites(c, ev)
@@ -428,7 +437,7 @@ func settleRelease(t *store.Tx, v *view, c domain.Candidate, ev domain.Evidence)
 			from = max(from, i.Version)
 		}
 	}
-	x := domain.Flaw{RunID: v.run.ID, Action: domain.SortFix, Grave: true, Actual: true, Since: max(1, min(from, c.Version)), Seen: c.Version, IssueID: owner, Size: "S", Status: domain.FlawOpen, At: t.Now(),
+	x := domain.Flaw{RunID: v.run.ID, Action: domain.SortFix, Grave: true, Actual: true, Since: max(1, min(from, c.Version)), Seen: c.Version, IssueID: owner, Size: "S", Status: domain.FlawOpen, Check: &c.Check, At: t.Now(),
 		Reason: "出荷の検証に合格していない版は出荷できないため、直します",
 		Finding: domain.Finding{ID: "F1", Title: fmt.Sprintf("版 %d が出荷の検証に合格しない", c.Version), Where: "出荷の検証 " + c.ID, Condition: "検査のコマンド: " + orNone(c.Check.Command) + "。含む課題の受入テストと基準",
 			Impact: "この版と後の版を出荷できません", Basis: clip(ev.Summary+"\n"+ev.Detail, 8000), Acceptance: "出荷の検証"}}

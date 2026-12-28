@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,11 +95,60 @@ func (w *Service) stand(t *store.Tx, a Action) (Result, error) {
 	return out, t.Emit(domain.Event{Kind: "issue.stand", Actor: "user", RequestID: i.RequestID, IssueID: i.ID, Text: i.Title + ": " + map[string]string{"reflected": "元の枝に反映済み", "absent": "未反映"}[a.Answer]})
 }
 
+// fixFlaw は、見送ったか、範囲外だった問題を直す課題を、利用者の指示で加える。
+func fixFlaw(t *store.Tx, x *domain.Flaw, note string) (Result, error) {
+	if x.Status != domain.FlawOpen {
+		return Result{}, conflict("この問題は、すでに片付いています")
+	}
+	if x.FixID != "" {
+		i, err := store.Get[domain.Issue](t, x.FixID)
+		if err != nil {
+			return Result{}, err
+		}
+		if i.Status != domain.Withdrawn {
+			return Result{ID: i.ID, IssueID: i.ID, RequestID: i.RequestID, Already: true}, nil
+		}
+	}
+	if x.IssueID == "" {
+		return Result{}, conflict("元の課題が分からないため、直す内容を新しい依頼として書いてください")
+	}
+	owner, err := store.Get[domain.Issue](t, x.IssueID)
+	if err != nil {
+		return Result{}, err
+	}
+	r, err := store.Get[domain.Request](t, owner.RequestID)
+	if err != nil {
+		return Result{}, err
+	}
+	if r.Delegation == nil {
+		return Result{}, conflict("任されていない仕事です")
+	}
+	if r.Status != domain.Adopted {
+		r.Status, r.EndedAt = domain.Adopted, 0
+		if err := store.Update(t, r); err != nil {
+			return Result{}, err
+		}
+	}
+	body := fmt.Sprintf("Latest の版 %d で見つかった問題を直してください。\n%s\n場所: %s\n発生条件: %s\n影響: %s\n根拠: %s", x.Seen, x.Finding.Title, x.Finding.Where, x.Finding.Condition, x.Finding.Impact, x.Finding.Basis)
+	if note = strings.TrimSpace(note); note != "" {
+		body += "\n利用者の補足: " + note
+	}
+	i, err := AddIssue(t, r, domain.Issue{Title: x.Finding.Title + " を直す", Body: body, Acceptance: "次の条件でも問題が起きない: " + x.Finding.Condition, Size: cmp.Or(x.Size, "S"), Origin: "user", Approved: r.Delegation.Version, Fixes: x.ID})
+	if err != nil {
+		return Result{}, err
+	}
+	x.FixID, x.Action = i.ID, domain.SortFix
+	return Result{ID: i.ID, IssueID: i.ID, RequestID: r.ID}, store.Update(t, x)
+}
+
 // flaw は、出荷を止めている問題について、止めないと利用者が決めたことを残す。問題の記録と、直す課題は残る。
 func (w *Service) flaw(t *store.Tx, a Action) (Result, error) {
 	x, err := store.Get[domain.Flaw](t, a.ID)
 	if err != nil {
 		return Result{}, err
+	}
+	if a.Answer == "fix" {
+		return fixFlaw(t, x, a.Note)
 	}
 	if a.Answer != "dismiss" {
 		return Result{}, invalid("回答 %q は使えません", a.Answer)

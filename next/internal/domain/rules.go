@@ -268,7 +268,8 @@ func missingProof(f CompletionFacts) []string {
 	if r.Base == "" || r.Revision == "" {
 		return append(out, "開始版と提出版")
 	}
-	unanswered := slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID })
+	// 独立レビューの指摘を直すかの提案は、別の課題を始めるかの判断なので、この課題の完了を待たせない。
+	unanswered := slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID && d.Flaw == "" })
 	if r.Latest() {
 		if out = append(out, missingLatest(f)...); unanswered {
 			add("未回答の判断への回答")

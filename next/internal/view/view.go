@@ -306,6 +306,7 @@ func Build(all Records) State {
 	s.Improve = improve(r, s.Runs, attempts)
 	s.Benches, s.Subjects, s.Versions = benches(r, trials, attempts, evidence), subjects(r, evidence), versions(r.Methods)
 	s.Latest = latest(r)
+	s.Home.Outlook = strings.TrimSpace(s.Home.Outlook + " " + shipping(r, s.Latest))
 	return s
 }
 
@@ -415,6 +416,10 @@ func headline(r Records, h Home) string {
 		return "「" + h.Completed[0] + "」が、受入テストに合格し、残存リスクを受け入れて完了しました。"
 	case n > 1 && h.Accepted > 0:
 		return fmt.Sprintf("「%s」ほか %d 件が完了しました。このうち %d 件は、残存リスクを受け入れた完了です。", h.Completed[n-1], n-1, h.Accepted)
+	case n == 1 && r.Settings.Integration == domain.FlowLatest:
+		return "「" + h.Completed[0] + "」が、受入の評価に合格して完了しました。"
+	case n > 1 && r.Settings.Integration == domain.FlowLatest:
+		return fmt.Sprintf("「%s」ほか %d 件が、受入の評価に合格して完了しました。", h.Completed[n-1], n-1)
 	case n == 1:
 		return "「" + h.Completed[0] + "」が、受入テストと別モデルのレビューを終えて完了しました。"
 	case n > 1:

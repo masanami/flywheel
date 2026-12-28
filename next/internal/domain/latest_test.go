@@ -390,6 +390,22 @@ func TestMissingLatest(t *testing.T) {
 	}
 }
 
+// 並行して進む独立レビューの提案は、元の課題の完了を待たせない。課題そのものへの問いは待たせる。
+func TestReviewProposalDoesNotHoldCompletion(t *testing.T) {
+	f := latestFacts()
+	f.Issue = Issue{ID: "I", Status: Running, RunID: "R"}
+	f.Request = Request{Status: Adopted, Delegation: &Delegation{Version: 0}}
+	f.Run.Base = "base"
+	f.Open = []Decision{{Status: Open, IssueID: "I", Kind: AskProposal, Flaw: "F-1"}}
+	if m := Missing(f); len(m) > 0 {
+		t.Errorf("レビューの提案で止めた: %v", m)
+	}
+	f.Open[0].Flaw = ""
+	if len(Missing(f)) == 0 {
+		t.Error("未回答の判断があるのに完了できる")
+	}
+}
+
 func TestSortingsNeedReasons(t *testing.T) {
 	fs := []Finding{{ID: "F1"}, {ID: "F2"}}
 	good := func() []Sorting {

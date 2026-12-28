@@ -204,6 +204,11 @@ func TestUndecidedFindingAsksUser(t *testing.T) {
 // harness は、実際の CLI と同じ入出力の代役を、レビューと判断の台本つきで使う。
 func harness(t *testing.T, reviews, judges any) (*app, func(role string) []stubCall) {
 	t.Helper()
+	return harnessOn(t, start, reviews, judges)
+}
+
+func harnessOn(t *testing.T, begin func(*testing.T, ...string) *app, reviews, judges any) (*app, func(role string) []stubCall) {
+	t.Helper()
 	bin := t.TempDir()
 	stub, err := os.ReadFile("testdata/stub-ai")
 	must(t, err)
@@ -215,7 +220,7 @@ func harness(t *testing.T, reviews, judges any) (*app, func(role string) []stubC
 		must(t, err)
 		must(t, os.WriteFile(filepath.Join(bin, n), b, 0o600))
 	}
-	a := start(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
+	a := begin(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
 	if !isolate.CanConfine() { // 検査の隔離はこの試験の対象ではない
 		set := a.state().Settings
 		set.AllowUnconfined = true

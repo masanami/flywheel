@@ -497,3 +497,52 @@ func TestLatestRetriesOnlyTheEvaluation(t *testing.T) {
 		t.Errorf("評価のほかもやり直した: %+v", r.Run)
 	}
 }
+
+// 実際の CLI と同じ経路で、受入の点検と評価を開発とは別の会話に任せる。担当には、ほかの担当の途中経過を渡さない。
+func TestLatestThroughHarness(t *testing.T) {
+	t.Parallel()
+	a, calls := harnessOn(t, startLatest, []h{}, []h{})
+	r := a.do(fix(h{"body": "[[手戻り]]"}))
+	s := a.done(r.IssueID)
+	run := s.runs(r.IssueID)[0]
+	dev, acc, ev := calls("develop"), calls("accept"), calls("evaluate")
+	if run.Rework != 1 || len(dev) != 2 || len(acc) != 1 || len(ev) != 1 {
+		t.Fatalf("差し戻し %d 開発 %d 受入 %d 評価 %d", run.Rework, len(dev), len(acc), len(ev))
+	}
+	if ev[0].Session == dev[0].Session || ev[0].Resumed || strings.Contains(acc[0].Prompt, "境界を直しました") {
+		t.Error("担当が独立していない")
+	}
+	if !strings.Contains(dev[1].Prompt, "flywheel/latest") || !strings.Contains(dev[0].Prompt, "latest.md") {
+		t.Error("最新の版と競合の知らせが、開発担当に伝わっていない")
+	}
+	if !strings.Contains(ev[0].Prompt, run.Revision) || !strings.Contains(ev[0].Prompt, "C1") {
+		t.Error("評価する版か基準が伝わっていない")
+	}
+	a.until("別のモデルによる独立レビュー", func(s state) bool { return s.Latest.Review.Version == s.Latest.Head.N })
+	rev := calls("review")
+	if len(rev) == 0 || rev[0].Model == dev[0].Model || rev[0].CLI != "codex" {
+		t.Errorf("レビュー = %+v", rev)
+	}
+}
+
+// 回帰テストの設定を誤って不合格になった版は、設定を直せば同じ版で検証し直せる。直す前の不合格は、直す課題を増やし続けない。
+func TestLatestChecksAgainAfterFixingTheCheck(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	a.set(func(s *domain.Settings) { s.FullCheck = "echo 設定の誤り; exit 3" })
+	x := a.line("メモを加える", "notes/a.txt", "一行目")
+	a.done(x.IssueID)
+	s := a.until("不合格", func(s state) bool { return len(s.Latest.Flaws) == 1 })
+	if f := s.Latest.Flaws[0]; !f.Grave || f.Check == nil || len(s.Latest.Release.Holds) == 0 {
+		t.Errorf("問題 = %+v", f)
+	}
+	time.Sleep(3 * time.Second)
+	if n := len(a.state().Candidates); n != 1 {
+		t.Errorf("同じ不合格を %d 回検証した", n)
+	}
+	a.set(func(s *domain.Settings) { s.FullCheck = "true" })
+	s = a.until("検証のやり直し", func(s state) bool { return s.Latest.Release.Checked == 2 })
+	if s.Latest.Flaws[0].Status != domain.FlawDismissed || len(s.Latest.Release.Holds) != 0 {
+		t.Errorf("片付いていない: %+v", s.Latest.Flaws[0])
+	}
+}

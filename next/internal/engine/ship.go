@@ -74,10 +74,15 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 			return work.Result{}, nil
 		}
 	}
-	n, holds := facts.PickRelease(after)
+	check := domain.CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}
+	n, holds := facts.Under(check, retry).PickRelease(after)
 	if n == 0 {
 		if len(holds) > 0 {
-			return refuse("出荷の検証へ進める版がありません。%s", holds[0].Text)
+			more := ""
+			if slices.ContainsFunc(facts.Flaws, func(x domain.Flaw) bool { return x.ID == holds[0].FlawID && x.Check != nil }) {
+				more = "。検査の環境が原因だったときは「再試行」を選ぶと、同じ版をもう一度検証します"
+			}
+			return refuse("出荷の検証へ進める版がありません。%s%s", holds[0].Text, more)
 		}
 		for _, c := range slices.Backward(candidates) {
 			if asked && c.Version > 0 && c.Status == "passed" {
@@ -87,7 +92,7 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 		return refuse("前に検証した版から、新しい変更がありません")
 	}
 	at := slices.IndexFunc(facts.Versions, func(v domain.Version) bool { return v.N == n })
-	x := target{head: tip.Revision, version: n, check: domain.CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}}
+	x := target{head: tip.Revision, version: n, check: check}
 	var err error
 	if x.refs, err = e.pinRefs(ctx, s); err != nil {
 		return work.Result{}, err
@@ -135,7 +140,7 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 		if err != nil {
 			return err
 		}
-		if h := now.Holds(n); len(h) > 0 {
+		if h := now.Under(check, retry).Holds(n); len(h) > 0 {
 			return &work.Error{Status: 409, Msg: h[0].Text}
 		}
 		c.CreatedAt = t.Now()

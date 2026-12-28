@@ -386,23 +386,24 @@ const (
 
 // Flaw は、統合した版で見つかった問題と、SV が決めた扱い。元の課題と、直す課題を結ぶ。
 type Flaw struct {
-	ID       string  `json:"id"`
-	RunID    string  `json:"runId"` // 見つけたレビューか出荷の検証
-	Finding  Finding `json:"finding"`
-	Action   string  `json:"action"`
-	Grave    bool    `json:"grave"`             // 確認済みの重大な問題。直るまで、含む版を出荷しない
-	Since    int     `json:"since"`             // 影響する最初の版
-	Seen     int     `json:"seen"`              // 見つけた版
-	IssueID  string  `json:"issueId,omitempty"` // 問題を持ち込んだ課題
-	FixID    string  `json:"fixId,omitempty"`   // 直す課題
-	AskID    string  `json:"askId,omitempty"`   // 直すかを尋ねている提案か、改善の候補
-	Size     string  `json:"size"`
-	Reason   string  `json:"reason"` // SV の理由
-	Status   string  `json:"status"`
-	Note     string  `json:"note,omitempty"`
-	Actual   bool    `json:"actual"` // 実行して確かめたか、コードで確かめた
-	At       int64   `json:"at"`
-	ClosedAt int64   `json:"closedAt,omitempty"`
+	ID       string          `json:"id"`
+	RunID    string          `json:"runId"` // 見つけたレビューか出荷の検証
+	Finding  Finding         `json:"finding"`
+	Action   string          `json:"action"`
+	Grave    bool            `json:"grave"`             // 確認済みの重大な問題。直るまで、含む版を出荷しない
+	Since    int             `json:"since"`             // 影響する最初の版
+	Seen     int             `json:"seen"`              // 見つけた版
+	IssueID  string          `json:"issueId,omitempty"` // 問題を持ち込んだ課題
+	FixID    string          `json:"fixId,omitempty"`   // 直す課題
+	AskID    string          `json:"askId,omitempty"`   // 直すかを尋ねている提案か、改善の候補
+	Size     string          `json:"size"`
+	Reason   string          `json:"reason"` // SV の理由
+	Status   string          `json:"status"`
+	Note     string          `json:"note,omitempty"`
+	Actual   bool            `json:"actual"`          // 実行して確かめたか、コードで確かめた
+	Check    *CandidateCheck `json:"check,omitempty"` // 出荷の検証で見つかったとき、その検査。検査を変えたら検証し直す
+	At       int64           `json:"at"`
+	ClosedAt int64           `json:"closedAt,omitempty"`
 }
 
 // Sorting は、指摘 1 件への SV の扱い。
@@ -550,6 +551,13 @@ func (f ReleaseFacts) PickRelease(after int) (n int, holds []Hold) {
 		}
 	}
 	return 0, holds
+}
+
+// Under は、いまの設定の検査で検証へ進めるかを決める事実。前の設定の検査で見つかった不合格は、検証し直して確かめるので止めない。
+// again は、利用者が同じ検証をもう一度頼んだとき。
+func (f ReleaseFacts) Under(check CandidateCheck, again bool) ReleaseFacts {
+	f.Flaws = slices.DeleteFunc(slices.Clone(f.Flaws), func(x Flaw) bool { return x.Check != nil && (again || *x.Check != check) })
+	return f
 }
 
 // CheckedTo は、いまの設定の検査に合格したか、元の枝に入った、最も新しい版。出荷の検証は、この後の版にだけ掛ける。

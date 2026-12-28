@@ -187,17 +187,17 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry 
 	case domain.JudgeAcceptance:
 		task = fmt.Sprintf(judgeTask, priorHarmRule)
 	}
-	s.add("今回すること", task)
+	s.add("今回すること", wording(v, task))
 	brief(s, v)
 	s.add("任せた範囲", boundary(v))
 	s.add("対象の版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ、読むだけ）。開始版は %s です。", v.run.Revision, v.run.Base))
 	s.add("開発担当の説明（根拠ではありません）", v.run.Summary)
 	s.add("Flywheel が実行した受入テスト", testRecord(v, suites))
 	if len(v.probeResults()) > 0 {
-		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v, suites)+judgeProbes)
+		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v, suites)+wording(v, judgeProbes))
 	}
-	s.add("独立レビューの要約", review.Summary)
-	s.add("レビューの指摘", reports(review.Findings))
+	s.add(wording(v, "独立レビューの要約"), review.Summary)
+	s.add(wording(v, "レビューの指摘"), reports(review.Findings))
 	var past strings.Builder
 	for _, e := range v.evidence {
 		for _, c := range e.Calls {
@@ -245,7 +245,7 @@ const probeRules = `コマンドは、提出版の写しの一番上のディレ
 func pickPrompt(v *view, retry string, refs []place) string {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["advise"])
-	s.add("今回すること", pickTask)
+	s.add("今回すること", wording(v, pickTask))
 	brief(s, v)
 	s.add("任せた範囲", boundary(v))
 	s.add("対象の版", "開始版 "+v.run.Base+"（いまの作業ディレクトリ、読むだけ）。開発は並行して進んでいます。")

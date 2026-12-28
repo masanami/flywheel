@@ -1,6 +1,7 @@
 package view
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/masanami/flywheel/next/internal/domain"
@@ -110,9 +111,28 @@ func latest(r Records) Latest {
 			l.Release.Wait = x.Reason
 		}
 	}
+	facts = facts.Under(domain.CandidateCheck{Command: r.Settings.FullCheck, Network: r.Settings.CheckNetwork}, false)
 	l.Release.Next, _ = facts.PickRelease(domain.CheckedTo(r.Candidates, *r.Tip, r.Settings))
 	if l.Release.Holds = facts.Holds(l.Head.N); l.Release.Holds == nil {
 		l.Release.Holds = []domain.Hold{}
 	}
 	return l
+}
+
+// shipping は、どこまで出荷できる状態かを 1 文か 2 文で示す。
+func shipping(r Records, l Latest) string {
+	if !l.On || l.Head == nil {
+		return ""
+	}
+	text := ""
+	switch rel := l.Release; {
+	case r.Settings.Reflect != nil && rel.Landed > 0:
+		text = fmt.Sprintf("版 %d までを枝 %s に反映しました。push はしていません。", rel.Landed, r.Settings.Reflect.Branch)
+	case rel.Checked > 0:
+		text = fmt.Sprintf("版 %d が出荷の検証に合格しています。", rel.Checked)
+	}
+	if n := len(l.Release.Holds); n > 0 && l.Head.N > max(l.Release.Landed, l.Release.Checked) {
+		text += "その後の版は、" + l.Release.Holds[0].Text + "。"
+	}
+	return text
 }

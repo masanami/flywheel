@@ -198,3 +198,14 @@ func latestNotes(v *view, notice []string) string {
 	}
 	return b.String()
 }
+
+var latestWords = strings.NewReplacer("独立した受入テストと、別モデルのレビュー", "軽量検査と、独立した担当による受入評価", "独立レビュー", "受入評価", "レビュー担当", "評価の担当", "レビューの報告", "評価の報告",
+	"レビューの指摘", "評価の指摘", "レビューと見解", "評価と見解", "レビューは", "評価は")
+
+// wording は、課題ごとの独立レビューを待たない進め方に合わせた、共通の指示文。利用者や担当が書いた文章には使わない。
+func wording(v *view, s string) string {
+	if v.run.Latest() && !v.trial() {
+		return latestWords.Replace(s)
+	}
+	return s
+}

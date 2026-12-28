@@ -25,7 +25,6 @@ const metaReviewed = "reviewed" // 最後まで見た版の番号
 
 const (
 	clashEvery  = 5 * time.Second
-	surveyEvery = 15 * time.Second
 	surveyRetry = 30 * time.Minute // 失敗したレビューを、同じ範囲でもう一度試すまで
 )
 
@@ -84,7 +83,7 @@ func (e *Engine) beginSurvey(ctx context.Context) error {
 			if r.Kind != domain.KindReview {
 				continue
 			}
-			ok = !r.Active() && !(r.Status == domain.Failed && t.Now()-r.EndedAt < surveyRetry.Milliseconds())
+			ok = !r.Active() && !(r.Status == domain.Failed && r.To == to.N && t.Now()-r.EndedAt < surveyRetry.Milliseconds())
 			break
 		}
 		return nil
@@ -227,6 +226,11 @@ func spanFacts(t *store.Tx, from, to int) (string, error) {
 		for _, ev := range evidence {
 			if ev.Kind == domain.EvidenceEvaluate && ev.Revision == x.Revision {
 				fmt.Fprintf(&b, "受入評価: %s %s\n%s\n", ev.Verdict, clip(ev.Summary, 1000), clip(ev.Detail, 3000))
+			}
+			if ev.Kind == domain.EvidenceJudge && ev.Revision == x.Revision { // 評価で見つけ、扱いを決めた問題は、もう一度挙げさせない
+				for _, c := range ev.Calls {
+					fmt.Fprintf(&b, "評価で見つけた問題への対応: %s → %s（%s）\n", c.Title, actionName(c.Outcome), clip(c.Reason, 500))
+				}
 			}
 		}
 	}
