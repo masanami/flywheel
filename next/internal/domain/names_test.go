@@ -85,3 +85,70 @@ func TestCommonWordsWithHonorificsAreKept(t *testing.T) {
 		}
 	}
 }
+
+// 「氏名」「様式」のような言葉と、敬称の後に別の言葉（名義、相談）が続く氏名を見分ける。
+func TestHonorificsFollowedByAnotherWord(t *testing.T) {
+	for text, want := range map[string]string{
+		"山本太郎氏名義で申請する":  masked + "名義で申請する",
+		"口座は林氏名義":       "口座は" + masked + "名義",
+		"山本　太郎　氏名義の契約":  masked + "名義の契約",
+		"山本ハナ氏名義の口座":    masked + "名義の口座",
+		"山本氏名誉教授":       masked + "名誉教授",
+		"山本氏名古屋支店":      masked + "名古屋支店",
+		"山本様相談の件":       masked + "相談の件",
+		"山本様子会社の件":      masked + "子会社の件",
+		"申請者氏名は山本太郎氏名義": "申請者氏名は" + masked + "名義",
+	} {
+		if got, n := Redact(text); got != want || n != 1 {
+			t.Errorf("%q → %q (%d)", text, got, n)
+		}
+	}
+	for _, keep := range []string{
+		"申請者氏名", "申請者氏名義", "登録氏名", "登録氏名の欄", "登録氏名義務", "担当 氏名", "氏名義務", "氏名を書く", "連絡先氏名、住所", "同氏名義", "登録氏名簿",
+		"発注様式", "様式典型例", "様子", "様々", "様相", "画面仕様相談", "取引先様相談", "お客様相談室",
+	} {
+		if got, n := Redact(keep); got != keep || n != 0 {
+			t.Errorf("残すはずの %q → %q", keep, got)
+		}
+	}
+}
+
+// カタカナの名にそのまま続く漢字の姓も除く。見出しや数の言葉は残す。
+func TestKanjiFamilyNameJoinedToKatakanaIsRedacted(t *testing.T) {
+	for text, want := range map[string]string{
+		"山本ハナさんの案":        masked + "の案",
+		"山本ハナ　さんの案":       masked + "の案",
+		"この件は佐々木ハナ様と林マリ氏": "この件は" + masked + "と" + masked,
+		"山本マリ子さんの案":       masked + "の案",
+		"山本・ハナさんの案":       masked + "の案",
+		"山本ｼﾞｭﾘｰさんの案":     masked + "の案",
+		"担当山本ハナさん":        "担当" + masked,
+		"担当 山本ハナさん":       "担当 " + masked,
+		"部長山本ハナさん":        masked,
+		"山本さん佐藤ハナさん":      masked + masked,
+		// 姓ではない言葉は残す。カタカナの部分は、氏名でないと決められないので除く。
+		"担当レビューさん":  "担当" + masked,
+		"設備レビューさん":  "設備" + masked,
+		"担当ハナさん":    "担当" + masked,
+		"営業部ハナさん":   "営業部" + masked,
+		"部長ハナさん":    "部長" + masked,
+		"利用者ハナさん":   "利用者" + masked,
+		"旧ハナさん":     "旧" + masked,
+		"3年ハナさん":    "3年" + masked,
+		"レビュー山本さん":  "レビュー" + masked,
+		"決めたハナさんの案": "決めた" + masked + "の案",
+	} {
+		got, _ := Redact(text)
+		if got != want {
+			t.Errorf("%q → %q 期待 %q", text, got, want)
+		}
+		if again, n := Redact(got); again != got || n != 0 {
+			t.Errorf("除き直すと変わる: %q → %q", got, again)
+		}
+	}
+	for _, keep := range []string{"外部スタッフさん", "担当マネージャーさん", "開発チームさん", "山本ハナの案", "画面デザイン仕様"} {
+		if got, n := Redact(keep); got != keep || n != 0 {
+			t.Errorf("残すはずの %q → %q", keep, got)
+		}
+	}
+}

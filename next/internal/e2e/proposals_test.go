@@ -523,8 +523,9 @@ func TestExclusionAddedWhileAsking(t *testing.T) {
 				r = a.do(fix(h{"scope": "request"}))
 			}
 			a.until("SV への依頼", func(s state) bool {
-				return len(s.activity(r.RequestID, kind)) == 1 && len(calls("other")) > 0 &&
-					(kind == domain.KindAssess || strings.Contains(calls("other")[len(calls("other"))-1].Prompt, "確かめ直す候補"))
+				seen := calls("other") // 読むたびに増えるので、1 回だけ読む
+				return len(s.activity(r.RequestID, kind)) == 1 && len(seen) > 0 &&
+					(kind == domain.KindAssess || strings.Contains(seen[len(seen)-1].Prompt, "確かめ直す候補"))
 			})
 			if exclude["id"] = r.RequestID; when != "確かめ直しの前" {
 				a.do(exclude)

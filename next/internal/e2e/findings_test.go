@@ -3,7 +3,9 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,8 +221,14 @@ func harness(t *testing.T, reviews, judges any) (*app, func(role string) []stubC
 	}
 	return a, func(role string) (out []stubCall) {
 		b, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
+		if errors.Is(err, fs.ErrNotExist) { // まだ一度も呼ばれていない
+			return nil
+		}
 		must(t, err)
-		for _, l := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+		for l := range bytes.Lines(b) {
+			if !bytes.HasSuffix(l, []byte("\n")) { // 書いている途中の行
+				break
+			}
 			var c stubCall
 			must(t, json.Unmarshal(l, &c))
 			if c.Role == role {

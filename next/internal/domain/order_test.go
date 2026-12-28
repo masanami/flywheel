@@ -200,6 +200,33 @@ func TestRedactAcceptsWideSpaces(t *testing.T) {
 	}
 }
 
+// 全角で書いた番号・メールアドレス・鍵も、半角と同じ規則で除く。前後の文章はそのまま残す。
+func TestRedactTreatsWideFormsAsTheSame(t *testing.T) {
+	for _, secret := range []string{
+		"０９０－１２３４－５６７８", "０９０ー１２３４ー５６７８", "０９０−１２３４‐５６７８", "090－1234-５６７８", "０９０　１２３４　５６７８", "０９０１２３４５６７８", "＋８１－９０－１２３４－５６７８",
+		"（０３）１２３４－５６７８", "(03)1234-5678", "０３（１２３４）５６７８",
+		"〒１００－０００１", "〒　１００ー０００１", "〒１０００００１",
+		"４１１１－１１１１－１１１１－１１１１", "４１１１　１１１１　１１１１　１１１１", "４１１１１１１１１１１１１１１１",
+		"ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ", "taro＠example.com", "ｇｈｐ＿ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐ０１２３",
+	} {
+		got, n := Redact("連絡先は" + secret + "、上限は１０件とする")
+		if got != "連絡先は"+masked+"、上限は１０件とする" || n != 1 {
+			t.Errorf("%q → %q (%d)", secret, got, n)
+		}
+		if again, n := Redact(got); again != got || n != 0 {
+			t.Errorf("除き直すと変わる: %q → %q", got, again)
+		}
+	}
+	if got, _ := Redact("連絡先（０３－１２３４－５６７８）と（ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ）"); got != "連絡先"+masked+"と"+masked {
+		t.Errorf("括弧の中 → %q", got)
+	}
+	for _, keep := range []string{"２０２６－１２－２８の１０：３０", "１００－２００件", "１００ー２００件", "データー３ー５", "サーバー（１）ー（２）", "版 １．２．３", "内線０１２－３４５", "Ｅ－２４", "１０時＠会議室", "壊れた\xff文字 １０件"} {
+		if got, n := Redact(keep); got != keep || n != 0 {
+			t.Errorf("残すはずの文 %q → %q", keep, got)
+		}
+	}
+}
+
 // 依頼と結果だけの会話も、両方が入っていれば写しとして断る。結果だけ、結果の一部、失敗した依頼の頼み直しは受ける。
 func TestCopiedFindsAnInquiryAndItsResult(t *testing.T) {
 	const ask, answer = "境界値の扱いを調べる", "10 件ちょうどは拒否されています。\n案内の表記とは合っていません。"

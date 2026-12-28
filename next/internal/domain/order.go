@@ -253,10 +253,11 @@ func (d Draft) Unspecific() bool {
 
 const masked = "（個人情報のため省略）"
 
+// personal は narrow で書き方をそろえた文章に当てる。
 var personal = []*regexp.Regexp{
 	regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+`),
 	regexp.MustCompile(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
-	regexp.MustCompile(`(?:\+81[-\s\p{Zs}]?|\b0)\d{1,4}[-\s\p{Zs}(（]{0,2}\d{1,4}[-\s\p{Zs})）]{0,2}\d{3,4}\b`),
+	regexp.MustCompile(`(?:\(0\d{1,4}\)|(?:\+81[-\s\p{Zs}]?|\b0)\d{1,4})[-\s\p{Zs}()]{0,2}\d{1,4}[-\s\p{Zs})]{0,2}\d{3,4}\b`),
 	regexp.MustCompile(`\b(?:\d{4}[-\s\p{Zs}]){3}\d{4}\b|\b\d{12,19}\b`),
 	regexp.MustCompile(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
 }
@@ -265,21 +266,20 @@ var personal = []*regexp.Regexp{
 func Redact(s string) (string, int) {
 	n := 0
 	for i, re := range personal {
-		s = re.ReplaceAllStringFunc(s, func(x string) string {
-			if i == 2 { // 電話番号。日付や短い番号を消さない
-				digits := 0
-				for _, r := range x {
-					if r >= '0' && r <= '9' {
-						digits++
-					}
-				}
-				if digits < 10 {
-					return x
-				}
+		text, at := narrow(s)
+		var b strings.Builder
+		last := 0
+		for _, m := range re.FindAllStringIndex(text, -1) {
+			if i == 2 && digits(text[m[0]:m[1]]) < 10 { // 電話番号。日付や短い番号を消さない
+				continue
 			}
+			b.WriteString(s[last:at[m[0]]])
+			b.WriteString(masked)
+			last = at[m[1]]
 			n++
-			return masked
-		})
+		}
+		b.WriteString(s[last:])
+		s = b.String()
 	}
 	var b strings.Builder
 	last := 0
@@ -295,6 +295,39 @@ func Redact(s string) (string, int) {
 	}
 	b.WriteString(s[last:])
 	return strings.ReplaceAll(b.String(), "（"+masked+"）", masked), n // 括弧の中を除いたときに、括弧を重ねない
+}
+
+// narrow は、全角の英数字と記号、番号の区切りに使う横線を、半角にそろえた文章と、その各バイトの s での位置を返す。
+// 「データー」の長音を壊さないよう、横線とみなすのは数字か閉じ括弧の直後だけ。
+func narrow(s string) (string, []int) {
+	out, at := make([]byte, 0, len(s)), make([]int, 0, len(s)+1)
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r >= '！' && r <= '～' {
+			r -= '！' - '!'
+		} else if len(out) > 0 && strings.ContainsRune("0123456789)", rune(out[len(out)-1])) && strings.ContainsRune("‐‑‒–—―−ーｰ", r) {
+			r = '-'
+		}
+		if r < utf8.RuneSelf {
+			out, at = append(out, byte(r)), append(at, i)
+		} else {
+			for j := range size {
+				out, at = append(out, s[i+j]), append(at, i)
+			}
+		}
+		i += size
+	}
+	return string(out), append(at, len(s))
+}
+
+func digits(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			n++
+		}
+	}
+	return n
 }
 
 // Hide は、SV が個人情報だと見分けた文字を除く。空白・全角と半角・大文字と小文字の違いは、同じ文字とみなす。除くだけで、内容を加えない。

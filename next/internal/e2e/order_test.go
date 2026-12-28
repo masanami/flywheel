@@ -371,6 +371,12 @@ func TestKnowledgeKeepsOnlyTheAgreement(t *testing.T) {
 	if _, m = a.reported(a.order(wide).ID); m.Report.Status != domain.Done || strings.ContainsAny(a.knowledge(), "佐藤健郎") || strings.Contains(a.knowledge(), "山本") || !strings.Contains(a.knowledge(), "13 件も許可する") {
 		t.Errorf("敬称の付いた氏名 = %+v\n%s", m, a.knowledge())
 	}
+	// 敬称の後に別の言葉が続く氏名、漢字の姓とカタカナの名、全角の番号も除き、似た一般の言葉は残す。
+	forms := knowledge("書き方の違う個人情報", "鈴木次郎氏名義の申請は、渡辺ハナさん（０９０－１２３４－５６７８、ｊｉｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ）が受ける。申請者氏名の欄は残し、１４件も許可する")
+	forms["confirmed"] = true
+	if _, m = a.reported(a.order(forms).ID); m.Report.Status != domain.Done || strings.ContainsAny(a.knowledge(), "鈴渡ハ０＠") || !strings.Contains(a.knowledge(), "申請者氏名の欄は残し、１４件も許可する") {
+		t.Errorf("書き方の違う個人情報 = %+v\n%s", m, a.knowledge())
+	}
 	kept = a.knowledge()
 
 	// 理由の無い合意は、AI に補わせずに尋ねる。確認を読んだだけでは登録しない。
