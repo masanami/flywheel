@@ -261,12 +261,6 @@ var personal = []*regexp.Regexp{
 	regexp.MustCompile(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
 }
 
-// 敬称の付いた名前。敬称との間の空白（全角を含む。Go の \s には入らない）は、あってもよい。役割や一般の言葉（利用者さん、お客様、仕様）は残す。
-var (
-	named    = regexp.MustCompile(`([\p{Han}々]{1,6}|[\p{Katakana}ー・]{2,12})(?:\s|[\t\p{Zs}]*)(さん|さま|様|氏|くん|ちゃん)`)
-	notNames = regexp.MustCompile(`(?:者|客|員|方|社|部|課|店|長|師|係|皆|業|側|先|主|屋|同|仕|多|模|一|異|有|別|両|無|各|王|神|奥|何|ユーザー|オーナー|メンバー|リーダー|マネージャー|スタッフ|ゲスト|チーム)$`)
-)
-
 // Redact は、形から分かる個人情報と認証情報を除き、除いた数を返す。
 func Redact(s string) (string, int) {
 	n := 0
@@ -291,10 +285,10 @@ func Redact(s string) (string, int) {
 	last := 0
 	for _, m := range named.FindAllStringSubmatchIndex(s, -1) {
 		name, honor, after := s[m[2]:m[3]], s[m[4]:m[5]], s[m[1]:]
-		if notNames.MatchString(name) || honor == "氏" && (strings.HasPrefix(after, "名") || utf8.RuneCountInString(name) < 2) || honor == "様" && strings.IndexAny(after, "々式子相") == 0 {
+		if !isName(name, honor, after) {
 			continue
 		}
-		b.WriteString(s[last:m[2]])
+		b.WriteString(s[last : m[2]-familyBefore(s[last:m[2]], name)])
 		b.WriteString(masked)
 		last = m[1]
 		n++

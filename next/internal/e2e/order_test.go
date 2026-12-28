@@ -361,15 +361,15 @@ func TestKnowledgeKeepsOnlyTheAgreement(t *testing.T) {
 		t.Errorf("短い会話の写し = %s", msg)
 	}
 
-	// 調査を頼んで結果を受け取っただけの会話も、全文は写しとして断る。結果から決めたことは残せる。全角空白を挟んだ氏名も除く。
+	// 調査を頼んで結果を受け取っただけの会話も、全文は写しとして断る。結果から決めたことは残せる。空白を挟んだ氏名も、一般の言葉と同じ文字で終わる氏名も除く。
 	s, m = a.reported(a.order(h{"new": true, "text": "境界値の扱いを調べる", "order": h{"kind": "research"}}).ID)
 	if msg := a.refused(knowledge("調査の全文", s.message(m.Report.Order).Text+"\n"+m.Text), 400); !strings.Contains(msg, "写し") {
 		t.Errorf("依頼と結果の写し = %s", msg)
 	}
-	wide := knowledge("調査からの決定", "山本太郎　さんの案で 13 件も許可する")
+	wide := knowledge("調査からの決定", "山本　太郎　さんと佐藤健一さんの案で 13 件も許可する")
 	wide["confirmed"] = true
-	if _, m = a.reported(a.order(wide).ID); m.Report.Status != domain.Done || strings.Contains(a.knowledge(), "太郎") || !strings.Contains(a.knowledge(), "13 件も許可する") {
-		t.Errorf("全角空白を挟んだ氏名 = %+v\n%s", m, a.knowledge())
+	if _, m = a.reported(a.order(wide).ID); m.Report.Status != domain.Done || strings.ContainsAny(a.knowledge(), "佐藤健郎") || strings.Contains(a.knowledge(), "山本") || !strings.Contains(a.knowledge(), "13 件も許可する") {
+		t.Errorf("敬称の付いた氏名 = %+v\n%s", m, a.knowledge())
 	}
 	kept = a.knowledge()
 
