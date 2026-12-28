@@ -244,8 +244,16 @@ func (a *app) finishUnseen(r result, round int) domain.Attempt {
 
 // 前の委譲の開発が、取り込む前に終わっていても、その結果と許可は使わず、新しい委譲で依頼し直して完了まで進む。
 func TestUnseenResultOfOldDelegation(t *testing.T) {
-	t.Parallel()
-	a := start(t)
+	for name, begin := range map[string]func(*testing.T, ...string) *app{"課題ごと": start, "Latest": startLatest} { // Latest では、前の許可で入った変更も、新しい範囲で確かめ直す
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			unseenResultOfOldDelegation(t, begin(t))
+		})
+	}
+}
+
+func unseenResultOfOldDelegation(t *testing.T, a *app) {
+	t.Helper()
 	r := a.do(fix(h{"body": "[[待機]] [[手戻り]] [[保護]]", "protected": []string{"LOCKED.md"}}))
 	first := a.until("最初の判断", func(s state) bool { return s.open(domain.AskPaths) != nil }).open(domain.AskPaths)
 	a.do(h{"action": "answer", "id": first.ID, "answer": "approve"})
@@ -283,7 +291,7 @@ func TestUnseenResultOfOldDelegation(t *testing.T) {
 			passed[e.Kind] = true
 		}
 	}
-	if !passed[domain.EvidenceAfter] || !passed[domain.EvidenceReview] {
+	if !passed[domain.EvidenceAfter] || !passed[run.Verifier()] {
 		t.Errorf("新しい委譲での合格 = %v", passed)
 	}
 }

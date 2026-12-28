@@ -368,6 +368,18 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 	if err != nil {
 		return err
 	}
+	if since != v.run.Base { // この課題の前の提出が Latest に入っていても、残る変更はこの課題のもの。いまの範囲で許可を照合する
+		left, err := e.Git.ChangedFiles(ctx, mirror, v.run.Base, commit)
+		if err != nil {
+			return err
+		}
+		for _, f := range left {
+			if !slices.Contains(files, f) && slices.ContainsFunc(v.run.Submissions, func(x domain.Submission) bool { return slices.Contains(x.Files, f) }) {
+				files = append(files, f)
+			}
+		}
+		slices.Sort(files)
+	}
 	if v.issue.Incoming != "" {
 		if in, err := e.Git.Contains(ctx, mirror, commit, v.issue.Incoming); err != nil {
 			return err
