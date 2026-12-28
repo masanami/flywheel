@@ -84,9 +84,16 @@ export function SettingsForm({ s, send, busy, close, setup }: Omit<Ctx, "consult
           <summary>検査と実行枠</summary>
           <div className="stack">
             <label>
-              出荷候補に加えるフル検査のコマンド
+              出荷の検証で動かす製品の回帰テスト（フル検査）
               <input value={v.fullCheck} placeholder="例: make test" onChange={(e) => set({ ...v, fullCheck: e.target.value })} />
             </label>
+            {v.integration === "latest" && (
+              <label>
+                Latest に入れる前の軽量検査
+                <input value={v.lightCheck || ""} placeholder="例: make build unit" onChange={(e) => set({ ...v, lightCheck: e.target.value })} />
+                <span className="sub">短く終わる検査を選びます。空なら、検査せずに統合します。</span>
+              </label>
+            )}
             <label className="check">
               <input type="checkbox" checked={v.checkNetwork} onChange={(e) => set({ ...v, checkNetwork: e.target.checked })} />
               検査に外部への通信を許す

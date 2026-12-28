@@ -6,6 +6,7 @@ import { DecisionCard, keptDecisions } from "./decisions.tsx";
 import { label, short, time, verdict } from "./format.ts";
 import { Confirm, ScopeForm, methodTitle } from "./forms.tsx";
 import type { Acceptance, Breach, Candidate, Ctx, Issue, Method, Request, Run, State } from "./model.ts";
+import { LatestPanel, Marks, StartLatest } from "./latest.tsx";
 import { Feed, Rev, Status } from "./parts.tsx";
 import { RunView } from "./run.tsx";
 
@@ -16,7 +17,7 @@ function progress(s: State, r: Request): { status: string; text: string } {
   const done = issues.filter((i) => i.status === "done").length;
   const parts = issues.length > 1 ? `${done}/${issues.length} 件完了` : "";
   if (r.status === "considering") return { status: r.status, text: "記録だけ。まだ任せていません" };
-  if (r.status !== "adopted") return { status: r.status, text: parts || (r.status !== "achieved" ? "" : issues.some((i) => i.accepted) ? "受入テストに合格し、残存リスクを受け入れて完了" : issues.some((i) => i.breaches?.length) ? "受入テストに合格し、受入条件の指摘を残して完了" : "受入テストに合格し、レビューを終えた") };
+  if (r.status !== "adopted") return { status: r.status, text: parts || (r.status !== "achieved" ? "" : issues.some((i) => i.accepted) ? "受入テストに合格し、残存リスクを受け入れて完了" : issues.some((i) => i.breaches?.length) ? "受入テストに合格し、受入条件の指摘を残して完了" : issues.some((i) => i.version) ? "受入の評価に合格" : "受入テストに合格し、レビューを終えた") };
   if (waiting) return { status: "open", text: ["あなたの判断を待っています", parts].filter(Boolean).join("・") };
   if (blocking(s, r).length) return { status: "open", text: ["達成の確認が、提案への回答を待っています", parts].filter(Boolean).join("・") };
   if (r.paused || s.settings.paused) return { status: "paused", text: ["停止中", parts].filter(Boolean).join("・") };
@@ -122,11 +123,11 @@ function CandidateCard({ c, s, latest }: { c: Candidate; s: State; latest: boole
       <div className="spread">
         <h3>
           <Icon name="flag" />
-          出荷候補 <Rev v={c.revision} />
+          {c.version ? `Latest の版 ${c.version}` : "出荷候補"} <Rev v={c.revision} />
         </h3>
         <div className="row">
           <Status value={c.status} />
-          <Status value={c.published ? "done" : "todo"} text={c.published ? "元の枝に反映済み" : "未公開"} />
+          <Status value={c.published ? "done" : "todo"} text={c.published ? "元の枝に反映済み" : c.version ? "未反映" : "未公開"} />
         </div>
       </div>
       {latest && c.stale && !c.published && <p className="note">{c.stale}。この合格は今の内容には使えません。候補を作り直すと検査し直します。</p>}
@@ -134,6 +135,7 @@ function CandidateCard({ c, s, latest }: { c: Candidate; s: State; latest: boole
         {time(c.createdAt)}・元の枝 <Rev v={c.base} />・{c.issues.map((i) => i.title).join("、")}
         {(c.refs || []).map((r) => `・参照 ${r.name} ${short(r.version)}`).join("")}
       </p>
+      {!!c.landWait && !c.published && <p className="note">枝への反映を待っています: {c.landWait}</p>}
       {risky.length > 0 && <p className="note">残存リスクを受け入れて完了した課題を含みます: {risky.map((x) => x.title).join("、")}</p>}
       {breached.length > 0 && <p className="note">受入条件の指摘を残して完了した課題を含みます。直してから出荷するかは、課題の記録で確かめてください: {breached.map((x) => x.title).join("、")}</p>}
       {run?.wait && <p className="note">{run.wait}</p>}
@@ -146,9 +148,21 @@ export function WorkPage(p: Ctx) {
   const { s, send, busy } = p;
   const ready = s.issues.filter((i) => i.status === "done" && !i.merged);
   const last = s.candidates[s.candidates.length - 1];
+  if (s.latest?.on)
+    return (
+      <>
+        <WorkList s={s} />
+        <LatestPanel {...p} />
+        {s.candidates.length > 0 && <h2>出荷の検証</h2>}
+        {[...s.candidates].reverse().map((c) => (
+          <CandidateCard key={c.id} c={c} s={s} latest={c === last} />
+        ))}
+      </>
+    );
   return (
     <>
       <WorkList s={s} />
+      <StartLatest {...p} />
       <div className="spread">
         <div>
           <h2>出荷候補</h2>
@@ -167,17 +181,17 @@ export function WorkPage(p: Ctx) {
 }
 
 // stepsOf は、いまの提出版の検証の段。追加検証は、選んだ数の結果が揃うまで合格と示さない。
-export function stepsOf(run?: Pick<Run, "evidence" | "active">) {
+export function stepsOf(run?: Pick<Run, "evidence" | "active"> & Partial<Pick<Run, "flow">>) {
   const now = (k: string) => run?.evidence.filter((x) => x.kind === k && x.current) || [];
   const chosen = now("pick").at(-1)?.probes?.length || 0;
-  return ["before", "after", "pick", "probe", "review", "judge"]
+  return ["before", "after", ...(run?.flow === "latest" ? ["light"] : []), "pick", "probe", run?.flow === "latest" ? "evaluate" : "review", "judge"]
     .map((k) => {
       const all = now(k);
       const bad = all.find((x) => x.verdict === "fail") || all.find((x) => x.verdict === "unknown"); // 合格していないものを先に示す
       const left = k === "probe" && all.length < chosen;
       return { k, e: bad || (left ? undefined : all.at(-1)), active: !!run?.active.includes(k), part: left ? `${chosen} 件中 ${all.length} 件が終了` : "" };
     })
-    .filter((x) => !["judge", "pick", "probe"].includes(x.k) || x.e || x.active || x.part); // 指摘が無ければ判断の段は無く、選ばなければ追加検証の段は無い
+    .filter((x) => !["judge", "pick", "probe", "light"].includes(x.k) || x.e || x.active || x.part); // 指摘が無ければ判断の段は無く、選ばなければ追加検証の段は無い
 }
 
 function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods: Method[]; single: boolean; show: (i: Issue) => void }) {
@@ -187,6 +201,7 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
   const live = i.status === "todo" || i.status === "running";
   const by: Record<string, string> = { provisional: "仮の規模", ai: "担当の見積もり", user: "指定の規模" };
   const steps = stepsOf(run);
+  const joined = i.version || run?.integrated?.version;
   return (
     <section className="stack" aria-label={i.title}>
       <div className="spread">
@@ -251,12 +266,20 @@ function IssueView({ i, p, methods, single, show }: { i: Issue; p: Ctx; methods:
                 )}
               </div>
             ))}
+            {run.flow === "latest" && (
+              <div>
+                <span className="sub">Latest</span>
+                <Status value={joined ? "done" : "todo"} text={joined ? `版 ${joined} に統合` : "まだ"} />
+              </div>
+            )}
             <div>
               <span className="sub">反映</span>
               <Status value={i.merged ? "done" : "todo"} text={i.merged ? "元の枝に反映済み" : "未反映"} />
             </div>
           </div>
+          {i.stand && <p className={i.stand.state === "unsure" ? "note pre" : "sub pre"}>元の枝との照合: {i.stand.basis}</p>}
           {run.summary && <p className="pre">{run.summary}</p>}
+          <Marks run={run} />
           {(run.unconfirmed || []).length > 0 && (
             <div className="note">
               <strong>未確認のこと</strong>
@@ -407,7 +430,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
             </div>
           </dl>
         )}
-        <p className="sub">マージ、公開、本番への反映、外部サービスへの書き込みは、どの範囲にも含まれません。</p>
+        <p className="sub">{s.settings.reflect ? `検証済みの版の反映先は、別に許可した枝 ${s.settings.reflect.branch} だけです。push、` : "元の枝へのマージ、"}公開、本番への反映、外部サービスへの書き込みは、どの範囲にも含まれません。</p>
         {!ended && (
           <div className="row">
             {!d && (

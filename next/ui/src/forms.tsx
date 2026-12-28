@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type Editing, workOf } from "./conversation.ts";
+import { reach } from "./format.ts";
 import type { Confirm as Asked, Ctx, DelegationT, Draft, Method, Request, Result, State } from "./model.ts";
 import { bodyLabel, Doubts, effect, orderKinds, places, sure } from "./order.tsx";
 import { Dialog } from "./parts.tsx";
@@ -191,7 +192,7 @@ export function Compose({ s, register, busy, close, editing, methods }: Pick<Ctx
           </p>
         )}
         <p className="sub">
-          {kind === "develop" ? "任せると、実装・受入テスト・別モデルのレビューまで進めます。元のリポジトリへの反映や公開は行いません。" : effect(kind, place)}
+          {kind === "develop" ? reach(s) : effect(kind, place)}
           {scoped && (s.settings.mode === "careful" || v.ask) && " 着手の前に確認が届きます。"}
           {s.settings.paused && " いまは全体を停止しているため、再開するまで始まりません。"}
         </p>
