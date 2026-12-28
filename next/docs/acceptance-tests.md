@@ -1,0 +1,57 @@
+# 受入テストで試験環境を再利用する
+
+`internal/e2e` は、製品を一時ディレクトリにビルドし、試験ごとに空の保存先、試験用リポジトリ、実行枠、空いているポートで起動する。終われば止めて消す。開発担当とは別に書く受入テストも、これを import すれば同じ準備を書かずに済む。
+
+## 書く
+
+見本は [example_test.go](../internal/e2e/example/example_test.go)。最小の形は次のとおり。
+
+```go
+package accept_limit
+
+import (
+	"testing"
+
+	"github.com/masanami/flywheel/next/internal/e2e"
+)
+
+func TestMain(m *testing.M) { e2e.Main(m) } // 製品のビルド。必ず置く
+
+func TestLimit(t *testing.T) {
+	t.Parallel()
+	a := e2e.Start(t) // 決まった動きの代役（--demo）
+	id := a.Do(e2e.H{"action": "delegate", "title": "境界を直して", "body": "10 以上を許可し、9 は拒否する。"}).IssueID
+	s := a.Done(id)
+	t.Log(s.Issue(id).Revision, a.Detail(s.RunsOf(id)[0].ID).Evidence)
+}
+```
+
+| したいこと | 使うもの |
+|---|---|
+| 操作する・断られることを確かめる | `Do`、`Refused` |
+| 状態を待つ・読む | `Until`、`Done`、`State`、`Detail`（試行と証拠）、`Show`（提出版のファイル） |
+| ほかの API を呼ぶ | `Call` |
+| 管理側が突然終わった後を確かめる | `Restart` |
+| 保存先・元のリポジトリを調べる、変える | `Dir`、`Repo`、`Git` |
+| AI の答えを決める、AI が受けた依頼を調べる | `ai := e2e.NewStubAI(t)`、`ai.Script`、`ai.Start()`、`ai.Calls` |
+
+代役は 2 つある。流れだけなら `Start` で足り、`[[手戻り]]` などの印を依頼に書く（[README](../README.md)）。レビューや判断の中身を決めるとき、実際の CLI につなぐ経路を通すときは模擬AIを使う。台本の名前と形は [stub-ai](../internal/e2e/testdata/stub-ai) の `hook` を参照する。題材はどちらも `limit.py` の境界値。
+
+## 置く
+
+試験は `next/` の中の、対象に無い名前の専用パッケージに置く（`internal` は `next/` の中からしか import できない）。Flywheel の受入テストなら `tests/overlay/next/internal/accept_limit/limit_test.go` に置き、コマンドを次のようにする。
+
+```json
+["sh", "-c", "cd next && exec go test -count=1 ./internal/accept_limit"]
+```
+
+`internal/e2e` の中には足さない。開発担当が同時に足した試験と名前が重なると、ビルドできなくなる。
+
+## 前提と限界
+
+- Go、Git、python3 と、取得済みの Go モジュールが要る。画面のビルドは要らないが、その場合に確かめられるのは API まで。
+- 開始版に `internal/e2e/kit.go` があることを確かめる。無い版ではビルドに失敗する。`go test` は、ビルドの失敗も試験の不合格も終了コード 1 にするので、出力で区別する。
+- 外への通信、ログイン、`~/.claude` や `~/.codex` の設定は要らない。`Start` に `--fleet`、`--claude`、`--codex` を渡すと、専用の場所や模擬AIから外れる。実際のものを渡さない。
+- 受入テストの中では OS の制限を重ねて掛けられない。`ai.Start()` はそのときだけ検査を制限なしで動かし、ログに残す。検査の隔離を確かめるには使わず、対応する端末で `make check` を使う。
+- 試験環境も提出版に含まれる。課題が `internal/e2e` 自体を変えるときは、その差分も確かめる。
+- 模擬AIで分かるのは、渡した依頼と、決めた答えへの反応まで。実際の AI の判断や CLI の変化は分からない。

@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -152,20 +151,12 @@ func TestChoosingStartsWithNextRun(t *testing.T) {
 
 // ---- 先行課題の検証を、模擬の SV が選んで使う ----
 
-func write(t *testing.T, path string, v any) {
-	t.Helper()
-	b, err := json.Marshal(v)
-	must(t, err)
-	must(t, os.WriteFile(path, b, 0o600))
-}
-
 // scripted は、SV の選択、追加検証の作成、開発の変更の台本を持つ代役。
 func scripted(t *testing.T, judges any, scripts map[string]any) (*app, func(string) []stubCall) {
 	t.Helper()
 	a, calls := harness(t, []h{}, judges)
-	bin := filepath.Dir(a.args[1])
 	for name, v := range scripts {
-		write(t, filepath.Join(bin, name), v)
+		a.stub().Script(name, v)
 	}
 	return a, calls
 }
@@ -476,7 +467,7 @@ func TestRiskQuestionShowsUnprovenProbes(t *testing.T) {
 	t.Parallel()
 	judge := []h{call("F1", "now"), call("F2", "later")}
 	a, _ := limitedTo(t, "1", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains")))}, [][]h{judge, judge})
-	write(t, filepath.Join(filepath.Dir(a.args[1]), "picks.json"), []h{{"reason": "組み合わせが多いため", "probes": []h{
+	a.stub().Script("picks.json", []h{{"reason": "組み合わせが多いため", "probes": []h{
 		probe(domain.ProbeProperty, h{"aim": "乙の性質", "impact": "乙の影響", "command": []string{"sh", "-c", "exit 3"}, "proof": "合格"})}}})
 	r := a.do(fix(nil))
 	q := a.limit()
@@ -510,10 +501,9 @@ func TestUnprovenReasonIsNotCut(t *testing.T) {
 			t.Parallel()
 			judge := []h{call("F1", "now"), call("F2", "later")}
 			a, _ := limitedTo(t, "1", []h{found(h{}, finding("甲")), found(checks(check("F1", "remains")))}, [][]h{judge, judge})
-			bin := filepath.Dir(a.args[1])
 			c.probe["aim"], c.probe["impact"] = "乙の性質", "乙の影響"
-			write(t, filepath.Join(bin, "picks.json"), []h{{"reason": "組み合わせが多いため", "probes": []h{probe(domain.ProbeProperty, c.probe)}}})
-			write(t, filepath.Join(bin, "kits.json"), []h{{"files": h{}, "items": []h{{"id": "V1", "command": []string{}, "proof": "", "blocked": strings.Join(long, "\n")}}}})
+			a.stub().Script("picks.json", []h{{"reason": "組み合わせが多いため", "probes": []h{probe(domain.ProbeProperty, c.probe)}}})
+			a.stub().Script("kits.json", []h{{"files": h{}, "items": []h{{"id": "V1", "command": []string{}, "proof": "", "blocked": strings.Join(long, "\n")}}}})
 			r := a.do(fix(nil))
 			q := a.limit()
 			_, rest, _ := strings.Cut(q.Why, "未確認のこと（SV が選んだ追加検証の結果）")

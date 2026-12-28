@@ -308,14 +308,7 @@ func TestBenchMeasuresAndLimits(t *testing.T) {
 	a.done(r.IssueID)
 	m := a.methods()
 	fenced := func() (yes, no int) { // Codex の呼び出しのうち、見せない場所を塞いだ数と、塞がなかった数
-		raw, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
-		must(t, err)
-		for line := range strings.Lines(string(raw)) {
-			var c struct {
-				CLI    string
-				Fenced bool
-			}
-			must(t, json.Unmarshal([]byte(line), &c))
+		for _, c := range a.stub().Calls("") {
 			if c.CLI == "codex" && c.Fenced {
 				yes++
 			} else if c.CLI == "codex" {

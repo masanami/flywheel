@@ -275,14 +275,7 @@ func TestDelegatedAdditionsIgnorePause(t *testing.T) {
 }
 
 // hooks は、代役のふるまいを変える指定を、実行ファイルの隣に置く。
-func hooks(t *testing.T, a *app) func(name string, v any) {
-	return func(name string, v any) {
-		t.Helper()
-		b, err := json.Marshal(v)
-		must(t, err)
-		must(t, os.WriteFile(filepath.Join(filepath.Dir(a.args[1]), name), b, 0o600))
-	}
-}
+func hooks(_ *testing.T, a *app) func(name string, v any) { return a.stub().Script }
 
 // 前の版の記録を開いても、未回答の提案は残り、出どころを区別して数える。
 func TestOldProposalsSurviveUpgrade(t *testing.T) {

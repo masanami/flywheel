@@ -42,6 +42,7 @@ build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パ�
 | `internal/method` | 開発方法。`<保存先>/methods/` の YAML と Markdown を読み、内容から版を決める |
 | `internal/view` `server`、`ui` | 集計、API、画面 |
 | `internal/modelcheck` | 状態モデルの探索と、実装との照合。試験だけが使う |
+| `internal/e2e` | ビルドした実物を動かす試験と、その環境・模擬AI。独立した受入テストからも使える |
 
 ## 確かめる
 
@@ -50,3 +51,4 @@ build/flywheel serve --dir <保存先> --repo <Git リポジトリの絶対パ�
 - `make model`: 枠・着手・起動・完了の状態遷移を、広い範囲の操作の順序で確かめる（5〜11 分。小さな範囲は `make unit` に含む。[範囲と再現の方法](docs/features/model-check.md)）
 - `CODEX_RECORD=<絶対パス> go test ./internal/harness -run '^TestCodexRecord$'`: 実際の codex-cli を手元の模擬モデルにつなぎ、知らせの並びを記録する（[結果と取り方](docs/features/codex-notifications.md)）
 - `make check`: 整形・静的検査・全部の試験。`internal/e2e` はビルドした実物を一時ディレクトリで起動し、実際の AI は呼ばない
+- 受入テストを別に書くときは、ビルド・一時環境・起動・模擬AIを `internal/e2e` から使える（[受入テストで試験環境を再利用する](docs/acceptance-tests.md)）。書き方の見本は `go test -count=1 ./internal/e2e/example -v`（数秒とビルドの時間）

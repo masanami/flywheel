@@ -27,7 +27,7 @@ unit: internal/server/dist/index.html
 	cd ui && node_modules/.bin/vitest run --reporter=dot
 
 e2e: internal/server/dist/index.html
-	go test -count=1 ./internal/e2e # 製品を別にビルドして動かすので、キャッシュした合格を使わない
+	go test -count=1 ./internal/e2e/... # 製品を別にビルドして動かすので、キャッシュした合格を使わない
 
 # 状態遷移のモデルを広い範囲でたどり、実装に誤りを入れて気づくかも確かめる（5〜11 分）。通常の検査には含まない。
 model:
