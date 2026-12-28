@@ -95,3 +95,45 @@ func TestAcceptedNoteMatchesTheAcceptedSubmission(t *testing.T) {
 		}
 	}
 }
+
+// 短い依頼は、全体を写した所だけを省く。言葉の一部が同じだけの説明は、そのまま残す。
+func TestUnquoteHidesOnlyWholeShortSources(t *testing.T) {
+	const x = hiddenQuote
+	for _, c := range []struct{ text, source, want string }{
+		{"未発表案件", "未発表案件", x},
+		{"依頼は「未発表案件」。境界を直した", "未発表案件。", "依頼は「" + x + "」。境界を直した"},
+		{"未発表\u200b 案件に、未発表案件を足した", "未発表案件", x + "に、" + x + "を足した"},
+		{"案件 ＡＢＣ-１ を加えた", "案件abc 1", x + " を加えた"},
+		{"一行目を直し、\n二行目も直す。後は同じ", "- 一行目を直し\n- 二行目も直す", x + "。後は同じ"},
+		{"依頼は「[[追記 a=例]]」。[[追記 a=例]]", "[[追記 a=例]] ", "依頼は「" + x + "」。" + x},
+		{"依頼: 極秘計画", "極秘計画", "依頼: " + x},
+		// 写しではないもの
+		{"未発表の案件を直した", "未発表案件", "未発表の案件を直した"},
+		{"境界の比較を直した", "境界の比較を直し、試験を加える", "境界の比較を直した"},
+		{"ログイン画面の余白を直した", "ログイン", "ログイン画面の余白を直した"},
+		{"logins table を直した", "login", "logins table を直した"},
+		{"10 以上を許可した", "1", "10 以上を許可した"},
+		{"境界を直した", " 。\n", "境界を直した"},
+		{"境界を直した", "", "境界を直した"},
+	} {
+		if got := unquote(c.text, []string{c.source}); got != c.want {
+			t.Errorf("%q（依頼 %q）→ %q、正しくは %q", c.text, c.source, got, c.want)
+		}
+	}
+	if got := unquote("未発表案件の告知を出す", []string{"未発表案件", "未発表案件の告知を出す"}); got != x {
+		t.Errorf("長い写しの残り = %q", got)
+	}
+
+	// 件名は、写しを含む題名も説明も使わず、版の番号にする。番号と検証の結果は残る。
+	c := Candidate{ID: "C-1", Version: 4, Revision: "abc"}
+	i := LandedIssue{ID: "I-1", Title: "未発表案件", RequestID: "R-1", Request: "未発表案件", Checked: "合格", Asked: []string{"未発表案件"},
+		Note: &Note{Purpose: "未発表案件のため", Change: "未発表案件の画面を加えた", Decision: "色は変えない"}}
+	got := LandMessage(c, []LandedIssue{i}, "", nil)
+	if !strings.HasPrefix(got, "Flywheel の版 4 を反映\n\n課題 I-1（要求 R-1）\n目的: "+x+"のため\n変更: "+x+"の画面を加えた\n判断: 色は変えない\n検証: 合格\n\nFlywheel-Version: 4\n") {
+		t.Errorf("説明 = %s", got)
+	}
+	i.Note.Change = "告知の画面を加えた"
+	if got := LandMessage(c, []LandedIssue{i}, "", nil); !strings.HasPrefix(got, "告知の画面を加えた\n\n課題 I-1（要求 R-1）\n") {
+		t.Errorf("件名 = %s", got)
+	}
+}

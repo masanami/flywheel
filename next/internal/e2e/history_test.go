@@ -76,3 +76,43 @@ func TestLatestHistoryExplainsItself(t *testing.T) {
 		t.Errorf("反映 = %+v", s.Latest.Landings)
 	}
 }
+
+// 担当が依頼の本文を写しても、長さによらず、件名にも本文にも残らない。無関係な説明はそのまま残る。
+func TestLatestHistoryLeavesOutCopiedRequests(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	a.allowLanding("true")
+	long := "この依頼には、社外にはまだ知らせていない取引先の事情と、決まっていない日程が書いてあります。履歴に写してはいけません。"
+	for n, c := range []struct{ title, body, secret, subject, want string }{
+		{"短い依頼", "[[写した説明]] 未発表案件", "未発表案件", "短い依頼", "目的: 依頼は「（依頼の文章のため省略）」。決まりを確かめられるようにするため。\n変更: （依頼の文章のため省略）\n"},
+		{"長い依頼", "[[写した説明]] " + long, "取引先", "長い依頼", "説明: 載せられる記録がありません\n"},
+		{"ふつうの依頼", "行を足す", "", "ふつうの依頼", "変更: notes/2.txt の行「行 2」を加えた。\n"},
+	} {
+		x := a.do(h{"action": "delegate", "title": c.title, "body": fmt.Sprintf("[[追記 notes/%d.txt=行 %d]] %s", n, n, c.body)})
+		i := a.done(x.IssueID).issue(x.IssueID)
+		a.landed(i.Version)
+		body := a.source("log", "-1", "--format=%B")
+		subject, rest, _ := strings.Cut(body, "\n")
+		if subject != c.subject || !strings.Contains(rest, c.want) || !strings.Contains(rest, "Flywheel-Issue: "+x.RequestID+"/"+x.IssueID) {
+			t.Errorf("%s の説明:\n%s", c.title, body)
+		}
+		if strings.Contains(body, "[[") || c.secret != "" && strings.Contains(body, c.secret) {
+			t.Errorf("依頼の本文が残った:\n%s", body)
+		}
+	}
+}
+
+// 題名と本文が同じ短い依頼では、題名も件名に使わない。
+func TestLatestSubjectLeavesOutShortRequests(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	a.allowLanding("true")
+	const body = "[[追記 a.txt=例]] [[写した説明]] 未発表案件"
+	x := a.do(h{"action": "delegate", "title": body, "body": body})
+	i := a.done(x.IssueID).issue(x.IssueID)
+	a.landed(i.Version)
+	got := a.source("log", "-1", "--format=%B")
+	if !strings.HasPrefix(got, fmt.Sprintf("Flywheel の版 %d を反映\n\n課題 %s（要求 %s）\n", i.Version, x.IssueID, x.RequestID)) || strings.Contains(got, "未発表") {
+		t.Errorf("説明:\n%s", got)
+	}
+}

@@ -56,9 +56,9 @@ const (
 // LandMessage は、反映のコミットの説明。同じ記録からは同じ説明になる。checked は、出荷の検証の結果。
 // local は、この PC の場所（保存先、リポジトリ）。
 func LandMessage(c Candidate, issues []LandedIssue, checked string, local []string) string {
-	// 題名も、題名を付けない依頼では本文の書き出しになる。長い写しは使わない。
+	// 題名も、題名を付けない依頼では本文の書き出しになる。写しを含むものは使わない。
 	public := func(s string, n int, sources ...string) string {
-		if copied(s, sources) {
+		if copied(s, sources) || unquote(s, sources) != s {
 			return ""
 		}
 		return cutTo(Public(s, local), n)
@@ -97,7 +97,11 @@ func LandMessage(c Candidate, issues []LandedIssue, checked string, local []stri
 		noted := false
 		if i.Note != nil {
 			for _, x := range [][2]string{{"目的", i.Note.Purpose}, {"変更", i.Note.Change}, {"判断", i.Note.Decision}} {
-				if text := public(x[1], maxNotePart, slices.Concat(i.Asked, i.Told)...); text != "" {
+				sources := slices.Concat(i.Asked, i.Told)
+				if copied(x[1], sources) {
+					continue
+				}
+				if text := cutTo(Public(unquote(x[1], sources), local), maxNotePart); text != "" {
 					b.WriteString(x[0] + ": " + text + "\n")
 					noted = true
 				}
@@ -134,6 +138,7 @@ func cutTo(s string, n int) string {
 const (
 	hiddenPath   = "（この PC の場所のため省略）"
 	hiddenSecret = "（認証情報の形のため省略）"
+	hiddenQuote  = "（依頼の文章のため省略）"
 
 	pathEnd = `[^\s、。，．「」『』（）()<>"'` + "`" + `;,|]*`
 )
@@ -209,4 +214,61 @@ func copied(text string, sources []string) bool {
 		}
 	}
 	return false
+}
+
+// unquote は、短い sources の全体を写した所だけを省く。前後の説明は残す。
+// 記号・空白・見えない文字と、大文字小文字・全角半角の違いは無視する。sources の一部の言葉と同じだけの所は省かない。
+func unquote(text string, sources []string) string {
+	sources = slices.Clone(sources)
+	slices.SortFunc(sources, func(a, b string) int { return len(b) - len(a) }) // 短い写しで、長い写しを切り分けない
+	for _, s := range sources {
+		s = strings.TrimSpace(s)
+		want, in := letters(s)
+		if len(want) < 2 {
+			continue
+		}
+		end := func(s string, at int) int { _, size := utf8.DecodeRuneInString(s[at:]); return at + size }
+		head, tail := s[:in[0]], s[end(s, in[len(in)-1]):] // 写しの前後の記号も、同じなら一緒に省く
+		var b strings.Builder
+		key, at := letters(text)
+		last := 0
+		for i := 0; i+len(want) <= len(key); {
+			from, to := at[i], end(text, at[i+len(want)-1])
+			if !slices.Equal(key[i:i+len(want)], want) || !standsAlone(text[:from], want, text[to:]) {
+				i++
+				continue
+			}
+			b.WriteString(strings.TrimSuffix(text[last:from], head) + hiddenQuote)
+			last, i = len(text)-len(strings.TrimPrefix(text[to:], tail)), i+len(want)
+		}
+		text = b.String() + text[last:]
+	}
+	return text
+}
+
+// letters は、比べるための文字と、その s での位置。
+func letters(s string) (key []rune, at []int) {
+	for i, r := range s {
+		if r >= '！' && r <= '～' {
+			r -= '！' - '!'
+		}
+		if isLetter(r) {
+			key, at = append(key, unicode.ToLower(r)), append(at, i)
+		}
+	}
+	return key, at
+}
+
+func isLetter(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r) }
+
+// standsAlone は、before と after に挟まれた want が、別の言葉の一部ではないか。
+// 4 文字までの短い言葉は、「ログイン画面」の「ログイン」のように別の言葉の一部になりやすいので、区切られているときだけ写しとみなす。
+func standsAlone(before string, want []rune, after string) bool {
+	word := func(r rune) bool { return r < utf8.RuneSelf && isLetter(r) }
+	l, _ := utf8.DecodeLastRuneInString(before)
+	n, _ := utf8.DecodeRuneInString(after)
+	if len(want) <= 4 && (isLetter(l) || isLetter(n)) {
+		return false
+	}
+	return !(word(l) && word(want[0]) || word(n) && word(want[len(want)-1]))
 }
