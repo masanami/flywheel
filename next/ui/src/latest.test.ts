@@ -109,3 +109,12 @@ test("反映を許可したときだけ、書き込む枝を言葉にする", ()
   expect(limits({ settings: {} })).toContain("元のリポジトリへの反映や公開は行いません");
   expect(limits({ settings: { reflect: { branch: "main" } } })).toContain("許可した枝 main にだけ反映します。push や公開は行いません");
 });
+
+test("軽量検査が決まるまで統合が待つことと、合格が使えなくなった理由が分かる", () => {
+  const v = show(state({}));
+  expect(text()).toContain("設定で検査のコマンドを決めるまで Latest に入りません");
+  v.unmount();
+  show(state({ release: { checked: 3, next: 3, holds: [], landed: 0, wait: "", stale: "参照資料が変わりました" } }, {}, { lightCheck: "make unit" }));
+  expect(text()).not.toContain("軽量検査が設定されていません");
+  expect(text()).toContain("版 3 の合格は、いまは使えません。参照資料が変わりました。");
+});
