@@ -40,6 +40,7 @@ func allRecords(t *store.Tx) (*screen.Records, error) {
 	get(func() (e error) { r.Flaws, e = store.List[domain.Flaw](t); return })
 	get(func() (e error) { r.Landings, e = store.List[domain.Landing](t); return })
 	get(func() (e error) { r.Tip, e = readMeta[domain.Tip](t, metaTip); return })
+	get(func() (e error) { r.Refs, e = readMeta[domain.RefsSeen](t, metaRefs); return })
 	get(func() (e error) { r.Incoming, e = readMeta[domain.Incoming](t, metaIncoming); return })
 	get(func() (e error) { r.Events, e = t.Recent(200); return })
 	get(func() (e error) { r.Since, e = t.Events(r.Settings.Seen, 0); return })

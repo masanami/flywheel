@@ -263,6 +263,7 @@ func TestMayLand(t *testing.T) {
 		"版の無い候補":     func(f *LandFacts) { f.Candidate.Version = 0 },
 		"回帰テストが無い":   func(f *LandFacts) { f.Candidate.Check.Command = "" },
 		"検査の設定が変わった": func(f *LandFacts) { f.Settings.FullCheck = "make other" },
+		"参照資料が変わった":  func(f *LandFacts) { f.Refs = "rules@2;" },
 		"版の中身が違う":    func(f *LandFacts) { f.Candidate.Revision = "x" },
 		"受入が取り消された":  func(f *LandFacts) { f.Release.Issues[0].Status = Todo },
 		"重大な問題":      func(f *LandFacts) { f.Release.Flaws = []Flaw{{Grave: true, Since: 2, Status: FlawOpen}} },
@@ -284,7 +285,7 @@ func TestMayLand(t *testing.T) {
 // 検証の始まりは、枝に届けるものが無い版と、いまの検査に合格した版の後。外の変更を取り込んだ版は、未反映の成果を含むなら対象に残る。
 func TestCheckedTo(t *testing.T) {
 	var f ReleaseFacts
-	s := Settings{FullCheck: "new"}
+	s := Settings{FullCheck: "new"}.Inputs("")
 	cs := []Candidate{{Version: 3, Status: "passed", Check: CandidateCheck{Command: "new"}}, {Version: 5, Status: "passed", Check: CandidateCheck{Command: "old"}}, {Version: 6, Status: "failed", Check: CandidateCheck{Command: "new"}}}
 	if n := f.CheckedTo(cs, Tip{From: 1, Same: 1}, s); n != 3 {
 		t.Errorf("検査を変えた後 = %d", n)
@@ -298,6 +299,24 @@ func TestCheckedTo(t *testing.T) {
 	f.Flaws = []Flaw{{ID: "F", Grave: true, Status: FlawOpen, Since: 3}}
 	if n := f.CheckedTo(cs, Tip{From: 1, Same: 1}, s); n != 1 {
 		t.Errorf("合格した後に止まった版の手前 = %d", n)
+	}
+	f.Flaws = nil
+	cs = []Candidate{{Version: 3, Status: "passed", Check: CandidateCheck{Command: "new"}, Refs: []Ref{{Name: "rules", Version: "1"}}}}
+	for refs, want := range map[string]int{"rules@1;": 3, "rules@2;": 1, "": 1} { // 資料を元に戻せば、そのときの合格を使える
+		if n := f.CheckedTo(cs, Tip{From: 1, Same: 1}, Settings{FullCheck: "new"}.Inputs(refs)); n != want {
+			t.Errorf("参照資料が %q のとき = %d", refs, n)
+		}
+	}
+}
+
+// 前の資料で見つかった不合格は、いまの資料で合格した版の反映を止めない。同じ資料での不合格は止める。
+func TestFailureBelongsToItsInputs(t *testing.T) {
+	for refs, stops := range map[string]bool{"rules@1;": false, "": true} {
+		f := landFacts()
+		f.Release.Flaws = []Flaw{{Grave: true, Since: 2, Status: FlawOpen, Check: &CandidateCheck{Command: "make test", Refs: refs}}}
+		if why := MayLand(f); (why != "") != stops {
+			t.Errorf("%q での不合格: %q", refs, why)
+		}
 	}
 }
 

@@ -118,15 +118,20 @@ func launch(t *testing.T, latest bool, args ...string) *app {
 			t.Logf("stderr:\n%s", a.stderr)
 		}
 	})
-	if !latest && os.Getenv("FLYWHEEL_E2E_FLOW") != "latest" {
-		older(t, a)
-	}
+	a.prepare(func(s *domain.Settings) {
+		if light := "test -f limit.py"; latest || os.Getenv("FLYWHEEL_E2E_FLOW") == "latest" {
+			s.LightCheck = &light
+		} else {
+			s.Integration = "" // Latest に統合する進め方が無かった頃の保存先
+		}
+	})
 	a.serve()
 	return a
 }
 
-// older は、Latest に統合する進め方が無かった頃に作った保存先を用意する。
-func older(t *testing.T, a *app) {
+// prepare は、起動する前に保存先を作り、設定を整える。
+func (a *app) prepare(set func(*domain.Settings)) {
+	t := a.t
 	t.Helper()
 	w, err := workspace.Open(t.Context(), a.dir, a.repo, slices.Contains(a.args, "--demo"))
 	must(t, err)
@@ -135,7 +140,7 @@ func older(t *testing.T, a *app) {
 		if err != nil {
 			return err
 		}
-		s.Integration = ""
+		set(&s)
 		return t.SetSettings(s)
 	}))
 	must(t, w.Close())

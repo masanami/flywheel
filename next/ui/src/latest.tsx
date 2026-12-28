@@ -19,7 +19,7 @@ export function StartLatest({ s, send, busy }: Ctx) {
         切り替える
       </button>
       {ask && (
-        <Confirm title="進め方を切り替える" text="これから始める課題を Latest に統合します。動いている課題は、いまの進め方のまま終わります。あなたの枝への自動反映は、別に許可するまで行いません。" busy={busy} close={() => show(false)} go={() => send({ action: "start-latest" })} />
+        <Confirm title="進め方を切り替える" text="これから始める課題を Latest に統合します。統合には、設定で軽量検査のコマンドを決める必要があります。動いている課題は、いまの進め方のまま終わります。あなたの枝への自動反映は、別に許可するまで行いません。" busy={busy} close={() => show(false)} go={() => send({ action: "start-latest" })} />
       )}
     </section>
   );
@@ -200,6 +200,8 @@ export function LatestPanel(p: Ctx) {
             <dd>{reflectNote(s)}</dd>
           </div>
         </dl>
+        {l.on && !s.settings.lightCheck && <p className="note">軽量検査が設定されていません。提出された変更は、設定で検査のコマンドを決めるまで Latest に入りません。決めると、同じ提出版のまま続きます。</p>}
+        {rel.stale && <p className="note">版 {rel.checked} の合格は、いまは使えません。{rel.stale}。</p>}
         {rel.holds.length > 0 && (
           <div className="note">
             <strong>最新の版を出荷できない理由</strong>

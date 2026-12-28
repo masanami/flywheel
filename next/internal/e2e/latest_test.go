@@ -701,3 +701,97 @@ func TestLatestFollowsRewrittenLandings(t *testing.T) {
 		t.Errorf("内容が同じなのに保留した: %+v", s.Latest.Incoming)
 	}
 }
+
+// 出荷の検証に使った参照資料が変わったら、前の合格では反映しない。資料を読めない間も待つ。いまの資料で合格した版だけを届ける。
+func TestLatestChecksAgainWhenReferencesChange(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	dir := filepath.Join(a.root, "rules")
+	rule := func(body string) {
+		must(t, os.MkdirAll(dir, 0o755))
+		must(t, os.WriteFile(filepath.Join(dir, "check.md"), []byte(body+"\n"), 0o644))
+	}
+	rule("v1")
+	a.set(func(s *domain.Settings) {
+		s.Refs = []domain.RefSource{{Name: "rules", Path: dir}}
+		s.FullCheck = `grep -qx -e v1 -e v3 "$FLYWHEEL_REFS/check.md"`
+	})
+	before := a.source("rev-parse", "main")
+	a.done(a.line("メモを加える", "notes/a.txt", "一行目").IssueID)
+	s := a.until("最初の合格", func(s state) bool { return s.Latest.Release.Checked == 2 })
+	first := s.Candidates[0]
+	time.Sleep(5 * time.Second) // 出荷の確認が何度か回る間
+	if s = a.state(); len(s.Candidates) != 1 || s.Latest.Release.Stale != "" {
+		t.Errorf("何も変わらないのに検証し直した: %+v %q", s.Candidates, s.Latest.Release.Stale)
+	}
+
+	must(t, os.Rename(dir, dir+".away"))
+	a.do(h{"action": "reflect", "answer": "allow"})
+	s = a.until("資料を読めない間の保留", func(s state) bool { return strings.Contains(s.Latest.Release.Wait, "参照資料を読めない") })
+	if s.Latest.Release.Stale == "" || s.Latest.Release.Next != 0 {
+		t.Errorf("画面に示していない: %+v", s.Latest.Release)
+	}
+	rule("v2") // いまの検査には合格しない内容
+	s = a.until("いまの資料での不合格", func(s state) bool { return len(s.Candidates) == 2 && s.Candidates[1].Status == "failed" })
+	if a.source("rev-parse", "main") != before {
+		t.Fatal("前の資料での合格で反映した")
+	}
+	if c := s.Candidates[0]; c.Status != "passed" || c.Key != first.Key || domain.RefsKey(c.Refs) != domain.RefsKey(first.Refs) {
+		t.Errorf("過去の合格の記録が変わった: %+v", c)
+	}
+	rule("v3")
+	s = a.landed(2)
+	if a.source("rev-list", "--count", before+"..main") != "1" {
+		t.Error("反映が 1 件ではない")
+	}
+	for _, c := range s.Candidates {
+		if c.ID == s.Latest.Landings[0].CandidateID && (c.Status != "passed" || domain.RefsKey(c.Refs) == domain.RefsKey(first.Refs)) {
+			t.Errorf("いまの資料で合格した候補ではない: %+v", c)
+		}
+	}
+}
+
+// 軽量検査が決まるまで、変更のある提出は Latest に入らない。決めると、同じ提出版の検査から続く。変更の無い提出は待たせない。
+func TestLatestWaitsForTheLightCheck(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	unset := ""
+	a.set(func(s *domain.Settings) { s.LightCheck = &unset })
+	x, y := a.line("メモを加える", "notes/a.txt", "一行目"), a.line("別のメモ", "notes/b.txt", "別の行")
+	s := a.until("両方の設定待ち", func(s state) bool {
+		n := 0
+		for _, id := range []string{x.IssueID, y.IssueID} {
+			for _, r := range s.runs(id) {
+				if len(r.Waits) == 1 && r.Waits[0].Kind == domain.WaitSetup && strings.Contains(r.Wait, "軽量検査が設定されていません") {
+					n++
+				}
+			}
+		}
+		return n == 2
+	})
+	subs := map[string]string{x.IssueID: "", y.IssueID: ""}
+	for id := range subs {
+		subs[id] = s.runs(id)[0].Submissions[0].Revision
+	}
+	if len(s.Latest.Versions) != 1 || len(s.Latest.Joining) != 2 {
+		t.Errorf("検査せずに統合した: %+v", s.Latest)
+	}
+	light := "test -d notes"
+	a.set(func(s *domain.Settings) { s.LightCheck = &light })
+	a.done(x.IssueID)
+	s = a.done(y.IssueID)
+	for id, sub := range subs {
+		r := s.runs(id)[0]
+		if len(r.Submissions) != 1 || r.Integrated.Source != sub {
+			t.Errorf("同じ提出版から続いていない: %+v", r.Submissions)
+		}
+		if ev := evidenceOf(a.detail(r.ID), domain.EvidenceLight); len(ev) == 0 || ev[len(ev)-1].Verdict != domain.Pass {
+			t.Errorf("軽量検査 = %+v", ev)
+		}
+	}
+	for _, v := range s.Latest.Versions[:2] {
+		if v.Check != light || v.Evidence == "" {
+			t.Errorf("検査の記録がない版: %+v", v)
+		}
+	}
+}

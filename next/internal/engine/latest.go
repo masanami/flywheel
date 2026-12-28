@@ -28,6 +28,7 @@ const (
 
 const (
 	metaTip      = "tip"      // 元の枝について最後に把握した先頭（domain.Tip）
+	metaRefs     = "refs"     // 最後に確かめた参照資料の版（domain.RefsSeen）
 	metaIncoming = "incoming" // まだ取り込んでいない、外から加わった変更（domain.Incoming）
 )
 
@@ -518,6 +519,9 @@ func (e *Engine) abandon(v *view, state, why string, files []string) error {
 
 // ---- 統合 ----
 
+// needsLight は、軽量検査が決まるまで統合を待つこと。検査していない変更は Latest に入れない。
+var needsLight = domain.Wait{Kind: domain.WaitSetup, Text: "Latest に入れる前の軽量検査が設定されていません。設定で検査のコマンドを決めると、同じ提出版のまま続きます"}
+
 // integrate は、提出版を Latest の先頭に合わせて軽量検査を掛け、合格した版だけを Latest に加える。
 // 検査の間に先頭が進んでいれば、新しい先頭に合わせ直して検査からやり直す。
 func (e *Engine) integrate(ctx context.Context, v *view) error {
@@ -530,6 +534,8 @@ func (e *Engine) integrate(ctx context.Context, v *view) error {
 		source = r.Submissions[len(r.Submissions)-1].Revision
 		if next, wait, err := e.inTurn(r.ID); err != nil {
 			return err
+		} else if !next && v.settings.Light() == "" { // 先頭の仕事と同じものを待っている
+			return e.waiting(v, "", needsLight)
 		} else if !next {
 			return e.waiting(v, "", domain.Wait{Kind: domain.WaitOther, Text: wait})
 		}
@@ -545,8 +551,11 @@ func (e *Engine) integrate(ctx context.Context, v *view) error {
 		return e.tryJoin(ctx, v, *top, source)
 	}
 	light, network := v.settings.Light(), v.settings.CheckNetwork
-	if light == "" || r.Trial.Revision == top.Revision { // 変更が無ければ、その版の結果をそのまま使う
+	if r.Trial.Revision == top.Revision { // 変更が無ければ、その版の結果をそのまま使う
 		return e.advanceLatest(ctx, v, "", "")
+	}
+	if light == "" { // 仮統合は残し、設定されたら同じ提出版の検査から続ける
+		return e.waiting(v, "", needsLight)
 	}
 	key := domain.LightKey(light, network)
 	ev := domain.LightOf(v.evidence, r, r.Trial.Revision, key)

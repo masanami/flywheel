@@ -408,9 +408,10 @@ func settleRelease(t *store.Tx, v *view, c domain.Candidate, ev domain.Evidence)
 	if ev.Verdict != domain.Fail {
 		return nil
 	}
+	inputs := c.Inputs()
 	for _, x := range flaws { // 直している間に、同じ検査の不合格の課題を増やさない
 		if x.Status == domain.FlawOpen && x.Check != nil && x.Since <= c.Version {
-			x.Seen, x.Check = max(x.Seen, c.Version), &c.Check
+			x.Seen, x.Check = max(x.Seen, c.Version), &inputs
 			if x.FixID != "" {
 				if fix, err := store.Get[domain.Issue](t, x.FixID); err != nil {
 					return err
@@ -437,7 +438,7 @@ func settleRelease(t *store.Tx, v *view, c domain.Candidate, ev domain.Evidence)
 			from = max(from, i.Version)
 		}
 	}
-	x := domain.Flaw{RunID: v.run.ID, Action: domain.SortFix, Grave: true, Actual: true, Since: max(1, min(from, c.Version)), Seen: c.Version, IssueID: owner, Size: "S", Status: domain.FlawOpen, Check: &c.Check, At: t.Now(),
+	x := domain.Flaw{RunID: v.run.ID, Action: domain.SortFix, Grave: true, Actual: true, Since: max(1, min(from, c.Version)), Seen: c.Version, IssueID: owner, Size: "S", Status: domain.FlawOpen, Check: &inputs, At: t.Now(),
 		Reason: "出荷の検証に合格していない版は出荷できないため、直します",
 		Finding: domain.Finding{ID: "F1", Title: fmt.Sprintf("版 %d が出荷の検証に合格しない", c.Version), Where: "出荷の検証 " + c.ID, Condition: "検査のコマンド: " + orNone(c.Check.Command) + "。含む課題の受入テストと基準",
 			Impact: "この版と後の版を出荷できません", Basis: clip(ev.Summary+"\n"+ev.Detail, 8000), Acceptance: "出荷の検証"}}

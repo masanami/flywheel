@@ -41,6 +41,7 @@ type Release struct {
 	Holds   []domain.Hold `json:"holds"`   // 最新の版を止めている理由
 	Landed  int           `json:"landed"`  // 枝に反映した最新の版
 	Wait    string        `json:"wait"`    // 合格した版の反映が待っている理由
+	Stale   string        `json:"stale"`   // 最後の合格を、いまの検査の設定か参照資料では使えない理由
 }
 
 const shownVersions = 60
@@ -97,9 +98,16 @@ func latest(r Records) Latest {
 		l.Release.Holds = []domain.Hold{}
 		return l
 	}
+	var seen domain.RefsSeen
+	if r.Refs != nil {
+		seen = *r.Refs
+	}
+	now := r.Settings.Inputs(seen.Key)
+	var checked domain.Candidate
 	facts := domain.ReleaseFacts{Versions: r.Versions, Issues: r.Issues, Flaws: r.Flaws}
 	for _, c := range r.Candidates {
 		if c.Version > 0 && c.Status == "passed" && c.Version >= l.Release.Checked {
+			checked = c
 			l.Release.Checked, l.Release.Wait = c.Version, c.LandWait
 		}
 	}
@@ -111,8 +119,15 @@ func latest(r Records) Latest {
 			l.Release.Wait = x.Reason
 		}
 	}
-	facts = facts.Under(domain.CandidateCheck{Command: r.Settings.FullCheck, Network: r.Settings.CheckNetwork}, false)
-	l.Release.Next, _ = facts.PickRelease(facts.CheckedTo(r.Candidates, *r.Tip, r.Settings))
+	if checked.ID != "" && !checked.Published && checked.Version > r.Tip.Same {
+		if l.Release.Stale = seen.Problem; l.Release.Stale == "" {
+			l.Release.Stale = domain.Outdated(checked, now)
+		}
+	}
+	facts = facts.Under(now, false)
+	if seen.Problem == "" { // 資料を読めない間は、検証を始めない
+		l.Release.Next, _ = facts.PickRelease(facts.CheckedTo(r.Candidates, *r.Tip, now))
+	}
 	if l.Release.Holds = facts.Holds(l.Head.N); l.Release.Holds == nil {
 		l.Release.Holds = []domain.Hold{}
 	}
@@ -128,6 +143,8 @@ func shipping(r Records, l Latest) string {
 	switch rel := l.Release; {
 	case r.Settings.Reflect != nil && rel.Landed > 0:
 		text = fmt.Sprintf("版 %d までを枝 %s に反映しました。push はしていません。", rel.Landed, r.Settings.Reflect.Branch)
+	case rel.Stale != "":
+		text = fmt.Sprintf("版 %d の合格は、いまは使えません。%s。", rel.Checked, rel.Stale)
 	case rel.Checked > 0:
 		text = fmt.Sprintf("版 %d が出荷の検証に合格しています。", rel.Checked)
 	}

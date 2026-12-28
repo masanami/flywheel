@@ -29,6 +29,7 @@ type Records struct {
 	Flaws      []domain.Flaw
 	Landings   []domain.Landing
 	Tip        *domain.Tip
+	Refs       *domain.RefsSeen
 	Incoming   *domain.Incoming
 	LastSeq    int64
 	Now        int64

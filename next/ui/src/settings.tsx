@@ -91,7 +91,7 @@ export function SettingsForm({ s, send, busy, close, setup }: Omit<Ctx, "consult
               <label>
                 Latest に入れる前の軽量検査
                 <input value={v.lightCheck || ""} placeholder="例: make build unit" onChange={(e) => set({ ...v, lightCheck: e.target.value })} />
-                <span className="sub">短く終わる検査を選びます。空なら、検査せずに統合します。</span>
+                <span className="sub">短く終わる検査を選びます。空の間は、提出された変更を統合せずに待たせます。</span>
               </label>
             )}
             <label className="check">

@@ -73,9 +73,16 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 			return work.Result{}, nil
 		}
 	}
-	check := domain.CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}
+	refs := ""
+	if facts.Versions[len(facts.Versions)-1].N > max(tip.Same, tip.From-1) { // 枝へ届けるものが無ければ、資料を読み直さない
+		var err error
+		if refs, err = e.observe(ctx, s); err != nil {
+			return refuse("%s", err)
+		}
+	}
+	check := s.Inputs(refs)
 	now := facts.Under(check, retry)
-	after := now.CheckedTo(candidates, *tip, s)
+	after := now.CheckedTo(candidates, *tip, check)
 	n, holds := now.PickRelease(after)
 	if n == 0 {
 		if len(holds) > 0 {
@@ -93,7 +100,7 @@ func (e *Engine) choose(ctx context.Context, asked, retry bool) (work.Result, er
 		return refuse("前に検証した版から、新しい変更がありません")
 	}
 	at := slices.IndexFunc(facts.Versions, func(v domain.Version) bool { return v.N == n })
-	x := target{head: tip.Revision, version: n, check: check}
+	x := target{head: tip.Revision, version: n, check: domain.CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}}
 	var err error
 	if x.refs, err = e.pinRefs(ctx, s); err != nil {
 		return work.Result{}, err
@@ -297,9 +304,9 @@ func (e *Engine) targetOf(r domain.Reflect) gitx.Target {
 	return gitx.Target{Source: r.Repo, Branch: r.Branch}
 }
 
-// landFacts は、反映の直前に照合する事実。
-func (e *Engine) landFacts(t *store.Tx, c domain.Candidate, head string) (f domain.LandFacts, err error) {
-	f.Candidate, f.Head, f.Source = c, head, e.Repo.Source
+// landFacts は、反映の直前に照合する事実。refs は、直前に読んだ参照資料の版。
+func (e *Engine) landFacts(t *store.Tx, c domain.Candidate, head, refs string) (f domain.LandFacts, err error) {
+	f.Candidate, f.Head, f.Refs, f.Source = c, head, refs, e.Repo.Source
 	if f.Settings, err = t.Settings(); err != nil {
 		return f, err
 	}
@@ -321,8 +328,7 @@ func (e *Engine) landFacts(t *store.Tx, c domain.Candidate, head string) (f doma
 func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 	var s domain.Settings
 	var ready *domain.Landing
-	var best *domain.Candidate
-	var tip *domain.Tip
+	var passed []domain.Candidate // 合格して、まだ届けていない版。新しい順
 	if err := e.Store.Read(func(t *store.Tx) error {
 		if s, err = t.Settings(); err != nil {
 			return err
@@ -344,23 +350,16 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 		if err != nil {
 			return err
 		}
-		if tip, err = readMeta[domain.Tip](t, metaTip); err != nil || tip == nil {
+		tip, err := readMeta[domain.Tip](t, metaTip)
+		if err != nil || tip == nil {
 			return err
 		}
-		facts, err := releaseFacts(t)
-		if err != nil {
-			return err
-		}
-		held := false // 合格した後に止まった版は、手前に出荷できる版が無いときだけ、理由を示すために選ぶ
-		for i := range cs {
-			c := &cs[i]
-			if c.Version <= max(done, tip.From-1) || c.Status != "passed" || c.Published {
-				continue
-			}
-			if h := len(facts.Holds(c.Version)) > 0; best == nil || held && !h || h == held && c.Version >= best.Version {
-				best, held = c, h
+		for _, c := range slices.Backward(cs) {
+			if c.Version > max(done, tip.From-1) && c.Status == "passed" && !c.Published {
+				passed = append(passed, c)
 			}
 		}
+		slices.SortStableFunc(passed, func(a, b domain.Candidate) int { return cmp.Compare(b.Version, a.Version) })
 		return nil
 	}); err != nil {
 		return false, err
@@ -376,19 +375,36 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 			return err
 		})
 	}
-	if s.Reflect == nil || best == nil {
+	if s.Reflect == nil || len(passed) == 0 {
 		return false, nil
 	}
 	to := e.targetOf(*s.Reflect)
 	head, err := e.Git.Tip(ctx, to)
 	if err != nil {
-		return false, e.landWait(best.ID, err.Error())
+		return false, e.landWait(passed[0].ID, err.Error())
 	}
-	why := ""
+	refs, err := e.observe(ctx, s)
+	if err != nil {
+		return false, e.landWait(passed[0].ID, err.Error())
+	}
+	best, why := passed[0], ""
 	if err := e.Store.Read(func(t *store.Tx) error {
-		f, err := e.landFacts(t, *best, head)
-		why = domain.MayLand(f)
-		return err
+		f, err := e.landFacts(t, best, head, refs)
+		if err != nil {
+			return err
+		}
+		held := true
+		for _, c := range passed { // 反映できる最新の版。無ければ、止まっていない最新の版を選び、待つ理由を示す
+			f.Candidate = c
+			w := domain.MayLand(f)
+			if h := len(f.Release.Holds(c.Version)) > 0; w == "" || why == "" || held && !h {
+				best, why, held = c, w, h
+			}
+			if w == "" {
+				break
+			}
+		}
+		return nil
 	}); err != nil {
 		return false, err
 	}
@@ -404,7 +420,7 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 		return false, e.setTip(ctx, head, best.Version, fmt.Sprintf("枝 %s の内容は、検証した版 %d と同じです", to.Branch, best.Version))
 	}
 	at := time.Now()
-	message := landMessage(*best)
+	message := landMessage(best)
 	commit, err := e.Git.Snapshot(ctx, mirror, best.Revision, head, message, at)
 	if err != nil {
 		return false, err
@@ -414,7 +430,7 @@ func (e *Engine) land(ctx context.Context) (busy bool, err error) {
 		return false, err
 	}
 	err = e.Store.Write(func(t *store.Tx) error { // ここで照合した内容だけを反映する
-		f, err := e.landFacts(t, *best, head)
+		f, err := e.landFacts(t, best, head, refs)
 		if err != nil || domain.MayLand(f) != "" {
 			return err
 		}
@@ -469,13 +485,17 @@ func (e *Engine) carry(ctx context.Context, s domain.Settings, l domain.Landing)
 	if head == l.Commit {
 		return e.endLanding(l, domain.LandDone, "")
 	}
+	refs, err := e.observe(ctx, s) // 用意した後に変わった資料も、枝を進める直前に気づく
+	if err != nil {
+		return e.landReason(l.ID, err.Error())
+	}
 	why := ""
 	if err := e.Store.Read(func(t *store.Tx) error {
 		c, err := store.Get[domain.Candidate](t, l.CandidateID)
 		if err != nil {
 			return err
 		}
-		f, err := e.landFacts(t, *c, head)
+		f, err := e.landFacts(t, *c, head, refs)
 		if err != nil {
 			return err
 		}

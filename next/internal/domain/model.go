@@ -516,6 +516,17 @@ type Candidate struct {
 type CandidateCheck struct {
 	Command string `json:"command"` // 設定した検査。空なら受入テストだけ
 	Network bool   `json:"network"`
+	Refs    string `json:"refs,omitempty"` // 参照資料の版（RefsKey）。候補では Refs に持つので空。Inputs で比べる
+}
+
+// Inputs は、候補を検証したときの検査の設定と参照資料。
+func (c Candidate) Inputs() CandidateCheck {
+	return CandidateCheck{Command: c.Check.Command, Network: c.Check.Network, Refs: RefsKey(c.Refs)}
+}
+
+// Inputs は、参照資料の版が refs のいま検証するときの、検査の設定と参照資料。前の合格と不合格は、これが同じ間だけ使う。
+func (s Settings) Inputs(refs string) CandidateCheck {
+	return CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork, Refs: refs}
 }
 
 type CandidateItem struct {
@@ -601,7 +612,7 @@ type Settings struct {
 	ChooseMethod  *bool          `json:"chooseMethod,omitempty"`  // 開発方法を SV が選ぶ。無ければ選ばない。読むときは Chooses を使う
 
 	Integration string   `json:"integration,omitempty"` // FlowLatest なら、これから始める課題を Latest に統合する。空なら以前の進め方
-	LightCheck  *string  `json:"lightCheck,omitempty"`  // Latest に入れる前の軽量検査のコマンド。空なら検査しない
+	LightCheck  *string  `json:"lightCheck,omitempty"`  // Latest に入れる前の軽量検査のコマンド。空なら、決まるまで変更を統合しない
 	Reflect     *Reflect `json:"reflect,omitempty"`     // ローカルの枝への自動反映の許可。無ければ反映しない
 }
 

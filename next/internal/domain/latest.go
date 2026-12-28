@@ -33,7 +33,7 @@ type Version struct {
 	RunID    string `json:"runId,omitempty"`
 	Source   string `json:"source"`             // 統合した提出版か、元の枝のコミット
 	Title    string `json:"title"`              // 何が加わったか
-	Check    string `json:"check"`              // 軽量検査のコマンド。空なら、設定が無く検査していない
+	Check    string `json:"check"`              // 軽量検査のコマンド。始めの版では空
 	Evidence string `json:"evidence,omitempty"` // 軽量検査の証拠
 	TookMs   int64  `json:"tookMs"`             // 提出か検出から統合まで
 	Files    int    `json:"files"`
@@ -553,21 +553,21 @@ func (f ReleaseFacts) PickRelease(after int) (n int, holds []Hold) {
 	return 0, holds
 }
 
-// Under は、いまの設定の検査で検証へ進めるかを決める事実。前の設定の検査で見つかった不合格は、検証し直して確かめるので止めない。
+// Under は、いまの検査の設定と参照資料で検証へ進めるかを決める事実。前の設定か資料で見つかった不合格は、検証し直して確かめるので止めない。
 // again は、利用者が同じ検証をもう一度頼んだとき。
 func (f ReleaseFacts) Under(check CandidateCheck, again bool) ReleaseFacts {
 	f.Flaws = slices.DeleteFunc(slices.Clone(f.Flaws), func(x Flaw) bool { return x.Check != nil && (again || *x.Check != check) })
 	return f
 }
 
-// CheckedTo は、いまの設定の検査に合格したか、元の枝に入った、最も新しい版。出荷の検証は、この後の版にだけ掛ける。
+// CheckedTo は、いまの検査の設定と参照資料で合格したか、元の枝に入った、最も新しい版。出荷の検証は、この後の版にだけ掛ける。
 // 元の枝の内容をまだ含まない版は、反映できないので対象にしない。
-// 検査のコマンドを変えたら、前の設定で合格した版も検証し直す。
+// 検査の設定か参照資料が変わったら、前に合格した版も検証し直す。
 // 合格した後に出荷を止める問題が見つかった版は数えず、手前の適格な版を検証できるようにする。
-func (f ReleaseFacts) CheckedTo(cs []Candidate, tip Tip, s Settings) int {
+func (f ReleaseFacts) CheckedTo(cs []Candidate, tip Tip, now CandidateCheck) int {
 	n := max(tip.Same, tip.From-1)
 	for _, c := range cs {
-		if c.Version > 0 && c.Status == "passed" && c.Check == (CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork}) && len(f.Holds(c.Version)) == 0 {
+		if c.Version > 0 && c.Status == "passed" && c.Inputs() == now && len(f.Holds(c.Version)) == 0 {
 			n = max(n, c.Version)
 		}
 	}
@@ -629,12 +629,32 @@ type LandFacts struct {
 	Release   ReleaseFacts
 	Tip       Tip    // Latest が把握している元の枝の先頭
 	Head      string // いまの元の枝の先頭
+	Refs      string // いまの参照資料の版（RefsKey）
 	Source    string // 保存先に結び付いたリポジトリ
+}
+
+// RefsSeen は、最後に確かめた参照資料の版。読めなかったときは、その理由。
+type RefsSeen struct {
+	Key     string `json:"key"`
+	Problem string `json:"problem,omitempty"`
+}
+
+// Outdated は、候補の合格を now の設定と参照資料では使えない理由。使えるなら空。
+func Outdated(c Candidate, now CandidateCheck) string {
+	was := c.Inputs()
+	switch {
+	case was == now:
+		return ""
+	case was.Refs != now.Refs:
+		return "参照資料が検証したときから変わったため、いまの内容で検証し直します"
+	}
+	return "検査の設定が変わったため、いまの設定で検証し直します"
 }
 
 // MayLand は、候補を反映してよいかを決める。空なら反映してよい。
 func MayLand(f LandFacts) string {
 	r, c := f.Settings.Reflect, f.Candidate
+	now := f.Settings.Inputs(f.Refs)
 	switch {
 	case r == nil:
 		return "自動反映は許可されていません"
@@ -648,14 +668,14 @@ func MayLand(f LandFacts) string {
 		return "検証に合格した版ではありません"
 	case c.Check.Command == "":
 		return "製品の回帰テスト（フル検査）を掛けていない版です"
-	case c.Check != CandidateCheck{Command: f.Settings.FullCheck, Network: f.Settings.CheckNetwork}:
-		return "検査の設定が変わったため、いまの設定で検証し直します"
+	case Outdated(c, now) != "":
+		return Outdated(c, now)
 	}
 	v := slices.IndexFunc(f.Release.Versions, func(v Version) bool { return v.N == c.Version })
 	if v < 0 || f.Release.Versions[v].Revision != c.Revision {
 		return "検証した版の記録が、Latest の版と一致しません"
 	}
-	if h := f.Release.Holds(c.Version); len(h) > 0 {
+	if h := f.Release.Under(now, false).Holds(c.Version); len(h) > 0 {
 		return h[0].Text
 	}
 	if f.Head != f.Tip.Revision {
