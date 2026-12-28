@@ -66,7 +66,7 @@ func TestLightChangeSkipsProbes(t *testing.T) {
 func TestPropertyRoute(t *testing.T) {
 	t.Parallel()
 	a := choosing(t)
-	good, bad := a.do(fix(h{"body": "[[性質テスト]]"})), a.do(fix(h{"body": "[[性質の破れ]]"}))
+	good := a.do(fix(h{"body": "[[性質テスト]]"}))
 
 	run := a.done(good.IssueID).runs(good.IssueID)[0]
 	d := a.detail(run.ID)
@@ -79,6 +79,8 @@ func TestPropertyRoute(t *testing.T) {
 		t.Errorf("ほかの担当の会話で作った: %+v", kit)
 	}
 
+	a = choosing(t) // 同じ行を直すので、先に入った成果で破れが消えないように、別の保存先で起こす
+	bad := a.do(fix(h{"body": "[[性質の破れ]]"}))
 	run = a.done(bad.IssueID).runs(bad.IssueID)[0]
 	d = a.detail(run.ID)
 	after, probes, rev, j := of(d, domain.EvidenceAfter), of(d, domain.EvidenceProbe), of(d, a.verifier()), of(d, domain.EvidenceJudge)
