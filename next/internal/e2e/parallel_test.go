@@ -167,3 +167,50 @@ func TestPlansStartedTogetherStillFindTheConflict(t *testing.T) {
 		t.Errorf("見送った後に残った判断 = %+v", q)
 	}
 }
+
+// 2 つの計画が同じ判断を待っても、答えで改まるのは尋ねた側だけ。相手は元の条件のまま、もう一度尋ねずに終わる。
+func TestSharedDecisionLeavesTheOtherSideAlone(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	a.do(h{"action": "pause"})
+	x := a.do(h{"action": "delegate", "title": "事前承認を必須にする", "body": ruleDel + " [[追記 notes/x.txt=関わらない]]", "plan": true})
+	a.do(h{"action": "pause", "id": x.RequestID})
+	y := a.do(h{"action": "delegate", "title": "承認を省く", "body": ruleAdd, "plan": true})
+	a.do(h{"action": "resume"})
+	s := a.planned(y.RequestID)
+	d := s.open(domain.AskConflict)
+	if d == nil || d.RequestID != y.RequestID || s.request(x.RequestID).Planned {
+		t.Fatalf("先の計画だけが尋ねるはず: %+v", d)
+	}
+	a.do(h{"action": "resume", "id": x.RequestID})
+	s = a.planned(x.RequestID)
+	theirs := s.under(x.RequestID)
+	if len(theirs) != 2 || !slices.Equal(theirs[0].Conflicts, []string{d.ID}) || len(theirs[1].Conflicts) != 0 {
+		t.Fatalf("同じ判断を待っていない: %+v", theirs)
+	}
+	s = a.done(theirs[1].ID)
+	if len(s.runs(theirs[0].ID)) != 0 {
+		t.Fatal("答える前に始めた")
+	}
+	a.do(h{"action": "answer", "id": d.ID, "answer": domain.AnswerAdjust + "0", "note": "対象を分けてよい"})
+	a.done(theirs[0].ID)
+	s = a.done(s.under(y.RequestID)[0].ID)
+	if i := s.issue(theirs[0].ID); i.Body != theirs[0].Body || i.Acceptance != theirs[0].Acceptance {
+		t.Errorf("相手の課題が変わった: %+v", i)
+	}
+	if i := s.under(y.RequestID)[0]; !strings.Contains(i.Acceptance, "対象を分けてよい") {
+		t.Errorf("尋ねた側に伝わっていない: %+v", i)
+	}
+	if got := a.content(s.Latest.Head.Revision, "rules/work.txt"); got != rule+"（対象を分ける）" {
+		t.Errorf("Latest の内容 = %q", got)
+	}
+	n := 0
+	for _, q := range s.Decisions {
+		if q.Kind == domain.AskConflict {
+			n++
+		}
+	}
+	if n != 1 || a.planCalls(x.RequestID) != 1 {
+		t.Errorf("矛盾を %d 回尋ね、計画に %d 回依頼した", n, a.planCalls(x.RequestID))
+	}
+}

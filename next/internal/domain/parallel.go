@@ -83,8 +83,14 @@ func Ruling(d Decision) string {
 	return text
 }
 
-// ApplyRuling は、利用者の決定を課題の本文と受入条件に加える。開発・受入の評価・レビューの全員に、同じ条件が伝わる。
+// ApplyRuling は、答えの出た矛盾 d を、待っていた課題 i に反映する。
+// 改められるのは、尋ねた要求の側だけ。その課題には決定を本文と受入条件に加え、開発・受入の評価・レビューの全員に同じ条件を伝える。
+// 同じ判断を待っていた相手の側の課題は、待つのをやめるだけで、合意済みの内容を変えない。
 func ApplyRuling(i *Issue, d Decision) {
+	if i.RequestID != d.RequestID {
+		i.Conflicts = slices.DeleteFunc(i.Conflicts, func(id string) bool { return id == d.ID })
+		return
+	}
 	i.Body = strings.TrimSpace(i.Body + "\n\nほかの要求との矛盾について、利用者が決めたこと:\n" + Ruling(d))
 	i.Acceptance = strings.TrimSpace(i.Acceptance + "\n\n利用者が決めたこと（上の条件と食い違うときは、こちらを優先する）:\n" + Ruling(d))
 }

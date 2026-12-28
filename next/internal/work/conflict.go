@@ -63,7 +63,7 @@ func held(t *store.Tx, id string) ([]domain.Issue, error) {
 	return slices.DeleteFunc(all, func(i domain.Issue) bool { return i.Status != domain.Todo || !slices.Contains(i.Conflicts, id) }), err
 }
 
-// answerConflict は、利用者の決定を、止めていた課題に伝えて進められるようにする。同じ判断を待つ相手の側の課題にも、同じ決定が伝わる。
+// answerConflict は、利用者の決定を、尋ねた要求の止めていた課題に伝えて進められるようにする。同じ判断を待つ相手の側の課題は、内容を変えずに進める。
 func (w *Service) answerConflict(t *store.Tx, d *domain.Decision) error {
 	issues, err := held(t, d.ID)
 	if err != nil {

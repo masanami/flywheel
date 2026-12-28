@@ -126,7 +126,7 @@ func TestConflictsUnderAnyOrder(t *testing.T) {
 					x := open[random.Intn(len(open))]
 					a = Action{Action: "answer", ID: x.ID, Answer: x.Options[random.Intn(len(x.Options))].ID, Note: "決めた " + x.ID}
 					for _, i := range todo {
-						if slices.Contains(i.Conflicts, x.ID) {
+						if slices.Contains(i.Conflicts, x.ID) && i.RequestID == x.RequestID {
 							ruled[i.ID] = append(ruled[i.ID], a.Note)
 						}
 					}
@@ -179,6 +179,11 @@ func TestConflictsUnderAnyOrder(t *testing.T) {
 					}
 					if !touched[i.ID] && (len(i.Conflicts) > 0 || i.Body != "元の内容" && i.Body != "") {
 						t.Fatalf("関わらない課題が変わった: %+v\n%s", i, strings.Join(log, "\n"))
+					}
+					for _, x := range ds { // 相手の側だけに決めたことは、同じ判断を待っていた課題にも移らない
+						if note := "決めた " + x.ID; x.RequestID != i.RequestID && slices.Contains(strings.Split(i.Body+"\n"+i.Acceptance, "\n"), "利用者の補足: "+note) {
+							t.Fatalf("%s に、別の要求への %q が移った\n%s", i.ID, note, strings.Join(log, "\n"))
+						}
 					}
 					for _, note := range ruled[i.ID] {
 						if !strings.Contains(i.Body, note) || !strings.Contains(i.Acceptance, note) {

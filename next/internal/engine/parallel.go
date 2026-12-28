@@ -28,7 +28,7 @@ const peerRules = `同じワークスペースで並行している、別の要�
   - 全部が重なるときも、この要求の受入条件を確かめる課題を 1 件残し、相手の課題を待つ。
 - 要求、受入条件、任された範囲のどれかを変えないと両立しないものは、片方に寄せて解釈せず、conflicts に書いてください。利用者が答えるまで、issues に挙げた課題だけが止まります。関わらない課題を巻き込まないよう、課題を分けてください。
 - 相手の要求の条件を変えたり、相手の課題をやめたりする計画は作れません。
-- 「利用者が決めたこと」があれば従い、もう一度尋ねないでください。同じ矛盾が「回答待ち」なら、その ID を asked に書いてください。`
+- 利用者がすでに決めた矛盾は、もう一度尋ねないでください。決めたことが効くのは、そこに書いた要求の側だけです。別の要求の側に決めたことを、この要求の課題の条件に加えないでください。同じ矛盾が「回答待ち」なら、その ID を asked に書いてください。`
 
 // peerFacts は、計画に渡す、並行している要求の抜粋。会話、実行の記録、証拠、参照資料、完了した要求は渡さない。
 func peerFacts(t *store.Tx, self string) (string, []peer, *domain.Parallel, error) {
@@ -126,7 +126,11 @@ func peerText(self string, p domain.Peer, conflicts []domain.Decision) (string, 
 			fmt.Fprintf(&b, "- 回答待ち %s: %s\n  %s\n", d.ID, d.Question, clip(d.Why, 1500))
 			x.Asked = append(x.Asked, d.ID)
 		case d.Status == domain.Answered && (pair || d.RequestID == r.ID):
-			fmt.Fprintf(&b, "- 利用者が決めたこと: %s\n", clip(domain.Ruling(d), 1500))
+			whose := "この抜粋の要求 " + r.ID + " の側だけに、利用者が決めたこと" // 文中の「この要求」は、尋ねた側を指す
+			if d.RequestID == self {
+				whose = "これから計画する要求 " + self + " の側だけに、利用者が決めたこと"
+			}
+			fmt.Fprintf(&b, "- %s: %s\n", whose, clip(domain.Ruling(d), 1500))
 			if pair {
 				x.Ruled = append(x.Ruled, d.ID)
 			}
@@ -246,6 +250,15 @@ func reconcile(t *store.Tx, r *domain.Request, out *parallelOut, order []string,
 			}
 			if d.Status == domain.Void {
 				d = nil // 尋ね直す
+			} else if d.Status == domain.Open && d.RequestID != r.ID { // 答える人に、待つ課題が増えたことを示す
+				var waits []string
+				for _, k := range keys {
+					waits = append(waits, made[k].Title)
+				}
+				d.Impact += fmt.Sprintf("\n「%s」の「%s」も答えを待ちます。どう答えても、「%s」の条件は変わりません。", r.Title, strings.Join(waits, "」「"), r.Title)
+				if err := store.Update(t, d); err != nil {
+					return err
+				}
 			}
 		}
 		if d == nil {
@@ -266,7 +279,7 @@ func reconcile(t *store.Tx, r *domain.Request, out *parallelOut, order []string,
 				continue
 			}
 			i.Conflicts = append(i.Conflicts, d.ID)
-			if d.Status == domain.Answered { // 計画を作る間に、利用者が答えた
+			if d.Status == domain.Answered { // 計画を作る間に、利用者が答えた。相手の側への答えなら、待たずに始める
 				domain.ApplyRuling(i, *d)
 			}
 			if err := store.Update(t, i); err != nil {

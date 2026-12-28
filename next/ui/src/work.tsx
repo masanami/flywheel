@@ -469,7 +469,7 @@ export function RequestPage({ r, methods, ...p }: Ctx & { r: Request; methods: M
         .filter((x) => x.other === r.id && x.status === "open")
         .map((x) => (
           <p className="note" key={x.id}>
-            並行している仕事と条件が両立しません。この仕事は合意した内容のまま進んでいます。{" "}
+            並行している仕事と条件が両立しません。どう決めても、この仕事の合意した内容は変わりません。{" "}
             <a className="under" href={`#work/${x.requestId}`}>
               「{s.requests.find((q) => q.id === x.requestId)?.title}」で、進め方を決める
             </a>

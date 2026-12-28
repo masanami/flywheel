@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -163,13 +164,12 @@ func TestPlanFitsWhatChangedWhileItRan(t *testing.T) {
 		change func(*store.Tx, *domain.Request, *domain.Decision) error
 		asked  bool // 相手の側から、すでに尋ねている
 		held   int
-		ruled  bool
 	}{
 		"変わらない":        {issues: `"a"`, held: 1},
 		"関わる課題が分からない":  {issues: ``, held: 2},
 		"尋ねている判断に合わせる": {issues: `"a"`, asked: true, held: 1},
 		"相手を見送った":      {issues: `"a"`, change: func(t *store.Tx, r *domain.Request, _ *domain.Decision) error { return work.Decline(t, r) }},
-		"尋ねていた判断に答えた": {issues: `"a"`, asked: true, held: 1, ruled: true, change: func(t *store.Tx, _ *domain.Request, d *domain.Decision) error {
+		"尋ねていた判断に答えた": {issues: `"a"`, asked: true, change: func(t *store.Tx, _ *domain.Request, d *domain.Decision) error {
 			d.Status, d.Answer, d.Note = domain.Answered, domain.AnswerKeep, "決めた"
 			return store.Update(t, d)
 		}},
@@ -207,14 +207,14 @@ func TestPlanFitsWhatChangedWhileItRan(t *testing.T) {
 				for _, id := range i.Conflicts {
 					check(t, b.Read(func(t *store.Tx) error {
 						q, err := store.Get[domain.Decision](t, id)
-						if err == nil && (q.Status == domain.Void || domain.Unsettled(i, []domain.Decision{*q}) == c.ruled) {
+						if err == nil && (q.Status == domain.Void || !domain.Unsettled(i, []domain.Decision{*q})) {
 							err = fmt.Errorf("止める判断 = %+v", q)
 						}
 						return err
 					}))
 				}
 			}
-			if held != c.held || strings.Contains(made[0].Body, "決めた") != c.ruled {
+			if held != c.held || made[0].Body+made[0].Acceptance != "" {
 				t.Errorf("止めた課題 %d 件: %+v", held, made)
 			}
 			var open []domain.Decision
@@ -223,9 +223,107 @@ func TestPlanFitsWhatChangedWhileItRan(t *testing.T) {
 				open = slices.DeleteFunc(open, func(d domain.Decision) bool { return d.Status != domain.Open })
 				return err
 			}))
-			if want := c.held > 0 && !c.ruled; (len(open) == 1) != want || len(open) > 1 { // 同じ矛盾を二重に尋ねない
+			if want := c.held > 0; (len(open) == 1) != want || len(open) > 1 { // 同じ矛盾を二重に尋ねない
 				t.Errorf("未回答 = %+v", open)
 			}
 		})
+	}
+}
+
+// 2 つの計画が同じ判断を待つとき、どの答えでも、2 つ目の計画の取り込みの前後どちらで答えても、改まるのは尋ねた側の関わる課題だけ。
+// 答える前は双方の関わる課題だけが待ち、答えた後はどちらも待たず、もう一度尋ねない。
+func TestAnswerChangesOnlyTheAskingSide(t *testing.T) {
+	const note = "試験環境の通知だけ残す"
+	plan := func(parallel string) string {
+		return strings.ReplaceAll(planJSON("", parallel), `"body":"","acceptance":""`, `"body":"元の本文","acceptance":"元の条件"`)
+	}
+	for _, answer := range []string{domain.AnswerAdjust + "0", domain.AnswerRevise, domain.AnswerKeep, "reject"} {
+		for _, early := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/取り込みの前=%t", answer, early), func(t *testing.T) {
+				b := newPlans(t)
+				x, _ := b.request(domain.Request{Title: "保存", Plan: true})
+				y, _ := b.request(domain.Request{Title: "削除", Plan: true, Delegation: &domain.Delegation{Version: 3, Scope: domain.ScopeRequest, Exclusions: "課金"}})
+				_, seen := b.facts(x.ID)
+				why, mine := b.plan(x, seen, plan(conflictJSON(y.ID, `"a"`, "")))
+				if why != "" || len(mine) != 2 || len(mine[0].Conflicts) != 1 {
+					t.Fatal(why, mine)
+				}
+				id := mine[0].Conflicts[0]
+				_, seen = b.facts(y.ID)
+				// can は、課題を始めてよいか。
+				can := func(i domain.Issue) (ok bool) {
+					check(t, b.Read(func(t *store.Tx) error {
+						r, err := store.Get[domain.Request](t, i.RequestID)
+						if err != nil {
+							return err
+						}
+						f := domain.StartFacts{Settings: domain.Settings{Mode: "auto"}, Request: *r, Issue: i}
+						for _, id := range i.Conflicts {
+							d, err := store.Get[domain.Decision](t, id)
+							if err != nil {
+								return err
+							}
+							f.Conflicts = append(f.Conflicts, *d)
+						}
+						v := domain.CanStart(f)
+						ok = v.OK || v.NeedsApproval
+						return nil
+					}))
+					return ok
+				}
+				under := func(id string) (is []domain.Issue) {
+					check(t, b.Read(func(t *store.Tx) (err error) { is, err = store.Under[domain.Issue](t, id); return }))
+					return is
+				}
+				reply := func() {
+					w := work.Service{Store: b.Store}
+					_, err := w.Do(work.Action{Action: "answer", ID: id, Answer: answer, Note: note})
+					check(t, err)
+				}
+				if early {
+					reply()
+				}
+				why, theirs := b.plan(y, seen, plan(conflictJSON(x.ID, `"a"`, id)))
+				if why != "" || len(theirs) != 2 {
+					t.Fatal(why, theirs)
+				}
+				if !early {
+					if can(under(x.ID)[0]) || can(theirs[0]) || !can(under(x.ID)[1]) || !can(theirs[1]) {
+						t.Error("答える前に待つのは、双方の関わる課題だけのはず")
+					}
+					reply()
+				}
+				mine, theirs = under(x.ID), under(y.ID)
+				for _, i := range append(theirs, mine[1]) {
+					if i.Body != "元の本文" || i.Acceptance != "元の条件" || i.Status != domain.Todo || !can(i) {
+						t.Errorf("答えの対象でない課題が変わったか、待っている: %+v", i)
+					}
+				}
+				if answer == "reject" {
+					if mine[0].Status != domain.Withdrawn {
+						t.Errorf("見送っていない: %+v", mine[0])
+					}
+				} else if !can(mine[0]) || !strings.Contains(mine[0].Body, note) || !strings.Contains(mine[0].Acceptance, note) {
+					t.Errorf("尋ねた側に伝わっていない: %+v", mine[0])
+				}
+				check(t, b.Read(func(t *store.Tx) error {
+					r, err := store.Get[domain.Request](t, y.ID)
+					if err != nil || !reflect.DeepEqual(r.Delegation, y.Delegation) {
+						return fmt.Errorf("相手の委譲 = %+v %w", r.Delegation, err)
+					}
+					ds, err := store.List[domain.Decision](t)
+					if len(ds) != 1 || ds[0].Status != domain.Answered || !early && !strings.Contains(ds[0].Impact, "「削除」の「甲」も答えを待ちます") {
+						return fmt.Errorf("判断 = %+v %w", ds, err)
+					}
+					return err
+				}))
+				// 後の計画にも、どちらの側に決めたことかを区別して渡す。
+				for self, want := range map[string]string{x.ID: "これから計画する要求 " + x.ID + " の側だけに", y.ID: "この抜粋の要求 " + x.ID + " の側だけに"} {
+					if text, _ := b.facts(self); !strings.Contains(text, want) {
+						t.Errorf("%s へ渡す記録に %q が無い:\n%s", self, want, text)
+					}
+				}
+			})
+		}
 	}
 }
