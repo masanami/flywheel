@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // 電話番号を、隣の数字（受付番号、郵便番号、日付、件数）や英数字の識別番号と見分ける規則。文章は narrow で書き方をそろえてから渡す。
@@ -38,39 +39,64 @@ var (
 )
 
 // phones は、電話番号の範囲を前から順に返す。数字の続きからは始めず、数字の途中では終わらない。
-func phones(s string) [][]int {
-	var found [3][][]int // 0: 区切りがそろう、1: 区切りが混ざる、2: 改行をまたぐ
-	for i := range len(s) {
-		if startsNumber(s, i) {
-			if end, rank := dial(s, i); end > 0 && isPhone(s[:i], s[i:end], s[end:]) {
-				found[rank] = append(found[rank], []int{i, end})
-			}
-		}
-	}
-	var out [][]int
-	for _, list := range found {
-		var kept [][]int
-		for _, m := range list {
-			if slices.ContainsFunc(out, func(o []int) bool { return m[0] < o[1] && o[0] < m[1] }) {
+func phones(s string) [][]int { return withRough(s, dialed(s)) }
+
+// span は、番号の範囲と、その区切りのそろい方。
+type span struct{ from, to, rank int }
+
+const (
+	even    = iota // 区切りがそろう
+	uneven         // 区切りが混ざる
+	cutting        // ハイフンで続く別の数字の途中を切る
+	broken         // 改行をまたぐ
+)
+
+func (a span) meets(b span) bool { return a.from < b.to && b.from < a.to }
+
+func (a span) in(list []span) bool { return slices.ContainsFunc(list, a.meets) }
+
+// settle は、候補を区切りのそろったものから順に選ぶ。同じそろい方で重なるときは、どちらが番号か決められないので、まとめて 1 つにする。
+func settle(found []span) (out []span) {
+	for rank := even; rank <= broken; rank++ {
+		var kept []span
+		for _, m := range found {
+			if m.rank != rank || m.in(out) {
 				continue
 			}
-			if n := len(kept); n > 0 && m[0] < kept[n-1][1] { // どちらが番号か決められないので、両方を除く
-				kept[n-1][1] = max(kept[n-1][1], m[1])
+			if n := len(kept); n > 0 && m.from < kept[n-1].to {
+				kept[n-1].to = max(kept[n-1].to, m.to)
 				continue
 			}
 			kept = append(kept, m)
 		}
 		out = append(out, kept...)
 	}
-	byStart := func(a, b []int) int { return a[0] - b[0] }
-	slices.SortFunc(out, byStart)
+	slices.SortFunc(out, func(a, b span) int { return a.from - b.from })
+	return out
+}
+
+// dialed は、桁数と組の分かれ方が合う電話番号。
+func dialed(s string) []span {
+	var found []span
+	for i := range len(s) {
+		if startsNumber(s, i) {
+			if end, rank := dial(s, i); end > 0 && isPhone(s[:i], s[i:end], s[end:]) {
+				found = append(found, span{i, end, rank})
+			}
+		}
+	}
+	return settle(found)
+}
+
+// withRough は、選んだ番号 taken に、残った部分にある、桁の数が合わない電話番号を加える。
+func withRough(s string, taken []span) (out [][]int) {
 	at := 0
-	for _, m := range append(slices.Clone(out), []int{len(s), len(s)}) { // 残った部分から、桁の数が合わない番号を探す
-		for i := at; i < m[0]; i++ {
+	for _, m := range append(slices.Clone(taken), span{from: len(s), to: len(s)}) {
+		for i := at; i < m.from; i++ {
 			if !startsNumber(s, i) {
 				continue
 			}
-			x := rough.FindStringSubmatchIndex(s[i:m[0]])
+			x := rough.FindStringSubmatchIndex(s[i:m.from])
 			if x == nil {
 				continue
 			}
@@ -79,14 +105,139 @@ func phones(s string) [][]int {
 			if !strings.Contains(number, "+") && strings.Contains(number, "-") && apart.MatchString(number) || !isPhone(s[:i], number, s[end:]) { // 「015-0001 100」は、2 つの数字
 				continue
 			}
-			end += len(chain.FindString(s[end:m[0]])) // 続きの組を残さない
+			end += len(chain.FindString(s[end:m.from])) // 続きの組を残さない
 			out = append(out, []int{i, end})
 			i = end - 1
 		}
-		at = m[1]
+		if m.from < len(s) {
+			out = append(out, []int{m.from, m.to})
+		}
+		at = m.to
 	}
-	slices.SortFunc(out, byStart)
 	return out
+}
+
+// ---- カード番号と、隣の電話番号 ----
+
+var (
+	postBefore = regexp.MustCompile(`(?:^|\D)\d{3}-$`)       // 郵便番号の途中
+	partAfter  = regexp.MustCompile(`^-\d{1,3}-\d`)          // 日付や電話番号の途中
+	loose      = regexp.MustCompile(`[\d)][\s\p{Zs}]+[\d(]`) // 空白だけで区切った組
+	fours      = regexp.MustCompile(`^\d{4}([-\s\p{Zs}])\d{4}([-\s\p{Zs}])\d{4}([-\s\p{Zs}])\d{4}\b`)
+)
+
+// cards は、4 桁ずつ 4 組に区切ったカード番号の候補。4 桁の組が 5 つ以上続けば、重なったまま全部を返す。
+// 空白は隣の数字との区切りにも使うので、電話番号と重なるときは、ハイフンでつないだものだけを、そろった区切りとみなす。
+func cards(s string) (out []span) {
+	for i := range len(s) {
+		if i > 0 && inWord(s[i-1]) {
+			continue
+		}
+		m := fours.FindStringSubmatchIndex(s[i:])
+		if m == nil {
+			continue
+		}
+		first, last := s[i+m[2]:i+m[3]], s[i+m[6]:i+m[7]]
+		gaps := first + s[i+m[4]:i+m[5]] + last
+		rank := uneven
+		switch {
+		case strings.Contains(gaps, "\n"):
+			rank = broken
+		case gaps == "---":
+			rank = even
+		case strings.Contains(gaps, "-"), postBefore.MatchString(s[:i]), partAfter.MatchString(s[i+m[1]:]): // 「060-0001 4111 …」の 0001 から始まる候補は、郵便番号の途中を切る
+			rank = cutting
+		}
+		out = append(out, span{i, i + m[1], rank})
+	}
+	return out
+}
+
+func inWord(b byte) bool {
+	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+// numbers は、カード番号と電話番号の範囲を前から順に返す。
+// 片方を先に除くと、もう片方の一部を取り込んで残りを見分けられなくなるので、同じ文章から一緒に探す。
+func numbers(s string) [][]int {
+	calls := dialed(s)
+	var clear, clash []span
+	for _, c := range cards(s) {
+		if c.in(calls) {
+			clash = append(clash, c)
+		} else {
+			c.rank = max(c.rank, uneven) // カード番号どうしでは、ハイフンと空白のどちらでつないだかで優先を決めない
+			clear = append(clear, c)
+		}
+	}
+	// 「03-1234-5678 4111 1111 1111 1111」の 1234 から始まる候補は電話番号に重なるが、4111 から始まる候補は重ならない。
+	taken := split(clear)
+	for _, c := range clash {
+		if !c.in(taken) {
+			calls = join(s, calls, c)
+		}
+	}
+	taken = append(taken, calls...)
+	slices.SortFunc(taken, func(a, b span) int { return a.from - b.from })
+	return withRough(s, taken)
+}
+
+// split は、カード番号が 2 つ以上続くときに 1 つずつへ分ける。4 組ずつに分けられなければ、どこからが番号か決められないので、まとめて 1 つにする。
+func split(found []span) (out []span) {
+	settled := settle(found)
+	for k, m := range settled {
+		each := tile(found, m, m.rank)
+		if each == nil { // 端の組を残さないよう、途中を切る候補も合わせて分け直す
+			others := slices.Delete(slices.Clone(settled), k, k+1)
+			for _, c := range found {
+				if c.rank == cutting && c.meets(m) && !c.in(others) && !c.in(out) {
+					m.from, m.to = min(m.from, c.from), max(m.to, c.to)
+				}
+			}
+			each = tile(found, m, cutting)
+		}
+		if each == nil {
+			each = []span{m}
+		}
+		out = append(out, each...)
+	}
+	return out
+}
+
+// tile は、m の中を、rank までの候補で端から端まですき間なく分ける。分けられなければ nil。
+func tile(found []span, m span, rank int) (out []span) {
+	at := m.from
+	for _, c := range found {
+		if c.rank > rank || c.from < at || c.to > m.to {
+			continue
+		}
+		if c.from-at > utf8.UTFMax { // 間に、区切りの 1 文字だけでなく数字が残る
+			return nil
+		}
+		out, at = append(out, c), c.to
+	}
+	if at != m.to {
+		return nil
+	}
+	return out
+}
+
+// join は、選んだ番号 calls に、それと重なるカード番号の候補 c を加える。どちらが番号か決められないときは、まとめて 1 つにする。
+func join(s string, calls []span, c span) []span {
+	var rest []span
+	all := c
+	for _, p := range calls {
+		switch {
+		case !p.meets(c):
+			rest = append(rest, p)
+		case p.rank > c.rank: // 「090 4111-1111-1111-1111」の 090 は、カード番号とは別の数字
+		case p.from < c.from && (s[p.to] == '\n' || s[p.to] != '-' && p.rank == even && !loose.MatchString(s[p.from:p.to])): // 「03-1234-5678 1000 2000」は、電話番号の後に別の数字が続く
+			return calls
+		default:
+			all.from, all.to = min(all.from, p.from), max(all.to, p.to)
+		}
+	}
+	return append(rest, all)
 }
 
 func startsNumber(s string, i int) bool {

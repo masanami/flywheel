@@ -392,10 +392,7 @@ func (v *view) mayLaunch() (string, bool) {
 	case domain.KindResearch, domain.KindDocument:
 		return domain.MayInquire(v.settings, v.req, v.spent), false // 上限に達しても、別の判断は求めず、理由を会話に示す
 	}
-	if v.settings.Paused {
-		return "自律実行を停止中です", false
-	}
-	return "", false
+	return domain.PausedBy(v.settings, v.req), false // 頼まれた提案と振り返り。全体の停止と、その仕事だけの停止に従う
 }
 
 func (e *Engine) refuse(v *view, reason string, limit bool) error {

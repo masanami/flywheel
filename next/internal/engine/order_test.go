@@ -124,6 +124,86 @@ func TestStopDuringPreparationStartsNoAI(t *testing.T) {
 	}
 }
 
+// 頼まれた提案と振り返りも、準備の間に全体か、その仕事だけが止められたら起動しない。再開すると、同じ実行の続きとして起動する。
+func TestPauseDuringPreparationHoldsRequestedAdvice(t *testing.T) {
+	for _, action := range []string{"propose", "retrospect"} {
+		for _, how := range []string{"この仕事を止める", "全体を止める", "別の仕事を止める"} {
+			t.Run(action+"/"+how, func(t *testing.T) {
+				dir := newModelDir(t)
+				check(t, os.MkdirAll(dir, 0o700))
+				e := newModelEngine(t, dir, true)
+				own, other := domain.Request{Status: domain.Adopted, Title: "対象"}, domain.Request{Status: domain.Adopted, Title: "別"}
+				check(t, e.Store.Write(func(t *store.Tx) error {
+					if err := t.SetSettings(domain.Settings{Revision: 1, Mode: "auto", Method: "demo", Branch: "main"}); err != nil {
+						return err
+					}
+					if err := store.Insert(t, &own); err != nil {
+						return err
+					}
+					return store.Insert(t, &other)
+				}))
+				w := newService(e.Store)
+				r, err := w.Do(work.Action{Action: action, ID: own.ID})
+				check(t, err)
+				target := map[string]string{"この仕事を止める": own.ID, "別の仕事を止める": other.ID}[how]
+				load := func() *view {
+					t.Helper()
+					v, err := e.load(r.ID)
+					check(t, err)
+					return v
+				}
+				launch := func(during func()) {
+					t.Helper()
+					prepared := false
+					check(t, e.launch(context.Background(), load(), job{role: domain.RoleAdvise, slot: "ai", agent: &domain.Agent{Harness: "demo"}, prepare: func(context.Context, *domain.Attempt) error {
+						prepared = true
+						during()
+						return nil
+					}, ai: func(*domain.Attempt) (aiCall, error) {
+						return aiCall{prompt: "提案する", workDir: dir, access: "read"}, nil
+					}}))
+					if !prepared {
+						t.Fatal("準備まで進んでいない")
+					}
+				}
+				started := func(a domain.Attempt) bool {
+					_, err := os.Stat(e.path("attempts", a.ID, "spec.json"))
+					return err == nil
+				}
+				launch(func() {
+					_, err := w.Do(work.Action{Action: "pause", ID: target})
+					check(t, err)
+				})
+				v := load()
+				if len(v.attempts) != 1 {
+					t.Fatalf("試行 = %+v", v.attempts)
+				}
+				if how == "別の仕事を止める" {
+					if !started(v.attempts[0]) {
+						t.Error("別の仕事の停止で、起動しなかった")
+					}
+					return
+				}
+				if a := v.attempts[0]; started(a) || a.Status != domain.AttemptCancelled || !a.NeverRan() {
+					t.Fatalf("止めた後の試行 = %+v 起動 %v", a, started(a))
+				}
+				if held, err := e.hold(v); err != nil || !held || load().run.Status != domain.Paused {
+					t.Fatalf("停止の表示 = %v %v %+v", held, err, load().run)
+				}
+				_, err = w.Do(work.Action{Action: "resume", ID: target})
+				check(t, err)
+				if held, err := e.hold(load()); err != nil || !held || load().run.Status != domain.Running {
+					t.Fatalf("再開 = %v %v %+v", held, err, load().run)
+				}
+				launch(func() {})
+				if v = load(); len(v.attempts) != 2 || !started(v.attempts[1]) {
+					t.Errorf("再開した後の試行 = %+v", v.attempts)
+				}
+			})
+		}
+	}
+}
+
 // SV が挙げた名前は、書き方が違っても除いてから残す。見つからなければ何も書かず、書き直しを頼む。
 func TestKnowledgeIsNotWrittenWithUnfoundNames(t *testing.T) {
 	for found, done := range map[string]bool{"山本太郎": true, "山元太郎": false} {

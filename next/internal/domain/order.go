@@ -262,13 +262,12 @@ func (d Draft) Unspecific() bool {
 const masked = "（個人情報のため省略）"
 
 // personal は、narrow で書き方をそろえた文章から、個人情報と認証情報の範囲を探す。
-// 前の規則が途中だけを除くと、後の規則は残りを見分けられない。長く続く鍵とカード番号を、その中の数字に当たりうる規則より先に当てる。
+// 前の規則が途中だけを除くと、後の規則は残りを見分けられない。長く続く鍵は、その中の数字に当たりうる規則より先に当てる。
 var personal = []func(string) [][]int{
 	all(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+`),
 	all(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
 	all(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
-	all(`\b(?:\d{4}[-\s\p{Zs}]){3}\d{4}\b`),
-	phones,
+	numbers, // 4 桁ずつ区切ったカード番号と、電話番号
 	all(`\b\d{12,19}\b`),
 }
 
@@ -562,7 +561,7 @@ func Entrusted(s Settings, r Request) bool {
 
 // MayInquire は、会話からの調査と記録を起動してよいか。待つ理由を返す。
 func MayInquire(s Settings, r Request, attempts []Attempt) string {
-	if p := pausedBy(s, r); p != "" {
+	if p := PausedBy(s, r); p != "" {
 		return p
 	}
 	if r.Delegation == nil {

@@ -57,7 +57,7 @@ func CanStart(f StartFacts) StartVerdict {
 			return StartVerdict{Wait: fmt.Sprintf("先行課題「%s」の完了を待っています", d.Title)}
 		}
 	}
-	if p := pausedBy(f.Settings, f.Request); p != "" {
+	if p := PausedBy(f.Settings, f.Request); p != "" {
 		return StartVerdict{Wait: p}
 	}
 	return StartVerdict{OK: true}
@@ -85,7 +85,8 @@ func AskAdded(r Request, i Issue) bool {
 // Excludes は、除外事項が書いてあるか。文章なので、個々の仕事が当たるかは規則では決められない。
 func (d Delegation) Excludes() bool { return strings.TrimSpace(d.Exclusions) != "" }
 
-func pausedBy(s Settings, r Request) string {
+// PausedBy は、全体かこの仕事が止められている理由。止められていなければ空。
+func PausedBy(s Settings, r Request) string {
 	switch {
 	case s.Paused:
 		return "自律実行を停止中です"
@@ -118,7 +119,7 @@ func MayLaunch(f LaunchFacts) (reason string, limit bool) {
 	case f.Run.Delegation != d.Version:
 		return "委譲の内容が変わったため、範囲を合わせ直しています", false
 	}
-	if p := pausedBy(f.Settings, f.Request); p != "" {
+	if p := PausedBy(f.Settings, f.Request); p != "" {
 		return p, false
 	}
 	if slices.ContainsFunc(f.Open, func(x Decision) bool { return x.Status == Open && x.RunID == f.Run.ID }) {
@@ -132,7 +133,7 @@ func MayAdvise(s Settings, r Request, attempts []Attempt) (reason string, limit 
 	if r.Delegation == nil || r.Status == Declined {
 		return "委譲がありません", false
 	}
-	if p := pausedBy(s, r); p != "" {
+	if p := PausedBy(s, r); p != "" {
 		return p, false
 	}
 	return overLimit(r.Delegation.TokenLimit, attempts)
@@ -244,7 +245,7 @@ type CompletionFacts struct {
 // 未実施・判定不能・対象違いは合格に数えない。
 func Missing(f CompletionFacts) []string {
 	out := missingProof(f)
-	if p := pausedBy(f.Settings, f.Request); p != "" {
+	if p := PausedBy(f.Settings, f.Request); p != "" {
 		out = append(out, p)
 	}
 	if e := Find(f.Evidence, f.Run, EvidenceReview); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
