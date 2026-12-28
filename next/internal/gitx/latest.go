@@ -91,17 +91,10 @@ func (g *Git) Reflected(ctx context.Context, repo, head, commit string) (Reflect
 	if !known {
 		return Reflection{State: StandUnsure, Files: files, Basis: "元の枝でも同じファイルが変わっていますが、この版の変更には見分ける手がかりになる行がなく、対応を決められません"}, nil
 	}
-	if len(same) > 0 {
-		return Reflection{State: StandUnsure, Files: files, Basis: fmt.Sprintf("元の枝に、この版と同じ変更が %d 行ありますが、全体は一致しません（例: %s）。内容を変えて反映したのか、一部だけ同じなのかを決められません", len(same), clip(same[0], 80))}, nil
+	if same { // 根拠に、ソースの行は書かない
+		return Reflection{State: StandUnsure, Files: files, Basis: "元の枝の " + head[:min(len(head), 10)] + " に、この版と同じ変更が一部ありますが、全体は一致しません。内容を変えて反映したのか、一部だけ同じなのかを決められません"}, nil
 	}
 	return Reflection{State: StandAbsent, Basis: "元の枝の履歴にも内容にも、この版の変更は見つかりません"}, nil
-}
-
-func clip(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
 }
 
 // literal は、名前に含まれる記号をパスの指定として読ませない。
@@ -156,39 +149,51 @@ func (g *Git) mergeTree(ctx context.Context, bare, base, ours, theirs string) (s
 	return fields[0], nil, nil
 }
 
-// shared は、base からの両方の変更に共通して現れる、特徴のある行。元の版にもある決まり文句は数えない。
+// shared は、base からの両方の変更に、特徴のある同じ行が現れるか。元の版にもある決まり文句は数えない。
 // 見分けられる行が commit に 1 つも無ければ known は false。
-func (g *Git) shared(ctx context.Context, bare, base, head, commit string) (same []string, known bool, err error) {
+func (g *Git) shared(ctx context.Context, bare, base, head, commit string) (same, known bool, err error) {
 	added, removed, err := g.changed(ctx, bare, base, commit)
 	if err != nil {
-		return nil, false, err
+		return false, false, err
 	}
 	theirAdded, theirRemoved, err := g.changed(ctx, bare, base, head)
 	if err != nil {
-		return nil, false, err
+		return false, false, err
 	}
-	mine, theirs, only := added, theirAdded, false
 	if len(added) == 0 { // 消しただけの変更
-		mine, theirs, only = removed, theirRemoved, true
-	}
-	for l := range mine {
-		if !theirs[l] {
-			continue
+		for l := range removed {
+			same = same || theirRemoved[l]
 		}
-		if !only { // 動かしただけの行と、元の版のどこかにある行は、どちらの変更にも偶然現れる
-			if removed[l] {
-				continue
-			}
-			if _, err := g.git(ctx, bare, nil, "grep", "--quiet", "--fixed-strings", "-e", l, base, "--"); err == nil {
-				continue
-			} else if exitCode(err) != 1 {
-				return nil, false, err
-			}
-		}
-		same = append(same, l)
+		return same, len(removed) > 0, nil
 	}
-	slices.Sort(same)
-	return same, len(mine) > 0, nil
+	for l := range added { // 動かしただけの行は、どちらの変更にも偶然現れる
+		if !theirAdded[l] || removed[l] {
+			delete(added, l)
+		}
+	}
+	if len(added) == 0 {
+		return false, true, nil
+	}
+	same, err = g.novel(ctx, bare, base, added)
+	return same, true, err
+}
+
+// novel は、lines のどれかが、版 at のどのファイルにも無いか。行ごとに git を動かさず、内容を 1 度だけ読む。1 つ見つかれば十分なので、そこでやめる。
+func (g *Git) novel(ctx context.Context, bare, at string, lines map[string]bool) (bool, error) {
+	out, err := g.git(ctx, bare, nil, "grep", "-I", "-h", "--no-color", "--no-line-number", "--no-column", "-e", "", at, "--")
+	if err != nil && exitCode(err) != 1 {
+		return false, err
+	}
+	text := string(out)
+	for l := range strings.Lines(text) {
+		delete(lines, strings.TrimSpace(l))
+	}
+	for l := range lines { // 行の一部としてだけ現れるもの
+		if !strings.Contains(text, l) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // changed は、2 つの版の間で増えた行と減った行のうち、手がかりになるもの。

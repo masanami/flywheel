@@ -1,6 +1,8 @@
 package gitx
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,6 +88,34 @@ func TestReflectedWithoutTellingLines(t *testing.T) {
 	f.commit(t, "a.txt", "1\n2\n8\n", "同じ行の別の変更")
 	if r := f.reflected(t, sub); r.State != StandUnsure || !slices.Contains(r.Files, "a.txt") {
 		t.Errorf("%+v", r)
+	}
+}
+
+// 元の版にもある行は、両方が加えていても対応の手がかりにしない。量が多くても、行ごとに調べ直さず短い時間で終わる。
+// 決められない理由に、ソースの行は写さない。
+func TestReflectedReadsTheBaseOnce(t *testing.T) {
+	f := setup(t)
+	var known, copied strings.Builder
+	for n := range 5000 {
+		fmt.Fprintf(&known, "if check_%05d() { return known_phrase }\n", n)
+		fmt.Fprintf(&copied, "\treturn known_phrase }\n  if check_%05d() {\n", n) // 元の版では、長い行の一部
+	}
+	base := f.commit(t, "known.txt", known.String(), "元からある行")
+	must(t, f.g.Sync(ctx, f.repo))
+	sub := f.change(t, "I-1", base, "b.txt", copied.String()+"function first_line()\n")
+	limited, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	for _, c := range []struct{ line, want string }{{"function other_line()", StandAbsent}, {"function first_line()", StandUnsure}} {
+		f.commit(t, "b.txt", "changed top line\n"+copied.String()+c.line+"\nchanged last line\n", "別の変更")
+		must(t, f.g.Sync(ctx, f.repo))
+		r, err := f.g.Reflected(limited, "app", f.resolve(t, "main"), sub)
+		must(t, err)
+		if r.State != c.want {
+			t.Errorf("%s: %+v", c.line, r)
+		}
+		if strings.Contains(r.Basis, "first_line") || strings.Contains(r.Basis, "known_phrase") {
+			t.Errorf("根拠にソースの行がある: %s", r.Basis)
+		}
 	}
 }
 
@@ -253,6 +283,16 @@ func TestLandHolds(t *testing.T) {
 			write(t, filepath.Join(l.src, "a.txt"), "x\n")
 			git(t, l.src, "add", "a.txt")
 		}},
+		{"除外したファイルと重なる", "b.txt", func(t *testing.T, l *landing) { l.ignored(t, "b.txt", "b.txt") }},
+		{"除外したディレクトリと重なる", "b.txt", func(t *testing.T, l *landing) { l.ignored(t, "*.log", "b.txt/x.log") }},
+		{"変更を隠したファイルと重なる", "a.txt", func(t *testing.T, l *landing) {
+			v := l.change(t, "I-2", l.commit, "a.txt", "changed\n")
+			var err error
+			l.commit, err = l.g.Snapshot(ctx, "app", v, l.head, "反映", time.Unix(1_800_000_000, 0))
+			must(t, err)
+			git(t, l.src, "update-index", "--assume-unchanged", "a.txt")
+			write(t, filepath.Join(l.src, "a.txt"), "mine\n")
+		}},
 		{"枝が進んだ", "進みました", func(t *testing.T, l *landing) { l.head2(t) }},
 		{"マージの途中", "マージ", func(t *testing.T, l *landing) {
 			write(t, filepath.Join(l.src, ".git/MERGE_HEAD"), l.head+"\n")
@@ -267,17 +307,39 @@ func TestLandHolds(t *testing.T) {
 			l := landable(t)
 			c.do(t, l)
 			tip := git(t, l.src, "rev-parse", "main")
-			files := dirState(t, l.src)
+			files, index := dirState(t, l.src), git(t, l.src, "ls-files", "--stage")
 			err := l.land()
 			var h *Held
 			if !asHeld(err, &h) || !strings.Contains(h.Reason, c.reason) {
 				t.Fatalf("err = %v", err)
 			}
 			l.tipIs(t, tip)
-			if after := dirState(t, l.src); withoutGit(after) != withoutGit(files) {
-				t.Error("作業ツリーが変わった")
+			if after := dirState(t, l.src); withoutGit(after) != withoutGit(files) || git(t, l.src, "ls-files", "--stage") != index {
+				t.Error("作業ツリーか索引が変わった")
 			}
 		})
+	}
+}
+
+func (l *landing) ignored(t *testing.T, pattern, file string) {
+	write(t, filepath.Join(l.src, ".git/info/exclude"), pattern+"\n")
+	write(t, filepath.Join(l.src, file), "利用者のデータ\n")
+}
+
+// 除外したファイルがあっても、重ならなければ反映を止めず、そのファイルには触れない。重なるものは、片付けると続きから進む。
+func TestLandBesideIgnoredFiles(t *testing.T) {
+	l := landable(t)
+	l.ignored(t, "*.log\nb.txt", "run.log")
+	write(t, filepath.Join(l.src, "b.txt"), "利用者のデータ\n")
+	var h *Held
+	if err := l.land(); !asHeld(err, &h) {
+		t.Fatalf("err = %v", err)
+	}
+	must(t, os.Remove(filepath.Join(l.src, "b.txt")))
+	must(t, l.land())
+	l.tipIs(t, l.commit)
+	if b, _ := os.ReadFile(filepath.Join(l.src, "run.log")); string(b) != "利用者のデータ\n" {
+		t.Error("無関係なファイルが変わった")
 	}
 }
 

@@ -122,7 +122,7 @@ func (g *Git) Land(ctx context.Context, repo string, t Target, expect, commit st
 		return held("反映の間に、枝 %s を開いている場所が変わりました", t.Branch)
 	}
 	// 枝が開かれている場所では、作業ツリーと枝を git 自身に一緒に進めさせる。
-	// 早送りだけを許すので、直前に加わった変更と重なるなら、git が何も変えずに断る。
+	// 早送りだけを許し、除外の指定で status に出ないファイルも守らせる。重なるなら、git が何も変えずに断る。
 	if done, err := g.applied(ctx, place, commit); err != nil {
 		return err
 	} else if done { // 前の呼び出しが、作業ツリーを進めた後、枝を進める前に終わった
@@ -131,10 +131,13 @@ func (g *Git) Land(ctx context.Context, repo string, t Target, expect, commit st
 		}
 		return nil
 	}
-	if _, err := g.source(ctx, place, "-c", "merge.autoStash=false", "-c", "merge.verifySignatures=false", "-c", "submodule.recurse=false", "merge", "--ff-only", "--quiet", "--no-autostash", commit); err != nil {
+	if _, err := g.source(ctx, place, "-c", "merge.autoStash=false", "-c", "merge.verifySignatures=false", "-c", "submodule.recurse=false", "merge", "--ff-only", "--quiet", "--no-autostash", "--no-overwrite-ignore", commit); err != nil {
 		var x *Error
 		if errors.As(err, &x) && exitCode(err) > 0 {
-			return held("枝 %s を開いている作業ツリーに重なる変更があり、git が反映を断りました: %s", t.Branch, firstLine(x.Stderr))
+			if file := overlap(x.Stderr); file != "" {
+				return held("枝 %s を開いている作業ツリーの %s が、反映する版のファイルと重なるため、反映を待っています。Git が無視するファイルも上書きしません。移すか片付けると続きます", t.Branch, file)
+			}
+			return held("枝 %s を開いている作業ツリーで、git が反映を断りました: %s", t.Branch, firstLine(x.Stderr))
 		}
 		return err
 	}
@@ -151,6 +154,16 @@ func heldIfMoved(ctx context.Context, g *Git, t Target, expect string, err error
 		return held("反映先の枝 %s が、反映の間に進みました", t.Branch)
 	}
 	return err
+}
+
+// overlap は、git が断った理由から、重なったファイルの名前を取り出す。無ければ空。
+func overlap(stderr string) string {
+	for l := range strings.Lines(stderr) {
+		if strings.HasPrefix(l, "\t") {
+			return strings.TrimSpace(l)
+		}
+	}
+	return ""
 }
 
 func firstLine(s string) string {
