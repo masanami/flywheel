@@ -674,3 +674,30 @@ func TestUnsureResultWaitsForTheUser(t *testing.T) {
 		t.Errorf("公開後の内容が古い提出版に戻った: %s", got)
 	}
 }
+
+// 反映したコミットを、利用者がまとめ直したり説明を書き換えたりしても、同じ成果を重ねず、続きの成果をその上に反映する。
+func TestLatestFollowsRewrittenLandings(t *testing.T) {
+	t.Parallel()
+	a := startLatest(t)
+	a.allowLanding("true")
+	first := a.source("rev-parse", "main")
+	a.done(a.line("メモ 1", "notes/1.txt", "行 1").IssueID)
+	a.landed(2)
+	a.done(a.line("メモ 2", "notes/2.txt", "行 2").IssueID)
+	a.landed(3)
+	a.source("reset", "-q", "--soft", first) // 2 つのコミットを 1 つにまとめる
+	a.source("commit", "-qm", "利用者がまとめ直したコミット")
+	mine := a.source("rev-parse", "main")
+	x := a.line("メモ 3", "notes/3.txt", "行 3")
+	a.done(x.IssueID)
+	s := a.landed(4)
+	if n := a.source("rev-list", "--count", mine+"..main"); n != "1" || a.source("rev-parse", "main~1") != mine {
+		t.Errorf("まとめ直したコミットの上に %s 件を加えた", n)
+	}
+	if got := a.source("diff", "--name-only", mine, "main"); got != "notes/3.txt" {
+		t.Errorf("反映済みの成果を重ねた: %s", got)
+	}
+	if s.Latest.Incoming != nil {
+		t.Errorf("内容が同じなのに保留した: %+v", s.Latest.Incoming)
+	}
+}
