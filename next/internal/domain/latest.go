@@ -400,7 +400,7 @@ type Flaw struct {
 	Reason   string          `json:"reason"` // SV の理由
 	Status   string          `json:"status"`
 	Note     string          `json:"note,omitempty"`
-	Actual   bool            `json:"actual"`          // 実行して確かめたか、コードで確かめた
+	Actual   bool            `json:"actual"`          // 害が起きると、レビューか出荷の検証で確かめた
 	Check    *CandidateCheck `json:"check,omitempty"` // 出荷の検証で見つかったとき、その検査。検査を変えたら検証し直す
 	At       int64           `json:"at"`
 	ClosedAt int64           `json:"closedAt,omitempty"`

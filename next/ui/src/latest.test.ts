@@ -64,7 +64,7 @@ test("出荷を止める問題は、元の課題と修正の状況を示し、�
   const flaw = { id: "F-1", finding: { title: "保存で消える", where: "a.go:1", condition: "二重に保存", impact: "データを失う" }, action: "fix", grave: true, since: 4, seen: 5, issueId: "A", fixId: "B", reason: "確かめた", status: "open", actual: true, at: 1 } as Flaw;
   show(state({ flaws: [flaw] }, { issues: [issue("A", { status: "done" }), issue("B")] }));
   const t = text();
-  for (const want of ["出荷を止めている", "発生条件: 二重に保存", "課題A", "課題B", "実際に起きると確かめた"]) expect(t).toContain(want);
+  for (const want of ["出荷を止めている", "発生条件: 二重に保存", "課題A", "課題B", "害が起きると確かめた"]) expect(t).toContain(want);
   fireEvent.click(screen.getByText("出荷を止めないと決める"));
   const go = screen.getByText("この問題では出荷を止めない") as HTMLButtonElement;
   expect(go.disabled).toBe(true);

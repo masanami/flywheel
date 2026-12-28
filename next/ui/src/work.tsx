@@ -181,7 +181,7 @@ export function WorkPage(p: Ctx) {
 }
 
 // stepsOf は、いまの提出版の検証の段。追加検証は、選んだ数の結果が揃うまで合格と示さない。
-export function stepsOf(run?: Pick<Run, "evidence" | "active"> & Partial<Pick<Run, "flow">>) {
+export function stepsOf(run?: Pick<Run, "evidence" | "active"> & Partial<Pick<Run, "flow" | "suite" | "criteria">>) {
   const now = (k: string) => run?.evidence.filter((x) => x.kind === k && x.current) || [];
   const chosen = now("pick").at(-1)?.probes?.length || 0;
   return ["before", "after", ...(run?.flow === "latest" ? ["light"] : []), "pick", "probe", run?.flow === "latest" ? "evaluate" : "review", "judge"]
@@ -191,6 +191,7 @@ export function stepsOf(run?: Pick<Run, "evidence" | "active"> & Partial<Pick<Ru
       const left = k === "probe" && all.length < chosen;
       return { k, e: bad || (left ? undefined : all.at(-1)), active: !!run?.active.includes(k), part: left ? `${chosen} 件中 ${all.length} 件が終了` : "" };
     })
+    .filter((x) => !(run?.flow === "latest" && run.criteria?.length && !run.suite && ["before", "after"].includes(x.k)) || x.e || x.active) // 新しいテストを作らない課題には、その段が無い
     .filter((x) => !["judge", "pick", "probe", "light"].includes(x.k) || x.e || x.active || x.part); // 指摘が無ければ判断の段は無く、選ばなければ追加検証の段は無い
 }
 

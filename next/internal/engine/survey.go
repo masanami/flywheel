@@ -338,7 +338,7 @@ func (e *Engine) endSurvey(v *view, review domain.Evidence, sorted *domain.Evide
 				if _, err := store.Get[domain.Issue](t, owner); err != nil {
 					owner = "" // 知らない課題を挙げた答えでは、元の課題を決めない
 				}
-				x := domain.Flaw{RunID: r.ID, Finding: f, Action: s.Action, Grave: domain.Grave(f, s), Since: domain.SinceOf(versions, owner, r.From, r.To), Seen: r.To,
+				x := domain.Flaw{RunID: r.ID, Finding: f, Action: s.Action, Grave: domain.Grave(f, s), Actual: domain.Grave(f, domain.Sorting{}), Since: domain.SinceOf(versions, owner, r.From, r.To), Seen: r.To,
 					IssueID: owner, Size: s.Size, Reason: s.Reason, Status: domain.FlawOpen, At: t.Now()}
 				if x.Grave { // 規則で重大とした問題は、SV が対応しないと答えても直す
 					x.Action = domain.SortFix

@@ -92,7 +92,7 @@ function FlawView({ f, p }: { f: Flaw; p: Ctx }) {
       <span className="pre">SV の判断: {f.reason || "記録がありません"}</span>
       {f.note && <span className="pre">{f.note}</span>}
       <span className="sub">
-        版 {f.since} から・見つけた版 {f.seen}・{f.actual ? "実際に起きると確かめた" : "起きるかは確かめていない"}
+        版 {f.since} から・見つけた版 {f.seen}{f.actual ? "・害が起きると確かめた" : f.finding.supposed?.length ? "・害は想定で、起きるとは確かめていない" : ""}
         {from && (
           <>
             ・元の課題 <a className="under" href={`#work/${from.requestId}`}>{from.title}</a>
