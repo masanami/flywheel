@@ -384,6 +384,12 @@ func TestKnowledgeKeepsOnlyTheAgreement(t *testing.T) {
 		strings.Contains(a.knowledge(), "7654") || strings.Contains(a.knowledge(), "321") || strings.Contains(a.knowledge(), "xoxb") || strings.Contains(a.knowledge(), "abcdef") || strings.Contains(a.knowledge(), "9292") || strings.Contains(a.knowledge(), "9393") || !strings.Contains(a.knowledge(), "受付001") || !strings.Contains(a.knowledge(), "受付002") || !strings.Contains(a.knowledge(), "１５件も許可する") {
 		t.Errorf("隣とつながる番号 = %+v\n%s", m, a.knowledge())
 	}
+	// 自由な文章の 1 行目が題名になり、カード番号が題名と合意に分かれても、どちらにも残さない。種別に続く番号と、改行したカード番号の隣の年も確かめる。
+	const split = "カードは 5454 8383\n8383 6161 を失効させる。VISA5454-8383-8383-6162 と 5454\n8383 8383 6163 2031年までの分、受付090 5454 8383\n8383 6164 も止める。SKU7171 は残す\n理由: 番号を変更するため"
+	if _, m = a.reported(a.order(h{"action": "order", "new": true, "text": split, "confirmed": true, "order": h{"kind": "document", "place": "knowledge"}}).ID); m.Report.Status != domain.Done ||
+		strings.Contains(a.knowledge(), "5454") || strings.Contains(a.knowledge(), "8383") || strings.Contains(a.knowledge(), "616") || !strings.Contains(a.knowledge(), "2031年までの分") || !strings.Contains(a.knowledge(), "SKU7171 は残す") {
+		t.Errorf("分かれたカード番号 = %+v\n%s", m, a.knowledge())
+	}
 	kept = a.knowledge()
 
 	// 理由の無い合意は、AI に補わせずに尋ねる。確認を読んだだけでは登録しない。

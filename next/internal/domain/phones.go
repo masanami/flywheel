@@ -47,7 +47,7 @@ type span struct{ from, to, rank int }
 const (
 	even    = iota // 区切りがそろう
 	uneven         // 区切りが混ざる
-	cutting        // ハイフンで続く別の数字の途中を切る
+	cutting        // カード番号の候補が、別の数字や日付の途中を切るか、空白とハイフンを混ぜている
 	broken         // 改行をまたぐ
 )
 
@@ -120,37 +120,57 @@ func withRough(s string, taken []span) (out [][]int) {
 // ---- カード番号と、隣の電話番号 ----
 
 var (
-	postBefore = regexp.MustCompile(`(?:^|\D)\d{3}-$`)       // 郵便番号の途中
-	partAfter  = regexp.MustCompile(`^-\d{1,3}-\d`)          // 日付や電話番号の途中
-	loose      = regexp.MustCompile(`[\d)][\s\p{Zs}]+[\d(]`) // 空白だけで区切った組
-	fours      = regexp.MustCompile(`^\d{4}([-\s\p{Zs}])\d{4}([-\s\p{Zs}])\d{4}([-\s\p{Zs}])\d{4}\b`)
+	postBefore = regexp.MustCompile(`(?:^|\D)\d{3}-$`)                                                             // 郵便番号の途中
+	partAfter  = regexp.MustCompile(`^(?:(?:19|20)\d\d(?:-\d{1,2}-\d|/\d{1,2}/\d|[ \p{Zs}]?年)|0\d{3}-\d{1,3}-\d)`) // 最後の組が、日付の年か、電話番号の初め
+	loose      = regexp.MustCompile(`[\d)][\s\p{Zs}]+[\d(]`)                                                       // 空白だけで区切った組
+	fours      = regexp.MustCompile(`^\d{4}([-\s\p{Zs}])\d{4}([-\s\p{Zs}])\d{4}([-\s\p{Zs}])\d{4}`)
+	digits     = regexp.MustCompile(`\d+`)
+	// 番号にそのまま続けて書く、カードの種別と見出し。ほかの英字（SKU、PO）に続く番号は、識別番号とみなして残す。
+	cardBefore = regexp.MustCompile(`(?i)(?:visa|master|jcb|amex|americanexpress|diners|dinersclub|discover|unionpay|card(?:_?(?:no|num|number))?)_*$`)
 )
 
 // cards は、4 桁ずつ 4 組に区切ったカード番号の候補。4 桁の組が 5 つ以上続けば、重なったまま全部を返す。
-// 空白は隣の数字との区切りにも使うので、電話番号と重なるときは、ハイフンでつないだものだけを、そろった区切りとみなす。
+// 改行も区切りとみなす。空白と改行は隣の数字との区切りにも使うので、電話番号と重なるときは、ハイフンでつないだものだけを、そろった区切りとみなす。
 func cards(s string) (out []span) {
 	for i := range len(s) {
-		if i > 0 && inWord(s[i-1]) {
+		if s[i] < '0' || s[i] > '9' {
 			continue
 		}
 		m := fours.FindStringSubmatchIndex(s[i:])
-		if m == nil {
+		if m == nil || !isCard(s, i, i+m[1]) {
 			continue
 		}
-		first, last := s[i+m[2]:i+m[3]], s[i+m[6]:i+m[7]]
-		gaps := first + s[i+m[4]:i+m[5]] + last
+		gaps := s[i+m[2]:i+m[3]] + s[i+m[4]:i+m[5]] + s[i+m[6]:i+m[7]]
+		inLine := strings.ReplaceAll(gaps, "\n", "")
 		rank := uneven
 		switch {
-		case strings.Contains(gaps, "\n"):
-			rank = broken
 		case gaps == "---":
 			rank = even
-		case strings.Contains(gaps, "-"), postBefore.MatchString(s[:i]), partAfter.MatchString(s[i+m[1]:]): // 「060-0001 4111 …」の 0001 から始まる候補は、郵便番号の途中を切る
+		case strings.Contains(inLine, "-") && strings.Trim(inLine, "-") != "", postBefore.MatchString(s[:i]), partAfter.MatchString(s[i+m[1]-4:]): // 「060-0001 4111 …」の 0001 から始まる候補は、郵便番号の途中を切る
 			rank = cutting
 		}
 		out = append(out, span{i, i + m[1], rank})
 	}
 	return out
+}
+
+// longs は、区切らずに書いたカード番号や口座番号。
+func longs(s string) (out [][]int) {
+	for _, m := range digits.FindAllStringIndex(s, -1) {
+		if n := m[1] - m[0]; n >= 12 && n <= 19 && isCard(s, m[0], m[1]) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// isCard は、s の from から to までの数字が、ほかの数字の途中でも、英字に続く識別番号でもないか。
+func isCard(s string, from, to int) bool {
+	labeled := cardBefore.MatchString(s[max(0, from-24):from])
+	if from > 0 && inWord(s[from-1]) && !labeled {
+		return false
+	}
+	return to == len(s) || !inWord(s[to]) || labeled && (s[to] < '0' || s[to] > '9')
 }
 
 func inWord(b byte) bool {
@@ -230,8 +250,8 @@ func join(s string, calls []span, c span) []span {
 		switch {
 		case !p.meets(c):
 			rest = append(rest, p)
-		case p.rank > c.rank: // 「090 4111-1111-1111-1111」の 090 は、カード番号とは別の数字
-		case p.from < c.from && (s[p.to] == '\n' || s[p.to] != '-' && p.rank == even && !loose.MatchString(s[p.from:p.to])): // 「03-1234-5678 1000 2000」は、電話番号の後に別の数字が続く
+		case p.rank > c.rank && !strings.Contains(s[c.from:c.to], "\n"): // 「090 4111-1111-1111-1111」の 090 は、カード番号とは別の数字
+		case p.from < c.from && s[p.to] != '-' && p.rank == even && (!loose.MatchString(s[p.from:p.to]) || s[p.to] == '\n' && c.rank == cutting): // 「03-1234-5678 1000 2000」は、電話番号の後に別の数字が続く
 			return calls
 		default:
 			all.from, all.to = min(all.from, p.from), max(all.to, p.to)
@@ -331,10 +351,10 @@ func isPhone(before, x, after string) bool {
 	return landline.MatchString(number) && len(x) > len(number) && !strings.ContainsAny(head+tail, "0123456789")
 }
 
-// phonesIn は、書き方をそろえる前の文章での、電話番号の範囲。
-func phonesIn(s string) [][]int {
+// numbersIn は、書き方をそろえる前の文章での、カード番号と電話番号の範囲。
+func numbersIn(s string) [][]int {
 	text, at := narrow(s)
-	out := phones(text)
+	out := numbers(text)
 	for _, m := range out {
 		m[0], m[1] = at[m[0]], at[m[1]]
 	}

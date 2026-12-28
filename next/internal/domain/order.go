@@ -268,7 +268,7 @@ var personal = []func(string) [][]int{
 	all(`\b(?:sk|ghp|gho|ghs|github_pat|xox[abposr]|AKIA|AIza)[-_A-Za-z0-9]{12,}`),
 	all(`〒[\s\p{Zs}]*\d{3}-?\d{4}`),
 	numbers, // 4 桁ずつ区切ったカード番号と、電話番号
-	all(`\b\d{12,19}\b`),
+	longs,
 }
 
 func all(expr string) func(string) [][]int {
@@ -447,7 +447,7 @@ func (d Draft) RedactDraft(found []string) (Draft, int) {
 	head, cut := strings.CutSuffix(d.Title, "…")
 	derived := d.Title != "" && d.Title == titleOf(d.Body) || cut && head != "" && strings.HasPrefix(d.Body, head)
 	if !derived { // 1 行目が題名、2 行目からが本文になると、番号も分かれる
-		for _, m := range phonesIn(d.Title + "\n" + d.Body) {
+		for _, m := range numbersIn(d.Title + "\n" + d.Body) {
 			if at := len(d.Title); m[0] < at && at < m[1] {
 				d.Title, d.Body = d.Title[:m[0]]+masked, masked+d.Body[m[1]-at-1:]
 				total++
