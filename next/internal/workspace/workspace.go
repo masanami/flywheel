@@ -215,7 +215,7 @@ func (w *Workspace) setup(m *marker, branch string) error {
 			name = "demo"
 		}
 		return t.SetSettings(domain.Settings{Revision: 1, Mode: "auto", Method: name, Branch: branch, Refs: []domain.RefSource{},
-			AutoProposals: &domain.AutoProposals{Limit: domain.DefaultProposalLimit}})
+			AutoProposals: &domain.AutoProposals{Limit: domain.DefaultProposalLimit}, Integration: domain.FlowLatest}) // 新しい保存先だけ。前からの保存先は、利用者が切り替える
 	})
 	if err != nil || m.Ready {
 		return err

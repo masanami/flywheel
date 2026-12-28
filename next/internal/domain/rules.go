@@ -248,8 +248,8 @@ func Missing(f CompletionFacts) []string {
 	if p := PausedBy(f.Settings, f.Request); p != "" {
 		out = append(out, p)
 	}
-	if e := Find(f.Evidence, f.Run, EvidenceReview); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
-		out = append(out, "レビューの指摘のうち、今回直すものの解消と、判断の残りの決着")
+	if e := Find(f.Evidence, f.Run, f.Run.Verifier()); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
+		out = append(out, "見つかった指摘のうち、今回直すものの解消と、判断の残りの決着")
 	}
 	return out
 }
@@ -267,6 +267,13 @@ func missingProof(f CompletionFacts) []string {
 	}
 	if r.Base == "" || r.Revision == "" {
 		return append(out, "開始版と提出版")
+	}
+	unanswered := slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID })
+	if r.Latest() {
+		if out = append(out, missingLatest(f)...); unanswered {
+			add("未回答の判断への回答")
+		}
+		return out
 	}
 	if r.Suite == nil {
 		return append(out, "固定した受入テスト")
@@ -292,7 +299,7 @@ func missingProof(f CompletionFacts) []string {
 			add("重大な指摘の解消")
 		}
 	}
-	if slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID }) {
+	if unanswered {
 		add("未回答の判断への回答")
 	}
 	return out

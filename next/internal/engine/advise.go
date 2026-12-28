@@ -165,7 +165,13 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 	}
 	head, err := e.head(ctx, v.settings)
 	base := head
-	if err == nil && (v.run.Kind == domain.KindReconsider || v.run.Kind == domain.KindResearch && v.req.ID != "") { // 仕事についての調査では、未反映の成果も読む
+	var top *domain.Version
+	if err == nil && v.settings.Integration == domain.FlowLatest {
+		top, err = e.newest()
+	}
+	if top != nil { // 最新の版には、完了した成果がすべて入っている
+		base = top.Revision
+	} else if err == nil && (v.run.Kind == domain.KindReconsider || v.run.Kind == domain.KindResearch && v.req.ID != "") { // 仕事についての調査では、未反映の成果も読む
 		base, err = e.current(ctx, v, head)
 	}
 	var refs []domain.Ref
@@ -179,7 +185,7 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 		r := &v.run
 		r.Head = head
 		r.Method, r.MethodVersion, r.Base, r.Refs, r.Status, r.Wait, r.RetryAt = m.Name, m.Version, base, refs, domain.Running, "", 0
-		if v.run.Kind == domain.KindAssess {
+		if v.run.Kind == domain.KindAssess && top == nil {
 			issues, err := store.Under[domain.Issue](t, r.RequestID)
 			if err != nil {
 				return false, err
@@ -783,8 +789,13 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 }
 
 func mergedName(i domain.Issue) string {
-	if i.Merged {
+	switch {
+	case i.Merged:
 		return "元の枝に反映済み"
+	case i.Stand != nil && i.Stand.State == domain.StandUnsure:
+		return "元の枝に反映済みか要確認"
+	case i.Version > 0:
+		return fmt.Sprintf("Latest の版 %d で受入に合格、元の枝に未反映", i.Version)
 	}
 	return "元の枝に未反映"
 }

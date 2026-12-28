@@ -112,6 +112,8 @@ type Service struct {
 	HasMethod func(name string) error
 	// CheckRef は、参照する資料の指定が使えるか。
 	CheckRef func(domain.RefSource) error
+	// Repo は、保存先に結び付いた元のリポジトリ。自動反映の許可に使う。
+	Repo string
 }
 
 // Do は 1 つの操作を行う。
@@ -122,6 +124,7 @@ func (w *Service) Do(a Action) (Result, error) {
 		"undepend": w.undepend, "priority": w.priority, "achieve": w.achieve, "switch-method": w.switchMethod,
 		"seen": w.seen, "consult": w.consult, "propose": w.advise, "retrospect": w.advise, "settings": w.settings,
 		"bench-start": w.benchStart, "bench-stop": w.benchStop, "proposals": w.proposals, "notify": w.notify, "order": w.order, "stop-order": w.stopOrder,
+		"start-latest": w.startLatest, "reflect": w.reflect, "stand": w.stand, "flaw": w.flaw, "incoming": w.incoming, "restore": w.restore,
 	}[a.Action]
 	if fn == nil {
 		return Result{}, invalid("知らない操作です: %q", a.Action)
@@ -876,6 +879,10 @@ func (w *Service) settings(t *store.Tx, a Action) (Result, error) {
 	}
 	if n.ChooseMethod != nil { // 同じく、知らない画面からの保存では変えない
 		s.ChooseMethod = n.ChooseMethod
+	}
+	if n.LightCheck != nil {
+		light := strings.TrimSpace(*n.LightCheck)
+		s.LightCheck = &light
 	}
 	names := map[string]bool{"knowledge": true}
 	for _, r := range s.Refs {

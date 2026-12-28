@@ -401,7 +401,10 @@ func (v *view) carried() []domain.Finding {
 
 // suiteDirs は、レビュー担当と SV が読む、固定した検証の場所。受入テストと、結果を渡す追加検証の写し。
 func (e *Engine) suiteDirs(v *view) []string {
-	out := []string{e.suiteDir(v.run.Suite.Hash)}
+	var out []string
+	if v.run.Suite != nil {
+		out = append(out, e.suiteDir(v.run.Suite.Hash))
+	}
 	for _, x := range v.probeResults() {
 		if d := e.suiteDir(x.Suite); x.Suite != "" && !slices.Contains(out, d) {
 			out = append(out, d)

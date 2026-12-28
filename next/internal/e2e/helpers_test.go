@@ -12,14 +12,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/masanami/flywheel/next/internal/domain"
+	"github.com/masanami/flywheel/next/internal/store"
 	"github.com/masanami/flywheel/next/internal/talk"
 	"github.com/masanami/flywheel/next/internal/view"
+	"github.com/masanami/flywheel/next/internal/workspace"
 )
 
 var binary string
@@ -76,7 +79,19 @@ func newRepo(t *testing.T, dir string) {
 	git(t, dir, "commit", "-qm", "init")
 }
 
+// start は、課題ごとに合格を待ってから反映する、前からの進め方の保存先で始める。
 func start(t *testing.T, args ...string) *app {
+	t.Helper()
+	return launch(t, false, args...)
+}
+
+// startLatest は、新しく作った保存先のまま、Latest に統合する進め方で始める。
+func startLatest(t *testing.T, args ...string) *app {
+	t.Helper()
+	return launch(t, true, args...)
+}
+
+func launch(t *testing.T, latest bool, args ...string) *app {
 	t.Helper()
 	a := &app{t: t, root: t.TempDir()}
 	a.dir, a.repo = filepath.Join(a.root, "ws"), filepath.Join(a.root, "app")
@@ -103,8 +118,27 @@ func start(t *testing.T, args ...string) *app {
 			t.Logf("stderr:\n%s", a.stderr)
 		}
 	})
+	if !latest && os.Getenv("FLYWHEEL_E2E_FLOW") != "latest" {
+		older(t, a)
+	}
 	a.serve()
 	return a
+}
+
+// older は、Latest に統合する進め方が無かった頃に作った保存先を用意する。
+func older(t *testing.T, a *app) {
+	t.Helper()
+	w, err := workspace.Open(t.Context(), a.dir, a.repo, slices.Contains(a.args, "--demo"))
+	must(t, err)
+	must(t, w.Store.Write(func(t *store.Tx) error {
+		s, err := t.Settings()
+		if err != nil {
+			return err
+		}
+		s.Integration = ""
+		return t.SetSettings(s)
+	}))
+	must(t, w.Close())
 }
 
 func (a *app) serve() {

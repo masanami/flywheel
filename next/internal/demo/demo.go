@@ -81,7 +81,14 @@ type task struct {
 	Held     []idea    `json:"held"`     // 保留していて、いま確かめ直す提案の候補
 	Overview string    `json:"overview"` // 相談だけ。いまの仕事の一覧
 
-	Topic   string            `json:"topic"`   // 相談だけ。話題の種類
+	Topic     string      `json:"topic"` // 相談だけ。話題の種類
+	Flow      string      `json:"flow"`  // latest なら、基準の書き出しも頼まれている
+	Conflicts int         `json:"conflicts"`
+	Incoming  string      `json:"incoming"`
+	Criteria  []criterion `json:"criteria"`
+	Concerns  []finding   `json:"concerns"`
+	Issues    []string    `json:"issues"`
+
 	Files   map[string]string `json:"files"`   // 改善の相談だけ。変更案を書ける指示文
 	Options []option          `json:"options"` // 方法の選択だけ。候補の記録
 }
@@ -153,10 +160,30 @@ func (t task) has(mark string) bool { return strings.Contains(t.Body, "[["+mark+
 func answer(t task) (m, error) {
 	switch t.Role {
 	case "develop":
+		if es := t.edits(); len(es) > 0 || t.Incoming != "" {
+			return developLines(t, es)
+		}
+		if t.Conflicts+t.Rework > 0 {
+			if err := join("flywheel/latest"); err != nil {
+				return nil, err
+			}
+		}
 		return develop(t)
 	case "accept":
+		if t.Flow == "latest" {
+			return criteria(t)
+		}
 		return accept(t)
+	case "weigh":
+		return weigh(t), nil
+	case "evaluate", "inspect":
+		return evaluate(t), nil
+	case "sort":
+		return sortOut(t), nil
 	case "review":
+		if t.Kind == "review" {
+			return survey(), nil
+		}
 		return review(t)
 	case "grade": // どの方法で作ったかは知らされない。指摘の報告の形はレビューと同じ
 		if t.Judge = "sv"; t.has("評価不能") {

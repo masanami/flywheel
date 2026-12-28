@@ -102,18 +102,22 @@ func (e *Engine) current(ctx context.Context, v *view, head string) (string, err
 	if err := e.Store.Read(func(t *store.Tx) (err error) { issues, err = store.Under[domain.Issue](t, v.run.RequestID); return }); err != nil {
 		return "", err
 	}
-	var revisions []string
+	var ids, revisions []string
 	for _, i := range issues {
 		if i.Status == domain.Done && i.Revision != "" {
-			revisions = append(revisions, i.Revision)
+			ids, revisions = append(ids, i.ID), append(revisions, i.Revision)
 		}
 	}
-	base, conflict, err := e.Git.Merge(ctx, mirror, head, revisions, "提案を確かめ直す版")
-	if err != nil {
-		return "", err
-	}
-	if conflict != nil {
+	base, err := e.combine(ctx, head, ids, "提案を確かめ直す版")
+	var clash clashed
+	var held unsure
+	switch {
+	case errors.As(err, &clash):
 		return revisions[len(revisions)-1], nil // 元の枝の版は依頼に書き添える
+	case errors.As(err, &held): // 反映済みか決まるまで、推測で合わせた版では確かめ直さない
+		return "", err
+	case err != nil:
+		return "", err
 	}
 	if base == head || slices.Contains(revisions, base) {
 		return base, nil

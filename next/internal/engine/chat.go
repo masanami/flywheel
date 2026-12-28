@@ -254,6 +254,12 @@ func (e *Engine) pinChat(ctx context.Context, v *view) error {
 	}
 	refs := s.Refs // 動いているプロセスが読める場所は、起動したときに決まっている
 	base, err := e.head(ctx, v.settings)
+	if err == nil && v.settings.Integration == domain.FlowLatest {
+		var top *domain.Version
+		if top, err = e.newest(); top != nil {
+			base = top.Revision
+		}
+	}
 	if err == nil && !alive {
 		refs, err = e.pinRefs(ctx, v.settings)
 	}

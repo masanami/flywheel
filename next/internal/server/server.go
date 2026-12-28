@@ -429,6 +429,18 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		out, err = s.Engine.CreateBench(r.Context(), a.Key, a.Bench)
 	case "change-adopt", "change-decline":
 		out, err = s.Engine.DecideChange(a.Key, a.ID, a.Action.Action == "change-adopt")
+	case "reflect":
+		if a.Answer == "allow" { // 許可の前に、反映先を読むだけで確かめる
+			st, serr := s.Engine.Records()
+			if serr == nil {
+				serr = s.Engine.AllowReflect(st.Settings.Branch)
+			}
+			if serr != nil {
+				s.error(w, &work.Error{Status: 409, Msg: serr.Error()})
+				return
+			}
+		}
+		out, err = s.Work.Do(a.Action)
 	case "slots":
 		if err = s.Engine.Machine.SetLimits(a.Slots); err != nil {
 			err = &work.Error{Status: 400, Msg: err.Error()}

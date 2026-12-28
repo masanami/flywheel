@@ -25,6 +25,11 @@ type Records struct {
 	Since      []domain.Event // 確認済みより後の全部
 	Methods    []domain.Method
 	Benches    []domain.Bench
+	Versions   []domain.Version
+	Flaws      []domain.Flaw
+	Landings   []domain.Landing
+	Tip        *domain.Tip
+	Incoming   *domain.Incoming
 	LastSeq    int64
 	Now        int64
 }
@@ -81,6 +86,7 @@ type State struct {
 	Benches    []Bench            `json:"benches"`  // ベンチマーク。新しい順
 	Subjects   []Subject          `json:"subjects"` // 終わった課題。題材にできるかと、できない理由
 	Versions   []Version          `json:"versions"` // 記録のある方法の版。新しい順
+	Latest     Latest             `json:"latest"`
 }
 
 // Proposals は自動提案の様子。必須の判断、利用者が頼んだ提案、後で直す候補は含まない。
@@ -299,6 +305,7 @@ func Build(all Records) State {
 	s.Home = home(r, s.Runs)
 	s.Improve = improve(r, s.Runs, attempts)
 	s.Benches, s.Subjects, s.Versions = benches(r, trials, attempts, evidence), subjects(r, evidence), versions(r.Methods)
+	s.Latest = latest(r)
 	return s
 }
 

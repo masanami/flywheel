@@ -52,12 +52,13 @@ func references(refs []place) string {
 	return b.String()
 }
 
-func developPrompt(v *view, dir string, refs []place) (full, follow string) {
+func developPrompt(v *view, dir string, notice []string, refs []place) (full, follow string) {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["develop"])
 	brief(s, v)
 	s.add("任せる範囲", boundary(v))
 	s.add("作業先", fmt.Sprintf("%s（開始版 %s）", dir, v.run.Base))
+	s.add("最新の版への統合", latestNotes(v, notice))
 	s.add("参照資料", references(refs))
 	s.add("前回の提出への証拠", v.run.Feedback)
 
@@ -96,7 +97,7 @@ func reviewPrompt(v *view, m reviewMaterial, suites func(string) string, refs []
 	}
 	s.add("開発担当の説明（確かめる対象であり、根拠ではありません）", v.run.Summary)
 	r := v.run
-	s.add("Flywheel が実行した受入テスト", testRecord(v, suites(v.run.Suite.Hash)))
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suites))
 	if record := probeRecord(v, suites); record != "" {
 		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", record+reviewProbes)
 	}
@@ -109,8 +110,12 @@ func reviewPrompt(v *view, m reviewMaterial, suites func(string) string, refs []
 	return s.String()
 }
 
-func testRecord(v *view, suite string) string {
+func testRecord(v *view, suites func(string) string) string {
 	r := v.run
+	if r.Suite == nil {
+		return "この課題のために新しく作った受入テストはありません。"
+	}
+	suite := suites(r.Suite.Hash)
 	tests := fmt.Sprintf("テストの場所: %s\nコマンド: %q\n", suite, r.Suite.Command)
 	for _, k := range []string{domain.EvidenceBefore, domain.EvidenceAfter} {
 		if e := domain.Find(v.evidence, r, k); e != nil {
@@ -187,7 +192,7 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry 
 	s.add("任せた範囲", boundary(v))
 	s.add("対象の版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ、読むだけ）。開始版は %s です。", v.run.Revision, v.run.Base))
 	s.add("開発担当の説明（根拠ではありません）", v.run.Summary)
-	s.add("Flywheel が実行した受入テスト", testRecord(v, suites(v.run.Suite.Hash)))
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suites))
 	if len(v.probeResults()) > 0 {
 		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v, suites)+judgeProbes)
 	}

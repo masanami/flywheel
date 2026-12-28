@@ -31,7 +31,7 @@ const mirror = "mirror"
 type Engine struct {
 	Store   *store.Store
 	Git     *gitx.Git
-	Repo    gitx.Repo // 編集先。元のリポジトリは読むだけ
+	Repo    gitx.Repo // 編集先。書くのは、利用者が許可した枝への反映（land.go）だけ
 	Machine *resource.Machine
 	Dir     string // ワークスペースの保存先
 	Exe     string // 見張りとして起動する、この実行ファイル
@@ -52,6 +52,7 @@ type Engine struct {
 	refreshed time.Time
 	booted    time.Time // この管理側が始まった時刻
 	swept     sync.Map  // 片付けまで終わった実行。何度も確かめないために覚える
+	checked   sync.Map  // 間隔を空けて行う確認の、最後の時刻
 }
 
 func (e *Engine) path(p ...string) string { return filepath.Join(append([]string{e.Dir}, p...)...) }
@@ -137,6 +138,9 @@ func (e *Engine) tick(ctx context.Context) error {
 	if slices.ContainsFunc(requests, func(r domain.Request) bool { return len(r.Held) > 0 }) {
 		e.spawn(ctx, "reconsider", e.reconsider)
 	}
+	if err := e.flow(ctx); err != nil {
+		return err
+	}
 	if time.Since(e.refreshed) > 10*time.Second {
 		e.refreshed = time.Now()
 		e.spawn(ctx, "refresh", func() error { return e.refresh(ctx) })
@@ -178,6 +182,10 @@ func (e *Engine) step(ctx context.Context, id string) error {
 		return e.develop(ctx, v)
 	case domain.KindRelease:
 		return e.release(ctx, v)
+	case domain.KindUpstream:
+		return e.upstream(ctx, v)
+	case domain.KindReview:
+		return e.survey(ctx, v)
 	case domain.KindConsult:
 		return e.consult(ctx, v)
 	}
@@ -419,7 +427,8 @@ func (e *Engine) start(issueID string) error {
 		}
 		run := &domain.Run{Kind: domain.KindDevelop, RequestID: f.Request.ID, IssueID: issueID, Status: domain.Running, Stage: "prepare",
 			Method: m.Name, MethodVersion: m.Version, MethodReason: reason, Pick: pick, Delegation: f.Request.Delegation.Version,
-			Refs: []domain.Ref{}, Submissions: []domain.Submission{}, Choices: []domain.Choice{}, Unconfirmed: []string{}, StartedAt: t.Now()}
+			Refs: []domain.Ref{}, Submissions: []domain.Submission{}, Choices: []domain.Choice{}, Unconfirmed: []string{}, StartedAt: t.Now(),
+			Flow: f.Settings.Integration} // 進め方は、始めたときのもので終わる
 		if err := store.Insert(t, run); errors.Is(err, store.ErrExists) {
 			return nil
 		} else if err != nil {
@@ -501,6 +510,10 @@ func startFacts(t *store.Tx, id string) (*domain.StartFacts, error) {
 		f.Deps = append(f.Deps, *d)
 	}
 	return f, nil
+}
+
+func (e *Engine) loadMethod(name string) (*domain.Method, error) {
+	return method.Load(e.path("methods"), name)
 }
 
 // recordMethod は、実行で使う開発方法の内容を版ごとに 1 度だけ残す。

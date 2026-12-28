@@ -125,7 +125,7 @@ func serve(args []string) error {
 		// 試験モードから実際の AI を起動できないようにする。
 		e.Harness = map[string]harness.Config{"demo": {Enabled: true, Command: exe}}
 	}
-	svc := &work.Service{Store: w.Store, CheckRef: e.CheckRef, HasMethod: func(name string) error {
+	svc := &work.Service{Store: w.Store, Repo: w.Repo.Source, CheckRef: e.CheckRef, HasMethod: func(name string) error {
 		_, err := method.Load(filepath.Join(w.Dir, "methods"), name)
 		return err
 	}}

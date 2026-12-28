@@ -11,6 +11,9 @@ import (
 // AnswerAccept は「残存リスクを受け入れて完了」の選択肢。推奨（approve）や見送り（reject）とは別の値にする。
 const AnswerAccept = "accept-risk"
 
+// AnswerRestore は「先に元の振る舞いへ戻す」の選択肢。
+const AnswerRestore = "restore"
+
 // Risk は、直さずに残る指摘と、今回直すと判断した理由。
 type Risk struct {
 	ID        string `json:"id"` // Finding.ID
@@ -53,6 +56,9 @@ func DeveloperOf(r Run, attempts []Attempt) (dev Attempt) {
 // 前に利用者が後回しにしたものでも、残っていれば受け入れの対象にしない。
 func ResidualRisks(f CompletionFacts) (risks []Risk, blocks []string) {
 	r := f.Run
+	if r.Latest() { // 受入の基準を満たした版だけを完了にする。残った指摘は、評価の後の判断で決める
+		return nil, []string{"Latest に統合する進め方では、受入の基準を満たさない版を、残存リスクとして受け入れて完了にはできません"}
+	}
 	for _, m := range missingProof(f) {
 		blocks = append(blocks, m+"が足りません")
 	}
