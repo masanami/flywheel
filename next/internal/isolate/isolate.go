@@ -124,41 +124,54 @@ func SecretPaths(private string) []string {
 		}
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		for _, n := range []string{".ssh", ".aws", ".config/gh", ".netrc", ".git-credentials", ".codex/auth.json", ".claude/.credentials.json"} {
+		for _, n := range []string{".ssh", ".aws", ".config/gh", ".netrc", ".git-credentials"} {
 			out = append(out, filepath.Join(home, n))
+		}
+	}
+	for _, d := range claudeDirs() {
+		out = append(out, filepath.Join(d, ".credentials.json"))
+	}
+	for _, d := range codexDirs() {
+		out = append(out, filepath.Join(d, "auth.json"))
+	}
+	return out
+}
+
+func claudeDirs() []string { return configDirs("CLAUDE_CONFIG_DIR", ".claude") }
+func codexDirs() []string  { return configDirs("CODEX_HOME", ".codex") }
+
+// configDirs は、ハーネスが設定・ログイン・会話の記録を置く場所。env で変えていても、変える前のものが残る既定の場所を必ず含める。
+func configDirs(env, name string) []string {
+	var out []string
+	if home, err := os.UserHomeDir(); err == nil {
+		out = append(out, filepath.Join(home, name))
+	}
+	if v := os.Getenv(env); v != "" {
+		if p, err := filepath.Abs(v); err == nil && !slices.Contains(out, p) {
+			out = append(out, p)
 		}
 	}
 	return out
 }
 
 // PastTalks は、この PC に残る Claude Code と Codex の前の会話の記録。元の課題やほかの試行の成果が残るので、ベンチマークの試行に見せない。
-// 設定で置き場を変えていても、変える前の記録が残る既定の場所を必ず含める。
 func PastTalks() []string {
-	home, _ := os.UserHomeDir()
 	var out []string
-	add := func(env, name string, list func(dir string) []string) {
-		dirs := []string{filepath.Join(home, name)}
-		if p, err := filepath.Abs(os.Getenv(env)); os.Getenv(env) != "" && err == nil && p != dirs[0] {
-			dirs = append(dirs, p)
+	for _, d := range claudeDirs() {
+		for _, n := range []string{"projects", "file-history", "history.jsonl", "plans", "paste-cache"} {
+			out = append(out, filepath.Join(d, n))
 		}
-		for _, d := range dirs {
-			for _, n := range list(d) {
-				out = append(out, filepath.Join(d, n))
+	}
+	for _, d := range codexDirs() {
+		for _, n := range []string{"sessions", "archived_sessions", "history.jsonl"} {
+			out = append(out, filepath.Join(d, n))
+		}
+		entries, _ := os.ReadDir(d) // 場所の名前に [1] などがあっても、パターンとして読まない
+		for _, e := range entries {
+			if strings.Contains(e.Name(), ".sqlite") {
+				out = append(out, filepath.Join(d, e.Name()))
 			}
 		}
 	}
-	add("CLAUDE_CONFIG_DIR", ".claude", func(string) []string {
-		return []string{"projects", "file-history", "history.jsonl", "plans", "paste-cache"}
-	})
-	add("CODEX_HOME", ".codex", func(dir string) []string {
-		names := []string{"sessions", "archived_sessions", "history.jsonl"}
-		entries, _ := os.ReadDir(dir) // 場所の名前に [1] などがあっても、パターンとして読まない
-		for _, e := range entries {
-			if strings.Contains(e.Name(), ".sqlite") {
-				names = append(names, e.Name())
-			}
-		}
-		return names
-	})
 	return out
 }

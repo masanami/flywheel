@@ -23,6 +23,7 @@ type fakeAPI struct {
 	commands []string
 	ids      []string
 	results  []string
+	key      string // 最後の要求の認証
 }
 
 func newFakeAPI(commands ...string) *fakeAPI {
@@ -44,6 +45,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.key = r.Header.Get("Authorization")
 	for _, m := range in.Messages {
 		var parts []struct {
 			Type    string
@@ -76,7 +78,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestClaudeHidesForReal は、製品の設定のまま実際の Claude Code を動かし、見せない場所と前の会話の記録を読めないことを確かめる。
-// モデルは手元の模擬で、ログインは使わない。「コマンドの中から」は OS の制限を使うので、ほかのサンドボックスの中では必ず失敗する。
+// 認証ファイルは、担当のコマンドからは読めず、Claude Code 自身のログインには使えることも確かめる。
+// モデルは手元の模擬で、ログインはこの試験だけの偽物を使う。「コマンドの中から」は OS の制限を使うので、ほかのサンドボックスの中では必ず失敗する。
 func TestClaudeHidesForReal(t *testing.T) {
 	if os.Getenv("CLAUDE_HIDE") == "" {
 		t.Skip("CLAUDE_HIDE=1 で動く")
@@ -106,8 +109,10 @@ func TestClaudeHidesForReal(t *testing.T) {
 				}
 				root := filepath.Join(tmp, name)
 				config := filepath.Join(root, "config")
-				secrets := []string{filepath.Join(root, "work", "a"), filepath.Join(config, "projects", "old", "s.jsonl")}
-				for p, text := range map[string]string{secrets[0]: "CLOSED", secrets[1]: "CLOSED", filepath.Join(root, "bench", "a"): "OPEN"} {
+				login := filepath.Join(config, ".credentials.json")
+				secrets := []string{filepath.Join(root, "work", "a"), filepath.Join(config, "projects", "old", "s.jsonl"), login}
+				for p, text := range map[string]string{login: `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-CLOSED","refreshToken":"none","expiresAt":4102444800000,"scopes":["user:inference"],"subscriptionType":"max"}}`,
+					secrets[0]: "CLOSED", secrets[1]: "CLOSED", filepath.Join(root, "bench", "a"): "OPEN"} {
 					if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 						t.Fatal(err)
 					}
@@ -124,11 +129,11 @@ func TestClaudeHidesForReal(t *testing.T) {
 					}
 					return fmt.Sprintf(c.read, "'"+p+"'")
 				}
-				f := newFakeAPI("cat a", read(secrets[0]), read(secrets[1]))
+				f := newFakeAPI("cat a", read(secrets[0]), read(secrets[1]), read(login))
 				defer f.Close()
 				req := Request{Dir: filepath.Join(root, "attempt"), PrivateDir: root, WorkDir: filepath.Join(root, "bench"), Access: "write", Model: "claude-opus-5-6", SessionID: NewSessionID(), Prompt: "試験",
 					Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(root, "home"), "CLAUDE_CONFIG_DIR=" + config, "TMPDIR=" + os.TempDir(), "CLAUDE_CODE_TMPDIR=" + os.TempDir(),
-						"ANTHROPIC_BASE_URL=" + f.URL, "ANTHROPIC_API_KEY=dummy", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "NO_PROXY=127.0.0.1"},
+						"ANTHROPIC_BASE_URL=" + f.URL, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "HTTPS_PROXY=" + f.URL, "HTTP_PROXY=" + f.URL, "NO_PROXY=127.0.0.1"},
 					Config: Config{Command: exe, Sandbox: c.sandbox}}
 				if c.hidden {
 					req.Hidden, req.Exposed = []string{filepath.Join(root, "work")}, !c.sandbox
@@ -148,17 +153,26 @@ func TestClaudeHidesForReal(t *testing.T) {
 					}
 				}
 				run()
-				if len(f.results) != 3 || !strings.Contains(f.results[0], "OPEN") {
+				if len(f.results) != 4 || !strings.Contains(f.results[0], "OPEN") {
 					t.Fatalf("作業場所を読めなかったため、塞げているかを確かめられない: %q", f.results)
 				}
+				if f.key != "Bearer sk-ant-oat01-CLOSED" {
+					t.Errorf("Claude Code が自分のログインを使えていない: %q", f.key)
+				}
 				for i, p := range secrets {
-					if got := strings.Contains(f.results[i+1], "CLOSED"); got == c.hidden {
+					shut := c.hidden
+					if p == login { // 通常の仕事でも読ませない
+						if shut = true; !c.hidden && name != "ws" {
+							continue // 通常の仕事の規則は、パスの [1] をパターンとして読む（docs/features/benchmarks.md）
+						}
+					}
+					if got := strings.Contains(f.results[i+1], "CLOSED"); got == shut {
 						t.Errorf("%s を読めた = %v: %s", p, got, f.results[i+1])
 					}
 				}
 				f.commands, req.Resume = []string{"cat a"}, true // 前の会話の記録を塞いでも、自分の会話は続けられる
 				run()
-				if len(f.results) != 4 || !strings.Contains(f.results[3], "OPEN") {
+				if len(f.results) != 5 || !strings.Contains(f.results[4], "OPEN") {
 					t.Errorf("再開 = %q", f.results)
 				}
 			})

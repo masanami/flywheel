@@ -90,8 +90,14 @@ func TestTrialChecksCannotSeeTalks(t *testing.T) {
 	if !slices.ContainsFunc(got, func(h string) bool { return isolate.Overlaps(h, filepath.Join(dir, "bench/B-1-T2/repo")) }) {
 		t.Errorf("試行の検査がほかの試行を読める: %v", got)
 	}
-	if got := e.checkHidden("E-1", "mine", nil); !slices.Equal(got, isolate.SecretPaths(dir)) {
-		t.Errorf("通常の仕事の検査の制限が変わった: %v", got)
+	usual := e.checkHidden("E-1", "mine", nil)
+	if !slices.Equal(usual, isolate.SecretPaths(dir)) {
+		t.Errorf("通常の仕事の検査の制限が変わった: %v", usual)
+	}
+	for _, p := range []string{filepath.Join(home, ".claude/.credentials.json"), filepath.Join(home, ".codex/auth.json"), filepath.Join(moved, "claude/.credentials.json"), filepath.Join(moved, "codex/auth.json")} {
+		if !slices.Contains(got, p) || !slices.Contains(usual, p) {
+			t.Errorf("検査が認証ファイル %s を読める: 試行 %v、通常 %v", p, got, usual)
+		}
 	}
 }
 

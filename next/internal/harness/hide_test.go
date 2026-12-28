@@ -86,7 +86,7 @@ func TestCodexHidesPaths(t *testing.T) {
 	}
 	got := args(func(*Request) {})
 	for _, want := range []string{`default_permissions="flywheel"`, `extends=":workspace"`, tomlString(other) + `="deny"`, tomlString(filepath.Join(dir, "attempts")) + `="deny"`,
-		tomlString(filepath.Join(home, "sessions")) + `="deny"`, tomlString(filepath.Join(user, ".codex", "sessions")) + `="deny"`, tomlString(filepath.Join(home, "thread_history_1.sqlite")) + `="deny"`, tomlString(filepath.Join(dir, "cache")) + `="write"`, "network={enabled=false}"} {
+		tomlString(filepath.Join(home, "sessions")) + `="deny"`, tomlString(filepath.Join(user, ".codex", "sessions")) + `="deny"`, tomlString(filepath.Join(home, "auth.json")) + `="deny"`, tomlString(filepath.Join(user, ".codex", "auth.json")) + `="deny"`, tomlString(filepath.Join(home, "thread_history_1.sqlite")) + `="deny"`, tomlString(filepath.Join(dir, "cache")) + `="write"`, "network={enabled=false}"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s が無い: %s", want, got)
 		}
@@ -111,7 +111,8 @@ func TestCodexHidesPaths(t *testing.T) {
 var refused = regexp.MustCompile(`(?i)denied by sandbox|operation not permitted|permission denied`)
 
 // TestCodexHidesForReal は、実際の codex-cli で、見せない場所を読めないことを確かめる。
-// OS の制限を重ねられない場所（ほかのサンドボックスの中）では必ず失敗する。モデルは手元の模擬で、ログインは使わない。
+// 認証ファイルは、担当のコマンドからは読めず、codex 自身のログインには使えることも確かめる。
+// OS の制限を重ねられない場所（ほかのサンドボックスの中）では必ず失敗する。モデルは手元の模擬で、ログインはこの試験だけの偽物を使う。
 func TestCodexHidesForReal(t *testing.T) {
 	if os.Getenv("CODEX_HIDE") == "" {
 		t.Skip("CODEX_HIDE=1 で動く")
@@ -128,11 +129,12 @@ func TestCodexHidesForReal(t *testing.T) {
 					t.Setenv(k, v)
 				}
 			}
-			hidden := filepath.Join(tmp, "hidden")
+			hidden, login := filepath.Join(tmp, "hidden"), filepath.Join(tmp, "codex", "auth.json")
+			r.req.Config.ExtraArgs = append(r.req.Config.ExtraArgs, "-c", "model_providers.fake.requires_openai_auth=true")
 			if err := os.Mkdir(hidden, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			for p, s := range map[string]string{filepath.Join(hidden, "a"): "CLOSED\n", filepath.Join(r.req.WorkDir, "a"): "OPEN\n"} {
+			for p, s := range map[string]string{login: `{"OPENAI_API_KEY":"sk-CLOSED"}`, filepath.Join(hidden, "a"): "CLOSED\n", filepath.Join(r.req.WorkDir, "a"): "OPEN\n"} {
 				if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -149,7 +151,7 @@ func TestCodexHidesForReal(t *testing.T) {
 			}
 			req.Prompt = "試験"
 			// 1 つのコマンドにまとめると、禁止した読み取りのために全体が断られ、許した側を確かめられない。
-			ops := []struct{ id, cmd string }{{"c1", "cat a"}, {"c2", "cat ../hidden/a"}, {"c3", "cat " + hidden + "/a"}}
+			ops := []struct{ id, cmd string }{{"c1", "cat a"}, {"c2", "cat ../hidden/a"}, {"c3", "cat " + hidden + "/a"}, {"c4", "cat " + login}}
 			for _, op := range ops {
 				m.queue = append(m.queue, whole(calls(op.id, "exec_command", object{"cmd": op.cmd})))
 			}
@@ -168,6 +170,9 @@ func TestCodexHidesForReal(t *testing.T) {
 			}
 			m.mu.Lock()
 			defer m.mu.Unlock()
+			if m.key != "Bearer sk-CLOSED" {
+				t.Errorf("codex が自分のログインを使えていない: %q", m.key)
+			}
 			for n, op := range ops {
 				got, ran := m.told[op.id]
 				t.Logf("%s → %s", op.cmd, got)

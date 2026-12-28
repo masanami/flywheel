@@ -43,6 +43,7 @@ type fakeModel struct {
 	*httptest.Server
 	mu    sync.Mutex
 	queue []reply
+	key   string            // 最後の要求の認証
 	asked int               // 受けた要求の数
 	spent int64             // 使用量を送った分の合計
 	heard []string          // 要求ごとの、今回の発言より後に入っていた内容。つなぎ直しで何を送り直すかが分かる
@@ -82,6 +83,7 @@ func (m *fakeModel) next(r *http.Request) (n int, out reply, ok bool) {
 		return 0, out, false
 	}
 	m.asked++
+	m.key = r.Header.Get("Authorization")
 	var since []string
 	for _, i := range body.Input {
 		switch {

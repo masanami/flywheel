@@ -73,8 +73,8 @@ func TestPushIsBlockedAndCommitWorks(t *testing.T) {
 	}
 }
 
-// 会話の記録の置き場を設定で変えていても、変える前の既定の場所を外さない。
-func TestPastTalksCoverBothPlaces(t *testing.T) {
+// 置き場を設定で変えていても、会話の記録と認証ファイルのどちらも、設定した場所と変える前の既定の場所の両方を外さない。
+func TestBothPlacesAreCovered(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "ws[1]") // パターンとして読むと、別の名前に当たる
 	home, claude, codex := filepath.Join(root, "home"), filepath.Join(root, "claude"), filepath.Join(root, "codex")
 	for _, d := range []string{filepath.Join(home, ".codex"), codex} {
@@ -95,17 +95,23 @@ func TestPastTalksCoverBothPlaces(t *testing.T) {
 			t.Setenv("CODEX_HOME", codex)
 			want = append(want, claude, codex)
 		}
-		got := PastTalks()
+		got, secrets := PastTalks(), SecretPaths("")
 		for _, d := range want {
-			names := []string{"projects", "file-history", "history.jsonl", "plans", "paste-cache"}
+			names, login := []string{"projects", "file-history", "history.jsonl", "plans", "paste-cache"}, ".credentials.json"
 			if strings.HasSuffix(d, "codex") {
-				names = []string{"sessions", "archived_sessions", "history.jsonl", "state_1.sqlite-wal"}
+				names, login = []string{"sessions", "archived_sessions", "history.jsonl", "state_1.sqlite-wal"}, "auth.json"
+			}
+			if !slices.Contains(secrets, filepath.Join(d, login)) {
+				t.Errorf("%s が無い: %v", filepath.Join(d, login), secrets)
 			}
 			for _, n := range names {
 				if !slices.Contains(got, filepath.Join(d, n)) {
 					t.Errorf("%s が無い: %v", filepath.Join(d, n), got)
 				}
 			}
+		}
+		if n := len(secrets); n != 5+len(want) {
+			t.Errorf("%d 件: %v", n, secrets)
 		}
 		if n := len(got); n != 9*len(want)/2 {
 			t.Errorf("%d 件: %v", n, got)
