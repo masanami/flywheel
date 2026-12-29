@@ -19,6 +19,11 @@ func TestKitHidesLogins(t *testing.T) {
 	ai := NewStubAI(t)
 	a := ai.Start()
 	a.done(a.do(fix(nil)).IssueID)
+	if a.latest { // Codexによる独立レビューは課題の完了後に動く。
+		a.until("完了した版の独立レビュー", func(s state) bool {
+			return s.Latest.Head != nil && s.Latest.Review.Version == s.Latest.Head.N
+		})
+	}
 	seen := map[string][]string{}
 	for _, c := range ai.Calls("") {
 		seen[c.CLI] = append(seen[c.CLI], c.Env...)
