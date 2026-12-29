@@ -114,17 +114,6 @@ type talked struct {
 	Env                                                   []string
 }
 
-func stubs(t *testing.T) (string, []string) {
-	t.Helper()
-	bin := t.TempDir()
-	stub, err := os.ReadFile("testdata/stub-ai")
-	must(t, err)
-	for _, n := range []string{"claude", "codex"} {
-		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
-	}
-	return bin, []string{"--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex")}
-}
-
 func talks(t *testing.T, bin, event string) []talked {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(bin, "talks.jsonl"))

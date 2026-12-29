@@ -3,16 +3,13 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/next/internal/domain"
-	"github.com/masanami/flywheel/next/internal/isolate"
 	"github.com/masanami/flywheel/next/internal/store"
 )
 
@@ -211,41 +208,10 @@ func harness(t *testing.T, reviews, judges any) (*app, func(role string) []stubC
 
 func harnessOn(t *testing.T, begin func(*testing.T, ...string) *app, reviews, judges any) (*app, func(role string) []stubCall) {
 	t.Helper()
-	bin := t.TempDir()
-	stub, err := os.ReadFile("testdata/stub-ai")
-	must(t, err)
-	for _, n := range []string{"claude", "codex"} {
-		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
-	}
-	for n, v := range map[string]any{"reviews.json": reviews, "judges.json": judges} {
-		b, err := json.Marshal(v)
-		must(t, err)
-		must(t, os.WriteFile(filepath.Join(bin, n), b, 0o600))
-	}
-	a := begin(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
-	if !isolate.CanConfine() { // 検査の隔離はこの試験の対象ではない
-		set := a.state().Settings
-		set.AllowUnconfined = true
-		a.do(h{"action": "settings", "settings": set})
-	}
-	return a, func(role string) (out []stubCall) {
-		b, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
-		if errors.Is(err, fs.ErrNotExist) { // まだ一度も呼ばれていない
-			return nil
-		}
-		must(t, err)
-		for l := range bytes.Lines(b) {
-			if !bytes.HasSuffix(l, []byte("\n")) { // 書いている途中の行
-				break
-			}
-			var c stubCall
-			must(t, json.Unmarshal(l, &c))
-			if c.Role == role {
-				out = append(out, c)
-			}
-		}
-		return
-	}
+	ai := NewStubAI(t)
+	ai.Script("reviews.json", reviews)
+	ai.Script("judges.json", judges)
+	return ai.startOn(begin), ai.Calls
 }
 
 func finding(title string, touches ...string) h {

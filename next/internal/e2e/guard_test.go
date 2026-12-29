@@ -84,13 +84,8 @@ func TestApprovalEndsWithItsDelegation(t *testing.T) {
 // 受入テストで提出物を置き換えられない。断った検査は合格にせず、新しいファイルとしての追加は使える。
 func TestOverlayCannotReplaceSubmission(t *testing.T) {
 	t.Parallel()
-	bin := t.TempDir()
-	stub, err := os.ReadFile("testdata/stub-ai")
-	must(t, err)
-	for _, n := range []string{"claude", "codex"} {
-		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
-	}
-	a := start(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
+	_, args := stubs(t)
+	a := start(t, args...)
 	r := a.do(fix(h{"body": "[[手戻り]] [[overlay]]"}))
 	run := a.done(r.IssueID).runs(r.IssueID)[0]
 	var got []string

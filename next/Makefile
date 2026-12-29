@@ -27,11 +27,11 @@ unit: internal/server/dist/index.html
 	cd ui && node_modules/.bin/vitest run --reporter=dot
 
 e2e: internal/server/dist/index.html
-	go test -count=1 ./internal/e2e # 製品を別にビルドして動かすので、キャッシュした合格を使わない
+	go test -count=1 ./internal/e2e/... # 製品を別にビルドして動かすので、キャッシュした合格を使わない
 
 # 同じ試験を、課題ごとに反映する前からの進め方の保存先で動かす。
 e2e-issue: internal/server/dist/index.html
-	FLYWHEEL_E2E_FLOW=issue go test -count=1 -timeout 30m ./internal/e2e
+	FLYWHEEL_E2E_FLOW=issue go test -count=1 -timeout 30m ./internal/e2e/...
 
 # 状態遷移のモデルを広い範囲でたどり、実装に誤りを入れて気づくかも確かめる（5〜11 分）。通常の検査には含まない。
 model:

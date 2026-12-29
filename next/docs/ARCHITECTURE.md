@@ -50,4 +50,4 @@ Go と SQLite、React と TypeScript を使う。一つのアプリケーショ�
 
 軽量テストで実際の依存を解析する。業務規則から特定のハーネス、Git・外部サービスの接続実装、具体的な DB 実装に直接または間接に到達したら、依存元と依存先を示して失敗させる。起動時に部品を組み合わせる向きは許す。検査対象の消失は失敗とする。無関係なパッケージの追加で検査定義の変更を強制しない。
 
-[委譲の決定の背景](decisions/001-delegation.md) · [統合と出荷の決定の背景](decisions/002-continuous-integration.md) · [初回の受入条件](features/initial.md)
+[受入テストで試験環境を再利用する](acceptance-tests.md) · [委譲の決定の背景](decisions/001-delegation.md) · [統合と出荷の決定の背景](decisions/002-continuous-integration.md) · [初回の受入条件](features/initial.md)
