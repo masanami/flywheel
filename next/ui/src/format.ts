@@ -112,6 +112,19 @@ const labels: Record<string, string> = {
   ordered: "依頼",
   release: "出荷候補の検査",
   S: "小",
+  light: "軽量検査",
+  integrate: "Latest へ統合",
+  evaluate: "受入評価",
+  inspect: "受入基準の再確認",
+  weigh: "基準の点検への判断",
+  sort: "指摘の扱いの判断",
+  upstream: "元の枝の取り込み",
+  improve: "改善候補",
+  fix: "修正課題",
+  suite: "固定した受入テスト",
+  test: "既存のテスト",
+  screen: "実際の操作",
+  read: "コードか文書の確認",
 };
 export const label = (k: string) => labels[k] || k;
 
@@ -125,6 +138,12 @@ const judged: Record<string, string> = { pass: "今回直す指摘なし", fail:
 // 追加検証を動かせなかったことを、合格と見分けられる言葉で示す。
 const probed: Record<string, string> = { fail: "不合格（性質の破れか検査自体の失敗かは、出力で確かめる）", unknown: "実施できていない" };
 export const verdict = (kind: string, v: string): string | undefined => (kind === "judge" ? judged[v] : kind === "probe" ? probed[v] : undefined);
+
+// 任せた仕事が、どこまで進み、どこには書き込まないか。自動反映を許可した枝だけは例外として示す。
+export const reach = (s: { settings: { integration?: string; reflect?: { branch: string } } }) =>
+  `${s.settings.integration === "latest" ? "任せると、実装から Latest への統合、独立した受入評価まで進めます。" : "任せると、実装・受入テスト・別モデルのレビューまで進めます。"}${limits(s)}`;
+export const limits = (s: { settings: { reflect?: { branch: string } } }) =>
+  s.settings.reflect ? `出荷の検証に合格した版は、あなたが許可した枝 ${s.settings.reflect.branch} にだけ反映します。push や公開は行いません。` : "元のリポジトリへの反映や公開は行いません。";
 
 const events: Record<string, string> = {
   "request.recorded": "記録しました",
@@ -162,6 +181,29 @@ const events: Record<string, string> = {
   "proposals.paused": "自動提案を休止しました",
   "proposals.resumed": "自動提案を再開しました",
   "proposals.limit_changed": "自動提案の上限を変えました",
+  "latest.started": "Latest を用意しました",
+  "latest.integrated": "Latest に統合しました",
+  "run.criteria": "受入の基準を決めました",
+  "run.weighed": "基準の懸念の扱いを決めました",
+  "run.conflict": "Latest と競合しました",
+  "run.clash": "競合の見込みを知らせました",
+  "review.started": "独立レビューを始めました",
+  "review.done": "独立レビューを終えました",
+  "flaw.dismissed": "問題を不問にしました",
+  "issue.stand": "反映済みかを確かめました",
+  "issue.unsure": "反映済みか決められません",
+  "issue.restore": "元の振る舞いに戻す課題を加えました",
+  "issue.restoring": "元の振る舞いに戻しています",
+  "incoming.conflict": "元の枝の変更が競合しています",
+  "incoming.failed": "元の枝の変更が検査に合格しません",
+  "incoming.unsure": "元の枝の履歴を確かめられません",
+  "incoming.cleared": "元の枝の内容を合わせると決めました",
+  "incoming.retry": "元の枝の取り込みをやり直します",
+  "landing.done": "ローカルの枝に反映しました",
+  "landing.held": "枝への反映を待っています",
+  "landing.dropped": "枝への反映をやめました",
+  "settings.reflect": "自動反映の許可を変えました",
+  "settings.changed": "設定を変えました",
   "candidate.created": "出荷候補を作りました",
   "candidate.passed": "出荷候補が合格しました",
   "candidate.failed": "出荷候補が不合格でした",

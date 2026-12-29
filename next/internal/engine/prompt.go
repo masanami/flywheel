@@ -52,22 +52,38 @@ func references(refs []place) string {
 	return b.String()
 }
 
-func developPrompt(v *view, dir string, refs []place) (full, follow string) {
+func developPrompt(v *view, dir string, notice []string, refs []place) (full, follow string) {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["develop"])
 	brief(s, v)
 	s.add("任せる範囲", boundary(v))
 	s.add("作業先", fmt.Sprintf("%s（開始版 %s）", dir, v.run.Base))
+	s.add("最新の版への統合", latestNotes(v, notice))
 	s.add("参照資料", references(refs))
 	s.add("前回の提出への証拠", v.run.Feedback)
+	if v.run.Latest() && !v.trial() {
+		s.add("変更の説明", noteRules)
+	}
 
 	f := &sheet{}
 	f.WriteString("前の続きです。作業先はそのまま残っています。前と同じ形で結果を返してください。")
 	f.add("前回の提出への証拠", v.run.Feedback)
 	f.add("判断への回答と補足", strings.Join(v.run.Guidance, "\n\n"))
 	f.add("いまの任せる範囲", boundary(v))
+	if v.run.Latest() && !v.trial() {
+		f.add("変更の説明", noteRules)
+	}
 	return s.String(), f.String()
 }
+
+// noteRules は、反映のコミットに載せる説明の書き方。保存先の方法の写しによらず、いつも渡す。
+const noteRules = `提出するときは note に、後から Git の履歴だけを読む人へ向けた説明を書いてください。合わせて 100〜300 文字を目安に、簡潔にします。
+
+- purpose: 何のために、なぜ変えたか。
+- change: 何をどう変えたか。直した後の再提出でも、今回直した点だけでなく、この課題の変更全体を書く。
+- decision: 後の変更で知らないと困る判断があるときだけ、その理由と一緒に書く。無ければ空にする。
+
+履歴は外部に公開されることがあります。依頼の本文、会話、この指示を書き写さず、秘密、個人情報、この PC の絶対パスを書かないでください。検証の結果、版、課題の番号は Flywheel が記録から加えるので、書かないでください。`
 
 func acceptPrompt(v *view, refs []place) (full, follow string) {
 	s := &sheet{}
@@ -96,7 +112,7 @@ func reviewPrompt(v *view, m reviewMaterial, suites func(string) string, refs []
 	}
 	s.add("開発担当の説明（確かめる対象であり、根拠ではありません）", v.run.Summary)
 	r := v.run
-	s.add("Flywheel が実行した受入テスト", testRecord(v, suites(v.run.Suite.Hash)))
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suites))
 	if record := probeRecord(v, suites); record != "" {
 		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", record+reviewProbes)
 	}
@@ -109,8 +125,12 @@ func reviewPrompt(v *view, m reviewMaterial, suites func(string) string, refs []
 	return s.String()
 }
 
-func testRecord(v *view, suite string) string {
+func testRecord(v *view, suites func(string) string) string {
 	r := v.run
+	if r.Suite == nil {
+		return "この課題のために新しく作った受入テストはありません。"
+	}
+	suite := suites(r.Suite.Hash)
 	tests := fmt.Sprintf("テストの場所: %s\nコマンド: %q\n", suite, r.Suite.Command)
 	for _, k := range []string{domain.EvidenceBefore, domain.EvidenceAfter} {
 		if e := domain.Find(v.evidence, r, k); e != nil {
@@ -132,12 +152,15 @@ const reviewFacts = `
 - 直す価値や重さを見込んで省いたり弱めたりせず、この提出版で実際に何が起きるかを書いてください。受入条件の一部にでも違反すると確かめたら、touches に acceptance を入れます。
 - 表示や説明の誤りと、実際の動きの誤りを分けて確かめてください。例えば、停止中の提案に「すぐに着手」と出ても、起動が止まることを確かめたなら、起きるのは表示の矛盾です。停止中に本当に起動するなら、permission に当たります。`
 
+// recheckRule は、前の版の指摘の確かめ方。独立レビューと受入評価に共通する。
+const recheckRule = `下の「前回の指摘」が直ったかを、1 件ずつ確かめて previous に書く。直ったとするには、前と同じ条件で動かすか、コードをたどって確かめ、確かめ方と結果を basis に書く。確かめられなければ unknown にする。この版で起きると確かめた害は、前の報告に無かったものも touches に入れる。残っているものを findings に繰り返す必要はない。前の害は無くなり別の問題だけが残るなら、resolved にして、残りを findings に入れる。題名が同じでも別の問題なら、発生条件を書き分けて findings に入れる。`
+
 // recheck は、再提出のレビューで先に確かめること。
 func recheck(m reviewMaterial) string {
 	var b strings.Builder
 	b.WriteString("前にレビューした版の後の提出です。前の合否は引き継ぎません。次の順に確かめ、開始版からの全体で新しく見つけた問題も報告してください。\n\n")
 	if len(m.carried) > 0 {
-		b.WriteString("1. 下の「前回の指摘」が直ったかを、1 件ずつ確かめて previous に書く。直ったとするには、前と同じ条件で動かすか、コードをたどって確かめ、確かめ方と結果を basis に書く。確かめられなければ unknown にする。この版で起きると確かめた害は、前の報告に無かったものも touches に入れる。残っているものを findings に繰り返す必要はない。前の害は無くなり別の問題だけが残るなら、resolved にして、残りを findings に入れる。題名が同じでも別の問題なら、発生条件を書き分けて findings に入れる。\n")
+		b.WriteString("1. " + recheckRule + "\n")
 	}
 	if m.since != "" {
 		fmt.Fprintf(&b, "2. 前に調べた版 %s からの差分と、その影響が及ぶところに、別の問題が無いかを見る。\n", short(m.since))
@@ -182,17 +205,17 @@ func judgePrompt(v *view, review domain.Evidence, kept []domain.Decision, retry 
 	case domain.JudgeAcceptance:
 		task = fmt.Sprintf(judgeTask, priorHarmRule)
 	}
-	s.add("今回すること", task)
+	s.add("今回すること", wording(v, task))
 	brief(s, v)
 	s.add("任せた範囲", boundary(v))
 	s.add("対象の版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ、読むだけ）。開始版は %s です。", v.run.Revision, v.run.Base))
 	s.add("開発担当の説明（根拠ではありません）", v.run.Summary)
-	s.add("Flywheel が実行した受入テスト", testRecord(v, suites(v.run.Suite.Hash)))
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suites))
 	if len(v.probeResults()) > 0 {
-		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v, suites)+judgeProbes)
+		s.add("追加検証（必須の受入テストとは別に、SV が選んだもの）", probeRecord(v, suites)+wording(v, judgeProbes))
 	}
-	s.add("独立レビューの要約", review.Summary)
-	s.add("レビューの指摘", reports(review.Findings))
+	s.add(wording(v, "独立レビューの要約"), review.Summary)
+	s.add(wording(v, "レビューの指摘"), reports(review.Findings))
 	var past strings.Builder
 	for _, e := range v.evidence {
 		for _, c := range e.Calls {
@@ -240,7 +263,7 @@ const probeRules = `コマンドは、提出版の写しの一番上のディレ
 func pickPrompt(v *view, retry string, refs []place) string {
 	s := &sheet{}
 	s.WriteString(v.method.Prompts["advise"])
-	s.add("今回すること", pickTask)
+	s.add("今回すること", wording(v, pickTask))
 	brief(s, v)
 	s.add("任せた範囲", boundary(v))
 	s.add("対象の版", "開始版 "+v.run.Base+"（いまの作業ディレクトリ、読むだけ）。開発は並行して進んでいます。")
@@ -355,6 +378,9 @@ func advisePrompt(v *view, m material, refs []place) string {
 		s.add("開発方法の候補", basisText(v.run.Pick.Basis))
 	}
 	s.add("記録", m.text())
+	if m.others != "" {
+		s.add("並行している要求", peerRules+"\n"+m.others)
+	}
 	if hs := considered(v); len(hs) > 0 {
 		s.add("確かめ直す候補", heldText(v))
 	}

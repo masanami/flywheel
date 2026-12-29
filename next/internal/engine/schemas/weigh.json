@@ -1,0 +1,43 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "weighings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "懸念の ID"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "none",
+       "note",
+       "ask"
+      ]
+     },
+     "note": {
+      "type": "string",
+      "description": "開発と評価に伝える補足か、利用者に決めてほしいこと。none なら空"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "action",
+     "note",
+     "reason"
+    ]
+   }
+  }
+ },
+ "required": [
+  "weighings"
+ ]
+}

@@ -63,10 +63,16 @@ func (e *Engine) supervise(id string) error {
 		}
 		switch domain.Assess(f) {
 		case domain.AssessNone:
+			if len(f.Issues) > 0 && !slices.ContainsFunc(f.Issues, func(i domain.Issue) bool { return i.Status != domain.Withdrawn && i.Restores == "" }) {
+				return work.Decline(t, r) // 取り下げた課題の変更を、元へ戻し終えた
+			}
 			r.Assess = false
 			return store.Update(t, r)
 		case domain.AssessReuse:
 			basis := "提出版 " + short(last.Revision) + " が受入テストに合格し、別モデルのレビューで今回直す問題は残っていません"
+			if last.Version > 0 {
+				basis = fmt.Sprintf("Latest の版 %d（%s）が、必須の受入基準をすべて満たしていると、独立した担当が確かめました", last.Version, short(last.Revision))
+			}
 			if x := last.Accepted; x != nil {
 				basis = fmt.Sprintf("提出版 %s が受入テストに合格しました。別モデルのレビューの指摘 %d 件は直っておらず、利用者が残存リスクとして受け入れました", short(last.Revision), len(x.Risks))
 			}
@@ -136,6 +142,12 @@ func (e *Engine) advise(ctx context.Context, v *view) error {
 				return aiCall{}, err
 			}
 			task := map[string]any{"role": domain.RoleAdvise, "kind": v.run.Kind, "title": v.req.Title, "body": v.req.Body, "waiting": m.waiting, "done": m.done, "held": considered(v)}
+			if v.run.Kind == domain.KindPlan {
+				if err := e.noteParallel(v, m.parallel); err != nil {
+					return aiCall{}, err
+				}
+				task["peers"] = m.peers
+			}
 			if v.run.Kind == domain.KindChoose {
 				task["title"], task["body"], task["options"] = v.issue.Title, v.issue.Body, v.run.Pick.Basis
 			}
@@ -165,7 +177,13 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 	}
 	head, err := e.head(ctx, v.settings)
 	base := head
-	if err == nil && (v.run.Kind == domain.KindReconsider || v.run.Kind == domain.KindResearch && v.req.ID != "") { // 仕事についての調査では、未反映の成果も読む
+	var top *domain.Version
+	if err == nil && v.settings.Integration == domain.FlowLatest {
+		top, err = e.newest()
+	}
+	if top != nil { // 最新の版には、完了した成果がすべて入っている
+		base = top.Revision
+	} else if err == nil && (v.run.Kind == domain.KindReconsider || v.run.Kind == domain.KindResearch && v.req.ID != "") { // 仕事についての調査では、未反映の成果も読む
 		base, err = e.current(ctx, v, head)
 	}
 	var refs []domain.Ref
@@ -179,7 +197,7 @@ func (e *Engine) pinAdvise(ctx context.Context, v *view) error {
 		r := &v.run
 		r.Head = head
 		r.Method, r.MethodVersion, r.Base, r.Refs, r.Status, r.Wait, r.RetryAt = m.Name, m.Version, base, refs, domain.Running, "", 0
-		if v.run.Kind == domain.KindAssess {
+		if v.run.Kind == domain.KindAssess && top == nil {
 			issues, err := store.Under[domain.Issue](t, r.RequestID)
 			if err != nil {
 				return false, err
@@ -207,7 +225,8 @@ type planOut struct {
 		Text    string `json:"text"`
 		Covered bool   `json:"covered"`
 	} `json:"conditions"`
-	Summary string `json:"summary"`
+	Summary  string       `json:"summary"`
+	Parallel *parallelOut `json:"parallel"`
 }
 
 type adviceOut struct {
@@ -251,12 +270,12 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 			if v.req.Status != domain.Adopted || v.req.Planned {
 				return done("要求の状態が変わったため、計画は使いませんでした")
 			}
-			if why, err := addPlanned(t, &v.req, out); err != nil {
+			if why, err := addPlanned(t, *r, &v.req, out); err != nil {
 				return false, err
 			} else if why != "" {
 				return true, askStuck(t, v, domain.RoleAdvise, "要求を課題に分けられませんでした", why+"\n"+out.Summary, nil)
 			}
-			return done(out.Summary)
+			return done(out.Summary + parallelNote(r.Parallel, out.Parallel))
 		case domain.KindConsult:
 			var out consultOut
 			if len(a.Output) == 0 { // 決めた形にならなかった応答は、文章だけを使う
@@ -364,7 +383,7 @@ func (e *Engine) apply(v *view, a domain.Attempt) error {
 }
 
 // addPlanned は計画の課題を作る。作れない計画なら理由を返す。
-func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
+func addPlanned(t *store.Tx, run domain.Run, r *domain.Request, out planOut) (string, error) {
 	if len(out.Issues) == 0 || len(out.Issues) > 12 {
 		return fmt.Sprintf("課題の数が %d 件です（1〜12 件で分けます）", len(out.Issues)), nil
 	}
@@ -373,24 +392,42 @@ func addPlanned(t *store.Tx, r *domain.Request, out planOut) (string, error) {
 		if strings.TrimSpace(p.Title) == "" || known[p.Key] {
 			return "課題の題名か識別子が正しくありません", nil
 		}
+		if clash, err := foreign(t, run.Parallel, p.Key); clash || err != nil {
+			return "課題の識別子が、並行している要求の課題の ID と重なっています", err
+		}
 		for _, d := range p.DependsOn {
-			if !known[d] {
-				return "「" + p.Title + "」の先行課題が、前に並んでいません", nil // 前だけを指せるので、循環しない
+			if known[d] {
+				continue
+			}
+			// 前か、すでにある課題だけを指せて、すでにある課題はこの計画の課題を待たないので、循環しない。
+			if ok, err := foreign(t, run.Parallel, d); err != nil {
+				return "", err
+			} else if !ok {
+				return "「" + p.Title + "」の先行課題が、前に並んでいないか、照合した要求の課題ではありません", nil
 			}
 		}
 		known[p.Key] = true
 	}
-	ids := map[string]string{}
+	if why, err := checkParallel(t, *r, run.Parallel, out.Parallel, known); why != "" || err != nil {
+		return why, err
+	}
+	made, order := map[string]*domain.Issue{}, []string{}
 	for _, p := range out.Issues {
 		deps := []string{}
 		for _, d := range p.DependsOn {
-			deps = append(deps, ids[d])
+			if i := made[d]; i != nil {
+				d = i.ID
+			}
+			deps = append(deps, d)
 		}
 		i, err := work.AddIssue(t, r, domain.Issue{Title: p.Title, Body: p.Body, Acceptance: p.Acceptance, Size: p.Size, DependsOn: deps, Origin: "sv"})
 		if err != nil {
 			return "", err
 		}
-		ids[p.Key] = i.ID
+		made[p.Key], order = i, append(order, p.Key)
+	}
+	if err := reconcile(t, r, out.Parallel, order, made); err != nil {
+		return "", err
 	}
 	r.Planned, r.Conditions = true, []domain.Condition{}
 	for _, c := range out.Conditions {
@@ -572,6 +609,10 @@ type material struct {
 	overview string // 相談だけ。仕事の一覧
 	waiting  int
 	done     int
+
+	parallel *domain.Parallel // 計画だけ。others に抜粋した、並行する要求
+	peers    []peer
+	others   string
 }
 
 // text は記録の全体。
@@ -646,6 +687,11 @@ func (e *Engine) material(v *view) (material, error) {
 				return err
 			}
 			m.facts = append(m.facts, fact{"確認済みの範囲", known})
+		}
+		if v.run.Kind == domain.KindPlan {
+			if m.others, m.peers, m.parallel, err = peerFacts(t, v.req.ID); err != nil {
+				return err
+			}
 		}
 		is, err := store.List[domain.Issue](t)
 		if err != nil {
@@ -774,7 +820,14 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 			fmt.Fprintf(b, "- 後続候補 %s「%s」: 利用者が採るまで始めない。%s\n  %s\n", d.ID, d.Proposal.Title, clip(d.Why, 1000), clip(d.Impact, 1000))
 			continue
 		}
+		if d.Kind == domain.AskConflict && d.Status == domain.Answered { // 条件を改めたことがあるので、決めた内容まで伝える
+			fmt.Fprintf(b, "- 利用者が決めたこと（元の条件と食い違うときは、こちらを優先する）: %s\n", domain.Ruling(d))
+			continue
+		}
 		fmt.Fprintf(b, "- 判断: %s → %s %s\n", d.Question, statusName(d.Status), domain.OptionLabel(d, d.Answer))
+	}
+	for _, a := range r.Adjusted {
+		fmt.Fprintf(b, "- 並行する要求 %s との調整: %s\n", a.RequestID, a.Note)
 	}
 	for _, h := range r.Held {
 		fmt.Fprintf(b, "- 保留中の自動提案「%s」: まだ利用者に尋ねていない（版 %s のときに挙げた）\n", h.Title, short(h.Revision))
@@ -783,8 +836,13 @@ func describe(t *store.Tx, b *strings.Builder, r domain.Request, only string) er
 }
 
 func mergedName(i domain.Issue) string {
-	if i.Merged {
+	switch {
+	case i.Merged:
 		return "元の枝に反映済み"
+	case i.Stand != nil && i.Stand.State == domain.StandUnsure:
+		return "元の枝に反映済みか要確認"
+	case i.Version > 0:
+		return fmt.Sprintf("Latest の版 %d で受入に合格、元の枝に未反映", i.Version)
 	}
 	return "元の枝に未反映"
 }

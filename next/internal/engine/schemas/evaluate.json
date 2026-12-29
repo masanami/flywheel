@@ -1,0 +1,121 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {
+   "type": "string",
+   "description": "何をどう確かめたか"
+  },
+  "marks": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "基準の ID"
+     },
+     "verdict": {
+      "type": "string",
+      "enum": [
+       "pass",
+       "fail",
+       "unknown"
+      ]
+     },
+     "how": {
+      "type": "string",
+      "enum": [
+       "suite",
+       "test",
+       "screen",
+       "read"
+      ],
+      "description": "suite 新しい受入テスト、test 既存のテスト、screen 画面か CLI の操作、read コードか文書の確認"
+     },
+     "basis": {
+      "type": "string",
+      "description": "確かめた手順と結果"
+     },
+     "unconfirmed": {
+      "type": "string",
+      "description": "確かめていない範囲。無ければ空"
+     }
+    },
+    "required": [
+     "id",
+     "verdict",
+     "how",
+     "basis",
+     "unconfirmed"
+    ]
+   }
+  },
+  "findings": {
+   "type": "array",
+   "description": "この版で見つけた問題",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "where": {
+      "type": "string",
+      "description": "ファイルと行"
+     },
+     "condition": {
+      "type": "string",
+      "description": "発生条件"
+     },
+     "impact": {
+      "type": "string",
+      "description": "利用者への影響"
+     },
+     "basis": {
+      "type": "string",
+      "description": "再現の手順と結果か、確かめたコード。推測なら推測と書く"
+     },
+     "acceptance": {
+      "type": "string",
+      "description": "どの受入条件とどう関わるか。関わらなければ、そう書く"
+     },
+     "touches": {
+      "type": "array",
+      "description": "起きると確かめた害だけ。acceptance 受入条件の結果が得られない、permission 委譲や権限の範囲を越える、secret 秘密などの混入、loss データの消失や破損。無ければ空",
+      "items": {
+       "type": "string",
+       "enum": [
+        "acceptance",
+        "permission",
+        "secret",
+        "loss"
+       ]
+      }
+     }
+    },
+    "required": [
+     "title",
+     "where",
+     "condition",
+     "impact",
+     "basis",
+     "acceptance",
+     "touches"
+    ]
+   }
+  },
+  "suite_problem": {
+   "type": "string",
+   "description": "固定した受入テストの誤りの根拠。無ければ空"
+  }
+ },
+ "required": [
+  "summary",
+  "marks",
+  "findings",
+  "suite_problem"
+ ]
+}

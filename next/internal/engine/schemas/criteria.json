@@ -1,0 +1,120 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "outcome": {
+   "type": "string",
+   "enum": [
+    "ready",
+    "blocked"
+   ]
+  },
+  "criteria": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "確かめられる形の基準"
+     },
+     "must": {
+      "type": "boolean",
+      "description": "満たさなければ完成と言えない"
+     },
+     "how": {
+      "type": "string",
+      "enum": [
+       "suite",
+       "test",
+       "screen",
+       "read"
+      ],
+      "description": "suite 新しい受入テスト、test 既存のテスト、screen 画面か CLI の操作、read コードか文書の確認"
+     }
+    },
+    "required": [
+     "text",
+     "must",
+     "how"
+    ]
+   },
+   "description": "受入の基準"
+  },
+  "concerns": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "missing",
+       "conflict",
+       "excess",
+       "risk"
+      ]
+     },
+     "title": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "何が問題で、放っておくと何が起きるか"
+     },
+     "suggest": {
+      "type": "string",
+      "description": "どうするとよいか"
+     }
+    },
+    "required": [
+     "kind",
+     "title",
+     "detail",
+     "suggest"
+    ]
+   },
+   "description": "SV に扱いを決めてもらう懸念。無ければ空"
+  },
+  "command": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "新しい受入テストのコマンド。作らないなら空"
+  },
+  "cases": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "新しい受入テストが確かめる条件"
+  },
+  "expect": {
+   "type": "string",
+   "enum": [
+    "change",
+    "preserve"
+   ]
+  },
+  "summary": {
+   "type": "string"
+  },
+  "blocked": {
+   "type": "string",
+   "description": "進められない理由。無ければ空"
+  }
+ },
+ "required": [
+  "outcome",
+  "criteria",
+  "concerns",
+  "command",
+  "cases",
+  "expect",
+  "summary",
+  "blocked"
+ ]
+}

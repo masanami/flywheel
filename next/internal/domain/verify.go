@@ -238,7 +238,7 @@ func missingProbes(f CompletionFacts) (out []string) {
 	if pick == nil {
 		return []string{"追加検証を使うかの SV の選択"}
 	}
-	review := Find(f.Evidence, f.Run, EvidenceReview)
+	review := Find(f.Evidence, f.Run, f.Run.Verifier())
 	for _, p := range pick.Probes {
 		e := ProbeResult(f.Evidence, f.Run, *pick, p.ID)
 		switch {

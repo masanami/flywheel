@@ -35,6 +35,7 @@ const schemaVersion = 1
 var tables = map[string]string{
 	"requests": "R", "issues": "I", "runs": "E", "attempts": "A", "evidence": "V",
 	"decisions": "D", "candidates": "C", "messages": "M", "methods": "", "benches": "B",
+	"versions": "L", "flaws": "F", "landings": "P",
 }
 
 type Store struct {
@@ -126,8 +127,12 @@ func (s *Store) verify() error {
 		return fmt.Errorf("DB の版 %d には対応していません（対応は %d）", version, schemaVersion)
 	}
 	// 後から増えた表。前の版はこの表を読まないので、DB の版は変えず、前の版にも戻せるままにする。
-	_, err := s.db.Exec(tableSQL("benches"))
-	return err
+	for _, t := range []string{"benches", "versions", "flaws", "landings"} {
+		if _, err := s.db.Exec(tableSQL(t)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Changed は、次の書き込みで閉じるチャンネル。
@@ -200,6 +205,8 @@ func row(v any) (table, id, parent, claim string) {
 			return "runs", d.ID, d.BenchID, "trial:" + d.ID // 終わっても空けない。同じ試行は 1 度だけ
 		} else if d.Kind == domain.KindChoose && d.Active() {
 			c = "choose:" + d.IssueID
+		} else if (d.Kind == domain.KindReview || d.Kind == domain.KindUpstream) && d.Active() {
+			c = d.Kind // 保存先に 1 つずつ
 		} else if d.Kind == domain.KindDevelop && d.Active() {
 			c = "issue:" + d.IssueID // 1 つの課題で動く開発は同時に 1 つ
 		} else if d.Active() && d.RequestID != "" && d.MessageID == "" {
@@ -224,6 +231,16 @@ func row(v any) (table, id, parent, claim string) {
 		return "methods", d.Version, d.Name, ""
 	case *domain.Bench:
 		return "benches", d.ID, "", ""
+	case *domain.Version:
+		return "versions", d.ID, "", fmt.Sprintf("after:%d", d.N-1) // 同じ版の次になれるのは 1 つだけ
+	case *domain.Flaw:
+		return "flaws", d.ID, d.RunID, d.RunID + "/" + d.Finding.ID // 同じ指摘は 1 度だけ取り込む
+	case *domain.Landing:
+		c := ""
+		if d.Status == domain.LandReady {
+			c = "ready" // 進めている反映は 1 つだけ
+		}
+		return "landings", d.ID, d.CandidateID, c
 	}
 	panic(fmt.Sprintf("store: 知らない型 %T", v))
 }
@@ -285,6 +302,12 @@ func setID(v any, id string) {
 	case *domain.Message:
 		d.ID = id
 	case *domain.Bench:
+		d.ID = id
+	case *domain.Version:
+		d.ID = id
+	case *domain.Flaw:
+		d.ID = id
+	case *domain.Landing:
 		d.ID = id
 	}
 }

@@ -91,10 +91,14 @@ func addDiffs(s *sheet, diffs []diffText) {
 	}
 }
 
-// outputSchema は、担当に求める出力の形。再提出のレビューには、前の指摘ごとに必須の答えを加え、確かめ忘れを形の上で防ぐ。
+// outputSchema は、担当に求める出力の形。再提出のレビューと受入評価には、前の指摘ごとに必須の答えを加え、確かめ忘れを形の上で防ぐ。
 func outputSchema(v *view, role string) json.RawMessage {
-	raw := schema(schemaFor(v.run.Kind, role, v.method.Judge))
-	if role != domain.RoleReview || v.method.Judge == "" {
+	name := schemaFor(v.run.Kind, role, v.method.Judge)
+	if role == domain.RoleAccept && v.run.Latest() {
+		name = "criteria"
+	}
+	raw := schema(name)
+	if role != domain.RoleEvaluate && (role != domain.RoleReview || v.method.Judge == "" || v.run.Kind == domain.KindReview) {
 		return raw
 	}
 	carried := v.carried()
@@ -121,20 +125,8 @@ func outputSchema(v *view, role string) json.RawMessage {
 
 // foundEvidence は、報告された事実を証拠にする。合否は決めず、問題があれば判断の対象として残す。
 func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence {
-	carried, answers := domain.Carried(v.evidence), maps.Clone(out.Previous)
-	known, failed := domain.ProbeChecks(carried, v.probeResults())
-	if last := domain.LastReview(v.evidence, v.run); last.Revision != ev.Revision { // 同じ版の調べ直しでは、その版で確かめた害を残す
-		carried = domain.Renew(carried, v.probeResults())
-	}
-	if answers == nil {
-		answers = map[string]domain.Check{}
-	}
-	maps.Copy(answers, known) // 追加検証で分かることは、レビュー担当の答えではなく結果で決める
-	open, checks, fresh := domain.Recheck(carried, answers, out.Findings)
-	ev.Summary, ev.Checks = out.Summary, checks
-	ev.Findings = append(open, domain.Number(v.evidence, append(fresh, failed...))...)
-	// レビューの報告に中身があるかは、追加検証の結果から Flywheel が加えた指摘を除いて見る。
-	reported := len(out.Findings) > 0 || slices.ContainsFunc(open, func(f domain.Finding) bool { _, ok := known[f.ID]; return !ok })
+	ev.Summary = out.Summary
+	reported := settle(v, ev, out.Previous, out.Findings)
 	switch {
 	case out.Verdict == domain.Unknown:
 		// 調べきれていない。見つけた分は、次のレビューで確かめ直すまで残す
@@ -146,6 +138,24 @@ func foundEvidence(v *view, ev *domain.Evidence, out reviewOut) *domain.Evidence
 		ev.Summary += "\n（問題があるという報告ですが、指摘の内容がありません）"
 	}
 	return ev
+}
+
+// settle は、前の版の指摘が直ったかという答え、新しい指摘、この版の追加検証の結果を、証拠の指摘にまとめる。
+// reported は、担当の報告に指摘の中身があったか。追加検証の結果から Flywheel が加えた指摘は数えない。
+func settle(v *view, ev *domain.Evidence, previous map[string]domain.Check, found []domain.Finding) (reported bool) {
+	carried, answers := domain.Carried(v.evidence), maps.Clone(previous)
+	known, failed := domain.ProbeChecks(carried, v.probeResults())
+	if last := domain.LastReview(v.evidence, v.run); last.Revision != ev.Revision { // 同じ版の調べ直しでは、その版で確かめた害を残す
+		carried = domain.Renew(carried, v.probeResults())
+	}
+	if answers == nil {
+		answers = map[string]domain.Check{}
+	}
+	maps.Copy(answers, known) // 追加検証で分かることは、レビュー担当の答えではなく結果で決める
+	open, checks, fresh := domain.Recheck(carried, answers, found)
+	ev.Checks = checks
+	ev.Findings = append(open, domain.Number(v.evidence, append(fresh, failed...))...)
+	return len(found) > 0 || slices.ContainsFunc(open, func(f domain.Finding) bool { _, ok := known[f.ID]; return !ok })
 }
 
 // report は、判断と修正に要る事実を文章にする。
@@ -188,13 +198,13 @@ func (e *Engine) judge(ctx context.Context, v *view, review domain.Evidence) err
 	}
 	calls, _ := domain.Judge(review.Findings, j.Calls)
 	var fix strings.Builder
-	n, from := 0, "独立レビューの指摘"
+	n, from := 0, map[bool]string{true: "受入評価の指摘", false: "独立レビューの指摘"}[v.run.Latest()]
 	for i, c := range calls {
 		if c.Outcome == domain.ActNow {
 			n++
 			f := review.Findings[i]
 			if f.Probe != "" {
-				from = "独立レビューと追加検証の指摘"
+				from = map[bool]string{true: "受入評価と追加検証の指摘", false: "独立レビューと追加検証の指摘"}[v.run.Latest()]
 			}
 			f.Confirm(c.Touches) // SV が認めた害は、想定ではなく確かめた害として伝える
 			why := c.Reason
@@ -205,7 +215,11 @@ func (e *Engine) judge(ctx context.Context, v *view, review domain.Evidence) err
 		}
 	}
 	if n > 0 {
-		return e.rework(v, fmt.Sprintf("提出版 %s の%sのうち、%d 件を今回直します。\n%s", short(v.run.Revision), from, n, fix.String()))
+		text := fmt.Sprintf("提出版 %s の%sのうち、%d 件を今回直します。\n%s", short(v.run.Revision), from, n, fix.String())
+		if v.run.Latest() && !v.trial() {
+			return e.fix(ctx, v, text)
+		}
+		return e.rework(v, text)
 	}
 	i := slices.IndexFunc(calls, func(c domain.Call) bool { return c.Outcome == domain.ActAsk })
 	if i < 0 {
@@ -303,7 +317,7 @@ func (e *Engine) askFinding(v *view, j domain.Evidence, f domain.Finding, c doma
 		v.run.Status, v.run.Wait = domain.Waiting, "あなたの判断を待っています"
 		_, err := work.Ask(t, domain.Decision{Kind: domain.AskFinding, RequestID: v.req.ID, IssueID: v.issue.ID, RunID: v.run.ID, Role: domain.RoleJudge,
 			Delegation: v.req.Delegation.Version, Revision: v.run.Revision, Evidence: j.ID, Finding: f.ID,
-			Question:    fmt.Sprintf("%s「%s」を、今回直しますか？", map[bool]string{true: "レビューの指摘", false: "追加検証の指摘"}[f.Probe == ""], f.Title),
+			Question:    fmt.Sprintf("%s「%s」を、今回直しますか？", map[bool]string{true: map[bool]string{true: "受入評価の指摘", false: "レビューの指摘"}[v.run.Latest()], false: "追加検証の指摘"}[f.Probe == ""], f.Title),
 			Why:         "課題を完了にする前に決める必要があります。\n\nFlywheel の規則: " + c.Why + "。\nSV の見解: " + clip(svView(c), 2000) + "\n\n報告された事実:\n" + clip(report(f), 6000),
 			Recommend:   "", // 規則で止めたことを、SV の勧めに見せない
 			Reason:      reason,
@@ -370,7 +384,11 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 	options := []domain.Option{{ID: "approve", Label: "もう一度任せる", Effect: "これまでの作業を引き継いで、続きから試します。補足を書くと担当に伝わります。"},
 		{ID: domain.AnswerAccept, Label: "残存リスクを受け入れて完了", Effect: effect + "main への反映や公開は行いません。"}}
 	options = append(options, extra...)
-	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: "取り下げます。ここまでの記録は残り、完了にはなりません。"})
+	drop := "取り下げます。ここまでの記録は残り、完了にはなりません。"
+	if v.run.Integrated != nil {
+		drop += "Latest に入った変更は、元の振る舞いへ戻します。"
+	}
+	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: drop})
 	r.Status, r.Wait, r.RetryAt = domain.Waiting, "あなたの判断を待っています", 0
 	_, err = work.Ask(t, domain.Decision{Kind: domain.AskStuck, RequestID: v.req.ID, IssueID: r.IssueID, RunID: r.ID, Role: domain.RoleDevelop,
 		Delegation: v.req.Delegation.Version, Revision: r.Revision, Evidence: j.ID,
@@ -388,7 +406,7 @@ func askRisk(t *store.Tx, v *view, risks []domain.Risk, extra []domain.Option) e
 // keepFindings は、後で直すと決めた指摘を後続候補に残す。完了と同じトランザクションで行い、同じ指摘は重ねない。
 func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 	r := v.run
-	review := domain.Find(v.evidence, r, domain.EvidenceReview)
+	review := domain.Find(v.evidence, r, r.Verifier())
 	if review == nil {
 		return nil, nil
 	}
@@ -423,6 +441,9 @@ func keepFindings(t *store.Tx, v *view) ([]domain.Decision, error) {
 				reason = "SV が選んだ追加検証を実施できず、性質が保たれているか分かっていません。問題があると確かめたものではなく、独立レビューが見つけた問題でもありません。"
 				goal = "次の条件で追加検証を実施し、結果を確かめられる: "
 			}
+		}
+		if r.Latest() && f.Probe == "" {
+			reason, from = "受入評価の担当が、必須の基準とは別に、根拠とともに報告した問題です。", "受入評価で見つかり、後で直すことにした問題です"
 		}
 		breach := ""
 		for _, b := range v.issue.Breaches {

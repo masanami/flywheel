@@ -278,7 +278,7 @@ func orderOutcome(t *store.Tx, o domain.Order, ev domain.Event) (string, *domain
 		return "", nil, err
 	}
 	rep := &domain.Report{Status: domain.Done, Revision: run.Revision, Unconfirmed: slices.Clone(run.Unconfirmed)}
-	for _, k := range []string{domain.EvidenceBefore, domain.EvidenceAfter, domain.EvidenceReview, domain.EvidenceJudge} {
+	for _, k := range []string{domain.EvidenceBefore, domain.EvidenceAfter, domain.EvidenceEvaluate, domain.EvidenceReview, domain.EvidenceJudge} {
 		if x := domain.Find(evidence, *run, k); x != nil {
 			rep.Basis = append(rep.Basis, fmt.Sprintf("%s（版 %s）: %s", evidenceName(k), short(x.Revision), firstLine(x.Summary)))
 		}
@@ -288,6 +288,9 @@ func orderOutcome(t *store.Tx, o domain.Order, ev domain.Event) (string, *domain
 	}
 	if n := len(i.Breaches); n > 0 {
 		rep.Unconfirmed = append(rep.Unconfirmed, fmt.Sprintf("受入条件の違反の報告 %d 件を、直さずに残しています。", n))
+	}
+	if i.Version > 0 {
+		return orderName(o) + fmt.Sprintf("が Latest の版 %d に入り、独立した担当の受入評価に合格して完了しました。出荷の検証と反映の状況は、最新版の画面で確かめられます。\n\n", i.Version) + run.Summary, rep, nil
 	}
 	return orderName(o) + "が、受入テストと独立レビューを終えて完了しました。元のリポジトリには反映していません。\n\n" + run.Summary, rep, nil
 }

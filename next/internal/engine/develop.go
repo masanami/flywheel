@@ -43,6 +43,9 @@ func (e *Engine) develop(ctx context.Context, v *view) error {
 	if r.Base == "" {
 		return e.prepare(ctx, v)
 	}
+	if r.Latest() && !v.trial() {
+		return e.continuous(ctx, v)
+	}
 	// 開発と受入テストの作成は、同じ要求と開始版から並行して進める。
 	developing := r.Submitted <= r.Round
 	testing := r.Suite == nil || r.Suite.Round < r.SuiteRound
@@ -205,34 +208,24 @@ func (e *Engine) prepare(ctx context.Context, v *view) error {
 	if err != nil {
 		return later(err)
 	}
-	var deps []string
-	err = e.Store.Read(func(t *store.Tx) error {
-		for _, id := range v.issue.DependsOn {
-			d, err := store.Get[domain.Issue](t, id)
-			if err != nil {
-				return err
-			}
-			if d.Revision == "" {
-				return fmt.Errorf("先行課題 %s の提出版がありません", d.ID)
-			}
-			deps = append(deps, d.Revision)
+	var base string
+	if v.run.Latest() {
+		var wait string
+		if base, wait, err = e.latestBase(v); err != nil {
+			return later(err)
+		} else if wait != "" {
+			return e.waiting(v, stagePrepare, domain.Wait{Kind: domain.WaitOther, Text: wait})
 		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	base, conflict, err := e.Git.Merge(ctx, mirror, head, deps, "先行課題の成果を合わせる")
-	if err != nil {
+	} else if base, err = e.combine(ctx, head, v.issue.DependsOn, "先行課題の成果を合わせる"); err != nil {
+		var held unsure
+		var clash clashed
+		switch {
+		case errors.As(err, &held):
+			return e.waiting(v, stagePrepare, domain.Wait{Kind: domain.WaitDecision, Text: held.Error()})
+		case errors.As(err, &clash):
+			return e.stuck(v, stagePrepare, "先行課題の成果を、今の "+v.settings.Branch+" に合わせられません", clash.Error(), nil)
+		}
 		return later(err)
-	}
-	if conflict != nil {
-		return e.stuck(v, stagePrepare, "先行課題の成果を、今の "+v.settings.Branch+" に合わせられません", "競合したファイル: "+strings.Join(conflict.Files, "、"), nil)
-	}
-	for _, d := range deps {
-		if ok, err := e.Git.Contains(ctx, mirror, base, d); err != nil || !ok {
-			return errors.Join(err, fmt.Errorf("開始版 %s が先行課題の成果 %s を含んでいません", base, d))
-		}
 	}
 	refs, err := e.pinRefs(ctx, v.settings)
 	if err != nil {
@@ -264,12 +257,22 @@ func (e *Engine) developJob(v *view) job {
 	dir := e.work(r.ID, "develop")
 	return job{role: domain.RoleDevelop, round: r.Round, revision: r.Base, slot: "ai",
 		prepare: func(ctx context.Context, _ *domain.Attempt) error {
-			return e.Git.Checkout(ctx, mirror, r.Base, dir, "flywheel/work", false)
+			if err := e.Git.Checkout(ctx, mirror, r.Base, dir, "flywheel/work", false); err != nil || v.issue.Previous == "" && v.issue.Incoming == "" {
+				return err
+			}
+			for name, commit := range map[string]string{"previous": v.issue.Previous, "upstream": v.issue.Incoming} {
+				if commit != "" {
+					if err := e.Git.Offer(ctx, mirror, commit, dir, name); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
 		},
 		ai: func(*domain.Attempt) (aiCall, error) {
-			full, follow := developPrompt(v, dir, e.refDirs(r.Refs))
-			return aiCall{prompt: full, followUp: follow, workDir: dir, readDirs: refPaths(e.refDirs(r.Refs)), access: "write",
-				task: map[string]any{"role": domain.RoleDevelop, "title": v.issue.Title, "body": v.issue.Body, "rework": r.Rework}}, nil
+			full, follow := developPrompt(v, dir, e.noticeDirs(r), e.refDirs(r.Refs))
+			return aiCall{prompt: full, followUp: follow, workDir: dir, readDirs: append(refPaths(e.refDirs(r.Refs)), e.noticeDirs(r)...), access: "write",
+				task: map[string]any{"role": domain.RoleDevelop, "title": v.issue.Title, "body": v.issue.Body, "rework": r.Rework, "conflicts": r.Conflicts, "restores": v.issue.Restores, "incoming": v.issue.Incoming}}, nil
 		}}
 }
 
@@ -280,6 +283,7 @@ type developOut struct {
 	Choices     []domain.Choice `json:"choices"`
 	Unconfirmed []string        `json:"unconfirmed"`
 	Blocked     string          `json:"blocked"`
+	Note        *domain.Note    `json:"note"`
 	Question    *struct {
 		Text        string `json:"text"`
 		Why         string `json:"why"`
@@ -353,9 +357,36 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 	} else if !ok {
 		return e.rework(v, "提出版が開始版 "+short(v.run.Base)+" の履歴を含んでいません。先行する成果を失わないよう、開始版の上に変更を載せ直してください。")
 	}
-	files, err := e.Git.ChangedFiles(ctx, mirror, v.run.Base, commit)
+	since := v.run.Base
+	if o := v.run.Offered; o != "" { // Latest を合わせて直したなら、ほかの課題の変更を、この担当の変更に数えない
+		if in, err := e.Git.Contains(ctx, mirror, commit, o); err != nil {
+			return err
+		} else if in {
+			since = o
+		}
+	}
+	files, err := e.Git.ChangedFiles(ctx, mirror, since, commit)
 	if err != nil {
 		return err
+	}
+	if since != v.run.Base { // この課題の前の提出が Latest に入っていても、残る変更はこの課題のもの。いまの範囲で許可を照合する
+		left, err := e.Git.ChangedFiles(ctx, mirror, v.run.Base, commit)
+		if err != nil {
+			return err
+		}
+		for _, f := range left {
+			if !slices.Contains(files, f) && slices.ContainsFunc(v.run.Submissions, func(x domain.Submission) bool { return slices.Contains(x.Files, f) }) {
+				files = append(files, f)
+			}
+		}
+		slices.Sort(files)
+	}
+	if v.issue.Incoming != "" {
+		if in, err := e.Git.Contains(ctx, mirror, commit, v.issue.Incoming); err != nil {
+			return err
+		} else if !in {
+			return e.rework(v, "提出版が、取り込む元の枝の変更 "+short(v.issue.Incoming)+" の履歴を含んでいません。`git merge flywheel/upstream` で合わせ、競合を解消してから提出してください。")
+		}
 	}
 	return e.update(v.run.ID, func(t *store.Tx, v *view) (bool, error) {
 		if !current(v) {
@@ -364,7 +395,10 @@ func (e *Engine) takeSubmission(ctx context.Context, v *view, a domain.Attempt) 
 		r := &v.run
 		r.Submitted, r.Revision, r.Summary = a.Round+1, commit, out.Summary
 		r.Choices, r.Unconfirmed, r.Feedback = out.Choices, clean(out.Unconfirmed), ""
-		r.Submissions = append(r.Submissions, domain.Submission{Round: a.Round, Revision: commit, Files: files, Summary: out.Summary, Delegation: a.Delegation, At: t.Now()})
+		if r.Latest() {
+			r.Queued, r.Trial = t.Now(), nil
+		}
+		r.Submissions = append(r.Submissions, domain.Submission{Round: a.Round, Revision: commit, Files: files, Summary: out.Summary, Delegation: a.Delegation, At: t.Now(), Note: out.Note})
 		if p := domain.Points(out.Size); p > 0 && v.issue.SizeBy == "provisional" {
 			v.issue.Size, v.issue.Points, v.issue.SizeBy = out.Size, p, "ai"
 			if err := store.Update(t, &v.issue); err != nil {
@@ -432,14 +466,8 @@ func (e *Engine) rework(v *view, evidence string) error {
 			return false, nil
 		}
 		r.Rework++
-		r.Round++
-		// テストの再作成で提出時の回に戻った後は、それ以降に受けた質問や行き詰まりを再利用しない。
-		for _, a := range v.attempts {
-			if a.Role == domain.RoleDevelop {
-				r.Round = max(r.Round, a.Round+1)
-			}
-		}
-		r.Feedback = evidence
+		r.Round = nextRound(v) // テストの再作成で提出時の回に戻った後は、それ以降に受けた質問や行き詰まりを再利用しない
+		r.Feedback, r.Queued, r.Trial = evidence, 0, nil
 		if err := t.Emit(domain.Event{Kind: "run.rework", RequestID: r.RequestID, IssueID: r.IssueID, RunID: r.ID, Text: firstLine(evidence)}); err != nil {
 			return false, err
 		}
@@ -450,6 +478,9 @@ func (e *Engine) rework(v *view, evidence string) error {
 		if r.Rework-r.ReworkFloor > v.method.Rework {
 			title := fmt.Sprintf("%d 回直しても検証に合格しません", r.Rework-1)
 			extra := []domain.Option{{ID: "retest", Label: "受入テストを作り直す", Effect: "提出版はそのままにして、テストの方を作り直して確かめます。"}}
+			if r.Latest() {
+				return true, stuckLatest(t, v, title, evidence)
+			}
 			if round == r.Submitted-1 { // 戻すのは、いまの提出版の問題。提出を固定できなかったときは、前の版の受け入れを尋ねない
 				risks, blocks := domain.ResidualRisks(v.facts())
 				if len(blocks) == 0 {
@@ -476,7 +507,7 @@ func (e *Engine) redoSuite(v *view, note string) error {
 		}
 		if r.SuiteRound-r.Floor["suite"] >= 2 {
 			extra := []domain.Option{}
-			if e := domain.Find(v.evidence, *r, domain.EvidenceBefore); e != nil && e.Verdict == domain.Pass {
+			if e := domain.Find(v.evidence, *r, domain.EvidenceBefore); e != nil && e.Verdict == domain.Pass && !r.Latest() {
 				extra = append(extra, domain.Option{ID: "preserve", Label: "振る舞いを保つ変更として進める", Effect: "変更前から合格するテストとして扱い、提出版の合格とレビューで判断します。"})
 			}
 			return true, askStuck(t, v, domain.RoleAccept, "変更の前後を見分けられる受入テストを用意できません", note, extra)
@@ -498,11 +529,22 @@ func (e *Engine) complete(v *view) error {
 		if err != nil {
 			return false, err
 		}
+		if r.Latest() { // 根拠は、基準ごとの評価に残っている
+			for _, m := range domain.Find(v.evidence, *r, domain.EvidenceEvaluate).Marks {
+				if m.Unconfirmed != "" {
+					reviewer = append(reviewer, m.Text+": "+m.Unconfirmed)
+				}
+				if !m.Must && m.Verdict == domain.Unknown {
+					reviewer = append(reviewer, "任意の基準「"+m.Text+"」: "+m.Basis)
+				}
+			}
+			v.issue.Version = r.Integrated.Version
+		}
 		r.Unconfirmed = clean(slices.Concat(developer, reviewer, v.unproven()))
 		r.Status, r.Stage, r.Wait, r.RetryAt, r.EndedAt = domain.Done, domain.Done, "", 0, t.Now()
 		i := &v.issue
 		i.Status, i.Revision, i.Wait, i.WaitKind, i.EndedAt = domain.Done, r.Revision, "", "", t.Now()
-		if review := domain.Find(v.evidence, *r, domain.EvidenceReview); !domain.Judged(v.evidence, *r, *review) {
+		if review := domain.Find(v.evidence, *r, r.Verifier()); !domain.Judged(v.evidence, *r, *review) {
 			i.Accepted = r.Accepted // 指摘が片付いた通常の完了と区別する
 		} else if j := domain.JudgeOf(v.evidence, *r, *review); j != nil {
 			i.Breaches = domain.Breaches(*review, *j)
@@ -537,7 +579,7 @@ func (v *view) facts() domain.CompletionFacts {
 
 // unconfirmed は、提出版について確かめられなかったと、開発担当とレビュー担当がそれぞれ報告したこと。
 func (v *view) unconfirmed() (developer, reviewer []string, err error) {
-	ev := domain.Find(v.evidence, v.run, domain.EvidenceReview)
+	ev := domain.Find(v.evidence, v.run, domain.EvidenceReview) // 受入評価の未確認は、基準ごとに残る
 	for _, a := range v.attempts {
 		if ev == nil || a.ID != ev.AttemptID {
 			continue

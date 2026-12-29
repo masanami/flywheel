@@ -3,7 +3,6 @@ package e2e
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -140,9 +139,9 @@ func TestWorkspaceIdentity(t *testing.T) {
 func TestSlotsAreSharedAcrossWorkspaces(t *testing.T) {
 	t.Parallel()
 	a := start(t)
-	b := &app{t: t, root: a.root, dir: filepath.Join(a.root, "ws2"), repo: filepath.Join(a.root, "app2"), args: a.args}
+	b := &app{t: t, root: a.root, dir: filepath.Join(a.root, "ws2"), repo: filepath.Join(a.root, "app2"), args: a.args, latest: a.latest}
 	newRepo(t, b.repo)
-	b.serve()
+	b.open()
 	t.Cleanup(b.kill)
 	a.do(h{"action": "slots", "slots": h{"ai": 2}})
 	a.refused(h{"action": "slots", "slots": h{"ai": 0}}, 400)
@@ -197,38 +196,28 @@ func TestSlotsAreSharedAcrossWorkspaces(t *testing.T) {
 	}
 }
 
-type stubCall struct {
-	CLI, Role, Model, Session, Prompt string
-	Resumed                           bool
-	Env                               []string
-}
-
 // 実際の Claude Code と Codex につなぐ経路を、同じ入出力をする代役の実行ファイルで確かめる。
 func TestRealHarnessPath(t *testing.T) {
 	t.Parallel()
-	bin := t.TempDir()
-	stub, err := os.ReadFile("testdata/stub-ai")
-	must(t, err)
-	for _, n := range []string{"claude", "codex"} {
-		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
-	}
-	a := start(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
+	_, args := stubs(t)
+	a := start(t, args...)
 	r := a.do(fix(h{"body": "[[手戻り]]"}))
 	s := a.done(r.IssueID)
 	run := s.runs(r.IssueID)[0]
 	if run.Mock || run.Rework != 1 || s.issue(r.IssueID).Size != "M" {
 		t.Errorf("実行 = %+v", run)
 	}
-	b, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
-	must(t, err)
-	var calls []stubCall
-	for _, l := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
-		var c stubCall
-		must(t, json.Unmarshal(l, &c))
-		calls = append(calls, c)
+	usage := run.Usage
+	if a.latest { // 別モデルの独立レビューは課題の完了を待たせず、別の実行として後から動く
+		s = a.until("独立レビュー", func(s state) bool { return s.Latest.Review.Version == s.Latest.Head.N })
+		for _, x := range s.Activities {
+			if x.Kind == domain.KindReview {
+				usage.CostUnknown += x.Usage.CostUnknown
+			}
+		}
 	}
 	by := map[string][]stubCall{}
-	for _, c := range calls {
+	for _, c := range a.stub().Calls("") {
 		by[c.Role] = append(by[c.Role], c)
 		for _, e := range c.Env {
 			// GH_TOKEN は、利用者の gh の認証を使えないように無効な値で上書きしている。
@@ -244,18 +233,21 @@ func TestRealHarnessPath(t *testing.T) {
 	if len(dev) != 2 || !dev[1].Resumed || dev[0].Session != dev[1].Session || !strings.Contains(dev[1].Prompt, "前回の提出への証拠") || dev[0].CLI != "claude" {
 		t.Errorf("開発 = %+v", dev)
 	}
-	if len(rev) != 1 || rev[0].CLI != "codex" || rev[0].Model == dev[0].Model || !strings.Contains(rev[0].Prompt, run.Revision) || !strings.Contains(rev[0].Prompt, "n >= 10") {
+	if last := rev[len(rev)-1]; !a.latest && len(rev) != 1 || last.CLI != "codex" || last.Model == dev[0].Model || !strings.Contains(last.Prompt, run.Revision) || !strings.Contains(last.Prompt, "n >= 10") {
 		t.Errorf("レビュー = %+v", rev)
 	}
 	if len(by["accept"]) != 1 || strings.Contains(by["accept"][0].Prompt, "境界を直しました") {
 		t.Errorf("受入テストの担当に実装の説明が渡った: %+v", by["accept"])
+	}
+	if ev := by[a.verifier()]; a.latest && (len(ev) != 1 || ev[0].Resumed || ev[0].Session == dev[0].Session || !strings.Contains(ev[0].Prompt, run.Revision)) {
+		t.Errorf("受入評価 = %+v", ev)
 	}
 	// 追加検証を使うかは、整理の担当が開発とは別の会話で 1 度だけ選ぶ。
 	if pick := by["pick"]; len(pick) != 1 || pick[0].CLI != "claude" || pick[0].Resumed || pick[0].Session == dev[0].Session {
 		t.Errorf("追加検証の選択 = %+v", pick)
 	}
 	// 微小な費用をゼロにせず、費用を返さない Codex を未計測として数える。
-	if u := run.Usage; u.Cost == nil || *u.Cost <= 0 || *u.Cost > 0.0001 || u.CostUnknown != 1 || u.Tokens == nil || u.Calls != 5 {
+	if u := usage; u.Cost == nil || *u.Cost <= 0 || *u.Cost > 0.0001 || u.CostUnknown != len(rev) || u.Tokens == nil || u.Calls != 5 {
 		t.Errorf("使用量 = %+v", u)
 	}
 	// 相談も、実際の経路で読むだけの依頼になる。
@@ -268,13 +260,8 @@ func TestRealHarnessPath(t *testing.T) {
 // 開発と検証の担当を入れ替えた方法でも、同じ証拠が揃うまで進む。始めた後に方法を変えても、進行中の版は変わらない。
 func TestCrossedHarnesses(t *testing.T) {
 	t.Parallel()
-	bin := t.TempDir()
-	stub, err := os.ReadFile("testdata/stub-ai")
-	must(t, err)
-	for _, n := range []string{"claude", "codex"} {
-		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
-	}
-	a := start(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
+	_, args := stubs(t)
+	a := start(t, args...)
 	r := a.do(fix(h{"method": "crosscheck", "body": "[[手戻り]]"}))
 	s := a.until("着手", func(s state) bool { return len(s.runs(r.IssueID)) == 1 })
 	version := s.runs(r.IssueID)[0].MethodVersion

@@ -25,7 +25,7 @@ export const bodyLabel = (kind: string) => bodyName[kind] || "内容";
 // その依頼で何が起きるか。送る前に示す。
 export function effect(kind: string, place?: string): string {
   if (kind === "research") return "SV がリポジトリと記録を読んで調べ、根拠・未確認点・結果をこの会話に返します。ファイルは変えません。";
-  if (kind !== "document") return "SV が着手し、実装・受入テスト・別モデルのレビューまで進めます。結果はこの会話にも返します。";
+  if (kind !== "document") return "SV が着手し、実装と受入の確認まで進めます。結果はこの会話にも返します。";
   if (place === "knowledge") return "合意と理由だけを、Flywheel が業務知識に残します。個人情報と会話のやり取りは残しません。";
   return "合意と理由だけを、検証を伴う通常の課題としてリポジトリの文書に反映します。仕事についての会話では、その仕事で任せた範囲に含まれなければ、始める前に尋ねます。";
 }

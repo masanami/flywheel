@@ -717,7 +717,7 @@ func gradePrompt(v *view, diffs []diffText, suites func(string) string, refs []p
 	brief(s, v)
 	s.add("任せた範囲", boundary(v))
 	s.add("調べる版", fmt.Sprintf("提出版 %s（いまの作業ディレクトリ）。開始版は %s です。", v.run.Revision, v.run.Base))
-	s.add("Flywheel が実行した受入テスト", testRecord(v, suites(v.run.Suite.Hash)))
+	s.add("Flywheel が実行した受入テスト", testRecord(v, suites))
 	s.add("追加検証（必須の受入テストとは別のもの）", probeRecord(v, suites))
 	s.add("参照資料", references(refs))
 	addDiffs(s, diffs)

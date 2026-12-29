@@ -30,6 +30,11 @@ func Void(t *store.Tx, d domain.Decision, reason string) error {
 	if err := store.Update(t, &d); err != nil {
 		return err
 	}
+	if d.Kind == domain.AskConflict { // 答えが出なくなった矛盾で、課題を止め続けない
+		if err := unhold(t, d.ID); err != nil {
+			return err
+		}
+	}
 	return t.Emit(domain.Event{Kind: "decision.cancelled", RequestID: d.RequestID, IssueID: d.IssueID, RunID: d.RunID, Text: d.Question})
 }
 
@@ -56,13 +61,24 @@ func AskStart(t *store.Tx, r domain.Request, i domain.Issue) (*domain.Decision, 
 		Question:    fmt.Sprintf("「%s」の開発を始めますか？", i.Title),
 		Why:         why,
 		Recommend:   "approve",
-		Reason:      "変更は隔離した作業場所で行い、受入テストと別モデルのレビューに合格した版だけを提出します。元のリポジトリは変わりません。",
+		Reason:      startReason(t),
 		Alternative: "目的や受入条件がまだ固まっていない、または先に別の仕事を優先したいときは、見送りか相談が向いています。",
 		Impact:      "承認すると AI の使用量が発生します。公開や反映は含みません。",
 		Options: []domain.Option{
 			{ID: "approve", Label: "始める", Effect: "開発と受入テストの作成を並行して始めます。"},
 			{ID: "reject", Label: "見送る", Effect: "この課題を取り下げます。これに続く課題は始まりません。"},
 		}})
+}
+
+func startReason(t *store.Tx) string {
+	if s, err := t.Settings(); err == nil && s.Integration == domain.FlowLatest {
+		text := "変更は隔離した作業場所で行い、開発中の Latest に統合してから、独立した担当が受入の基準で評価します。"
+		if s.Reflect == nil {
+			return text + "元のリポジトリは変わりません。"
+		}
+		return text + "元のリポジトリの枝 " + s.Reflect.Branch + " に入るのは、出荷の検証に合格した版だけです。"
+	}
+	return "変更は隔離した作業場所で行い、受入テストと別モデルのレビューに合格した版だけを提出します。元のリポジトリは変わりません。"
 }
 
 func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
@@ -103,6 +119,9 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 		}
 		return out, nil
 	}
+	if a.Answer == domain.AnswerRevise && strings.TrimSpace(a.Note) == "" {
+		return Result{}, invalid("改める条件を、補足に書いてください")
+	}
 	d.Status, d.Answer, d.Note, d.EndedAt = domain.Answered, a.Answer, strings.TrimSpace(a.Note), t.Now()
 	if err := store.Update(t, d); err != nil {
 		return Result{}, err
@@ -113,6 +132,9 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 	}
 	if d.Kind == domain.AskProposal {
 		return out, w.answerProposal(t, r, d, &out)
+	}
+	if d.Kind == domain.AskConflict {
+		return out, w.answerConflict(t, d)
 	}
 	if d.IssueID == "" {
 		return out, w.answerRequest(t, r, d)
@@ -129,6 +151,10 @@ func (w *Service) answer(t *store.Tx, a Action) (Result, error) {
 			return Result{}, err
 		}
 		return out, w.settleWithdrawn(t, i.RequestID)
+	}
+	if d.Answer == domain.AnswerRestore {
+		_, err := Restore(t, i.ID, "user")
+		return out, err
 	}
 	if d.Kind == domain.AskStart {
 		i.Auto, i.Approved = domain.AddedUnasked(*r, *i), r.Delegation.Version
@@ -161,7 +187,7 @@ func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decis
 		}
 	}
 	var deps []string
-	if d.FindingKey != "" {
+	if d.FindingKey != "" && d.Flaw == "" {
 		deps = []string{d.IssueID} // 指摘は、その課題の成果の中にある
 	}
 	body := p.Body
@@ -169,9 +195,19 @@ func (w *Service) answerProposal(t *store.Tx, r *domain.Request, d *domain.Decis
 		body += "\n\n採用したときの利用者の補足:\n" + d.Note
 	}
 	i, err := AddIssue(t, r, domain.Issue{Title: p.Title, Body: body, Acceptance: p.Acceptance, Size: p.Size, Origin: "sv", DependsOn: deps,
-		Approved: r.Delegation.Version}) // 提案の承認は、その課題への着手の許可を兼ねる
+		Approved: r.Delegation.Version, Fixes: d.Flaw}) // 提案の承認は、その課題への着手の許可を兼ねる
 	if err != nil {
 		return err
+	}
+	if d.Flaw != "" {
+		x, err := store.Get[domain.Flaw](t, d.Flaw)
+		if err != nil {
+			return err
+		}
+		x.FixID = i.ID
+		if err := store.Update(t, x); err != nil {
+			return err
+		}
 	}
 	out.RequestID, out.IssueID, d.Adopted = r.ID, i.ID, i.ID
 	if err := store.Update(t, d); err != nil || !apart {
@@ -249,7 +285,7 @@ func release(t *store.Tx, runID string) (*domain.Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	run.Floor = map[string]int{"suite": run.SuiteRound}
+	run.Floor = map[string]int{"suite": run.SuiteRound, "conflict": run.Conflicts}
 	for _, a := range attempts {
 		run.Floor[a.Role] = max(run.Floor[a.Role], a.Try)
 	}

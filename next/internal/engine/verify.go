@@ -42,8 +42,11 @@ func (e *Engine) acceptJob(v *view) job {
 		},
 		ai: func(*domain.Attempt) (aiCall, error) {
 			full, follow := acceptPrompt(v, e.refDirs(r.Refs))
+			if r.Latest() {
+				full = criteriaPrompt(v, e.refDirs(r.Refs))
+			}
 			return aiCall{prompt: full, followUp: follow, workDir: dir, readDirs: refPaths(e.refDirs(r.Refs)), access: "write",
-				task: map[string]any{"role": domain.RoleAccept, "title": v.issue.Title, "body": v.issue.Body}}, nil
+				task: map[string]any{"role": domain.RoleAccept, "title": v.issue.Title, "body": v.issue.Body, "flow": r.Flow, "redo": len(r.Criteria) > 0}}, nil
 		}}
 }
 
@@ -318,12 +321,15 @@ func checkResult(v *view, a domain.Attempt, res attempt.Result) (string, *domain
 			fmt.Fprintf(&b, "■ %s（終了コード %d）\n", c.Label, c.ExitCode)
 		}
 		b.WriteString(c.Tail + "\n")
+		if a.Role == domain.RoleFull {
+			ev.Exits = append(ev.Exits, c.ExitCode)
+		}
 	}
 	ev.Detail = clip(strings.TrimSpace(b.String()), 12_000)
 	switch res.Status {
 	case "exited":
 		code := res.ExitCode
-		if a.Role == domain.RoleFull && code != 126 && code != 127 && code != 0 {
+		if (a.Role == domain.RoleFull || a.Role == domain.RoleLight) && code != 126 && code != 127 && code != 0 {
 			code = 1 // 設定した検査の終了コードは、道具ごとに違う。0 以外は不合格とみなす
 		}
 		switch code {
@@ -390,7 +396,7 @@ func reviewEvidence(v *view, a domain.Attempt) *domain.Evidence {
 	if json.Unmarshal(a.Output, &out) != nil {
 		return ev
 	}
-	if v.method.Judge != "" {
+	if v.method.Judge != "" || v.run.Kind == domain.KindReview {
 		return foundEvidence(v, ev, out)
 	}
 	ev.Verdict, ev.Summary, ev.Findings = out.Verdict, out.Summary, out.Findings

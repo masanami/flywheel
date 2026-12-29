@@ -40,7 +40,7 @@ func schemaFor(kind, role, judge string) string {
 	if role == domain.RoleGrade {
 		return "review"
 	}
-	if role == domain.RoleReview && judge == "" {
+	if role == domain.RoleReview && judge == "" && kind != domain.KindReview {
 		return "review-severity" // レビュー担当が重大判定をしていた頃に始めた実行
 	}
 	if role != domain.RoleAdvise {
@@ -169,7 +169,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 	var held *os.File
 	if j.deliver == nil { // 会話の枠は、発言を渡した先で番人が取る
 		hold := e.Machine.Hold
-		if v.trial() { // 通常の仕事を先に進める
+		if v.spare() { // 通常の仕事を先に進める
 			why, err := e.yield(j.slot)
 			if err != nil {
 				return err
@@ -222,7 +222,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 		if refused, limited = now.mayLaunch(); refused != "" {
 			return nil
 		}
-		if now.trial() { // 枠を取る間に、通常の仕事が始められるようになっていないか
+		if now.spare() { // 枠を取る間に、通常の仕事が始められるようになっていないか
 			limit, err := e.Machine.Limit(j.slot)
 			if err != nil {
 				return err
@@ -241,7 +241,7 @@ func (e *Engine) launch(ctx context.Context, v *view, j job) error {
 			}
 			a.Try = max(a.Try, x.Try+1)
 			// 途中で止めた・失敗した会話は続きから。会話を失ったときと、レビューとその判断、追加検証の選択は新しい会話で始める。
-			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && j.role != domain.RolePick && j.role != domain.RoleGrade && x.SessionID != "" {
+			if j.ai != nil && j.role != domain.RoleReview && j.role != domain.RoleJudge && j.role != domain.RolePick && j.role != domain.RoleGrade && !alone(j.role) && x.SessionID != "" {
 				a.SessionID, a.Resumed = x.SessionID, true
 				if x.ErrorKind == "session" || x.ErrorKind == "auth" || x.ErrorKind == "spawn" || x.ErrorKind == "interrupted" {
 					a.SessionID, a.Resumed = "", false
@@ -421,6 +421,8 @@ func (e *Engine) request(v *view, a domain.Attempt, cost float64) (harness.Reque
 // mayLaunch は、この実行で新しい処理を始めてよいか。
 func (v *view) mayLaunch() (string, bool) {
 	switch v.run.Kind {
+	case domain.KindUpstream:
+		return domain.PausedBy(v.settings, v.req), false
 	case domain.KindDevelop:
 		return domain.MayLaunch(domain.LaunchFacts{Settings: v.settings, Request: v.req, Issue: v.issue, Run: v.run, Attempts: v.spent, Open: v.open})
 	case domain.KindTrial:
@@ -439,6 +441,14 @@ func (v *view) mayLaunch() (string, bool) {
 		return domain.MayInquire(v.settings, v.req, v.spent), false // 上限に達しても、別の判断は求めず、理由を会話に示す
 	}
 	return domain.PausedBy(v.settings, v.req), false // 頼まれた提案と振り返り。全体の停止と、その仕事だけの停止に従う
+}
+
+// spare は、空いた枠だけを使い、通常の仕事に譲る実行か。ベンチマークの試行と、独立レビューが当たる。
+func (v *view) spare() bool { return v.trial() || v.run.Kind == domain.KindReview }
+
+// alone は、前の答えに引かれないよう、いつも新しい会話で始める役割か。
+func alone(role string) bool {
+	return role == domain.RoleEvaluate || role == domain.RoleWeigh || role == domain.RoleSort || role == domain.RoleInspect
 }
 
 // yield は、試行の処理が枠 slot を通常の仕事に譲る理由。
@@ -515,7 +525,11 @@ func askStuck(t *store.Tx, v *view, role, title, detail string, extra []domain.O
 	}
 	options := []domain.Option{{ID: "approve", Label: "もう一度任せる", Effect: "これまでの作業を引き継いで、続きから試します。補足を書くと担当に伝わります。"}}
 	options = append(options, extra...)
-	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: "取り下げます。ここまでの記録は残り、完了にはなりません。"})
+	drop := "取り下げます。ここまでの記録は残り、完了にはなりません。"
+	if v.run.Integrated != nil {
+		drop += "Latest に入った変更は、元の振る舞いへ戻します。"
+	}
+	options = append(options, domain.Option{ID: "reject", Label: "見送る", Effect: drop})
 	_, err := work.Ask(t, domain.Decision{Kind: domain.AskStuck, RequestID: v.req.ID, IssueID: v.run.IssueID, RunID: v.run.ID, Role: role,
 		Delegation: v.req.Delegation.Version, Revision: v.run.Revision,
 		Question:    fmt.Sprintf("「%s」をどう進めますか？", subject),
@@ -649,6 +663,22 @@ func (e *Engine) finish(v *view, a domain.Attempt, res attempt.Result) error {
 			if ev, err = judgeEvidence(v, a); err != nil { // 判断が揃わない答えは使わず、回数の上限まで聞き直す
 				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "SV の判断が揃っていません: "+err.Error()
 			}
+		} else if a.Role == domain.RoleEvaluate {
+			if ev, err = evaluateEvidence(v, a); err != nil {
+				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "受入評価の結果に足りないものがあります: "+err.Error()
+			}
+		} else if a.Role == domain.RoleWeigh {
+			if _, err = readWeighings(v, a); err != nil {
+				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "SV の判断が揃っていません: "+err.Error()
+			}
+		} else if a.Role == domain.RoleSort {
+			if ev, err = sortEvidence(v, a); err != nil {
+				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "SV の判断が揃っていません: "+err.Error()
+			}
+		} else if a.Role == domain.RoleInspect {
+			if ev, err = inspectEvidence(v, a); err != nil {
+				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "受入基準の再確認の結果に足りないものがあります: "+err.Error()
+			}
 		} else if a.Role == domain.RolePick {
 			if ev, err = pickEvidence(v, a); err != nil {
 				a.Status, a.ErrorKind, a.Error = domain.AttemptFailed, "schema", "追加検証の選択に足りないものがあります: "+err.Error()
@@ -743,7 +773,8 @@ func (e *Engine) stop(live []domain.Attempt) error {
 func roleName(role string) string {
 	return map[string]string{domain.RoleDevelop: "開発", domain.RoleAccept: "受入テストの作成", domain.RoleReview: "独立レビュー", domain.RoleAdvise: "整理・相談", domain.RoleJudge: "指摘への対応の判断",
 		domain.RoleBefore: "変更前の版での受入テスト", domain.RoleAfter: "提出版での受入テスト", domain.RoleFull: "フル検査",
-		domain.RolePick: "追加検証の選択", domain.RoleKit: "追加検証の作成", domain.RoleProbe: "提出版での追加検証", domain.RoleGrade: "共通の評価"}[role]
+		domain.RolePick: "追加検証の選択", domain.RoleKit: "追加検証の作成", domain.RoleProbe: "提出版での追加検証", domain.RoleGrade: "共通の評価",
+		domain.RoleWeigh: "受入基準の懸念の判断", domain.RoleLight: "軽量検査", domain.RoleEvaluate: "受入評価", domain.RoleSort: "レビューの指摘の仕分け", domain.RoleInspect: "出荷する版での受入基準の確認"}[role]
 }
 
 func clip(s string, n int) string {

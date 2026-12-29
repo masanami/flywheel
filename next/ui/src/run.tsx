@@ -170,6 +170,18 @@ export function RunView({ run: listed, title }: { run: Run; title: string }) {
                   <span className="pre">{c.basis}</span>
                 </div>
               ))}
+              {e.suiteBad && <p className="note">受入テストの側の問題: {e.suiteBad}</p>}
+              {e.marks?.map((m) => (
+                <div className="candidate" key={m.id}>
+                  <strong>
+                    {m.id} {m.text} <Status value={m.verdict} text={m.replacedBy ? "後の課題が置き換えた" : undefined} />
+                  </strong>
+                  <span className="pre">
+                    {m.must ? "必須" : "参考"}・{label(m.how)}: {m.basis}
+                  </span>
+                  {m.unconfirmed && <span className="pre">確かめていない範囲: {m.unconfirmed}</span>}
+                </div>
+              ))}
               {e.findings?.map((f) => (
                 <Report key={f.id || f.title} f={f} />
               ))}

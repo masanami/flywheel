@@ -14,6 +14,7 @@ import (
 	"github.com/masanami/flywheel/next/internal/domain"
 	"github.com/masanami/flywheel/next/internal/gitx"
 	"github.com/masanami/flywheel/next/internal/isolate"
+	"github.com/masanami/flywheel/next/internal/store"
 )
 
 var refName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
@@ -38,18 +39,42 @@ func (e *Engine) CheckRef(r domain.RefSource) error {
 	return nil
 }
 
-func (e *Engine) refSources(s domain.Settings) []domain.RefSource {
+func (e *Engine) refSources(s domain.Settings) ([]domain.RefSource, error) {
 	out := slices.Clone(s.Refs)
-	if files, _ := docs(e.path("knowledge")); len(files) > 0 {
+	files, err := docs(e.path("knowledge"))
+	if len(files) > 0 {
 		out = append(out, domain.RefSource{Name: "knowledge", Path: e.path("knowledge")})
 	}
-	return out
+	return out, err
+}
+
+// observe は、参照資料のいまの版を確かめて RefsKey で返し、画面が同じ事実を示せるように残す。
+func (e *Engine) observe(ctx context.Context, s domain.Settings) (string, error) {
+	refs, err := e.refVersions(ctx, s)
+	now := domain.RefsSeen{Key: domain.RefsKey(refs)}
+	if err != nil {
+		err = fmt.Errorf("参照資料を読めないため、検証した内容のままかを確かめられません: %w", err)
+		now.Problem = err.Error()
+	}
+	return now.Key, errors.Join(err, e.Store.Write(func(t *store.Tx) error {
+		if was, err := readMeta[domain.RefsSeen](t, metaRefs); err != nil || was != nil && *was == now {
+			return err
+		}
+		return writeMeta(t, metaRefs, now)
+	}))
 }
 
 // refVersions は、参照のいまの版を調べる。Git ならコミット、文書のディレクトリなら内容の値。
 func (e *Engine) refVersions(ctx context.Context, s domain.Settings) ([]domain.Ref, error) {
 	out := []domain.Ref{}
-	for _, src := range e.refSources(s) {
+	sources, err := e.refSources(s)
+	if err != nil {
+		return nil, err
+	}
+	for _, src := range sources {
+		if _, err := os.Stat(src.Path); err != nil { // 無くなった資料を、空の資料とみなさない
+			return nil, fmt.Errorf("参照 %s: %w", src.Name, err)
+		}
 		r := domain.Ref{Name: src.Name, Source: src.Path, Kind: "docs"}
 		if isRepo(src.Path) {
 			r.Kind = "git"
@@ -134,9 +159,12 @@ func isRepo(dir string) bool {
 	return false
 }
 
-// docs は、参照に使う Markdown の一覧。
+// docs は、参照に使う Markdown の一覧。場所が無ければ空。
 func docs(dir string) ([]string, error) {
 	var out []string
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -155,9 +183,6 @@ func docs(dir string) ([]string, error) {
 		}
 		return nil
 	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
 	return out, err
 }
 

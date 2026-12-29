@@ -121,7 +121,14 @@ func TestBench(t *testing.T) {
 		t.Fatal("方法の版が変わっていない")
 	}
 
-	before := usual(a.until("候補が古くなる", func(s state) bool { return s.candidate(c.ID).Stale != "" }))
+	head := git(t, a.repo, "rev-parse", "main")
+	before := usual(a.until("枝の変更の後始末", func(s state) bool {
+		if !a.latest {
+			return s.candidate(c.ID).Stale != ""
+		}
+		l := s.Latest // 成果と競合する変更は取り込まずに待つ。業務知識が変わったので検証し直し、独立レビューも終わり、ほかに動くものが無い
+		return l.Incoming != nil && l.Incoming.Revision == head && l.Incoming.State == domain.IncomingConflict && s.newest().ID != c.ID && s.newest().Status == "passed" && l.Review.Version == l.Head.N && !slices.ContainsFunc(s.Activities, func(r view.Run) bool { return r.Run.Active() })
+	}))
 	a.do(h{"action": "bench-start", "id": made.ID})
 	b = a.ended(made.ID)
 	if b.Status != domain.BenchDone || len(b.of(domain.TrialPassed)) != 2 || len(b.of(domain.TrialFailed)) != 2 {
@@ -308,14 +315,7 @@ func TestBenchMeasuresAndLimits(t *testing.T) {
 	a.done(r.IssueID)
 	m := a.methods()
 	fenced := func() (yes, no int) { // Codex の呼び出しのうち、見せない場所を塞いだ数と、塞がなかった数
-		raw, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
-		must(t, err)
-		for line := range strings.Lines(string(raw)) {
-			var c struct {
-				CLI    string
-				Fenced bool
-			}
-			must(t, json.Unmarshal([]byte(line), &c))
+		for _, c := range a.stub().Calls("") {
 			if c.CLI == "codex" && c.Fenced {
 				yes++
 			} else if c.CLI == "codex" {
@@ -323,6 +323,9 @@ func TestBenchMeasuresAndLimits(t *testing.T) {
 			}
 		}
 		return yes, no
+	}
+	if a.latest { // 別のモデルの独立レビューは、課題の完了の後に動く
+		a.until("独立レビュー", func(s state) bool { return s.Latest.Review.Version == s.Latest.Head.N })
 	}
 	_, usual := fenced()
 	if usual == 0 {

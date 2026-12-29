@@ -25,6 +25,7 @@ export type Request = {
   conditions: Condition[] | null;
   assess: boolean;
   createdAt: number;
+  adjusted?: { requestId: string; note: string }[]; // 計画のときに、並行する要求と調整したこと
 };
 // 残存リスクを受け入れて完了した記録。
 export type Acceptance = {
@@ -53,8 +54,13 @@ export type Issue = {
   wait: string;
   waitKind?: string; // setup なら、設定を直すまで着手できない
   merged: boolean;
+  version?: number; // 受入に合格した Latest の版
+  stand?: { state: string; head: string; commit?: string; basis: string; by: string }; // 元の枝に反映済みかを確かめた結果
+  restores?: string; // 元の振る舞いへ戻す対象の課題
+  fixes?: string; // 直す対象の問題
   accepted?: Acceptance;
   breaches?: Breach[]; // 受入条件の違反の報告を残して完了した記録
+  conflicts?: string[]; // 並行する要求との矛盾の判断
 };
 export type UsageT = {
   tokens: number | null;
@@ -108,6 +114,28 @@ export type Run = {
   active: string[];
   evidence: EvidenceShort[];
   mock: boolean;
+  flow?: string; // latest なら、Latest に統合してから受入を評価する
+  criteria?: { id: string; text: string; must: boolean; how: string }[];
+  concerns?: { id: string; title: string; detail?: string }[];
+  weighed?: { id: string; title?: string; action: string; note: string; reason: string }[];
+  integrated?: { version: number; round: number; revision: string };
+};
+// Latest の 1 つの版と、出荷までの状況。
+export type LatestVersion = { n: number; revision: string; kind: string; issueId?: string; source: string; title: string; check: string; tookMs: number; files: number; lines: number; at: number };
+export type Flaw = { id: string; finding: Finding; action: string; grave: boolean; since: number; seen: number; issueId?: string; fixId?: string; askId?: string; reason: string; status: string; note?: string; actual: boolean; at: number };
+export type Latest = {
+  on: boolean;
+  head: LatestVersion | null;
+  versions: LatestVersion[]; // 新しい順
+  total: number;
+  joining: string[];
+  accept: string[];
+  incoming: { revision: string; state: string; reason: string; files?: string[]; issueId?: string } | null;
+  unsure: string[];
+  review: { version: number; at: number; running: boolean; versions: number; files: number; lines: number };
+  flaws: Flaw[];
+  release: { checked: number; next: number; holds: { version: number; issueId?: string; flawId?: string; kind: string; text: string }[]; landed: number; wait: string; stale?: string };
+  landings: { id: string; version: number; repo: string; branch: string; commit: string; message: string; status: string; reason?: string; at: number; endedAt?: number }[];
 };
 // 次の課題の候補。standing より後は、挙げる前に SV が確かめたこと。この確認が無かった頃の提案には無い。
 export type Proposal = {
@@ -158,6 +186,7 @@ export type Decision = {
   revision: string;
   findingKey?: string; // レビューか追加検証の指摘から残した後続候補
   adopted?: string; // 採用して作った課題
+  other?: string; // 条件が両立しない相手の要求（kind が conflict のとき）
   status: string; // open|answered|cancelled|kept（後続候補。答えなくても何も待たせない）
   answer: string;
   note: string;
@@ -236,6 +265,9 @@ export type Settings = {
   seen: number;
   seenAt?: number;
   autoProposals?: { paused: boolean; limit: number };
+  integration?: string; // latest なら、これから始める課題を Latest に統合する
+  lightCheck?: string;
+  reflect?: { repo: string; branch: string; at: number }; // ローカルの枝への自動反映の許可
   chooseMethod?: boolean; // 指定の無い課題の開発方法を、SV が選ぶ
 };
 export type Candidate = {
@@ -248,6 +280,9 @@ export type Candidate = {
   status: string;
   stale: string;
   published: boolean;
+  version?: number; // 固定した Latest の版
+  auto?: boolean;
+  landWait?: string;
   createdAt: number;
 };
 export type MethodStats = {
@@ -394,6 +429,7 @@ export type State = {
   benches?: Bench[]; // ベンチマーク。新しい順
   subjects?: Subject[];
   versions?: Version[];
+  latest?: Latest;
 };
 export type Agent = { harness: string; model: string; effort: string; minutes: number };
 export type Method = {
@@ -462,6 +498,8 @@ export type RunDetail = {
     findings?: Finding[]; // この版に残る指摘
     checks?: { id: string; title?: string; state: string; basis: string }[]; // 前の版の指摘を確かめた結果
     calls?: { id: string; title: string; reason: string; remaining?: string; by: string; action?: string; touches?: string[]; outcome: string; why?: string }[]; // 指摘への対応の判断
+    marks?: { id: string; text?: string; must: boolean; verdict: string; how: string; basis: string; unconfirmed: string; replacedBy?: string }[]; // 受入の基準ごとの評価
+    suiteBad?: string;
     model?: string;
     unconfined?: boolean;
     at: number;

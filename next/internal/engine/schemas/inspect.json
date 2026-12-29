@@ -1,0 +1,65 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {
+   "type": "string",
+   "description": "何をどう確かめたか"
+  },
+  "marks": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "基準の ID"
+     },
+     "verdict": {
+      "type": "string",
+      "enum": [
+       "pass",
+       "fail",
+       "unknown"
+      ]
+     },
+     "how": {
+      "type": "string",
+      "enum": [
+       "suite",
+       "test",
+       "screen",
+       "read"
+      ],
+      "description": "suite 新しい受入テスト、test 既存のテスト、screen 画面か CLI の操作、read コードか文書の確認"
+     },
+     "basis": {
+      "type": "string",
+      "description": "確かめた手順と結果"
+     },
+     "unconfirmed": {
+      "type": "string",
+      "description": "確かめていない範囲。無ければ空"
+     },
+     "replacedBy": {
+      "type": "string",
+      "description": "後から入った課題の要求が、この基準を意図して置き換えたときだけ、その課題の ID。無ければ空"
+     }
+    },
+    "required": [
+     "id",
+     "verdict",
+     "how",
+     "basis",
+     "unconfirmed",
+     "replacedBy"
+    ]
+   }
+  }
+ },
+ "required": [
+  "summary",
+  "marks"
+ ]
+}

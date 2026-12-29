@@ -52,6 +52,8 @@ type Request struct {
 
 	Held      []HeldProposal `json:"held,omitempty"`      // 休止か上限のために尋ねていない自動提案
 	HeldUntil int64          `json:"heldUntil,omitempty"` // 確かめ直しに失敗した後、次に試す時刻
+
+	Adjusted []Adjustment `json:"adjusted,omitempty"` // 計画のときに、並行する要求と調整したこと
 }
 
 // Condition は要求の達成の目安の 1 つ。Status は met（確認済み）・unmet（未達）・unknown（未確認）。
@@ -110,6 +112,16 @@ type Issue struct {
 	Accepted *Acceptance `json:"accepted,omitempty"` // 残存リスクを受け入れて完了した記録。通常の完了では空
 	Breaches []Breach    `json:"breaches,omitempty"` // 受入条件の違反の報告を残して完了した記録。出荷の許可ではない
 	Pick     *MethodPick `json:"pick,omitempty"`     // SV が選んだ開発方法。設定が有効で、明示の指定が無いときだけ
+
+	Version  int    `json:"version,omitempty"`  // 受入に合格した Latest の版の番号
+	Stand    *Stand `json:"stand,omitempty"`    // 元の枝に反映済みかを、内容でも確かめた結果
+	Restores string `json:"restores,omitempty"` // 元の振る舞いへ戻す対象の課題
+	Fixes    string `json:"fixes,omitempty"`    // 直す対象の問題（Flaw）
+	Incoming string `json:"incoming,omitempty"` // 競合の解消を任された、元の枝のコミット
+	Previous string `json:"previous,omitempty"` // やり直しの前の提出版。参考に渡す
+	Setback  string `json:"setback,omitempty"`  // 前の提出版を取り除いた理由。やり直す担当に伝える
+
+	Conflicts []string `json:"conflicts,omitempty"` // 並行する要求との矛盾の判断（Decision.ID）。すべて答えが出るまで着手しない
 }
 
 // 実行の種類。develop 以外は課題を持たないことがある。
@@ -126,6 +138,8 @@ const (
 	KindDocument   = "document" // 会話から頼まれた、業務知識への記録
 	KindTrial      = "trial"    // ベンチマークの試行。課題も要求も持たない
 	KindChoose     = "choose"   // 課題の開発方法を、実績と比較結果から SV が選ぶ
+	KindReview     = "review"   // 前に見た版から最新の Latest までを、空いた枠でまとめて見る独立レビュー
+	KindUpstream   = "upstream" // 元の枝の変更か、以前の進め方の成果を、Latest に取り込む
 )
 
 // Run は、どの方法で何を試し、何が起きたかの記録。
@@ -165,11 +179,29 @@ type Run struct {
 	AllowedIn   int            `json:"allowedIn,omitempty"`
 	Accepted    *Acceptance    `json:"accepted,omitempty"` // 利用者が受け入れた残存リスク。同じ版・委譲・判断にだけ効く
 
-	Considers []string `json:"considers,omitempty"` // 確かめ直す候補の題名
+	Considers []string  `json:"considers,omitempty"` // 確かめ直す候補の題名
+	Parallel  *Parallel `json:"parallel,omitempty"`  // 計画のときに照合した、並行する要求
 
 	BenchID string      `json:"benchId,omitempty"` // 試行のベンチマーク
 	Halt    string      `json:"halt,omitempty"`    // 試行が完了せずに終わった理由の種類
 	Pick    *MethodPick `json:"pick,omitempty"`    // SV が選んだ開発方法と、その根拠
+
+	// Latest に統合する進め方（Flow が FlowLatest）で使うもの。Revision は、統合すると、統合した版になる。
+	Flow       string      `json:"flow,omitempty"`
+	Criteria   []Criterion `json:"criteria,omitempty"`
+	Concerns   []Concern   `json:"concerns,omitempty"`
+	Weighed    []Weighing  `json:"weighed,omitempty"`    // 懸念への SV の扱い
+	Planned    int         `json:"planned,omitempty"`    // 点検の結果を取り込んだ SuiteRound + 1
+	Queued     int64       `json:"queued,omitempty"`     // 統合の順番を待ち始めた時刻
+	Trial      *Trial      `json:"trial,omitempty"`      // 検査中の仮統合
+	Integrated *Integrated `json:"integrated,omitempty"` // 最後に統合した提出版
+	Offered    string      `json:"offered,omitempty"`    // 修正のために担当へ渡した Latest の版
+	Conflicts  int         `json:"conflicts,omitempty"`  // Latest との競合で戻した回数
+	Clash      *Clash      `json:"clash,omitempty"`
+	From       int         `json:"from,omitempty"` // 独立レビューの範囲（版の番号）
+	To         int         `json:"to,omitempty"`
+	Source     string      `json:"source,omitempty"`   // 取り込む元の枝のコミットか、以前の成果
+	Ancestor   string      `json:"ancestor,omitempty"` // 取り込むときに共通の版とみなすコミット。空なら履歴から決める
 
 	Summary     string   `json:"summary"`
 	Choices     []Choice `json:"choices"` // 担当が委譲の範囲内で決めたこと
@@ -220,6 +252,7 @@ type Submission struct {
 	Summary    string   `json:"summary"`
 	Delegation int      `json:"delegation"`
 	At         int64    `json:"at"`
+	Note       *Note    `json:"note,omitempty"` // 変更の経緯の説明。担当が書かなかった提出と、以前の提出には無い
 }
 
 type Choice struct {
@@ -242,11 +275,21 @@ const (
 	RoleAfter   = "after"  // 提出版での受入テスト
 	RoleFull    = "full"
 	RoleGrade   = "grade" // 試行の提出版を、どの方法にも同じ担当と基準で評価する
+
+	RoleWeigh    = "weigh"    // 受入基準の懸念への SV の判断
+	RoleLight    = "light"    // Latest に入れる前の軽量検査
+	RoleEvaluate = "evaluate" // 統合した版の受入評価
+	RoleSort     = "sort"     // 独立レビューの指摘への SV の判断
+	RoleInspect  = "inspect"  // 出荷する版での、自動化していない受入基準の再確認
 )
 
 // IsAI は、その役割を AI のハーネスが担うか。
 func IsAI(role string) bool {
-	return role == RoleDevelop || role == RoleAccept || role == RoleReview || role == RoleAdvise || role == RoleJudge || role == RolePick || role == RoleKit || role == RoleGrade
+	switch role {
+	case RoleDevelop, RoleAccept, RoleReview, RoleAdvise, RoleJudge, RolePick, RoleKit, RoleGrade, RoleWeigh, RoleEvaluate, RoleSort, RoleInspect:
+		return true
+	}
+	return false
 }
 
 // 試行の状態。
@@ -318,6 +361,11 @@ const (
 	EvidenceProbe  = "probe" // 提出版での追加検証の結果
 	EvidenceGrade  = "grade" // 試行の提出版への、共通の評価
 
+	EvidenceLight    = "light"    // 仮統合への軽量検査
+	EvidenceEvaluate = "evaluate" // 統合した版の受入評価
+	EvidenceSort     = "sort"     // 独立レビューの指摘への SV の扱い
+	EvidenceInspect  = "inspect"  // 出荷する版での、受入基準の再確認
+
 	Pass    = "pass"
 	Fail    = "fail"
 	Unknown = "unknown"
@@ -346,6 +394,11 @@ type Evidence struct {
 	SessionID  string    `json:"sessionId,omitempty"`
 	Unconfined bool      `json:"unconfined,omitempty"`
 	At         int64     `json:"at"`
+
+	Exits    []int     `json:"exits,omitempty"`    // 出荷の検証の、コマンドごとの終了コード（full）
+	Marks    []Mark    `json:"marks,omitempty"`    // 受入の基準ごとの評価（evaluate・inspect）
+	Sortings []Sorting `json:"sortings,omitempty"` // 指摘への扱い（sort）
+	SuiteBad string    `json:"suiteBad,omitempty"` // 製品ではなく、受入テストの側にある問題
 }
 
 // Finding は独立レビューの指摘。レビュー担当は事実を報告し、直す時期は決めない。
@@ -378,6 +431,7 @@ const (
 	AskQuestion = "question" // 担当からの問い
 	AskLimit    = "limit"    // 上限に達した・上限を確かめられない
 	AskFinding  = "finding"  // レビューの指摘を今回直すか、SV だけでは決められない
+	AskConflict = "conflict" // 並行する要求と条件が両立しない
 )
 
 // 判断依頼の状態。
@@ -410,6 +464,8 @@ type Decision struct {
 	Finding     string    `json:"finding,omitempty"`    // 対象の指摘（Finding.ID）
 	FindingKey  string    `json:"findingKey,omitempty"` // 同じ指摘を後続候補に重ねないための値
 	Adopted     string    `json:"adopted,omitempty"`    // 採用して作った課題
+	Other       string    `json:"other,omitempty"`      // 条件が両立しない相手の要求（conflict だけ）
+	Flaw        string    `json:"flaw,omitempty"`       // 直すかを尋ねている問題（Flaw.ID）
 	Origin      string    `json:"origin,omitempty"`     // 提案の出どころ（ProposalOrigin）
 	NotifiedAt  int64     `json:"notifiedAt,omitempty"` // ブラウザ通知で知らせた時刻。通知は承認にならない
 	Status      string    `json:"status"`
@@ -457,12 +513,28 @@ type Candidate struct {
 	Published bool            `json:"published"`
 	CreatedAt int64           `json:"createdAt"`
 	EndedAt   int64           `json:"endedAt,omitempty"`
+
+	Version int  `json:"version,omitempty"` // 固定した Latest の版の番号。空なら、成果を集めて作っていた頃の候補
+	Auto    bool `json:"auto,omitempty"`    // Flywheel が選んで始めた
+
+	LandWait string `json:"landWait,omitempty"` // 合格したが、枝へ反映できずに待っている理由
 }
 
 // CandidateCheck は、候補を作った時点の検査の設定。後で設定が変わっても、この内容で検査する。
 type CandidateCheck struct {
 	Command string `json:"command"` // 設定した検査。空なら受入テストだけ
 	Network bool   `json:"network"`
+	Refs    string `json:"refs,omitempty"` // 参照資料の版（RefsKey）。候補では Refs に持つので空。Inputs で比べる
+}
+
+// Inputs は、候補を検証したときの検査の設定と参照資料。
+func (c Candidate) Inputs() CandidateCheck {
+	return CandidateCheck{Command: c.Check.Command, Network: c.Check.Network, Refs: RefsKey(c.Refs)}
+}
+
+// Inputs は、参照資料の版が refs のいま検証するときの、検査の設定と参照資料。前の合格と不合格は、これが同じ間だけ使う。
+func (s Settings) Inputs(refs string) CandidateCheck {
+	return CandidateCheck{Command: s.FullCheck, Network: s.CheckNetwork, Refs: refs}
 }
 
 type CandidateItem struct {
@@ -470,6 +542,8 @@ type CandidateItem struct {
 	Title    string `json:"title"`
 	Revision string `json:"revision"`
 	Suite    string `json:"suite"`
+	Version  int    `json:"version,omitempty"` // 受入に合格した版の番号
+	RunID    string `json:"runId,omitempty"`   // 合格した実行。課題をやり直しても、検証の対象は変わらない
 }
 
 // Message は相談の発言。権限は変えない。
@@ -544,6 +618,10 @@ type Settings struct {
 
 	AutoProposals *AutoProposals `json:"autoProposals,omitempty"` // 無ければ初期値。読むときは Auto を使う
 	ChooseMethod  *bool          `json:"chooseMethod,omitempty"`  // 開発方法を SV が選ぶ。無ければ選ばない。読むときは Chooses を使う
+
+	Integration string   `json:"integration,omitempty"` // FlowLatest なら、これから始める課題を Latest に統合する。空なら以前の進め方
+	LightCheck  *string  `json:"lightCheck,omitempty"`  // Latest に入れる前の軽量検査のコマンド。空なら、決まるまで変更を統合しない
+	Reflect     *Reflect `json:"reflect,omitempty"`     // ローカルの枝への自動反映の許可。無ければ反映しない
 }
 
 type RefSource struct {
@@ -579,10 +657,18 @@ func (m Method) Agent(role string) Agent {
 	switch role {
 	case RoleDevelop:
 		return m.Develop
-	case RoleAccept, RoleKit:
+	case RoleAccept, RoleKit, RoleEvaluate, RoleInspect:
 		return m.Accept
 	case RoleReview:
 		return m.Review
 	}
 	return m.Advise
+}
+
+// Light は、軽量検査のコマンド。空なら設定が無い。
+func (s Settings) Light() string {
+	if s.LightCheck == nil {
+		return ""
+	}
+	return *s.LightCheck
 }

@@ -26,6 +26,8 @@ type StartFacts struct {
 	Request  Request
 	Issue    Issue
 	Deps     []Issue // Issue.DependsOn の先行課題
+
+	Conflicts []Decision // Issue.Conflicts の判断
 }
 
 type StartVerdict struct {
@@ -34,13 +36,17 @@ type StartVerdict struct {
 	Wait          string
 }
 
-// CanStart は委譲・個別の承認・先行課題・停止の順に照合する。先行課題を待つ間に承認を済ませられるよう、承認を先に見る。
+// CanStart は委譲・並行する要求との矛盾・個別の承認・先行課題・停止の順に照合する。先行課題を待つ間に承認を済ませられるよう、承認を先に見る。
+// 矛盾への答えで課題の条件が変わるので、着手の承認は、答えが出てから尋ねる。
 func CanStart(f StartFacts) StartVerdict {
 	switch {
 	case f.Issue.Status != Todo:
 		return StartVerdict{}
 	case f.Request.Delegation == nil || f.Request.Status != Adopted:
 		return StartVerdict{Wait: "まだ任されていません"}
+	}
+	if Unsettled(f.Issue, f.Conflicts) {
+		return StartVerdict{Wait: "並行する要求と条件が両立しないため、あなたの判断を待っています"}
 	}
 	if NeedsApproval(f.Settings, f.Request, f.Issue) {
 		return StartVerdict{NeedsApproval: true, Wait: "着手の判断を待っています"}
@@ -248,8 +254,8 @@ func Missing(f CompletionFacts) []string {
 	if p := PausedBy(f.Settings, f.Request); p != "" {
 		out = append(out, p)
 	}
-	if e := Find(f.Evidence, f.Run, EvidenceReview); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
-		out = append(out, "レビューの指摘のうち、今回直すものの解消と、判断の残りの決着")
+	if e := Find(f.Evidence, f.Run, f.Run.Verifier()); e != nil && !Judged(f.Evidence, f.Run, *e) && !RiskAccepted(f) {
+		out = append(out, "見つかった指摘のうち、今回直すものの解消と、判断の残りの決着")
 	}
 	return out
 }
@@ -267,6 +273,14 @@ func missingProof(f CompletionFacts) []string {
 	}
 	if r.Base == "" || r.Revision == "" {
 		return append(out, "開始版と提出版")
+	}
+	// 独立レビューの指摘を直すかの提案は、別の課題を始めるかの判断なので、この課題の完了を待たせない。
+	unanswered := slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID && d.Flaw == "" })
+	if r.Latest() {
+		if out = append(out, missingLatest(f)...); unanswered {
+			add("未回答の判断への回答")
+		}
+		return out
 	}
 	if r.Suite == nil {
 		return append(out, "固定した受入テスト")
@@ -292,7 +306,7 @@ func missingProof(f CompletionFacts) []string {
 			add("重大な指摘の解消")
 		}
 	}
-	if slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.IssueID == f.Issue.ID }) {
+	if unanswered {
 		add("未回答の判断への回答")
 	}
 	return out
@@ -310,6 +324,9 @@ func Find(all []Evidence, r Run, kind string) *Evidence {
 			continue
 		}
 		if (kind == EvidenceBefore || kind == EvidenceAfter) && (r.Suite == nil || e.Suite != r.Suite.Hash) {
+			continue
+		}
+		if kind == EvidenceEvaluate && e.Suite != PlanKey(r) {
 			continue
 		}
 		// 開始版の失敗は、委譲の範囲が変わっても事実として変わらない。
@@ -372,7 +389,9 @@ func Assess(f AssessFacts) string {
 		case Todo, Running:
 			return AssessWait
 		case Done:
-			done++
+			if i.Restores == "" { // 元の振る舞いへ戻しただけでは、何も実現していない
+				done++
+			}
 		}
 	}
 	if slices.ContainsFunc(f.Open, func(d Decision) bool { return d.Status == Open && d.RequestID == f.Request.ID }) {

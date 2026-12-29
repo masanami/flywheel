@@ -41,8 +41,8 @@ func TestAcceptanceFindingIsLeftForLater(t *testing.T) {
 			s := a.until("達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
 			run, i := s.runs(r.IssueID)[0], s.issue(r.IssueID)
 			d := a.detail(run.ID)
-			rev, j := only(t, "レビュー", of(d, "review")), only(t, "判断", of(d, "judge"))
-			if run.Rework != 0 || len(d.Attempts) != 6 || only(t, "受入テスト", of(d, "after")).Verdict != domain.Pass { // 判断のほかに、指摘なしの完了と違う処理は無い
+			rev, j := only(t, "レビュー", of(d, a.verifier())), only(t, "判断", of(d, "judge"))
+			if run.Rework != 0 || len(d.Attempts) != a.steps(6) || only(t, "受入テスト", of(d, "after")).Verdict != domain.Pass { // 判断のほかに、指摘なしの完了と違う処理は無い
 				t.Errorf("差し戻し %d 試行 %d 件", run.Rework, len(d.Attempts))
 			}
 			f, c := only(t, "指摘", rev.Findings), only(t, "対応", j.Calls)
@@ -63,10 +63,12 @@ func TestAcceptanceFindingIsLeftForLater(t *testing.T) {
 			set := s.Settings
 			set.FullCheck = "exit 1"
 			a.do(h{"action": "settings", "settings": set})
-			a.do(h{"action": "candidate"})
-			s = a.until("候補の検査", func(s state) bool { return len(s.Candidates) == 1 && s.Candidates[0].Status != "checking" })
-			if s.Candidates[0].Status != "failed" || s.issue(r.IssueID).Status != domain.Done {
-				t.Errorf("候補 = %+v", s.Candidates[0])
+			if !a.latest { // Latest では、検査の設定が変わると自動で検証し直す
+				a.do(h{"action": "candidate"})
+			}
+			s = a.until("候補の検査", func(s state) bool { return s.newest().Check.Command == "exit 1" && s.newest().Status != "checking" })
+			if c := s.newest(); c.Status != "failed" || s.issue(r.IssueID).Status != domain.Done {
+				t.Errorf("候補 = %+v", c)
 			}
 		})
 	}
@@ -95,7 +97,8 @@ func TestAcceptanceFindingsAreSorted(t *testing.T) {
 	if p := calls("judge")[0].Prompt; !strings.Contains(p, "直す費用や、直すことで増える複雑さ") || !strings.Contains(p, "出荷の許可ではなく") || strings.Contains(p, "受入条件の不成立、権限の逸脱") {
 		t.Errorf("判断の依頼 = %s", p)
 	}
-	if p := calls("review")[0].Prompt; !strings.Contains(p, "実際に何が起きるか") {
+	facts := map[bool]string{true: "この課題の変更で起きると確かめたものだけ", false: "実際に何が起きるか"}[a.latest]
+	if p := calls(a.verifier())[0].Prompt; !strings.Contains(p, facts) {
 		t.Errorf("レビューの依頼 = %s", p)
 	}
 }
@@ -108,7 +111,7 @@ func TestDisputedHarmFollowsSV(t *testing.T) {
 	s := a.done(r.IssueID)
 	run := s.runs(r.IssueID)[0]
 	d := a.detail(run.ID)
-	rev := only(t, "独立レビュー", of(d, "review"))
+	rev := only(t, "独立レビュー", of(d, a.verifier()))
 	j := only(t, "指摘への判断", of(d, "judge"))
 	if run.Rework != 0 || s.open(domain.AskFinding) != nil || len(s.kept()) != 1 || len(calls("judge")) != 1 ||
 		rev.Verdict != domain.Found || !slices.Contains(rev.Findings[0].Touches, "permission") || !slices.Contains(rev.Findings[1].Touches, "loss") ||
@@ -179,7 +182,7 @@ func TestFailedProbeOnAcceptanceStillAsks(t *testing.T) {
 // 前の方針で始めた実行は、前の規則のまま利用者に尋ね、判断待ちは再起動しても完了にならない。次の実行から新しい方針になる。
 func TestRunStartedUnderStrictRule(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	r := a.do(fix(h{"body": "[[待機]] [[見解の相違]]"}))
 	s := a.until("開発の開始", func(s state) bool { x := s.runs(r.IssueID); return len(x) == 1 && len(x[0].Active) > 0 })
 	version := s.runs(r.IssueID)[0].MethodVersion

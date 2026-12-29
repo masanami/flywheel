@@ -114,17 +114,6 @@ type talked struct {
 	Env                                                   []string
 }
 
-func stubs(t *testing.T) (string, []string) {
-	t.Helper()
-	bin := t.TempDir()
-	stub, err := os.ReadFile("testdata/stub-ai")
-	must(t, err)
-	for _, n := range []string{"claude", "codex"} {
-		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
-	}
-	return bin, []string{"--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex")}
-}
-
 func talks(t *testing.T, bin, event string) []talked {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(bin, "talks.jsonl"))
@@ -1183,7 +1172,7 @@ func TestConversationsAboutWork(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(a.repo, "NEW.md"), []byte("new\n"), 0o644))
 	git(t, a.repo, "add", ".")
 	git(t, a.repo, "commit", "-qm", "next")
-	head := git(t, a.repo, "rev-parse", "HEAD")
+	head := a.current()
 	a.talk(h{"conversationId": on.ConversationID, "text": "最新は？"})
 	last := talks(t, bin, "say")[4]
 	if st, err := os.Stat(filepath.Join(last.Cwd, "NEW.md")); err != nil || st.Mode().Perm()&0o222 != 0 || !strings.Contains(last.Prompt, head) || last.PID != says[0].PID {

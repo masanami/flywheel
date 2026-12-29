@@ -37,6 +37,16 @@ const usage = `使い方:
   flywheel state --dir <保存先>              いまの状態を JSON で表示
   flywheel do    --dir <保存先> '<JSON>'     画面と同じ操作を 1 つ行う
 
+最新版と出荷の状況は、state の latest（版・受入待ち・止めている理由・反映）と home.outlook にあります。関係する操作:
+  {"action":"start-latest"}                                 これから始める課題を Latest に統合する進め方へ切り替える
+  {"action":"candidate","retry":false}                      いまの適格な版を検証する。retry なら同じ版をもう一度検証する
+  {"action":"reflect","answer":"allow|stop"}                検証済みの版を、対象の枝へ自動で反映することを許可するか、やめる
+  {"action":"stand","id":"I-1","answer":"reflected|absent"} 元の枝に反映済みか決められない成果を決める
+  {"action":"incoming","answer":"merge|retry|resolve"}      取り込みを保留した元の枝の変更を合わせるか、確かめ直すか、両立させる課題を加える
+  {"action":"flaw","id":"F-1","answer":"fix"}               見つかった問題を直す課題を加える
+  {"action":"flaw","id":"F-1","answer":"dismiss","note":"理由"} 理由を残し、その問題では出荷を止めない
+  {"action":"restore","id":"I-1"}                           課題の変更だけを取り除き、元の振る舞いへ戻す課題を加える
+
 保存先は必ず指定します。空のディレクトリなら新しく作り、刷新版の保存先なら続きから開きます。
 `
 
@@ -125,7 +135,7 @@ func serve(args []string) error {
 		// 試験モードから実際の AI を起動できないようにする。
 		e.Harness = map[string]harness.Config{"demo": {Enabled: true, Command: exe}}
 	}
-	svc := &work.Service{Store: w.Store, CheckRef: e.CheckRef, HasMethod: func(name string) error {
+	svc := &work.Service{Store: w.Store, Repo: w.Repo.Source, CheckRef: e.CheckRef, HasMethod: func(name string) error {
 		_, err := method.Load(filepath.Join(w.Dir, "methods"), name)
 		return err
 	}}

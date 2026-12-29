@@ -1,0 +1,73 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "summary": {
+   "type": "string"
+  },
+  "items": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "指摘の ID"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "none",
+       "improve",
+       "fix"
+      ]
+     },
+     "grave": {
+      "type": "boolean",
+      "description": "この版で起きると確かめた重大な問題。直るまで出荷を止める"
+     },
+     "issue": {
+      "type": "string",
+      "description": "問題を持ち込んだ課題の ID。決められなければ空"
+     },
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "acceptance": {
+      "type": "string"
+     },
+     "size": {
+      "type": "string",
+      "enum": [
+       "S",
+       "M",
+       "L"
+      ]
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "action",
+     "grave",
+     "issue",
+     "title",
+     "body",
+     "acceptance",
+     "size",
+     "reason"
+    ]
+   }
+  }
+ },
+ "required": [
+  "summary",
+  "items"
+ ]
+}

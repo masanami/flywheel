@@ -187,6 +187,9 @@ func SubjectProblem(i Issue, r *Run, evidence []Evidence) string {
 	case r == nil || r.Base == "":
 		return "開始版の記録がありません"
 	case r.Suite == nil:
+		if r.Latest() {
+			return "固定した受入テストがありません（新しいテストを作らずに評価した課題です）。同じ条件で試し直せるように、受入テストを固定した課題を選んでください"
+		}
 		return "固定した受入テストがありません"
 	}
 	before := Find(evidence, *r, EvidenceBefore)

@@ -81,7 +81,21 @@ type task struct {
 	Held     []idea    `json:"held"`     // 保留していて、いま確かめ直す提案の候補
 	Overview string    `json:"overview"` // 相談だけ。いまの仕事の一覧
 
-	Topic   string            `json:"topic"`   // 相談だけ。話題の種類
+	Topic     string      `json:"topic"` // 相談だけ。話題の種類
+	Flow      string      `json:"flow"`  // latest なら、基準の書き出しも頼まれている
+	Conflicts int         `json:"conflicts"`
+	Repaired  bool        `json:"repaired"` // 評価の行き詰まりに、利用者が答えた
+	Incoming  string      `json:"incoming"`
+	Criteria  []criterion `json:"criteria"`
+	Concerns  []finding   `json:"concerns"`
+	Issues    []string    `json:"issues"`
+	Later     []struct {
+		ID   string `json:"id"`
+		Body string `json:"body"`
+	} `json:"later"`
+
+	Peers []peer `json:"peers"` // 計画だけ。並行している要求の抜粋
+
 	Files   map[string]string `json:"files"`   // 改善の相談だけ。変更案を書ける指示文
 	Options []option          `json:"options"` // 方法の選択だけ。候補の記録
 }
@@ -153,10 +167,30 @@ func (t task) has(mark string) bool { return strings.Contains(t.Body, "[["+mark+
 func answer(t task) (m, error) {
 	switch t.Role {
 	case "develop":
+		if es := t.edits(); len(es) > 0 || t.Incoming != "" {
+			return developLines(t, es)
+		}
+		if t.Conflicts+t.Rework > 0 {
+			if err := join("flywheel/latest"); err != nil {
+				return nil, err
+			}
+		}
 		return develop(t)
 	case "accept":
+		if t.Flow == "latest" {
+			return criteria(t)
+		}
 		return accept(t)
+	case "weigh":
+		return weigh(t), nil
+	case "evaluate", "inspect":
+		return evaluate(t), nil
+	case "sort":
+		return sortOut(t), nil
 	case "review":
+		if t.Kind == "review" {
+			return survey(), nil
+		}
 		return review(t)
 	case "grade": // どの方法で作ったかは知らされない。指摘の報告の形はレビューと同じ
 		if t.Judge = "sv"; t.has("評価不能") {
@@ -271,6 +305,7 @@ func develop(t task) (m, error) {
 		return out, nil
 	}
 	out["summary"] = "境界の比較を直し、10 以上を許可するようにしました。9 以下は拒否のままです。"
+	out["note"] = m{"purpose": "ちょうど 10 のときに拒否され、決まりと食い違っていたため。", "change": "limit.py の比較を、10 以上を許可する条件に直した。9 以下を拒否する動きは変えていない。"}
 	out["choices"] = []m{{"what": "関数の名前と引数は変えず、比較だけを直した", "why": "呼び出し側に影響を出さないため", "alternative": "上限を設定で変えたい場合は、値を引数にする方が向いています。"}}
 	return out, os.WriteFile(target, []byte(fixed), 0o644)
 }
@@ -497,10 +532,17 @@ func advise(t task) m {
 	}
 	switch t.Kind {
 	case "plan":
+		if es := t.edits(); len(es) > 0 {
+			return planLines(t, es)
+		}
 		return m{"summary": "すぐに確かめられる境界値の修正から始めます。効果の確認は、実際の利用の記録が要るため残しています。",
 			"issues":     []m{{"key": "fix", "title": "境界値の判定を直す", "body": t.Body, "acceptance": "9 を拒否し、10 と 11 を許可する。", "size": "S", "depends_on": []string{}}},
-			"conditions": []m{{"text": "10 以上が許可され、9 以下は拒否される", "covered": true}, {"text": "実際の利用で、正しい依頼の拒否がなくなる", "covered": false}}}
+			"conditions": []m{{"text": "10 以上が許可され、9 以下は拒否される", "covered": true}, {"text": "実際の利用で、正しい依頼の拒否がなくなる", "covered": false}},
+			"parallel":   m{"adjustments": []m{}, "conflicts": []m{}}}
 	case "assess":
+		if es := t.edits(); len(es) > 0 {
+			return m{"summary": "課題の証拠を、要求の条件と照らしました。", "next": []m{}, "conditions": []m{{"text": t.Title, "status": "met", "basis": "Latest の受入の評価に合格"}}}
+		}
 		return m{"summary": "境界値の動きは確かめられました。実際の利用での効果は、まだ測っていません。", "next": next,
 			"conditions": []m{{"text": "10 以上が許可され、9 以下は拒否される", "status": "met", "basis": "提出版の受入テストに合格"},
 				{"text": "実際の利用で、正しい依頼の拒否がなくなる", "status": "unknown", "basis": "利用の実測がありません"}}}

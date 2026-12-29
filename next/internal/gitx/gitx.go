@@ -325,8 +325,10 @@ func (g *Git) git(ctx context.Context, gitDir string, stdin *strings.Reader, arg
 		// 控えの置き場はワークスペースのリポジトリの中にありうる。その設定を拾わない。
 		env = append(env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(g.Root))
 	}
-	name, email := g.identity(ctx)
-	env = append(env, "GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email, "GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email)
+	if args[0] == "commit-tree" { // 名義を調べるにも git を動かすので、要るときだけにする
+		name, email := g.identity(ctx)
+		env = append(env, "GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email, "GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email)
+	}
 	return g.exec(ctx, g.Root, env, stdin, args...)
 }
 

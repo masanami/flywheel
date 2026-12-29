@@ -3,16 +3,13 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/next/internal/domain"
-	"github.com/masanami/flywheel/next/internal/isolate"
 	"github.com/masanami/flywheel/next/internal/store"
 )
 
@@ -41,7 +38,7 @@ func TestNoFindingsNoExtraStep(t *testing.T) {
 	r := a.do(fix(nil))
 	s := a.done(r.IssueID)
 	d := a.detail(s.runs(r.IssueID)[0].ID)
-	if n, _ := live(d, domain.RoleJudge); n != 0 || len(d.Attempts) != 5 || len(of(d, "judge")) != 0 || len(s.kept()) != 0 {
+	if n, _ := live(d, domain.RoleJudge); n != 0 || len(d.Attempts) != a.steps(5) || len(of(d, "judge")) != 0 || len(s.kept()) != 0 {
 		t.Errorf("試行 %d 件 判断 %+v", len(d.Attempts), of(d, "judge"))
 	}
 }
@@ -55,7 +52,7 @@ func TestDeferredFindingBecomesCandidate(t *testing.T) {
 	s := a.until("達成", func(s state) bool { return s.request(r.RequestID).Status == domain.Achieved })
 	run := s.runs(r.IssueID)[0]
 	d := a.detail(run.ID)
-	rev, j := of(d, "review"), of(d, "judge")
+	rev, j := of(d, a.verifier()), of(d, "judge")
 	if run.Rework != 0 || len(rev) != 1 || rev[0].Verdict != domain.Found || len(rev[0].Findings) != 1 || rev[0].Findings[0].Severity != "" || len(j) != 1 || j[0].Calls[0].Outcome != domain.ActLater || j[0].About != rev[0].ID || j[0].Revision != run.Revision {
 		t.Fatalf("レビュー %+v 判断 %+v", rev, j)
 	}
@@ -130,7 +127,7 @@ func TestFixNowAndRecheck(t *testing.T) {
 	s := a.done(r.IssueID)
 	run := s.runs(r.IssueID)[0]
 	d := a.detail(run.ID)
-	rev, j := of(d, "review"), of(d, "judge")
+	rev, j := of(d, a.verifier()), of(d, "judge")
 	if run.Rework != 1 || len(run.Submissions) != 2 || len(rev) != 2 || len(j) != 2 || rev[0].Revision == rev[1].Revision || j[0].Verdict != domain.Fail || j[1].Verdict != domain.Pass || j[1].About != rev[1].ID {
 		t.Fatalf("差し戻し %d レビュー %+v 判断 %+v", run.Rework, rev, j)
 	}
@@ -151,7 +148,7 @@ func TestFixNowAndRecheck(t *testing.T) {
 			must(t, err)
 			dev = append(dev, string(b))
 		}
-		if x.Role == domain.RoleReview || x.Role == domain.RoleJudge {
+		if x.Role == a.verifier() || x.Role == domain.RoleJudge {
 			if sessions[x.SessionID] || x.Resumed {
 				t.Errorf("会話を使い回した: %+v", x)
 			}
@@ -180,23 +177,25 @@ func TestUndecidedFindingAsksUser(t *testing.T) {
 		t.Errorf("判断の記録 = %+v", j)
 	}
 
-	o := a.do(fix(h{"body": "[[待機]] [[権限の相違]]"}))
-	s = a.until("開発の開始", func(s state) bool { x := s.runs(o.IssueID); return len(x) == 1 && len(x[0].Active) > 0 })
-	a.under(s.runs(o.IssueID)[0].MethodVersion, domain.JudgeAcceptance)
-	s = a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
-	q = s.open(domain.AskFinding)
+	disputed := func(a *app) (result, *domain.Decision) {
+		o := a.do(fix(h{"body": "[[待機]] [[権限の相違]]"}))
+		s := a.until("開発の開始", func(s state) bool { x := s.runs(o.IssueID); return len(x) == 1 && len(x[0].Active) > 0 })
+		a.under(s.runs(o.IssueID)[0].MethodVersion, domain.JudgeAcceptance)
+		return o, a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil }).open(domain.AskFinding)
+	}
+	o, q := disputed(a)
 	if !strings.Contains(q.Why, "レビューは「権限の逸脱」と報告し") {
 		t.Errorf("違いの説明 = %s", q.Why)
 	}
 	a.do(h{"action": "answer", "id": q.ID, "answer": "approve"})
 	run := a.done(o.IssueID).runs(o.IssueID)[0]
-	if rev := of(a.detail(run.ID), "review"); run.Rework != 1 || run.ReworkFloor != 0 || len(rev) != 2 || rev[1].Checks[0].State != domain.StateResolved {
+	if rev := of(a.detail(run.ID), a.verifier()); run.Rework != 1 || run.ReworkFloor != 0 || len(rev) != 2 || rev[1].Checks[0].State != domain.StateResolved {
 		t.Errorf("実行 = %+v", run)
 	}
-	o = a.do(fix(h{"body": "[[権限の相違]]"}))
-	s = a.until("判断", func(s state) bool { return s.open(domain.AskFinding) != nil })
-	a.do(h{"action": "answer", "id": s.open(domain.AskFinding).ID, "answer": "reject"})
-	if s = a.state(); s.issue(o.IssueID).Status != domain.Withdrawn {
+	b := start(t) // 直した成果は次の課題の開始版に入るので、同じ問題は別の保存先で起こす
+	o, q = disputed(b)
+	b.do(h{"action": "answer", "id": q.ID, "answer": "reject"})
+	if s = b.state(); s.issue(o.IssueID).Status != domain.Withdrawn {
 		t.Errorf("見送り = %+v", s.issue(o.IssueID))
 	}
 }
@@ -204,41 +203,15 @@ func TestUndecidedFindingAsksUser(t *testing.T) {
 // harness は、実際の CLI と同じ入出力の代役を、レビューと判断の台本つきで使う。
 func harness(t *testing.T, reviews, judges any) (*app, func(role string) []stubCall) {
 	t.Helper()
-	bin := t.TempDir()
-	stub, err := os.ReadFile("testdata/stub-ai")
-	must(t, err)
-	for _, n := range []string{"claude", "codex"} {
-		must(t, os.WriteFile(filepath.Join(bin, n), stub, 0o755))
-	}
-	for n, v := range map[string]any{"reviews.json": reviews, "judges.json": judges} {
-		b, err := json.Marshal(v)
-		must(t, err)
-		must(t, os.WriteFile(filepath.Join(bin, n), b, 0o600))
-	}
-	a := start(t, "--claude", filepath.Join(bin, "claude"), "--codex", filepath.Join(bin, "codex"))
-	if !isolate.CanConfine() { // 検査の隔離はこの試験の対象ではない
-		set := a.state().Settings
-		set.AllowUnconfined = true
-		a.do(h{"action": "settings", "settings": set})
-	}
-	return a, func(role string) (out []stubCall) {
-		b, err := os.ReadFile(filepath.Join(bin, "calls.jsonl"))
-		if errors.Is(err, fs.ErrNotExist) { // まだ一度も呼ばれていない
-			return nil
-		}
-		must(t, err)
-		for l := range bytes.Lines(b) {
-			if !bytes.HasSuffix(l, []byte("\n")) { // 書いている途中の行
-				break
-			}
-			var c stubCall
-			must(t, json.Unmarshal(l, &c))
-			if c.Role == role {
-				out = append(out, c)
-			}
-		}
-		return
-	}
+	return harnessOn(t, start, reviews, judges)
+}
+
+func harnessOn(t *testing.T, begin func(*testing.T, ...string) *app, reviews, judges any) (*app, func(role string) []stubCall) {
+	t.Helper()
+	ai := NewStubAI(t)
+	ai.Script("reviews.json", reviews)
+	ai.Script("judges.json", judges)
+	return ai.startOn(begin), ai.Calls
 }
 
 func finding(title string, touches ...string) h {
@@ -289,14 +262,18 @@ func TestFindingsThroughHarness(t *testing.T) {
 			if run.Rework != 2 || len(j) != 2 || j[1].Calls[1].Outcome != domain.ActNow || j[1].Calls[1].Why == "" || len(s.kept()) != 0 {
 				t.Fatalf("差し戻し %d 判断 %+v 候補 %+v", run.Rework, j, s.kept())
 			}
-			rev, sv, dev := calls("review"), calls("judge"), calls("develop")
+			rev, sv, dev := calls(a.verifier()), calls("judge"), calls("develop")
+			cli, since := clis[0], "前に調べた版からの差分"
+			if a.latest { // 受入評価は受入の担当のモデルで行い、この課題の変更を開始版からまとめて渡す
+				cli, since = "claude", "この課題の変更"
+			}
 			if len(sv) > 1 && (strings.Contains(sv[0].Prompt, "使えなかった理由") || !strings.Contains(sv[1].Prompt, "指摘 F2 への判断がありません")) {
 				t.Errorf("聞き直し = %s", sv[1].Prompt)
 			}
-			if len(rev) != 3 || len(sv) != 3 || len(dev) != 3 || rev[0].CLI != clis[0] || sv[0].CLI != clis[1] {
+			if len(rev) != 3 || len(sv) != 3 || len(dev) != 3 || rev[0].CLI != cli || sv[0].CLI != clis[1] {
 				t.Fatalf("呼び出し レビュー %d 判断 %d 開発 %d", len(rev), len(sv), len(dev))
 			}
-			if strings.Contains(rev[0].Prompt, "前回の指摘") || !strings.Contains(rev[1].Prompt, "F1 甲") || !strings.Contains(rev[1].Prompt, "前に調べた版からの差分") || !strings.Contains(rev[1].Prompt, "開始版からの差分") || strings.Contains(rev[2].Prompt, "F1 甲") {
+			if strings.Contains(rev[0].Prompt, "前回の指摘") || !strings.Contains(rev[1].Prompt, "F1 甲") || !strings.Contains(rev[1].Prompt, since) || !strings.Contains(rev[1].Prompt, "開始版から") || strings.Contains(rev[2].Prompt, "F1 甲") {
 				t.Errorf("レビューの依頼 = %s", rev[1].Prompt)
 			}
 			if !strings.Contains(dev[1].Prompt, "甲の根拠") || strings.Contains(dev[1].Prompt, "乙") || !strings.Contains(dev[2].Prompt, "丙の根拠") {
@@ -326,6 +303,12 @@ func TestReworkLimitHolds(t *testing.T) {
 	must(t, os.WriteFile(conf, bytes.Replace(b, []byte("rework: 3"), []byte("rework: 1"), 1), 0o600))
 	r := a.do(fix(nil))
 	s := a.until("上限", func(s state) bool { return s.open(domain.AskStuck) != nil })
+	if q := s.open(domain.AskStuck); a.latest { // 残存リスクを受け入れて完了する選択は、前からの進め方だけにある
+		if offered(q) {
+			t.Errorf("選択肢 = %+v", q.Options)
+		}
+		a.refused(h{"action": "answer", "id": q.ID, "answer": domain.AnswerAccept}, 400)
+	}
 	if run := s.runs(r.IssueID)[0]; run.Rework != 2 || len(calls("develop")) != 2 || s.issue(r.IssueID).Status == domain.Done || !strings.Contains(s.open(domain.AskStuck).Why, "甲") {
 		t.Errorf("差し戻し %d 開発 %d 回 %+v", run.Rework, len(calls("develop")), s.open(domain.AskStuck))
 	}
@@ -366,7 +349,7 @@ func TestBriefResolutionCompletes(t *testing.T) {
 		[][]h{{call("F1", "now"), call("F2", "later")}, {call("F2", "later")}})
 	s := a.done(a.do(fix(nil)).IssueID)
 	d := a.detail(s.Runs[0].ID)
-	if c := of(d, "review")[1].Checks; c[0].State != domain.StateResolved || !strings.Contains(c[0].Basis, "説明はありません") || c[1].State != domain.StateRemains {
+	if c := of(d, a.verifier())[1].Checks; c[0].State != domain.StateResolved || !strings.Contains(c[0].Basis, "説明はありません") || c[1].State != domain.StateRemains {
 		t.Errorf("再確認 = %+v", c)
 	}
 	if len(calls("judge")) != 2 || len(calls("develop")) != 2 || len(s.kept()) != 1 {
@@ -420,7 +403,7 @@ func TestAdoptWhileAssessing(t *testing.T) {
 	if n := len(assess(s)); n != 2 {
 		t.Errorf("照合 %d 回", n)
 	}
-	for _, role := range []string{"develop", "accept", "review"} {
+	for _, role := range []string{"develop", "accept", a.verifier()} {
 		c := calls(role)
 		if len(c) != 2 || strings.Contains(c[0].Prompt, "負の数にも") || !strings.Contains(c[1].Prompt, "負の数にも気を付ける") {
 			t.Errorf("%s に補足が伝わらない（%d 回）", role, len(c))
@@ -466,7 +449,7 @@ func TestHarmFoundOnRecheck(t *testing.T) {
 				return
 			}
 			d := a.detail(s.runs(r.IssueID)[0].ID)
-			rev := of(d, "review")
+			rev := of(d, a.verifier())
 			j := of(d, "judge")
 			if s.issue(r.IssueID).Status != domain.Done || len(s.kept()) != 1 || len(rev) != 2 || len(j) != 2 {
 				t.Fatal("後続候補と判断を残して完了しなかった")
@@ -583,8 +566,8 @@ func TestSilenceIsNotResolved(t *testing.T) {
 	a, calls := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass"}, {"verdict": "pass", "previous": h{}}, {"verdict": "pass"}}, [][]h{{call("F1", "now")}})
 	r := a.do(fix(nil))
 	s := a.until("前の指摘に答えないレビューの行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
-	if q := s.open(domain.AskStuck); q.Role != domain.RoleReview || s.issue(r.IssueID).Status == domain.Done || len(calls("review")) != 4 {
-		t.Errorf("レビュー %d 回 %+v", len(calls("review")), q)
+	if q := s.open(domain.AskStuck); q.Role != a.verifier() || s.issue(r.IssueID).Status == domain.Done || len(calls(a.verifier())) != 4 {
+		t.Errorf("レビュー %d 回 %+v", len(calls(a.verifier())), q)
 	}
 
 	u, _ := harness(t, []h{found(h{}, finding("甲", "loss")), {"verdict": "pass", "previous": checks(check("F1", "unknown"))}}, [][]h{{call("F1", "now")}, {call("F1", "later")}})
@@ -603,13 +586,20 @@ func TestSilenceIsNotResolved(t *testing.T) {
 
 	c, calls := harness(t, []h{{"verdict": "unknown", "findings": []h{finding("丙")}}, {"verdict": "pass", "previous": checks(check("F1", "resolved"))}}, [][]h{})
 	r = c.do(fix(nil))
+	if c.latest { // 受入評価は、確かめられなかったら一度だけ自動で評価し直す。その答えが揃うまで完了しない
+		ev := of(c.detail(c.done(r.IssueID).runs(r.IssueID)[0].ID), c.verifier())
+		if len(ev) != 2 || ev[0].Verdict != domain.Unknown || !strings.Contains(ev[0].Findings[0].Basis, "丙の根拠") || ev[1].Verdict != domain.Pass || ev[1].Checks[0].State != domain.StateResolved {
+			t.Errorf("評価 = %+v", ev)
+		}
+		return
+	}
 	s = c.until("レビューの行き詰まり", func(s state) bool { return s.open(domain.AskStuck) != nil })
-	if q := s.open(domain.AskStuck); q.Role != domain.RoleReview || !strings.Contains(q.Why, "丙の根拠") {
+	if q := s.open(domain.AskStuck); q.Role != a.verifier() || !strings.Contains(q.Why, "丙の根拠") {
 		t.Errorf("行き詰まり = %+v", q)
 	}
 	c.do(h{"action": "answer", "id": s.open(domain.AskStuck).ID, "answer": "approve"})
 	c.done(r.IssueID)
-	if n := len(calls("review")); n != 2 {
+	if n := len(calls(a.verifier())); n != 2 {
 		t.Errorf("レビュー %d 回", n)
 	}
 }
@@ -623,17 +613,21 @@ func TestLongDiffIsNotSilentlyCut(t *testing.T) {
 	git(t, a.repo, "commit", "-qam", "長い")
 	r := a.do(fix(h{"body": "[[長い差分]]"}))
 	s := a.done(r.IssueID)
-	p := calls("review")[0].Prompt
-	file := filepath.Join(a.dir, "work", s.runs(r.IssueID)[0].ID, "review-0-diff", "since-base.diff")
+	p := calls(a.verifier())[0].Prompt
+	title, name := "## 開始版からの差分", filepath.Join("review-0-diff", "since-base.diff")
+	if a.latest {
+		title, name = "## この課題の変更", filepath.Join("evaluate-0-diff", "submission.diff")
+	}
+	file := filepath.Join(a.dir, "work", s.runs(r.IssueID)[0].ID, name)
 	if len(p) > 200_000 || !strings.Contains(p, "一部だけを載せています") || !strings.Contains(p, file) || !strings.Contains(p, "big.txt") {
-		t.Errorf("依頼 %d バイト: %.3000s", len(p), p[max(0, strings.Index(p, "## 開始版からの差分")):])
+		t.Errorf("依頼 %d バイト: %.3000s", len(p), p[max(0, strings.Index(p, title)):])
 	}
 }
 
 // 重大判定をしていた頃の方法で始めた実行は、その形のまま終わり、次の実行から新しい扱いになる。
 func TestRunStartedBeforeJudgement(t *testing.T) {
 	t.Parallel()
-	a := start(t)
+	a := startByIssue(t)
 	r := a.do(fix(h{"body": "[[待機]] [[後で直す]]"}))
 	s := a.until("開発の開始", func(s state) bool { x := s.runs(r.IssueID); return len(x) == 1 && len(x[0].Active) > 0 })
 	version := s.runs(r.IssueID)[0].MethodVersion
@@ -656,7 +650,7 @@ func TestRunStartedBeforeJudgement(t *testing.T) {
 	s = a.done(r.IssueID)
 	run := s.runs(r.IssueID)[0]
 	d := a.detail(run.ID)
-	if run.MethodVersion != version || len(of(d, "judge")) != 0 || of(d, "review")[0].Verdict != domain.Pass {
+	if run.MethodVersion != version || len(of(d, "judge")) != 0 || of(d, a.verifier())[0].Verdict != domain.Pass {
 		t.Errorf("以前の実行 = %+v", d.Evidence)
 	}
 }

@@ -219,7 +219,7 @@ func Carried(evidence []Evidence) []Finding {
 	at := func(id string) int { return slices.IndexFunc(out, func(f Finding) bool { return f.ID == id }) }
 	for _, e := range evidence {
 		switch e.Kind {
-		case EvidenceReview:
+		case EvidenceReview, EvidenceEvaluate:
 			for _, c := range e.Checks {
 				if i := at(c.ID); i >= 0 && c.State == StateResolved {
 					out = slices.Delete(out, i, i+1)
