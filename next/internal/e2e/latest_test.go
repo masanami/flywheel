@@ -558,11 +558,12 @@ func TestLatestLandsTheVersionBeforeAHeldOne(t *testing.T) {
 	a := startLatest(t)
 	x := a.line("メモを加える", "notes/a.txt", "一行目")
 	a.done(x.IssueID)
+	a.until("版 2 までのレビュー", func(s state) bool { return s.Latest.Review.Version == 2 }) // 問題を持ち込んだ版が、版 3 だと分かるようにする
 	y := a.line("危ないメモを加える", "notes/b.txt", "危険な行")
 	a.done(y.IssueID)
 	s := a.until("重大な問題", func(s state) bool { return len(s.Latest.Flaws) > 0 })
 	if s.Latest.Flaws[0].Since != 3 {
-		t.Skipf("問題を版 %d からと見積もった", s.Latest.Flaws[0].Since)
+		t.Fatalf("問題を版 %d からと見積もった", s.Latest.Flaws[0].Since)
 	}
 	a.allowLanding("test -f notes/a.txt")
 	s = a.landed(2)

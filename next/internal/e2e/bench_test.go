@@ -331,6 +331,9 @@ func TestBenchMeasuresAndLimits(t *testing.T) {
 		}
 		return yes, no
 	}
+	if a.latest { // 別のモデルの独立レビューは、課題の完了の後に動く
+		a.until("独立レビュー", func(s state) bool { return s.Latest.Review.Version == s.Latest.Head.N })
+	}
 	_, usual := fenced()
 	if usual == 0 {
 		t.Fatal("通常の仕事で Codex を使っていない")
